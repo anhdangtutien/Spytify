@@ -29,6 +29,15 @@ export function resolveDirectInstallerUrl(rawUrl: string | undefined, version: s
   if (!rawUrl || !rawUrl.trim()) return fallbackExe;
   const trimmed = rawUrl.trim();
   const lower = trimmed.toLowerCase();
+
+  // If rawUrl explicitly points to a different version, enforce the target version installer
+  if (cleanVer) {
+    const versionMatch = trimmed.match(/\/releases\/download\/v?(\d+\.\d+\.\d+)\//i) || trimmed.match(/_(\d+\.\d+\.\d+)[_\.]/i);
+    if (versionMatch && versionMatch[1] !== cleanVer) {
+      return fallbackExe;
+    }
+  }
+
   if (lower.endsWith('.exe') || lower.endsWith('.msi') || lower.endsWith('.dmg')) {
     return trimmed;
   }
@@ -234,6 +243,12 @@ export async function checkStartupUpdatePolicy(force = false): Promise<UpdatePol
     const remotePatchTime = cfg?.updatedAt || ghInfo?.publishedAt || '';
     const effectivePatchId = cfg?.patchId || (isHotfix ? `patch_${remotePatchTime}` : undefined);
 
+    const targetVerClean = targetVersion.replace(/^v/, '').trim();
+    const isCfgMatchingTarget = Boolean(cfg?.version && compareSemver(cfg.version, targetVerClean) === 0);
+    const preferredDownloadUrl = isCfgMatchingTarget
+      ? (cfg?.downloadUrl || ghInfo?.downloadUrl)
+      : (ghInfo?.downloadUrl || cfg?.downloadUrl);
+
     const info: UpdateInfo = {
       version: targetVersion.startsWith('v') ? targetVersion : `v${targetVersion}`,
       name: isHotfix
@@ -241,18 +256,14 @@ export async function checkStartupUpdatePolicy(force = false): Promise<UpdatePol
         : (ghInfo?.name || `Spytify ${targetVersion}`),
       publishedAt: remotePatchTime || new Date().toISOString(),
       notes:
-        cfg?.releaseNotes ||
+        (isCfgMatchingTarget ? cfg?.releaseNotes : ghInfo?.notes) ||
         ghInfo?.notes ||
+        cfg?.releaseNotes ||
         (isHotfix
           ? 'Bản vá sửa chữa các lỗi phát sinh gần đây và tối ưu độ ổn định cho phiên bản hiện tại.'
           : 'Bản cập nhật tối ưu hóa hiệu năng, cải tiến giao diện người dùng và bảo mật hệ thống.'),
-      downloadUrl: resolveDirectInstallerUrl(
-        (cfg?.downloadUrl && cfg.downloadUrl.toLowerCase().endsWith('.exe'))
-          ? cfg.downloadUrl
-          : (ghInfo?.downloadUrl || cfg?.downloadUrl),
-        targetVersion
-      ),
-      releaseUrl: cfg?.releaseUrl || ghInfo?.releaseUrl || 'https://github.com/anhdangtutien/Spytify/releases',
+      downloadUrl: resolveDirectInstallerUrl(preferredDownloadUrl, targetVersion),
+      releaseUrl: (isCfgMatchingTarget ? cfg?.releaseUrl : ghInfo?.releaseUrl) || ghInfo?.releaseUrl || cfg?.releaseUrl || 'https://github.com/anhdangtutien/Spytify/releases',
       patchId: effectivePatchId,
       isHotfix,
     };
