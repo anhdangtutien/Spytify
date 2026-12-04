@@ -81,6 +81,34 @@ export function resetToDefaultSupabase(): void {
   cachedClient = null;
 }
 
+const memoryAuthStorage = new Map<string, string>();
+
+const safeAuthStorage = {
+  getItem: (key: string): string | null => {
+    try {
+      return window.localStorage.getItem(key) ?? memoryAuthStorage.get(key) ?? null;
+    } catch {
+      return memoryAuthStorage.get(key) ?? null;
+    }
+  },
+  setItem: (key: string, value: string): void => {
+    memoryAuthStorage.set(key, value);
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // Ignore QuotaExceededError when localStorage is full; in-memory + SQLite still persist the session.
+    }
+  },
+  removeItem: (key: string): void => {
+    memoryAuthStorage.delete(key);
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore storage errors
+    }
+  },
+};
+
 let cachedClient: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient | null {
@@ -96,6 +124,9 @@ export function getSupabaseClient(): SupabaseClient | null {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
+        flowType: 'pkce',
+        detectSessionInUrl: true,
+        storage: safeAuthStorage,
       },
     });
     return cachedClient;
@@ -388,7 +419,8 @@ export async function cloudRegisterUser(
   user: User,
   email: string | null,
   passwordHash: string,
-  salt: string
+  salt: string,
+  googleId?: string | null
 ): Promise<boolean> {
   const client = getSupabaseClient();
   if (!client || !user) return false;
@@ -396,18 +428,24 @@ export async function cloudRegisterUser(
   try {
     const { data: existingProfile, error: existingProfileError } = await client
       .from('spytify_profiles')
-      .select('avatar, bio, thought')
+      .select('avatar, bio, thought, password_hash, salt, google_id')
       .eq('id', user.id)
       .maybeSingle();
     if (existingProfileError) throw existingProfileError;
+
+    const keepExistingPassword =
+      existingProfile?.password_hash &&
+      existingProfile.password_hash !== 'GOOGLE_OAUTH' &&
+      (passwordHash === 'GOOGLE_OAUTH' || passwordHash === 'GOOGLE_AUTO_KEY');
 
     const { error } = await client.from('spytify_profiles').upsert({
       id: user.id,
       username: user.username,
       display_name: user.display_name,
       email: email || null,
-      password_hash: passwordHash,
-      salt: salt,
+      password_hash: keepExistingPassword ? existingProfile.password_hash : passwordHash,
+      salt: keepExistingPassword ? existingProfile.salt : salt,
+      google_id: googleId || existingProfile?.google_id || null,
       avatar: user.avatar || existingProfile?.avatar || null,
       ...(existingProfile
         ? { bio: existingProfile.bio, thought: existingProfile.thought }
@@ -628,6 +666,157 @@ export async function cloudLoginUser(identifier: string, passwordPlain: string):
     console.error('Supabase cloudLoginUser error:', err);
     return null;
   }
+}
+
+/**
+ * Resolves a verified Google OAuth2 account against Supabase spytify_profiles & local SQLite.
+ * - If an existing email/password account matches the Gmail, preserves its ID, username, password, 2FA & cloud data and links google_id.
+ * - Otherwise creates a deterministic usr_... account and syncs it to Supabase Cloud.
+ */
+export async function cloudLoginOrLinkGoogleUser(params: {
+  googleId: string;
+  email: string;
+  displayName: string;
+  avatar?: string | null;
+}): Promise<{ user: User; isNewUser: boolean }> {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const googleId = params.googleId.trim();
+  const fallbackName = params.displayName.trim() || cleanEmail.split('@')[0] || 'Google User';
+  const client = getSupabaseClient();
+
+  if (client && cleanEmail) {
+    try {
+      // 1. Lookup by google_id first, then by email (case-insensitive)
+      let profile: any = null;
+      if (googleId) {
+        const { data: byGoogleId } = await client
+          .from('spytify_profiles')
+          .select('*')
+          .eq('google_id', googleId)
+          .maybeSingle();
+        if (byGoogleId) profile = byGoogleId;
+      }
+
+      if (!profile) {
+        const { data: byEmail } = await client
+          .from('spytify_profiles')
+          .select('*')
+          .ilike('email', cleanEmail)
+          .maybeSingle();
+        if (byEmail) profile = byEmail;
+      }
+
+      if (profile) {
+        const resolvedAvatar = profile.avatar || params.avatar || null;
+        const resolvedDisplayName = profile.display_name || fallbackName;
+
+        // Link google_id & backfill avatar if missing, without overwriting password/username/bio
+        if ((!profile.google_id && googleId) || (!profile.avatar && params.avatar)) {
+          await client
+            .from('spytify_profiles')
+            .update({
+              google_id: profile.google_id || googleId || null,
+              avatar: resolvedAvatar,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', profile.id);
+        }
+
+        const importedUser = await invoke<User>('auth_import_user', {
+          id: profile.id,
+          username: profile.username || cleanEmail.split('@')[0] || 'google_user',
+          email: profile.email || cleanEmail,
+          passwordHash: profile.password_hash || 'GOOGLE_OAUTH',
+          salt: profile.salt || 'GOOGLE_OAUTH',
+          displayName: resolvedDisplayName,
+          avatar: resolvedAvatar,
+        });
+
+        if (profile.two_factor_enabled && profile.two_factor_secret) {
+          const scope = profile.two_factor_scope || 'both';
+          await invoke('auth_set_two_factor', {
+            userId: profile.id,
+            secret: profile.two_factor_secret,
+            enabled: true,
+            scope,
+          }).catch(console.warn);
+          importedUser.two_factor_enabled = true;
+          importedUser.two_factor_secret = profile.two_factor_secret;
+          importedUser.two_factor_scope = scope;
+        }
+
+        if (profile.bio) importedUser.bio = profile.bio;
+        if (profile.thought) importedUser.thought = profile.thought;
+        return { user: importedUser, isNewUser: false };
+      }
+    } catch (err) {
+      console.warn('Supabase cloudLoginOrLinkGoogleUser lookup warning:', err);
+    }
+  }
+
+  // 2. New Google user (or offline): create deterministic local user & sync to Supabase
+  const user = await invoke<User>('auth_google_login', {
+    googleId,
+    email: cleanEmail,
+    displayName: fallbackName,
+    avatar: params.avatar || null,
+  });
+
+  if (client) {
+    try {
+      await cloudRegisterUser(user, cleanEmail, 'GOOGLE_OAUTH', 'GOOGLE_OAUTH', googleId);
+    } catch (err) {
+      console.warn('Could not sync new Google user to Supabase:', err);
+    }
+  }
+
+  return { user, isNewUser: true };
+}
+
+/**
+ * Updates username for a newly created Google OAuth2 user (checks uniqueness in Supabase + updates SQLite).
+ */
+export async function cloudUpdateGoogleUsername(user: User, rawUsername: string): Promise<User> {
+  const cleanUsername = rawUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+  if (cleanUsername.length < 3 || cleanUsername.length > 24) {
+    throw new Error('Username phải từ 3–24 ký tự (chữ thường, số, dấu gạch dưới _)');
+  }
+
+  const client = getSupabaseClient();
+  if (client) {
+    const { data: existing } = await client
+      .from('spytify_profiles')
+      .select('id')
+      .ilike('username', cleanUsername)
+      .neq('id', user.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (existing) {
+      throw new Error('Username này đã có người sử dụng. Vui lòng chọn tên khác.');
+    }
+
+    const { error } = await client
+      .from('spytify_profiles')
+      .update({ username: cleanUsername })
+      .eq('id', user.id);
+
+    if (error) {
+      throw new Error(error.message || 'Không thể cập nhật username lên cloud');
+    }
+  }
+
+  const updated = await invoke<User>('auth_import_user', {
+    id: user.id,
+    username: cleanUsername,
+    email: user.email || null,
+    passwordHash: 'GOOGLE_OAUTH',
+    salt: 'GOOGLE_OAUTH',
+    displayName: user.display_name || cleanUsername,
+    avatar: user.avatar || null,
+  });
+
+  return { ...user, ...updated, username: cleanUsername };
 }
 
 /**

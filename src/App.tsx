@@ -31,7 +31,7 @@ import { SplashScreen } from './components/SplashScreen';
 import { UpdateModal } from './components/UpdateModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { checkGitHubUpdate, checkStartupUpdatePolicy, UpdateInfo, CURRENT_VERSION, compareSemver, resolveDirectInstallerUrl } from './services/updater';
-import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser } from './services/supabase';
+import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser, getSupabaseClient, cloudLoginOrLinkGoogleUser } from './services/supabase';
 import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor } from './utils/trackUtils';
 import { resolve7CloudsVideoId, cleanTrackMetadata, getCached7CloudsVideoId, getCachedUnblockedVideoId, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
@@ -1787,8 +1787,10 @@ export default function App() {
           if (user) {
             setCurrentUser(user);
             applyUserTheme(user.id);
-            localStorage.setItem('spytify_active_user_id', user.id);
-            localStorage.setItem('soundify_active_user_id', user.id);
+            try {
+              localStorage.setItem('spytify_active_user_id', user.id);
+              localStorage.setItem('soundify_active_user_id', user.id);
+            } catch {}
             loadFavoritesFromDb(user.id);
 
             // Ensure Supabase Cloud has credentials & updated data
@@ -1858,6 +1860,90 @@ export default function App() {
     }
   }, []);
 
+  // ─── HANDLE WEB/PWA GOOGLE OAUTH2 CALLBACK (SUPABASE AUTH) ──────────────────
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    let cancelled = false;
+    let processingOAuth = false;
+
+    const completeOAuthSession = async (session: any) => {
+      if (cancelled || processingOAuth) return;
+      const sessionUser = session?.user;
+      if (!sessionUser?.email) return;
+
+      const hasOAuthUrlParams =
+        typeof window !== 'undefined' &&
+        (window.location.search.includes('code=') ||
+          window.location.hash.includes('access_token=') ||
+          window.location.search.includes('error='));
+
+      const savedUserId = localStorage.getItem('spytify_active_user_id');
+      // On Desktop Tauri, AuthModal handles the loopback callback directly and sets currentUser.
+      // Only auto-complete here if URL has OAuth params (Web/PWA redirect) or no local user is logged in yet.
+      if (!hasOAuthUrlParams && (currentUserRef.current || (savedUserId && savedUserId.trim()))) {
+        return;
+      }
+
+      processingOAuth = true;
+      try {
+        const googleId =
+          sessionUser.user_metadata?.provider_id ||
+          sessionUser.user_metadata?.sub ||
+          sessionUser.id;
+        const displayName = String(
+          sessionUser.user_metadata?.full_name ||
+          sessionUser.user_metadata?.name ||
+          sessionUser.email.split('@')[0] ||
+          'Google User'
+        );
+        const avatar =
+          sessionUser.user_metadata?.avatar_url ||
+          sessionUser.user_metadata?.picture ||
+          null;
+
+        const { user } = await cloudLoginOrLinkGoogleUser({
+          googleId,
+          email: sessionUser.email,
+          displayName,
+          avatar,
+        });
+
+        if (cancelled) return;
+
+        if (hasOAuthUrlParams && typeof window !== 'undefined') {
+          const cleanUrl = window.location.pathname + (window.location.hash && !window.location.hash.includes('access_token=') ? window.location.hash : '');
+          window.history.replaceState({}, document.title, cleanUrl || '/');
+        }
+
+        handleLoginSuccess(user);
+        setIsAuthModalOpen(false);
+      } catch (err) {
+        console.error('[OAuth] Failed to finalize Google session:', err);
+      } finally {
+        processingOAuth = false;
+      }
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session) {
+        completeOAuthSession(session);
+      }
+    });
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data?.session) {
+        completeOAuthSession(data.session);
+      }
+    }).catch(() => {});
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
+  }, []);
+
   const loadFavoritesFromDb = async (userId: string) => {
     try {
       const dbFavs = await invoke<Track[]>('db_get_favorites', { userId });
@@ -1874,8 +1960,12 @@ export default function App() {
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
     applyUserTheme(user.id);
-    localStorage.setItem('spytify_active_user_id', user.id);
-    localStorage.setItem('soundify_active_user_id', user.id);
+    try {
+      localStorage.setItem('spytify_active_user_id', user.id);
+      localStorage.setItem('soundify_active_user_id', user.id);
+    } catch {
+      // Ignore QuotaExceededError if localStorage cache is full
+    }
     loadFavoritesFromDb(user.id);
     showNotification(getTranslation(language, 'toast.welcomeUser', { name: user.display_name }));
 
@@ -1953,6 +2043,7 @@ export default function App() {
     setCommunityServerColor(null);
     localStorage.removeItem('spytify_active_user_id');
     localStorage.removeItem('soundify_active_user_id');
+    getSupabaseClient()?.auth.signOut().catch(() => {});
     showNotification(getTranslation(language, 'toast.loggedOut'));
     setCurrentView('library');
   };

@@ -961,6 +961,20 @@ async fn auth_start_google_oauth(
 }
 
 #[tauri::command]
+async fn oauth_prepare_callback_server(
+    state: State<'_, oauth::OAuthCallbackState>,
+) -> Result<String, String> {
+    oauth::prepare_callback_server(&state).await
+}
+
+#[tauri::command]
+async fn oauth_wait_for_callback(
+    state: State<'_, oauth::OAuthCallbackState>,
+) -> Result<oauth::OAuthCallbackResult, String> {
+    oauth::wait_for_callback(&state).await
+}
+
+#[tauri::command]
 fn auth_import_user(
     id: String,
     username: String,
@@ -1897,6 +1911,7 @@ pub fn run() {
         .manage(audio_manager)
         .manage(db_manager)
         .manage(rust_ui_engine)
+        .manage(oauth::OAuthCallbackState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -2055,6 +2070,8 @@ pub fn run() {
             auth_login,
             auth_google_login,
             auth_start_google_oauth,
+            oauth_prepare_callback_server,
+            oauth_wait_for_callback,
             auth_get_current_user,
             auth_get_saved_accounts,
             auth_update_avatar,
