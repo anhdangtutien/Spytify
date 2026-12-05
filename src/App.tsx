@@ -6109,7 +6109,8 @@ export default function App() {
             setRemoteQueue(remoteState.queue);
           }
         }
-      }
+      },
+      forceReconnect
     );
 
     if (ok) {
@@ -7167,7 +7168,7 @@ export default function App() {
                 isConnectHostActive={isConnectHostActive}
                 onToggleConnectHost={isTauriApp ? handleToggleConnectHost : undefined}
                 isClientConnected={isConnectClientActive}
-                onReconnectClient={!isTauriApp ? () => { handleConnectAsClient(); } : undefined}
+                onReconnectClient={!isTauriApp ? () => { handleConnectAsClient(true); } : undefined}
                 onOpenFullRemote={!isTauriApp ? () => {
                   setIsConnectModalOpen(false);
                   setIsWebRemoteOpen(true);

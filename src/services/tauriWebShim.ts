@@ -695,27 +695,33 @@ async function searchYoutubeWeb(query: string, apiTimeoutMs = 1800): Promise<Sea
 
   // 1. High-speed direct YouTube Search API endpoint
   try {
-    const apiBase = typeof window !== 'undefined' && window.location ? window.location.origin : '';
-    let data = await fetchJsonWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}`, 2200);
-    if (!data || !Array.isArray(data.items) || data.items.length === 0) {
+    const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
+    let data = await fetchJsonWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}`, 9500);
+    if (
+      (!data || !Array.isArray(data.items) || data.items.length === 0) &&
+      origin !== 'https://spytify-website-rho.vercel.app'
+    ) {
       data = await fetchJsonWithTimeout(
         `https://spytify-website-rho.vercel.app/api/yt-search?q=${encodeURIComponent(query)}`,
-        2600
+        9500
       );
     }
     if (data && Array.isArray(data.items) && data.items.length > 0) {
-      return data.items.map((i: any) => {
-        const cleaned = cleanTrackMetadata(i.title || query, i.author || 'YouTube Audio');
-        return {
-          title: cleaned.title,
-          artist: cleaned.artist,
-          album: 'YouTube',
-          duration_secs: Number(i.duration_secs) || 200,
-          source: 'youtube' as const,
-          url_or_id: i.videoId,
-          thumbnail: i.thumbnail || `https://i.ytimg.com/vi/${i.videoId}/hqdefault.jpg`,
-        };
-      });
+      const mappedYt = data.items
+        .filter((i: any) => i && typeof i.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(i.videoId))
+        .map((i: any) => {
+          const cleaned = cleanTrackMetadata(i.title || query, i.author || 'YouTube Audio');
+          return {
+            title: cleaned.title,
+            artist: cleaned.artist,
+            album: 'YouTube',
+            duration_secs: Number(i.duration_secs) || 200,
+            source: 'youtube' as const,
+            url_or_id: i.videoId,
+            thumbnail: i.thumbnail || `https://i.ytimg.com/vi/${i.videoId}/hqdefault.jpg`,
+          };
+        });
+      if (mappedYt.length > 0) return mappedYt;
     }
   } catch {}
 
@@ -808,10 +814,7 @@ async function searchYoutubeWeb(query: string, apiTimeoutMs = 1800): Promise<Sea
     .map(x => x.track);
   if (scoredCurated.length > 0) return scoredCurated;
 
-  const audius = await searchAudiusWeb(query);
-  if (audius.length > 0) return audius;
-
-  // If query is an empty or generic request, return curated; otherwise return empty so search doesn't show wrong songs
+  // If query is an empty or generic request, return curated; otherwise return empty so YouTube embed players never receive non-YouTube URLs
   if (!query || query.trim().length <= 2) {
     return allCurated.slice(0, 10);
   }

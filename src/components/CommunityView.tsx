@@ -3453,6 +3453,79 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     } catch {}
   };
 
+  // Ref luôn giữ thông số âm lượng/mute mới nhất để các handler & timer bất đồng bộ không đọc phải closure cũ
+  const demandBotAudioPrefsRef = useRef({
+    userVolumes,
+    locallyMutedUsers,
+    isDeafened,
+    speakerVolume,
+  });
+  demandBotAudioPrefsRef.current = {
+    userVolumes,
+    locallyMutedUsers,
+    isDeafened,
+    speakerVolume,
+  };
+
+  // Kiểm tra nghiêm ngặt xem người dùng hiện tại có thực sự đang ngồi cùng phòng thoại với Bot Yêu Cầu không
+  const canHearDemandBotLive = (
+    srvId: string,
+    botId: string,
+    botVoiceChannelId: string | null | undefined,
+    activeVoiceCh: string | null,
+    activeVoiceSrv: string | null
+  ): boolean => {
+    if (!activeVoiceCh || activeVoiceSrv !== srvId) return false;
+    if (!botVoiceChannelId || activeVoiceCh !== botVoiceChannelId) return false;
+    return !isVoiceBotKicked(srvId, botVoiceChannelId, botId);
+  };
+
+  // Đồng bộ ngay trạng thái mute/unmute & volume cho TẤT CẢ iframe Bot Yêu Cầu dựa theo phòng thoại hiện tại
+  const syncDemandBotAudioNow = (opts?: {
+    forcePlayInActiveRoom?: boolean;
+    overrideVoiceChannel?: string | null;
+    overrideVoiceServerId?: string | null;
+  }) => {
+    try {
+      const activeVoiceCh =
+        opts?.overrideVoiceChannel !== undefined ? opts.overrideVoiceChannel : connectedVoiceChannelRef.current;
+      const activeVoiceSrv =
+        opts?.overrideVoiceServerId !== undefined ? opts.overrideVoiceServerId : connectedVoiceServerIdRef.current;
+      const prefs = demandBotAudioPrefsRef.current;
+
+      Object.entries(requestBotIframesRef.current).forEach(([botKey, iframeEl]) => {
+        if (!iframeEl?.contentWindow) return;
+        const { srvId, botId } = parseDemandBotKey(botKey);
+        const botState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+        if (!botState.currentTrack) return;
+
+        const canHear =
+          Boolean(botState.isPlaying) &&
+          canHearDemandBotLive(srvId, botId, botState.voiceChannelId, activeVoiceCh, activeVoiceSrv);
+        const botUserVol = prefs.userVolumes[botId] ?? prefs.userVolumes['usr_music_bot'] ?? 80;
+        const isMuted = Boolean(prefs.locallyMutedUsers[botId] || prefs.isDeafened || !canHear);
+        const effectiveVol = isMuted
+          ? 0
+          : toPerceptualPlayerPercent((botUserVol / 100) * (prefs.speakerVolume / 100));
+
+        iframeEl.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+        if (effectiveVol === 0) {
+          iframeEl.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
+          iframeEl.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [0] }), '*');
+        } else {
+          iframeEl.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
+          iframeEl.contentWindow.postMessage(
+            JSON.stringify({ event: 'command', func: 'setVolume', args: [effectiveVol] }),
+            '*'
+          );
+          if (opts?.forcePlayInActiveRoom) {
+            iframeEl.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+          }
+        }
+      });
+    } catch {}
+  };
+
   // ──────── ON-DEMAND MUSIC BOT (RYTHM / USR_MUSIC_BOT) HELPERS & LOGIC ────────
   const persistBotCurrentTrack = (track: RequestBotTrack | null) => {
     try {
@@ -3826,7 +3899,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // 2. Bắt buộc người dùng phải tham gia một phòng thoại trước khi yêu cầu nhạc
     const isSenderInVoice =
-      (sender.id === currentUser?.id || sender.id === 'usr_me')
+      (sender.id === currentUser?.id || sender.id === 'usr_me' || (!currentUser?.id && sender.id === 'guest'))
         ? Boolean(connectedVoiceChannel)
         : voiceParticipants.some(vp => vp.id === sender.id || vp.name === sender.name);
 
@@ -4057,8 +4130,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               query: `${t.title} ${t.artist || ''}`.trim(),
               source: 'youtube',
             });
-            if (searchRes && searchRes.length > 0 && searchRes[0].url_or_id) {
-              ytId = extractYouTubeId(searchRes[0].url_or_id) || searchRes[0].url_or_id.replace(/^yt_/, '');
+            if (Array.isArray(searchRes)) {
+              for (const cand of searchRes) {
+                const rawCand = String(cand?.url_or_id || '').trim();
+                const cleanCand = extractYouTubeId(rawCand) || rawCand.replace(/^yt_/, '');
+                if (/^[A-Za-z0-9_-]{11}$/.test(cleanCand)) {
+                  ytId = cleanCand;
+                  break;
+                }
+              }
             }
           } catch {}
         }
@@ -4085,12 +4165,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
 
       const isBotCurrentlyActive = Boolean(botState.currentTrack && botState.isPlaying);
+      const currentActiveVoiceCh = connectedVoiceChannelRef.current || connectedVoiceChannel;
+      const currentActiveVoiceSrv = connectedVoiceServerIdRef.current || connectedVoiceServerId;
       const targetVoiceChId =
         (isBotCurrentlyActive ? botState.voiceChannelId : null) ||
-        connectedVoiceChannel ||
+        currentActiveVoiceCh ||
         selectedServer.channels.find(c => c.type === 'voice')?.id ||
         null;
-      const targetVoiceSrvId = connectedVoiceServerId || selectedServer.id;
+      const targetVoiceSrvId = currentActiveVoiceSrv || selectedServer.id;
       const targetVoiceChObj = selectedServer.channels.find(c => c.id === targetVoiceChId);
       const roomDisplayName = targetVoiceChObj ? getChannelName(targetVoiceChObj) : 'Phòng thoại';
 
@@ -4120,6 +4202,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }));
         persistBotCurrentTrack(firstTrack);
         persistBotQueue(restQueue);
+        setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 150);
+        setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 800);
 
         sendBotChatMessage(
           `💿 **${targetBotName.toUpperCase()} ĐANG PHÁT ALBUM: "${targetAlbum.title}"** (${totalCount} bài hát)\n🎵 **Đang phát [1/${totalCount}]:** **${firstTrack.title}** - *${firstTrack.artist}*\n📍 Phòng thoại: **${roomDisplayName}** • 👤 Yêu cầu bởi: **@${sender.name}**\n⚡ Dùng \`/sk\` để qua bài • \`/q\` để xem hàng đợi • \`/st\` để dừng`,
@@ -4221,12 +4305,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       } else {
         try {
           const searchRes = await invoke<SearchResult[]>('search_online', { query: rawQuery, source: 'youtube' });
-          if (searchRes && searchRes.length > 0) {
-            const first = searchRes[0];
-            videoId = first.url_or_id.replace(/^yt_/, '');
-            resolvedTitle = first.title;
-            resolvedArtist = first.artist || 'YouTube';
-            resolvedThumb = first.thumbnail || undefined;
+          if (Array.isArray(searchRes) && searchRes.length > 0) {
+            for (const candidate of searchRes) {
+              const rawCandidateId = String(candidate?.url_or_id || '').trim();
+              const cleanCandidateId =
+                extractYouTubeId(rawCandidateId) ||
+                rawCandidateId.replace(/^yt_/, '');
+              if (/^[A-Za-z0-9_-]{11}$/.test(cleanCandidateId)) {
+                videoId = cleanCandidateId;
+                resolvedTitle = candidate.title || rawQuery;
+                resolvedArtist = candidate.artist || 'YouTube';
+                resolvedThumb = candidate.thumbnail || undefined;
+                break;
+              }
+            }
           }
         } catch (err) {
           console.warn('[Demand Bot] Search failed:', err);
@@ -4234,7 +4326,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
 
       if (!videoId) {
-        sendBotChatMessage(`❌ Không tìm thấy kết quả phù hợp cho: "${rawQuery}". Vui lòng thử link YouTube trực tiếp hoặc từ khóa khác!`, selectedBot);
+        sendBotChatMessage(
+          `❌ Không tìm thấy nguồn YouTube hợp lệ cho: **"${rawQuery}"**. Hãy thử dán trực tiếp link YouTube hoặc nhập từ khóa khác!`,
+          selectedBot
+        );
         return;
       }
 
@@ -4251,12 +4346,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       };
 
       const isBotCurrentlyActive = Boolean(botState.currentTrack && botState.isPlaying);
+      const currentActiveVoiceCh = connectedVoiceChannelRef.current || connectedVoiceChannel;
+      const currentActiveVoiceSrv = connectedVoiceServerIdRef.current || connectedVoiceServerId;
       const targetVoiceChId =
         (isBotCurrentlyActive ? botState.voiceChannelId : null) ||
-        connectedVoiceChannel ||
+        currentActiveVoiceCh ||
         selectedServer.channels.find(c => c.type === 'voice')?.id ||
         null;
-      const targetVoiceSrvId = connectedVoiceServerId || selectedServer.id;
+      const targetVoiceSrvId = currentActiveVoiceSrv || selectedServer.id;
       const targetVoiceChObj = selectedServer.channels.find(c => c.id === targetVoiceChId);
       const roomDisplayName = targetVoiceChObj ? getChannelName(targetVoiceChObj) : 'Phòng thoại';
 
@@ -4281,6 +4378,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           startedAt,
         }));
         persistBotCurrentTrack(newTrack);
+        setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 150);
+        setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 800);
 
         sendBotChatMessage(
           `🎶 **${targetBotName.toUpperCase()} ĐÃ THAM GIA PHÒNG & ĐANG PHÁT** (\`@${targetBotId}\`)\n🎵 **${newTrack.title}** - *${newTrack.artist}*\n📍 Đang phát tại: **${roomDisplayName}**\n👤 Yêu cầu bởi: **@${sender.name}**\n⚡ Dùng \`/sk\` để skip • \`/st\` để dừng & rời phòng • \`/q\` để xem hàng đợi`,
@@ -4410,17 +4509,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           }
           const botState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
           if (data.event === 'onReady') {
-            const botUserVol = userVolumes[botId] ?? userVolumes['usr_music_bot'] ?? 80;
-            const isUserInConnectedVoice = Boolean(connectedVoiceChannel);
-            const isUserInSameServer = connectedVoiceServerId === srvId;
-            const isUserInSameRoom = !botState.voiceChannelId || connectedVoiceChannel === botState.voiceChannelId;
+            const prefs = demandBotAudioPrefsRef.current;
+            const botUserVol = prefs.userVolumes[botId] ?? prefs.userVolumes['usr_music_bot'] ?? 80;
             const canUserHearBot =
-              isUserInConnectedVoice &&
-              isUserInSameServer &&
-              isUserInSameRoom &&
-              !isVoiceBotKicked(srvId, botState.voiceChannelId || connectedVoiceChannel || '', botId);
-            const isMuted = Boolean(locallyMutedUsers[botId] || isDeafened || !canUserHearBot);
-            const effectiveVol = isMuted ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
+              Boolean(botState.isPlaying) &&
+              canHearDemandBotLive(
+                srvId,
+                botId,
+                botState.voiceChannelId,
+                connectedVoiceChannelRef.current,
+                connectedVoiceServerIdRef.current
+              );
+            const isMuted = Boolean(prefs.locallyMutedUsers[botId] || prefs.isDeafened || !canUserHearBot);
+            const effectiveVol = isMuted ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (prefs.speakerVolume / 100));
             try {
               matchedIframe?.contentWindow?.postMessage(
                 JSON.stringify({ event: 'command', func: effectiveVol === 0 ? 'mute' : 'unMute', args: [] }), '*'
@@ -4443,17 +4544,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           }
           if (data.event === 'onStateChange') {
             const state = data.info !== undefined ? data.info : data.data;
-            if (state === 0) {
+            if (state === 1 || state === 3) {
+              syncDemandBotAudioNow();
+            } else if (state === 0) {
               const elapsed = botState.startedAt ? Date.now() - botState.startedAt : 0;
               if (elapsed >= 4000) {
                 handleRequestBotTrackEnded(srvId, botId, botState.currentTrack?.id);
               }
             }
           }
-          if (data.event === 'infoDelivery' && data.info?.playerState === 0) {
-            const elapsed = botState.startedAt ? Date.now() - botState.startedAt : 0;
-            if (elapsed >= 4000) {
-              handleRequestBotTrackEnded(srvId, botId, botState.currentTrack?.id);
+          if (data.event === 'infoDelivery' && data.info) {
+            if (data.info.playerState === 1) {
+              syncDemandBotAudioNow();
+            } else if (data.info.playerState === 0) {
+              const elapsed = botState.startedAt ? Date.now() - botState.startedAt : 0;
+              if (elapsed >= 4000) {
+                handleRequestBotTrackEnded(srvId, botId, botState.currentTrack?.id);
+              }
             }
           }
           return;
@@ -4554,30 +4661,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // Đồng bộ âm lượng và trạng thái mute tới tất cả các loa bot phát nhạc theo yêu cầu đang hoạt động
   useEffect(() => {
-    Object.entries(requestBotIframesRef.current).forEach(([botKey, iframeEl]) => {
-      if (!iframeEl) return;
-      const { srvId, botId } = parseDemandBotKey(botKey);
-      const botState = getServerRythmBotFromRecord(serverRythmBots, srvId, botId);
-      if (!botState.currentTrack) return;
-      const botUserVol = userVolumes[botId] ?? userVolumes['usr_music_bot'] ?? 80;
-      const isUserInConnectedVoice = Boolean(connectedVoiceChannel);
-      const isUserInSameServer = connectedVoiceServerId === srvId;
-      const isUserInSameRoom = !botState.voiceChannelId || connectedVoiceChannel === botState.voiceChannelId;
-      const canUserHearBot =
-        isUserInConnectedVoice &&
-        isUserInSameServer &&
-        isUserInSameRoom &&
-        !isVoiceBotKicked(srvId, botState.voiceChannelId || connectedVoiceChannel || '', botId);
-      const isMuted = Boolean(locallyMutedUsers[botId] || isDeafened || !canUserHearBot);
-      const effectiveVol = isMuted ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
-      try {
-        iframeEl.contentWindow?.postMessage(
-          JSON.stringify({ event: 'command', func: effectiveVol === 0 ? 'mute' : 'unMute', args: [] }), '*'
-        );
-        iframeEl.contentWindow?.postMessage(
-          JSON.stringify({ event: 'command', func: 'setVolume', args: [effectiveVol] }), '*'
-        );
-      } catch {}
+    syncDemandBotAudioNow({
+      overrideVoiceChannel: connectedVoiceChannel,
+      overrideVoiceServerId: connectedVoiceServerId,
     });
   }, [userVolumes, locallyMutedUsers, kickedVoiceBotKeys, isDeafened, speakerVolume, serverRythmBots, connectedVoiceChannel, connectedVoiceServerId]);
 
@@ -10504,9 +10590,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       };
       checkAudioActivity();
 
+      connectedVoiceChannelRef.current = channelIdToConnect;
+      connectedVoiceServerIdRef.current = targetServerId;
       setConnectedVoiceChannel(channelIdToConnect);
       setConnectedVoiceServerId(targetServerId);
       playAudioChime('join');
+      syncDemandBotAudioNow({
+        forcePlayInActiveRoom: true,
+        overrideVoiceChannel: channelIdToConnect,
+        overrideVoiceServerId: targetServerId,
+      });
+      setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 200);
+      setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 1000);
 
       // Tự động kết nối LiveKit SFU (Cloud Voice Engine) với cơ chế xoay vòng
       const lkSrvRoom = `spytify_srv_${targetServerId}_${channelIdToConnect}`;
@@ -10548,10 +10643,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         });
       }
     } catch {
+      connectedVoiceChannelRef.current = channelIdToConnect;
+      connectedVoiceServerIdRef.current = targetServerId;
       setConnectedVoiceChannel(channelIdToConnect);
       setConnectedVoiceServerId(targetServerId);
       setIsMuted(true);
       playAudioChime('join');
+      syncDemandBotAudioNow({
+        forcePlayInActiveRoom: true,
+        overrideVoiceChannel: channelIdToConnect,
+        overrideVoiceServerId: targetServerId,
+      });
+      setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 200);
+      setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 1000);
 
       myVoiceParticipantRef.current = { ...myParticipant, isMuted: true };
       rtcSendRef.current?.('voice_presence', { action: 'join', participant: { ...myParticipant, isMuted: true } });
@@ -10855,8 +10959,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
     }
 
+    connectedVoiceChannelRef.current = null;
+    connectedVoiceServerIdRef.current = null;
     setConnectedVoiceChannel(null);
     setConnectedVoiceServerId(null);
+    syncDemandBotAudioNow({ overrideVoiceChannel: null, overrideVoiceServerId: null });
+    setTimeout(() => syncDemandBotAudioNow({ overrideVoiceChannel: null, overrideVoiceServerId: null }), 200);
     setDmCallConnected(false);
     setDmCallCountdown(30);
     setIsUserSpeaking(false);
@@ -11841,9 +11949,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     setDmCallCountdown(30);
     setDmCallConnected(Boolean(options?.isAnswering));
+    connectedVoiceServerIdRef.current = 'dm_private';
+    connectedVoiceChannelRef.current = dmVoiceChId;
     setConnectedVoiceServerId('dm_private');
     setConnectedVoiceChannel(dmVoiceChId);
     playAudioChime('join');
+    syncDemandBotAudioNow({ overrideVoiceChannel: dmVoiceChId, overrideVoiceServerId: 'dm_private' });
+    setTimeout(() => syncDemandBotAudioNow(), 200);
 
     // Tự động kết nối LiveKit SFU (Cloud Voice Engine) cho cuộc gọi riêng 1-1
     const lkDmRoomName = `spytify_dm_${dmVoiceChId}`;
@@ -21192,14 +21304,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {isConnectedVoiceRadio && currentVoiceDjBot && (() => {
         const streamInfo = getBotCurrentStream(currentVoiceDjBot.id);
         const loopParam = streamInfo.isLoopSingle ? `&loop=1&playlist=${streamInfo.id}` : '';
+        const ytOriginParam =
+          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+            ? `&origin=${encodeURIComponent(window.location.origin)}`
+            : '';
         return (
           <iframe
             ref={botRadioIframeRef}
             key={`dj_speaker_${currentVoiceDjBot.id}_${streamInfo.id}_${streamInfo.isLoopSingle ? 'loop' : 'live'}`}
-            src={`https://www.youtube.com/embed/${streamInfo.id}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0${loopParam}`}
+            src={`https://www.youtube.com/embed/${streamInfo.id}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0${loopParam}${ytOriginParam}`}
             title={`Loa phát thanh phòng - ${currentVoiceDjBot.name} (${streamInfo.title})`}
             allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
-            className="fixed -top-96 -left-96 w-1 h-1 opacity-0 pointer-events-none"
+            referrerPolicy="strict-origin-when-cross-origin"
+            className="fixed bottom-0 right-0 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-50"
             onLoad={() => {
               try {
                 const initSpeaker = () => {
@@ -21239,6 +21356,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 initSpeaker();
                 setTimeout(initSpeaker, 400);
                 setTimeout(initSpeaker, 1200);
+                setTimeout(initSpeaker, 2500);
               } catch {}
             }}
           />
@@ -21255,18 +21373,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           activeSpeakers.set(canonicalKey, { srvId, botId, botState: st });
         });
 
+        const ytOriginParam =
+          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+            ? `&origin=${encodeURIComponent(window.location.origin)}`
+            : '';
+
         return Array.from(activeSpeakers.entries()).map(([botKey, { srvId, botId, botState }]) => {
           const track = botState.currentTrack!;
-          // Chỉ mở âm thanh ra loa khi người dùng thực sự đang ở đúng Server & Phòng thoại có Bot;
-          // khi out phòng vẫn giữ stream chạy ngầm xuyên suốt tới khi hết hàng đợi
-          const isUserInConnectedVoice = Boolean(connectedVoiceChannel);
-          const isUserInSameServer = connectedVoiceServerId === srvId;
-          const isUserInSameRoom = !botState.voiceChannelId || connectedVoiceChannel === botState.voiceChannelId;
-          const canUserHearBot =
-            isUserInConnectedVoice &&
-            isUserInSameServer &&
-            isUserInSameRoom &&
-            !isVoiceBotKicked(srvId, botState.voiceChannelId || connectedVoiceChannel || '', botId);
           const botProfile = resolveBotProfileById(botId);
 
           return (
@@ -21279,20 +21392,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 }
               }}
               key={`request_bot_${botKey}_${track.id}_${track.url_or_id}`}
-              src={`https://www.youtube.com/embed/${track.url_or_id}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`}
+              src={`https://www.youtube.com/embed/${track.url_or_id}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0${ytOriginParam}`}
               title={`${botProfile.display_name} Bot - ${track.title}`}
               allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
-              className="fixed -top-96 -left-96 w-1 h-1 opacity-0 pointer-events-none"
+              referrerPolicy="strict-origin-when-cross-origin"
+              className="fixed bottom-0 right-0 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-50"
               onLoad={() => {
                 try {
                   const initBotSpeaker = () => {
                     try {
                       const targetWin = requestBotIframesRef.current[botKey]?.contentWindow;
                       if (!targetWin) return;
+                      const latestBotState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+                      const prefs = demandBotAudioPrefsRef.current;
+                      const liveCanHear =
+                        Boolean(latestBotState.isPlaying) &&
+                        canHearDemandBotLive(
+                          srvId,
+                          botId,
+                          latestBotState.voiceChannelId,
+                          connectedVoiceChannelRef.current,
+                          connectedVoiceServerIdRef.current
+                        );
                       targetWin.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
-                      const botUserVol = userVolumes[botId] ?? userVolumes['usr_music_bot'] ?? 80;
-                      const isMuted = Boolean(locallyMutedUsers[botId] || isDeafened || !canUserHearBot);
-                      const effectiveVol = isMuted ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
+                      const botUserVol = prefs.userVolumes[botId] ?? prefs.userVolumes['usr_music_bot'] ?? 80;
+                      const isMuted = Boolean(prefs.locallyMutedUsers[botId] || prefs.isDeafened || !liveCanHear);
+                      const effectiveVol = isMuted
+                        ? 0
+                        : toPerceptualPlayerPercent((botUserVol / 100) * (prefs.speakerVolume / 100));
                       if (effectiveVol === 0) {
                         targetWin.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
                         targetWin.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [0] }), '*');
@@ -21300,8 +21427,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         targetWin.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
                         targetWin.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [effectiveVol] }), '*');
                       }
-                      if (botState.startedAt) {
-                        const elapsedSecs = Math.floor((Date.now() - botState.startedAt) / 1000);
+                      if (latestBotState.startedAt) {
+                        const elapsedSecs = Math.floor((Date.now() - latestBotState.startedAt) / 1000);
                         if (elapsedSecs > 3 && elapsedSecs < 14400) {
                           targetWin.postMessage(
                             JSON.stringify({ event: 'command', func: 'seekTo', args: [elapsedSecs, true] }), '*'
@@ -21314,6 +21441,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   initBotSpeaker();
                   setTimeout(initBotSpeaker, 400);
                   setTimeout(initBotSpeaker, 1200);
+                  setTimeout(initBotSpeaker, 2500);
                 } catch {}
               }}
             />

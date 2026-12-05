@@ -315,7 +315,8 @@ class SpytifyConnectService {
     }
 
     const prevUserId = this.activeUserId;
-    const promise = (async (): Promise<boolean> => {
+    let promise: Promise<boolean> | null = null;
+    promise = (async (): Promise<boolean> => {
       try {
         await this.disconnectClient();
         if (prevUserId && prevUserId !== userId) {

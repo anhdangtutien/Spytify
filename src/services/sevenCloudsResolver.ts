@@ -208,7 +208,8 @@ async function queryYtSearch(query: string): Promise<Array<{ videoId: string; ti
   // 2. Web / PWA fallback
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3200);
+    const timeoutId = setTimeout(() => controller.abort(), 8500);
+    const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
 
     let res: Response | null = null;
     // If running on Vercel domain, try local relative /api/yt-search
@@ -221,8 +222,8 @@ async function queryYtSearch(query: string): Promise<Array<{ videoId: string; ti
       } catch {}
     }
 
-    // Otherwise use canonical Vercel API endpoint
-    if (!res || !res.ok) {
+    // Otherwise use canonical Vercel API endpoint (skip duplicate hit if already on canonical origin)
+    if ((!res || !res.ok) && origin !== 'https://spytify-website-rho.vercel.app') {
       res = await fetch(
         `https://spytify-website-rho.vercel.app/api/yt-search?q=${encodeURIComponent(query)}`,
         { signal: controller.signal }
