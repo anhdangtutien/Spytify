@@ -3651,7 +3651,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [bgVoiceInvite]);
 
-  // Seed unread badge từ localStorage khi đăng nhập / khởi động (kể cả khi CommunityView chưa mount)
+  // Seed unread badge từ localStorage khi đăng nhập / khởi động (chỉ tính các kênh còn tồn tại và không bật tự xóa)
   useEffect(() => {
     if (!currentUser?.id) {
       setCommunityUnreadCount(0);
@@ -3662,15 +3662,88 @@ export default function App() {
     try {
       const rawDm = localStorage.getItem(`spytify_unread_dm_${currentUser.id}`);
       const rawCh = localStorage.getItem(`spytify_unread_ch_${currentUser.id}`);
+      const rawSrvs = localStorage.getItem(`spytify_user_servers_${currentUser.id}`);
       const dmMap = rawDm ? JSON.parse(rawDm) : {};
       const chMap = rawCh ? JSON.parse(rawCh) : {};
-      const dmSum = Object.values(dmMap).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
-      const chSum = Object.values(chMap).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
+      const validChIds = new Set<string>();
+      if (rawSrvs) {
+        const parsedSrvs = JSON.parse(rawSrvs);
+        if (Array.isArray(parsedSrvs)) {
+          parsedSrvs.forEach((s: any) => {
+            if (!s || (s.auto_delete_hours && s.auto_delete_hours > 0)) return;
+            (s.channels || []).forEach((c: any) => {
+              if (c?.id) validChIds.add(c.id);
+            });
+          });
+        }
+      }
+      const dmSum = Object.entries(dmMap).reduce((acc: number, [fid, v]: [string, any]) => {
+        if (!fid || fid === currentUser.id || fid === 'usr_me') return acc;
+        return acc + (Number(v) || 0);
+      }, 0);
+      const chSum = Object.entries(chMap).reduce((acc: number, [chId, v]: [string, any]) => {
+        if (validChIds.size > 0 && !validChIds.has(chId)) return acc;
+        return acc + (Number(v) || 0);
+      }, 0);
       setCommunityUnreadCount(dmSum + chSum);
     } catch {}
   }, [currentUser?.id]);
 
+  const bgPresenceContextRef = useRef({
+    currentUser,
+    currentTrack,
+    isPlaying,
+    albums,
+  });
+  bgPresenceContextRef.current = {
+    currentUser,
+    currentTrack,
+    isPlaying,
+    albums,
+  };
+
+  const buildBgUserPresencePayload = useCallback(() => {
+    const { currentUser: cu, currentTrack: ct, isPlaying: playing, albums: userAlbums } = bgPresenceContextRef.current;
+    if (!cu?.id) return null;
+    let savedStatus: 'online' | 'dnd' | 'invisible' = 'online';
+    try {
+      const raw = localStorage.getItem('spytify_user_status');
+      if (raw === 'online' || raw === 'dnd' || raw === 'invisible') savedStatus = raw;
+    } catch {}
+
+    const showListening = savedStatus !== 'invisible' && playing && Boolean(ct);
+    let listeningAlbumId: string | null = null;
+    if (showListening && ct && Array.isArray(userAlbums)) {
+      const curTitle = ct.title.trim().toLowerCase();
+      const curArtist = ct.artist.trim().toLowerCase();
+      const matched = userAlbums.find(a =>
+        (a.tracks || []).some(
+          t =>
+            t.id === ct.id ||
+            (Boolean(t.path_or_url) && t.path_or_url === ct.path_or_url) ||
+            (t.title.trim().toLowerCase() === curTitle && t.artist.trim().toLowerCase() === curArtist)
+        )
+      );
+      listeningAlbumId = matched?.id || null;
+    }
+
+    return {
+      id: cu.id,
+      username: cu.username || cu.email?.split('@')[0] || 'operative',
+      display_name: cu.display_name || cu.username || 'Operative',
+      avatar: null,
+      status: savedStatus === 'invisible' ? 'offline' : savedStatus,
+      bio: cu.bio || '',
+      thought: cu.thought || null,
+      custom_status: cu.thought || null,
+      listening: showListening && ct ? `${ct.title} - ${ct.artist}` : null,
+      listeningTrack: showListening ? ct : null,
+      listeningAlbumId: showListening ? listeningAlbumId : null,
+    };
+  }, []);
+
   // Listener nền siêu nhẹ trên spytify_global_social khi CommunityView đang lazy / đã unmount
+  // Vừa nhận thông báo + lời mời thoại, vừa giữ trạng thái Online & bài hát đang nghe cho bạn bè thấy
   useEffect(() => {
     if (hasMountedCommunity || !currentUser?.id) return;
     const client = getSupabaseClient();
@@ -3682,6 +3755,13 @@ export default function App() {
       config: { broadcast: { ack: false } },
     });
     bgSocialChannelRef.current = socialCh;
+
+    socialCh.on('broadcast', { event: 'user_presence_sync_request' }, () => {
+      const payload = buildBgUserPresencePayload();
+      if (payload && payload.status !== 'offline') {
+        socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
+      }
+    });
 
     socialCh.on('broadcast', { event: 'voice_call_invite' }, ({ payload }) => {
       if (!payload || payload.targetUserId !== myUserId) return;
@@ -3716,19 +3796,21 @@ export default function App() {
       if (!payload || !payload.message || payload.senderId === myUserId) return;
       const srvId = payload.serverId || payload.message.server_id;
       if (!srvId) return;
-      let isMemberServer = false;
+      let matchedServer: any = null;
       try {
         const rawSrvs = localStorage.getItem(`spytify_user_servers_${myUserId}`);
         if (rawSrvs) {
           const parsed = JSON.parse(rawSrvs);
           if (Array.isArray(parsed)) {
-            isMemberServer = parsed.some((s: any) => s?.id === srvId);
+            matchedServer = parsed.find((s: any) => s?.id === srvId) || null;
           }
         }
       } catch {}
-      if (!isMemberServer) return;
+      if (!matchedServer) return;
 
-      setCommunityUnreadCount(prev => prev + 1);
+      if (!(matchedServer.auto_delete_hours && matchedServer.auto_delete_hours > 0)) {
+        setCommunityUnreadCount(prev => prev + 1);
+      }
       const rawText = String(payload.message.content || '').toLowerCase();
       if (rawText.includes('@everyone') || (myUsernameLower && rawText.includes(`@${myUsernameLower}`))) {
         playSoftNotifyChime('message');
@@ -3752,14 +3834,62 @@ export default function App() {
       }
     });
 
-    socialCh.subscribe();
+    socialCh.subscribe((status: string) => {
+      if (status === 'SUBSCRIBED') {
+        const payload = buildBgUserPresencePayload();
+        if (payload && payload.status !== 'offline') {
+          socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
+        }
+      }
+    });
+
+    const bgHeartbeat = setInterval(() => {
+      const payload = buildBgUserPresencePayload();
+      if (payload && payload.status !== 'offline') {
+        socialCh.send({
+          type: 'broadcast',
+          event: 'user_presence_heartbeat',
+          payload: { id: myUserId },
+        });
+      }
+    }, 12_000);
+
+    const handleBeforeUnload = () => {
+      const payload = buildBgUserPresencePayload();
+      if (payload) {
+        try {
+          socialCh.send({
+            type: 'broadcast',
+            event: 'user_presence',
+            payload: { ...payload, status: 'offline', listening: null, listeningTrack: null },
+          });
+        } catch {}
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     return () => {
+      clearInterval(bgHeartbeat);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       bgSocialChannelRef.current = null;
       client.removeChannel(socialCh).catch(() => {
         try { socialCh.unsubscribe(); } catch {}
       });
     };
-  }, [hasMountedCommunity, currentUser?.id, currentUser?.username, playSoftNotifyChime, triggerBgSocialToast]);
+  }, [hasMountedCommunity, currentUser?.id, currentUser?.username, playSoftNotifyChime, triggerBgSocialToast, buildBgUserPresencePayload]);
+
+  // Cập nhật bài hát đang nghe real-time lên presence khi CommunityView đang ở chế độ lazy
+  useEffect(() => {
+    if (hasMountedCommunity || !bgSocialChannelRef.current) return;
+    const payload = buildBgUserPresencePayload();
+    if (payload && payload.status !== 'offline') {
+      bgSocialChannelRef.current.send({
+        type: 'broadcast',
+        event: 'user_presence',
+        payload,
+      });
+    }
+  }, [hasMountedCommunity, currentTrack?.id, isPlaying, currentUser?.thought, currentUser?.bio, buildBgUserPresencePayload]);
 
   const handleAcceptBgVoiceInvite = useCallback(() => {
     const inv = bgVoiceInvite;

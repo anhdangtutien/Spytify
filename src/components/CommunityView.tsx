@@ -2267,7 +2267,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const startPrivateCallRef = useRef<(friend: CommunityUserProfile, opts?: { isAnswering?: boolean }) => Promise<void>>(async () => {});
 
   const handleAcceptVoiceInvite = async (explicitInvite?: any) => {
-    const inv = explicitInvite || incomingVoiceInvite;
+    const isExplicitInvitePayload = Boolean(
+      explicitInvite &&
+      typeof explicitInvite === 'object' &&
+      !('nativeEvent' in explicitInvite) &&
+      (explicitInvite.channelId || explicitInvite.serverId || explicitInvite.fromUserId || explicitInvite.isDmCall)
+    );
+    const inv = isExplicitInvitePayload ? explicitInvite : incomingVoiceInvite;
     if (!inv) return;
     setIncomingVoiceInvite(null);
     if (inv.fromUserId) {
@@ -2297,35 +2303,60 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
 
     // Tự động tham gia máy chủ nếu chưa tham gia hoặc chưa là thành viên chính thức
-    let targetServer = servers.find(s => s.id === inv.serverId);
+    let targetServer: CommunityServer | null = servers.find(s => s.id === inv.serverId) || null;
     const isMember = Boolean(targetServer && currentUser && targetServer.member_ids?.includes(currentUser.id));
-    if (!targetServer || !isMember) {
-      await joinServerAndWelcome(inv.serverId);
-      targetServer = servers.find(s => s.id === inv.serverId) || targetServer;
+    if ((!targetServer || !isMember) && inv.serverId) {
+      const joinedSrv = await joinServerAndWelcome(inv.serverId);
+      if (joinedSrv) {
+        targetServer = joinedSrv;
+      } else {
+        targetServer = servers.find(s => s.id === inv.serverId) || targetServer;
+      }
     }
 
     // Chuyển sang máy chủ của lời mời nếu khác máy chủ hiện tại
     if (targetServer && targetServer.id !== selectedServer.id) {
       setSelectedServer(targetServer);
-      setSelectedChannel(getPreferredServerChannel(targetServer, currentUser?.id));
-      setIsFriendsTabActive(false);
+      onActiveServerChange?.(targetServer);
     }
     const currentSrv = targetServer || selectedServer;
-    const targetChannel = currentSrv.channels.find(c => c.id === inv.channelId) || currentSrv.channels.find(c => c.type === (inv.isTextRoom ? 'text' : 'voice')) || currentSrv.channels[0];
+    const matchedChannel = currentSrv.channels.find(c => c.id === inv.channelId);
 
     if (inv.isTextRoom) {
-      if (targetChannel) {
-        handleSelectChannel(targetChannel, currentSrv.id);
+      const textChannel =
+        matchedChannel ||
+        currentSrv.channels.find(c => c.type === 'text') ||
+        currentSrv.channels[0];
+      if (textChannel) {
+        handleSelectChannel(textChannel, currentSrv.id);
       }
       setIsFriendsTabActive(false);
       playAudioChime('join');
     } else {
-      handleJoinVoiceCall(inv.channelId, targetChannel);
-      if (targetChannel) {
-        handleSelectChannel(targetChannel, currentSrv.id);
-      }
+      const voiceChannelToJoin: CommunityChannel =
+        matchedChannel ||
+        (inv.channelId
+          ? {
+              id: inv.channelId,
+              name: inv.channelName || 'Phòng Thoại Voice',
+              type: 'voice',
+              topic: inv.serverName || currentSrv.name,
+            }
+          : currentSrv.channels.find(c => c.type === 'voice') || currentSrv.channels[0]);
+      const resolvedServerId = currentSrv?.id || inv.serverId || selectedServer.id;
       setIsFriendsTabActive(false);
-      playAudioChime('join');
+      setMobileNavDrawerOpen(false);
+      setUnreadJumpTarget(null);
+      setCreatingChannelState(null);
+      setNewChannelName('');
+      if (voiceChannelToJoin) {
+        setSelectedChannel(voiceChannelToJoin);
+      }
+      await handleJoinVoiceCall(
+        voiceChannelToJoin?.id || inv.channelId,
+        voiceChannelToJoin,
+        resolvedServerId
+      );
     }
   };
 
@@ -2359,14 +2390,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const handleAcceptVoiceInviteRef = useRef<(explicitInvite?: any) => Promise<void>>(async () => {});
   handleAcceptVoiceInviteRef.current = handleAcceptVoiceInvite;
 
+  const lastConsumedExternalInviteKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!externalAcceptedInvite) return;
     const inv = externalAcceptedInvite;
+    const invKey = `${inv.callId || ''}_${inv.serverId || ''}_${inv.channelId || ''}_${inv.timestamp || ''}`;
+    if (lastConsumedExternalInviteKeyRef.current === invKey) return;
+    lastConsumedExternalInviteKeyRef.current = invKey;
     onConsumeExternalInviteRef.current?.();
-    const timer = setTimeout(() => {
+    setTimeout(() => {
       handleAcceptVoiceInviteRef.current(inv).catch(() => {});
-    }, 60);
-    return () => clearTimeout(timer);
+    }, 80);
   }, [externalAcceptedInvite]);
 
   useEffect(() => {
@@ -5026,10 +5060,59 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   );
 
   const totalCommunityUnreadCount = useMemo(() => {
-    const dmSum = Object.values(unreadDmCounts).reduce((acc, c) => acc + (c || 0), 0);
-    const chSum = Object.values(unreadChannelCounts).reduce((acc, c) => acc + (c || 0), 0);
+    const dmSum = Object.entries(unreadDmCounts).reduce((acc, [fid, c]) => {
+      if (!fid || fid === currentUser?.id || fid === 'usr_me') return acc;
+      return acc + (c || 0);
+    }, 0);
+    const chSum = servers.reduce((sAcc, srv) => {
+      if (srv.auto_delete_hours && srv.auto_delete_hours > 0) return sAcc;
+      if (isServerMuted(srv.id)) return sAcc;
+      return (
+        sAcc +
+        srv.channels.reduce((cAcc, ch) => {
+          if (isChannelMuted(srv.id, ch.id)) return cAcc;
+          return cAcc + (unreadChannelCounts[ch.id] || 0);
+        }, 0)
+      );
+    }, 0);
     return dmSum + chSum + incomingFriendRequests.length + incomingServerInvites.length;
-  }, [unreadDmCounts, unreadChannelCounts, incomingFriendRequests.length, incomingServerInvites.length]);
+  }, [unreadDmCounts, unreadChannelCounts, servers, mutedChannels, incomingFriendRequests.length, incomingServerInvites.length, currentUser?.id]);
+
+  // Tự động dọn dẹp các ID kênh mồ côi hoặc kênh thuộc server tự xóa tin nhắn khỏi unread storage
+  useEffect(() => {
+    if (!currentUser?.id || servers.length === 0) return;
+    const validChIds = new Set<string>();
+    servers.forEach(srv => {
+      if (srv.auto_delete_hours && srv.auto_delete_hours > 0) return;
+      (srv.channels || []).forEach(ch => {
+        if (ch?.id) validChIds.add(ch.id);
+      });
+    });
+
+    const staleChKeys = Object.keys(unreadChannelCounts).filter(chId => !validChIds.has(chId));
+    if (staleChKeys.length > 0) {
+      setUnreadChannelCounts(prev => {
+        const next: Record<string, number> = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          if (validChIds.has(k) && v > 0) next[k] = v;
+        });
+        try {
+          localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      setFirstUnreadMessageIds(prev => {
+        const next: Record<string, string> = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          if (validChIds.has(k)) next[k] = v;
+        });
+        try {
+          localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    }
+  }, [servers, unreadChannelCounts, currentUser?.id]);
 
   useEffect(() => {
     onUnreadCountChangeRef.current?.(totalCommunityUnreadCount);
@@ -6716,8 +6799,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     rawServerIdOrLink: string,
     fromInvite?: CloudServerInvite,
     isExpiredExplicit?: boolean
-  ): Promise<boolean> => {
-    if (!currentUser) return false;
+  ): Promise<CommunityServer | null> => {
+    if (!currentUser) return null;
 
     // 1. Kiểm tra nếu lời mời đã hết hạn sau 24 tiếng
     if (isExpiredExplicit) {
@@ -6726,7 +6809,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           ? 'Lời mời tham gia máy chủ này đã hết hạn sau 24 tiếng.'
           : 'This server invite has expired (24h limit).'
       );
-      return false;
+      return null;
     }
 
     if (fromInvite?.createdAt) {
@@ -6737,7 +6820,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             ? 'Lời mời tham gia máy chủ này đã hết hạn sau 24 tiếng.'
             : 'This server invite has expired (24h limit).'
         );
-        return false;
+        return null;
       }
     }
 
@@ -6750,7 +6833,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             ? 'Liên kết mời tham gia máy chủ này đã hết hạn sau 24 tiếng.'
             : 'This server invite link has expired (24h limit).'
         );
-        return false;
+        return null;
       }
     }
 
@@ -6760,7 +6843,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       .split(/\s+/)[0]
       .split('?')[0]
       .trim();
-    if (!cleanServerId) return false;
+    if (!cleanServerId) return null;
 
     const localMatch = servers.find(s => s.id === cleanServerId);
     const cloudMatch = await fetchCloudServerById(cleanServerId);
@@ -6817,7 +6900,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       };
     }
 
-    if (!targetSrv) return false;
+    if (!targetSrv) return null;
 
     const existingMembers = Array.isArray(targetSrv.member_ids) ? targetSrv.member_ids : [];
     const existingKicked = Array.isArray(targetSrv.kicked_ids) ? targetSrv.kicked_ids : [];
@@ -6893,7 +6976,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
     }, 300);
 
-    return true;
+    return updatedSrv;
   };
 
   const handleAcceptServerInvite = async (invite: CloudServerInvite) => {
@@ -8484,6 +8567,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useEffect(() => {
     if (shouldAutoScrollMessagesRef.current) scrollToBottom('auto');
   }, [messages, selectedServer.id, selectedChannel.id]);
+
+  // Nếu kênh chữ đang mở hiển thị vừa khung hình (không có thanh cuộn) -> tự đánh dấu đã đọc sau 900ms
+  useEffect(() => {
+    if (isFriendsTabActive || selectedChannel.type === 'voice') return;
+    if ((unreadChannelCounts[selectedChannel.id] || 0) <= 0) return;
+    const t = setTimeout(() => {
+      const container = chatMessagesContainerRef.current;
+      if (!container || container.scrollHeight - container.scrollTop - container.clientHeight < 80) {
+        markChannelAsRead(selectedChannel.id);
+      }
+    }, 900);
+    return () => clearTimeout(t);
+  }, [selectedServer.id, selectedChannel.id, selectedChannel.type, isFriendsTabActive, messages.length, unreadChannelCounts]);
 
   // Tự động xóa badge/thanh chưa đọc cho các kênh mà chính bạn đã nhắn phản hồi sau tin nhắn mới nhất của người khác
   useEffect(() => {
@@ -10746,13 +10842,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     return () => {
-      if (myPresencePayloadRef.current) {
-        channel.send({
-          type: 'broadcast',
-          event: 'user_presence',
-          payload: { ...myPresencePayloadRef.current, status: 'offline' },
-        });
-      }
       client.removeChannel(channel).catch(() => {
         try { channel.unsubscribe(); } catch {}
       });
@@ -10761,12 +10850,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   }, [selectedServer.id, currentUser?.id]);
 
   // ──────── THAM GIA / RỜI CUỘC GỌI VOICE CALL ────────
-  const handleJoinVoiceCall = async (targetChannelId?: string, explicitTargetChannel?: CommunityChannel) => {
+  const handleJoinVoiceCall = async (
+    targetChannelId?: string,
+    explicitTargetChannel?: CommunityChannel,
+    explicitServerId?: string
+  ) => {
     const myId = myParticipantIdRef.current;
     const channelIdToConnect = targetChannelId || selectedChannel.id;
-    const targetServerId = explicitTargetChannel
-      ? (servers.find(s => s.channels.some(c => c.id === explicitTargetChannel.id))?.id || selectedServer.id)
-      : selectedServer.id;
+    const targetServerId =
+      explicitServerId ||
+      (explicitTargetChannel
+        ? servers.find(s => s.channels.some(c => c.id === explicitTargetChannel.id))?.id || selectedServer.id
+        : selectedServer.id);
 
     if (
       connectedVoiceChannelRef.current &&
@@ -10971,6 +11066,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
       setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 200);
       setTimeout(() => syncDemandBotAudioNow({ forcePlayInActiveRoom: true }), 1000);
+
+      const lkSrvRoom = `spytify_srv_${targetServerId}_${channelIdToConnect}`;
+      livekitVoice.joinRoom(
+        lkSrvRoom,
+        myId,
+        myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Spy',
+        { micEnabled: false, cameraEnabled: hasLiveCamera }
+      ).catch(() => {});
 
       myVoiceParticipantRef.current = { ...myParticipant, isMuted: true };
       rtcSendRef.current?.('voice_presence', { action: 'join', participant: { ...myParticipant, isMuted: true } });
@@ -22337,7 +22440,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
             <button
               type="button"
-              onClick={handleAcceptVoiceInvite}
+              onClick={() => {
+                handleAcceptVoiceInvite();
+              }}
               style={{
                 backgroundColor: accentColor,
                 color: getContrastTextColor(accentColor),
