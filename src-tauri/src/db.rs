@@ -97,6 +97,7 @@ impl DatabaseManager {
         let _ = conn.execute("ALTER TABLE users ADD COLUMN two_factor_secret TEXT", []);
         let _ = conn.execute("ALTER TABLE users ADD COLUMN two_factor_enabled INTEGER DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE users ADD COLUMN two_factor_scope TEXT DEFAULT 'both'", []);
+        let _ = conn.execute("ALTER TABLE users ADD COLUMN password_cipher TEXT", []);
         let _ = conn.execute("ALTER TABLE playback_history ADD COLUMN path_or_url TEXT", []);
         let _ = conn.execute("ALTER TABLE playback_history ADD COLUMN track_json TEXT", []);
 
@@ -173,6 +174,41 @@ impl DatabaseManager {
         format!("{:x}", hasher.finalize())
     }
 
+    /// Deterministic symmetric obfuscation keyed with user_id + salt ("v1:" + hex)
+    /// so signed-in Google-verified users can view or recover their password on this device & cloud.
+    pub fn encrypt_password_for_user(user_id: &str, salt: &str, plain: &str) -> String {
+        let bytes = plain.as_bytes();
+        let mut out_hex = String::with_capacity(bytes.len() * 2 + 3);
+        out_hex.push_str("v1:");
+        for (idx, b) in bytes.iter().enumerate() {
+            let block_idx = idx / 32;
+            let mut hasher = Sha256::new();
+            hasher.update(format!("spytify_pwd_v1:{}:{}:{}", user_id, salt, block_idx).as_bytes());
+            let key_block = hasher.finalize();
+            let enc = b ^ key_block[idx % 32];
+            out_hex.push_str(&format!("{:02x}", enc));
+        }
+        out_hex
+    }
+
+    pub fn decrypt_password_for_user(user_id: &str, salt: &str, cipher: &str) -> Option<String> {
+        let hex_part = cipher.strip_prefix("v1:")?;
+        if hex_part.is_empty() || hex_part.len() % 2 != 0 {
+            return None;
+        }
+        let mut plain_bytes = Vec::with_capacity(hex_part.len() / 2);
+        for (idx, chunk) in hex_part.as_bytes().chunks(2).enumerate() {
+            let pair = std::str::from_utf8(chunk).ok()?;
+            let enc = u8::from_str_radix(pair, 16).ok()?;
+            let block_idx = idx / 32;
+            let mut hasher = Sha256::new();
+            hasher.update(format!("spytify_pwd_v1:{}:{}:{}", user_id, salt, block_idx).as_bytes());
+            let key_block = hasher.finalize();
+            plain_bytes.push(enc ^ key_block[idx % 32]);
+        }
+        String::from_utf8(plain_bytes).ok()
+    }
+
     pub fn generate_deterministic_user_id(identifier: &str) -> String {
         let clean = identifier.trim().to_lowercase();
         let mut hasher = Sha256::new();
@@ -205,6 +241,7 @@ impl DatabaseManager {
         // Unified deterministic user ID based on email (or username) so it matches across all devices & Google login
         let seed = email_clean.as_deref().unwrap_or(&username_clean);
         let user_id = Self::generate_deterministic_user_id(seed);
+        let password_cipher = Self::encrypt_password_for_user(&user_id, &salt, password);
 
         let disp_name = if display_name.trim().is_empty() {
             username.trim()
@@ -215,8 +252,8 @@ impl DatabaseManager {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
         conn.execute(
-            "INSERT INTO users (id, username, email, password_hash, salt, display_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![user_id, username_clean, email_clean, password_hash, salt, disp_name],
+            "INSERT INTO users (id, username, email, password_hash, salt, display_name, password_cipher) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![user_id, username_clean, email_clean, password_hash, salt, disp_name, password_cipher],
         )
         .map_err(|e| {
             if e.to_string().contains("UNIQUE constraint failed: users.username") {
@@ -279,6 +316,13 @@ impl DatabaseManager {
             return Err("Tài khoản / Email hoặc mật khẩu không chính xác".to_string());
         }
 
+        // Backfill recoverable password cipher on login so user can view it in Profile Security
+        let cipher = Self::encrypt_password_for_user(&id, &salt, password);
+        let _ = conn.execute(
+            "UPDATE users SET password_cipher = ?1 WHERE id = ?2",
+            params![cipher, id],
+        );
+
         Ok(User {
             id,
             username: uname,
@@ -325,14 +369,23 @@ impl DatabaseManager {
 
         match existing {
             Ok(mut user) => {
-                // Link google_id and update avatar/display_name if empty
+                // Link google_id and refresh Google avatar unless user explicitly uploaded a custom data:image/ avatar
+                let incoming_avatar = avatar.map(|s| s.trim()).filter(|s| !s.is_empty());
+                let keep_custom = user
+                    .avatar
+                    .as_deref()
+                    .map(|a| a.trim().starts_with("data:image/"))
+                    .unwrap_or(false);
+                let final_avatar = if keep_custom {
+                    user.avatar.as_deref()
+                } else {
+                    incoming_avatar.or(user.avatar.as_deref())
+                };
                 let _ = conn.execute(
-                    "UPDATE users SET google_id = ?1, avatar = COALESCE(avatar, ?2) WHERE id = ?3",
-                    params![google_id, avatar, user.id],
+                    "UPDATE users SET google_id = ?1, avatar = ?2 WHERE id = ?3",
+                    params![google_id, final_avatar, user.id],
                 );
-                if user.avatar.is_none() {
-                    user.avatar = avatar.map(|s| s.to_string());
-                }
+                user.avatar = final_avatar.map(|s| s.to_string());
                 Ok(user)
             }
             Err(rusqlite::Error::QueryReturnedNoRows) => {
@@ -346,14 +399,18 @@ impl DatabaseManager {
 
                 let salt = "GOOGLE_OAUTH";
                 let hash = "GOOGLE_OAUTH";
+                let clean_avatar = avatar.map(|s| s.trim()).filter(|s| !s.is_empty());
 
                 conn.execute(
                     "INSERT INTO users (id, username, password_hash, salt, display_name, avatar, google_id, email)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                      ON CONFLICT(id) DO UPDATE SET
                         google_id = excluded.google_id,
-                        avatar = COALESCE(users.avatar, excluded.avatar)",
-                    params![user_id, username, hash, salt, display_name, avatar, google_id, clean_email],
+                        avatar = CASE
+                            WHEN users.avatar LIKE 'data:image/%' THEN users.avatar
+                            ELSE COALESCE(NULLIF(TRIM(excluded.avatar), ''), NULLIF(TRIM(users.avatar), ''))
+                        END",
+                    params![user_id, username, hash, salt, display_name, clean_avatar, google_id, clean_email],
                 )
                 .map_err(|e| e.to_string())?;
 
@@ -361,7 +418,7 @@ impl DatabaseManager {
                     id: user_id,
                     username,
                     display_name: display_name.to_string(),
-                    avatar: avatar.map(|s| s.to_string()),
+                    avatar: clean_avatar.map(|s| s.to_string()),
                     created_at: "Vừa xong".to_string(),
                     email: Some(clean_email),
                     two_factor_enabled: Some(false),
@@ -382,35 +439,47 @@ impl DatabaseManager {
         salt: &str,
         display_name: &str,
         avatar: Option<&str>,
+        password_cipher: Option<&str>,
     ) -> Result<User, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let clean_avatar = avatar.map(|s| s.trim()).filter(|s| !s.is_empty());
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
-        // Purge any stale local account with conflicting username or email but different id
-        // to prevent UNIQUE constraint failure when importing from cloud
-        let _ = conn.execute(
-            "DELETE FROM users WHERE (LOWER(username) = LOWER(?1) OR (email IS NOT NULL AND LOWER(email) = LOWER(?2))) AND id != ?3",
-            params![username, email.unwrap_or(""), id],
-        );
+            // Purge any stale local account with conflicting username or email but different id
+            // to prevent UNIQUE constraint failure when importing from cloud
+            let _ = conn.execute(
+                "DELETE FROM users WHERE (LOWER(username) = LOWER(?1) OR (email IS NOT NULL AND LOWER(email) = LOWER(?2))) AND id != ?3",
+                params![username, email.unwrap_or(""), id],
+            );
 
-        conn.execute(
-            "INSERT INTO users (id, username, email, password_hash, salt, display_name, avatar)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(id) DO UPDATE SET
-                username = excluded.username,
-                email = excluded.email,
-                password_hash = excluded.password_hash,
-                salt = excluded.salt,
-                display_name = excluded.display_name,
-                avatar = COALESCE(users.avatar, excluded.avatar)",
-            params![id, username, email, password_hash, salt, display_name, avatar],
-        )
-        .map_err(|e| e.to_string())?;
+            conn.execute(
+                "INSERT INTO users (id, username, email, password_hash, salt, display_name, avatar, password_cipher)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(id) DO UPDATE SET
+                    username = excluded.username,
+                    email = excluded.email,
+                    password_hash = excluded.password_hash,
+                    salt = excluded.salt,
+                    display_name = excluded.display_name,
+                    avatar = CASE
+                        WHEN users.avatar LIKE 'data:image/%' THEN users.avatar
+                        ELSE COALESCE(NULLIF(TRIM(excluded.avatar), ''), NULLIF(TRIM(users.avatar), ''))
+                    END,
+                    password_cipher = COALESCE(excluded.password_cipher, users.password_cipher)",
+                params![id, username, email, password_hash, salt, display_name, clean_avatar, password_cipher],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        if let Some(stored) = self.get_user_by_id(id)? {
+            return Ok(stored);
+        }
 
         Ok(User {
             id: id.to_string(),
             username: username.to_string(),
             display_name: display_name.to_string(),
-            avatar: avatar.map(|s| s.to_string()),
+            avatar: clean_avatar.map(|s| s.to_string()),
             created_at: "Đồng bộ từ Cloud".to_string(),
             email: email.map(|s| s.to_string()),
             two_factor_enabled: Some(false),
@@ -565,13 +634,111 @@ impl DatabaseManager {
         }
         let salt = Uuid::new_v4().to_string();
         let password_hash = Self::hash_password(new_password_plain, &salt);
+        let password_cipher = Self::encrypt_password_for_user(user_id, &salt, new_password_plain);
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "UPDATE users SET password_hash = ?1, salt = ?2 WHERE id = ?3",
-            rusqlite::params![password_hash, salt, user_id],
+            "UPDATE users SET password_hash = ?1, salt = ?2, password_cipher = ?3 WHERE id = ?4",
+            rusqlite::params![password_hash, salt, password_cipher, user_id],
         )
         .map_err(|e| e.to_string())?;
         Ok((password_hash, salt))
+    }
+
+    pub fn get_recoverable_password(&self, user_id: &str) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        let mut stmt = conn
+            .prepare("SELECT salt, password_cipher FROM users WHERE id = ?1")
+            .ok()?;
+        let row = stmt
+            .query_row(params![user_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+            })
+            .ok()?;
+        let (salt, cipher_opt) = row;
+        let cipher = cipher_opt?;
+        Self::decrypt_password_for_user(user_id, &salt, &cipher)
+    }
+
+    pub fn setup_username_and_password(
+        &self,
+        user_id: &str,
+        new_username: &str,
+        new_password_plain: &str,
+    ) -> Result<(User, String, String, String), String> {
+        let clean_username = new_username.trim().trim_start_matches('@').to_lowercase();
+        if clean_username.len() < 3 || clean_username.len() > 24 {
+            return Err("Username phải từ 3–24 ký tự".to_string());
+        }
+        if !clean_username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
+        {
+            return Err("Username chỉ được chứa chữ thường, số, dấu chấm, gạch ngang hoặc gạch dưới".to_string());
+        }
+        if new_password_plain.len() < 6 {
+            return Err("Mật khẩu phải từ 6 ký tự trở lên".to_string());
+        }
+
+        let salt = Uuid::new_v4().to_string();
+        let password_hash = Self::hash_password(new_password_plain, &salt);
+        let password_cipher = Self::encrypt_password_for_user(user_id, &salt, new_password_plain);
+
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let _ = conn.execute(
+                "DELETE FROM users WHERE LOWER(username) = LOWER(?1) AND id != ?2 AND password_hash IN ('GOOGLE_OAUTH', 'GOOGLE_AUTO_KEY')",
+                params![clean_username, user_id],
+            );
+
+            let taken: bool = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?1) AND id != ?2",
+                    params![clean_username, user_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .map(|c| c > 0)
+                .unwrap_or(false);
+
+            if taken {
+                return Err("Username đã tồn tại trên thiết bị này. Vui lòng chọn tên khác.".to_string());
+            }
+
+            conn.execute(
+                "UPDATE users SET username = ?1, password_hash = ?2, salt = ?3, password_cipher = ?4 WHERE id = ?5",
+                params![clean_username, password_hash, salt, password_cipher, user_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        let user = self
+            .get_user_by_id(user_id)?
+            .ok_or_else(|| "Không tìm thấy tài khoản sau khi cập nhật".to_string())?;
+
+        Ok((user, password_hash, salt, password_cipher))
+    }
+
+    pub fn link_google_to_user(
+        &self,
+        user_id: &str,
+        google_id: &str,
+        email: &str,
+        avatar: Option<&str>,
+    ) -> Result<User, String> {
+        let clean_email = email.trim().to_lowercase();
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let _ = conn.execute(
+                "DELETE FROM users WHERE LOWER(email) = LOWER(?1) AND id != ?2 AND password_hash IN ('GOOGLE_OAUTH', 'GOOGLE_AUTO_KEY')",
+                params![clean_email, user_id],
+            );
+            conn.execute(
+                "UPDATE users SET google_id = ?1, email = ?2, avatar = CASE WHEN users.avatar LIKE 'data:image/%' THEN users.avatar ELSE COALESCE(NULLIF(TRIM(?3), ''), NULLIF(TRIM(users.avatar), '')) END WHERE id = ?4",
+                params![google_id, clean_email, avatar, user_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        self.get_user_by_id(user_id)?
+            .ok_or_else(|| "Không tìm thấy tài khoản sau khi liên kết Google".to_string())
     }
 
     pub fn get_favorites(&self, user_id: &str) -> Result<Vec<Track>, String> {

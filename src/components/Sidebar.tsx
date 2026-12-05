@@ -249,7 +249,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
             >
               {userAvatar ? (
-                <img key={userAvatar} src={userAvatar} alt={currentUser.display_name} className="w-full h-full object-cover" />
+                <img key={userAvatar} src={userAvatar} alt={currentUser.display_name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               ) : (
                 <span>{currentUser.display_name.charAt(0).toUpperCase()}</span>
               )}
@@ -268,7 +268,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 >
                   {userAvatar ? (
-                    <img key={userAvatar} src={userAvatar} alt={currentUser.display_name} className="w-full h-full object-cover" />
+                    <img key={userAvatar} src={userAvatar} alt={currentUser.display_name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                   ) : (
                     <span>{currentUser.display_name.charAt(0).toUpperCase()}</span>
                   )}

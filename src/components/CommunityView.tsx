@@ -10,12 +10,14 @@ import {
   Search, ShieldAlert, AlertCircle, Edit3, EyeOff, Lock, LogIn,
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
-  Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu
+  Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
+  Sun, Moon, Globe, Laptop
 } from 'lucide-react';
-import { Track, User, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
+import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
   getSupabaseClient,
   cloudSyncPush,
+  cloudSyncPull,
   MAX_CHAT_MESSAGES_LIMIT,
   fetchCloudDirectMessages,
   fetchIncomingCloudDirectMessages,
@@ -53,7 +55,8 @@ import {
   CloudServerInvite,
 } from '../services/supabase';
 import { LanguageCode, getTranslation } from '../locales/i18n';
-import { getContrastTextColor } from '../utils/trackUtils';
+import { getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, deduplicateTracks } from '../utils/trackUtils';
+import { resolveUnblockedAudioVideoId } from '../services/sevenCloudsResolver';
 import { SpyJamIcon } from './Icons';
 import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
@@ -64,9 +67,10 @@ const isTauriRuntime = () =>
 
 interface CommunityViewProps {
   currentUser: User | null;
+  albums?: UserAlbum[];
   currentTrack: Track | null;
   isPlaying: boolean;
-  onPlayTrack: (track: Track, customQueue?: Track[]) => void;
+  onPlayTrack: (track: Track, customQueue?: Track[], customContextLabel?: string) => void;
   onPauseTrack?: () => void;
   onOpenAuth?: () => void;
   onUpdateBio?: (bio: string) => void;
@@ -83,6 +87,13 @@ interface CommunityViewProps {
   onIncomingVoiceCall?: () => void;
   screenShareFps: 30 | 60 | 90;
   onScreenShareFpsChange: (fps: 30 | 60 | 90) => void;
+  isStandaloneDiscordMode?: boolean;
+  onLogout?: () => void;
+  onToggleTheme?: () => void;
+  onLanguageChange?: (lang: LanguageCode) => void;
+  onOpenProfileSettings?: () => void;
+  onOpenRemote?: () => void;
+  isDesktopHostOnline?: boolean;
 }
 
 // Default DJ stage track (Cyberpunk Synthwave Radio 24/7)
@@ -345,7 +356,7 @@ export const DJ_BOT_TAGS: Record<string, CommunityServerTag[]> = {
   usr_music_bot: [
     { id: 'bot_tag_ondemand', name: '🎵 On-Demand DJ', color: '#10b981' },
     { id: 'bot_tag_queue', name: '📑 Music Queue', color: '#00E5FF' },
-    { id: 'bot_tag_commands', name: '⚡ /p /sk /st', color: '#a855f7' },
+    { id: 'bot_tag_commands', name: '⚡ /p /pa /sk /st', color: '#a855f7' },
   ],
   custom: [
     { id: 'bot_tag_custom', name: '🎙️ Custom Station', color: '#f59e0b' },
@@ -517,6 +528,15 @@ export const BOT_SLASH_COMMANDS: SlashCommandItem[] = [
     description: 'Lệnh tắt: Gọi bot đầu tiên hoặc /p @id_bot <tên bài / link> để phát nhạc',
     category: 'Âm nhạc',
     insertText: '/p ',
+  },
+  {
+    id: 'cmd_pa',
+    name: '/pa',
+    syntax: '/pa [@id_bot] [tên album]',
+    alias: '/playalbum',
+    description: 'Hiển thị Album của bạn — chọn album để bot phát toàn bộ nhạc trong album',
+    category: 'Âm nhạc',
+    insertText: '/pa ',
   },
   {
     id: 'cmd_skip',
@@ -743,7 +763,7 @@ const INITIAL_USERS: CommunityUserProfile[] = [
     avatar: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=60',
     role: 'ON-DEMAND DJ',
     status: 'online',
-    bio: 'Bot phát nhạc theo yêu cầu. Dùng @Rythm /p [link hoặc tên bài hát], /st (dừng), /sk (skip), /q (hàng đợi).',
+    bio: 'Bot phát nhạc theo yêu cầu. Dùng @Rythm /p [link hoặc tên bài hát], /pa (phát album), /st (dừng), /sk (skip), /q (hàng đợi).',
     listening: null,
     listeningTrack: null,
     isHost: false,
@@ -923,6 +943,15 @@ const applySavedServerOrder = (userId: string | undefined | null, list: Communit
   }
 };
 
+const dedupeServersById = (list: CommunityServer[]): CommunityServer[] => {
+  const map = new Map<string, CommunityServer>();
+  for (const s of list) {
+    if (!s?.id || s.id === 'srv_none') continue;
+    map.set(s.id, s);
+  }
+  return Array.from(map.values());
+};
+
 const loadUserServersFromStorage = (userId?: string | null): CommunityServer[] => {
   if (!userId) {
     try {
@@ -948,14 +977,17 @@ const loadUserServersFromStorage = (userId?: string | null): CommunityServer[] =
       const cleaned = parsed
         .filter(s => !deletedIds.has(s.id))
         .filter(s => s.id.startsWith('srv_custom_') || s.is_custom)
-        .filter(
-          s =>
-            !s.owner_id ||
-            s.owner_id === 'usr_me' ||
-            s.owner_id === userId ||
-            (Array.isArray(s.member_ids) && (s.member_ids.includes(userId) || s.member_ids.includes('usr_me'))) ||
-            (Array.isArray(s.moderator_ids) && s.moderator_ids.includes(userId))
-        )
+        .filter(s => {
+          const resolvedOwner = !s.owner_id || s.owner_id === 'usr_me' ? userId : s.owner_id;
+          if (resolvedOwner !== userId && Array.isArray(s.kicked_ids) && s.kicked_ids.includes(userId)) {
+            return false;
+          }
+          const isOwnedByMe = resolvedOwner === userId;
+          const isMemberOrMod =
+            (Array.isArray(s.member_ids) && s.member_ids.includes(userId)) ||
+            (Array.isArray(s.moderator_ids) && s.moderator_ids.includes(userId));
+          return isOwnedByMe || isMemberOrMod;
+        })
         .map(s => {
           const isOldDefaultMembers =
             !migratedFlag &&
@@ -966,9 +998,10 @@ const loadUserServersFromStorage = (userId?: string | null): CommunityServer[] =
             s.member_ids.includes('usr_agent_01');
           const resolvedOwnerId = !s.owner_id || s.owner_id === 'usr_me' ? userId : s.owner_id;
           const sanitizedMods = sanitizeModeratorIds(s.moderator_ids, resolvedOwnerId, s.kicked_ids, userId);
-          const rawMembers = isOldDefaultMembers ? ['usr_me', userId] : s.member_ids || ['usr_me', userId];
+          const rawMembers = isOldDefaultMembers
+            ? [userId]
+            : (s.member_ids || [userId]).filter(id => id && id !== 'usr_me');
           const memberSet = new Set(rawMembers);
-          memberSet.add('usr_me');
           memberSet.add(userId);
           const draft: CommunityServer = {
             ...s,
@@ -984,7 +1017,7 @@ const loadUserServersFromStorage = (userId?: string | null): CommunityServer[] =
             badge,
           };
         });
-      const ordered = applySavedServerOrder(userId, cleaned);
+      const ordered = applySavedServerOrder(userId, dedupeServersById(cleaned));
       if (!migratedFlag) {
         localStorage.setItem('spytify_custom_srv_zero_members_v1', '1');
       }
@@ -1027,6 +1060,7 @@ const saveAvatarToPersistentCache = (key?: string | null, avatar?: string | null
 
 export const CommunityView: React.FC<CommunityViewProps> = ({
   currentUser,
+  albums = [],
   currentTrack,
   isPlaying,
   onPlayTrack,
@@ -1042,6 +1076,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onIncomingVoiceCall,
   screenShareFps,
   onScreenShareFpsChange,
+  isStandaloneDiscordMode = false,
+  onLogout,
+  onToggleTheme,
+  onLanguageChange,
+  onOpenProfileSettings,
+  onOpenRemote,
+  isDesktopHostOnline = false,
 }) => {
   const isLight = themeMode === 'light';
 
@@ -1100,7 +1141,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const persistServers = (nextServers: CommunityServer[]) => {
     if (!currentUser?.id) return;
     try {
-      localStorage.setItem(`spytify_user_servers_${currentUser.id}`, JSON.stringify(nextServers));
+      localStorage.setItem(`spytify_user_servers_${currentUser.id}`, JSON.stringify(dedupeServersById(nextServers)));
       localStorage.removeItem('spytify_user_servers');
     } catch {}
   };
@@ -1291,6 +1332,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     } catch {}
     return [];
   });
+  const messagesRef = useRef<CommunityMessage[]>(messages);
+  messagesRef.current = messages;
+
+  // Lưu cache tin nhắn server vào localStorage ở dạng gọn nhẹ (SQLite mới là nơi lưu đầy đủ).
+  // Tránh làm đầy quota localStorage -> khiến trạng thái "đã xem / chưa đọc" không lưu được và
+  // mỗi lần mở app lại hiện lại toàn bộ thông báo chưa đọc.
+  const persistServerMessagesCache = (userId: string | undefined | null, list: CommunityMessage[]) => {
+    if (!userId) return;
+    const PER_SERVER_CACHE_LIMIT = 60;
+    const perServerCount = new Map<string, number>();
+    const compact: CommunityMessage[] = [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      const key = m.server_id || 'srv_unknown';
+      const count = perServerCount.get(key) || 0;
+      if (count >= PER_SERVER_CACHE_LIMIT) continue;
+      perServerCount.set(key, count + 1);
+      const isHeavyDataUrl = (v?: string | null) => typeof v === 'string' && v.startsWith('data:') && v.length > 4096;
+      compact.push({
+        ...m,
+        image_url: isHeavyDataUrl(m.image_url) ? null : m.image_url,
+        avatar: isHeavyDataUrl(m.avatar) ? null : m.avatar,
+        file_attachment: m.file_attachment && isHeavyDataUrl((m.file_attachment as any).url) ? null : m.file_attachment,
+      });
+    }
+    compact.reverse();
+    try {
+      localStorage.setItem(`spytify_server_messages_${userId}`, JSON.stringify(compact));
+    } catch {
+      try {
+        localStorage.removeItem(`spytify_server_messages_${userId}`);
+      } catch {}
+    }
+  };
 
   const getEffectiveMsgLimit = (srv?: CommunityServer) => {
     return Math.min(
@@ -1332,11 +1407,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const updatedThisSrv = sortMessagesChronologically([...thisSrvMsgs, newMsg]).slice(-limit);
       const merged = sortMessagesChronologically([...otherSrvMsgs, ...updatedThisSrv]);
 
-      try {
-        if (currentUser?.id) {
-          localStorage.setItem(`spytify_server_messages_${currentUser?.id || "guest"}`, JSON.stringify(merged));
-        }
-      } catch {}
+      persistServerMessagesCache(currentUser?.id, merged);
       return merged;
     });
     return persistence;
@@ -1375,9 +1446,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           message => (message.server_id || serverId) !== serverId
         );
         const merged = sortMessagesChronologically([...otherServerMessages, ...thisServerMessages]);
-        try {
-          localStorage.setItem(`spytify_server_messages_${currentUser.id}`, JSON.stringify(merged));
-        } catch {}
+        persistServerMessagesCache(currentUser.id, merged);
         return merged;
       });
     }).catch(error => {
@@ -1421,11 +1490,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
     setMessages(prev => {
       const next = sortMessagesChronologically(prev.filter(m => m.id !== msgId));
-      try {
-        if (currentUser?.id) {
-          localStorage.setItem(`spytify_server_messages_${currentUser?.id || "guest"}`, JSON.stringify(next));
-        }
-      } catch {}
+      persistServerMessagesCache(currentUser?.id, next);
       return next;
     });
     activeChannelRef.current?.send({
@@ -1790,8 +1855,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
+  const [selectedAlbumPickerIndex, setSelectedAlbumPickerIndex] = useState(0);
+  const [albumPickerDismissed, setAlbumPickerDismissed] = useState(false);
   const [selectedMentionBotIndex, setSelectedMentionBotIndex] = useState(0);
   const [mentionBotDismissed, setMentionBotDismissed] = useState(false);
+  const retriedBotTrackIdsRef = useRef<Set<string>>(new Set());
   const [kickedRadioBots, setKickedRadioBots] = useState<Record<string, boolean>>({});
 
   // ──────── AUDIO & VOICE SETTINGS (MIC & SPEAKER) ────────
@@ -2100,9 +2168,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       } catch {}
       const el = remoteAudioRef.current.get(targetUserId);
       if (el) {
-        el.muted = isDeafened || isMuting;
-        el.volume = isMuting ? 0 : Math.max(0, Math.min(1, (speakerVolume / 100) * ((userVolumes[targetUserId] ?? 100) / 100)));
+        const lkActive = livekitVoice.hasRemoteAudio(targetUserId);
+        el.muted = lkActive || isDeafened || isMuting;
+        el.volume = (lkActive || isMuting) ? 0 : toPerceptualVolume((speakerVolume / 100) * ((userVolumes[targetUserId] ?? 100) / 100));
       }
+      livekitVoice.setLocallyMuted(targetUserId, isMuting);
       // Nếu là DJ Bot hệ thống / Loa phát thanh phòng thoại: Tắt hoặc mở lại tiếng tức thì
       const isTargetBot =
         ACTIVE_BOT_IDS.has(targetUserId) ||
@@ -2124,7 +2194,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           }
         } else {
           const botUserVol = userVolumes[targetUserId] ?? 80;
-          const eff = (isDeafened || isBotMuted) ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+          const eff = (isDeafened || isBotMuted) ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
           if (eff > 0) {
             sendBotCmd('unMute');
             sendBotCmd('setVolume', [eff]);
@@ -2243,6 +2313,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       isHost?: boolean;
       status?: string;
       listeningTrack?: Track | null;
+      listeningAlbumId?: string | null;
     };
     fromVoice?: boolean;
   } | null>(null);
@@ -2808,6 +2879,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       tags?: string[] | null;
       listening?: string | null;
       listeningTrack?: Track | null;
+      listeningAlbumId?: string | null;
     }>
   >({});
 
@@ -2866,6 +2938,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   // Trạng thái Camera / Webcam trong Party / Voice Room
   const [isCameraOn, setIsCameraOn] = useState(false);
   const cameraStreamRef = useRef<MediaStream | null>(null);
+  const localCameraVideoElRef = useRef<HTMLVideoElement | null>(null);
+
+  const stopLocalCameraHardware = useCallback(() => {
+    if (localCameraVideoElRef.current) {
+      try { localCameraVideoElRef.current.pause(); } catch {}
+      localCameraVideoElRef.current.srcObject = null;
+      localCameraVideoElRef.current = null;
+    }
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach(t => {
+        try { t.stop(); } catch {}
+      });
+      cameraStreamRef.current = null;
+    }
+    livekitVoice.setLocalCameraTrack(null).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopLocalCameraHardware();
+    };
+  }, [stopLocalCameraHardware]);
 
   // Trạng thái ẩn / hiện thanh điều khiển Voice Floating Dock
   const [isVoiceControlsCollapsed, setIsVoiceControlsCollapsed] = useState(false);
@@ -3095,20 +3189,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   const renderAvatarContent = (name?: string | null, avatar?: string | null) => {
+    const initial = (name || 'U').charAt(0).toUpperCase();
     if (avatar && avatar.trim()) {
       return (
-        <img
-          key={avatar}
-          src={avatar}
-          alt={name || 'avatar'}
-          className="w-full h-full object-cover rounded-[inherit]"
-          onError={(e) => {
-            (e.target as HTMLElement).style.display = 'none';
-          }}
-        />
+        <span className="relative w-full h-full flex items-center justify-center rounded-[inherit]">
+          <span>{initial}</span>
+          <img
+            key={avatar}
+            src={avatar}
+            alt={name || 'avatar'}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover rounded-[inherit]"
+            onError={(e) => {
+              (e.target as HTMLElement).style.display = 'none';
+            }}
+          />
+        </span>
       );
     }
-    return <span>{(name || 'U').charAt(0).toUpperCase()}</span>;
+    return <span>{initial}</span>;
   };
 
   const isCustomServerImageLogo = (icon?: string | null): boolean =>
@@ -3556,27 +3655,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     syncBotState(null, [], false, null, srvId, botId, false, undefined);
   };
 
-  const handleRequestBotError = (errorCode?: number | string, targetSrvId?: string, botId: string = 'usr_music_bot') => {
+  const handleRequestBotError = async (errorCode?: number | string, targetSrvId?: string, botId: string = 'usr_music_bot') => {
     const srvId = targetSrvId || connectedVoiceServerId || selectedServer.id;
     const botState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
     const botProfile = resolveBotProfileById(botId);
-    if (botState.currentTrack) {
+    const curTrack = botState.currentTrack;
+
+    // Nếu bài hát trong Album / hàng đợi bị chặn embed (lỗi 101/150) -> tự tìm luồng không bị chặn của ĐÚNG bài đó trước khi skip
+    if (curTrack && !retriedBotTrackIdsRef.current.has(curTrack.id)) {
+      retriedBotTrackIdsRef.current.add(curTrack.id);
+      try {
+        const altVid = await resolveUnblockedAudioVideoId(curTrack.title, curTrack.artist, curTrack.url_or_id);
+        const latest = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+        if (latest.currentTrack?.id === curTrack.id && altVid && altVid !== curTrack.url_or_id) {
+          const updatedTrack: RequestBotTrack = { ...curTrack, url_or_id: altVid };
+          const updatedStartedAt = Date.now();
+          updateServerRythmBot(srvId, botId, prev => ({
+            ...prev,
+            currentTrack: updatedTrack,
+            isPlaying: true,
+            startedAt: updatedStartedAt,
+          }));
+          persistBotCurrentTrack(updatedTrack);
+          syncBotState(updatedTrack, latest.queue, true, latest.voiceChannelId, srvId, botId, latest.isLooping, updatedStartedAt);
+          return;
+        }
+      } catch {}
+    }
+
+    const latestAfter = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+    if (latestAfter.currentTrack) {
       sendBotChatMessage(
-        `⚠️ Bài hát **${botState.currentTrack.title}** không khả dụng trên trình phát (Mã lỗi YouTube: ${errorCode || 'Unavailable'}). Đang tự động chuyển bài tiếp theo...`,
+        `⚠️ Bài hát **${latestAfter.currentTrack.title}** không khả dụng trên trình phát (Mã lỗi YouTube: ${errorCode || 'Unavailable'}). Đang tự động chuyển bài tiếp theo...`,
         botProfile,
         srvId
       );
     }
     // Nếu còn bài trong hàng đợi thì chuyển bài, nếu hết bài thì tạm dừng phát nhưng không out room đột ngột
-    if (botState.queue && botState.queue.length > 0) {
-      handleRequestBotTrackEnded(srvId, botId, botState.currentTrack?.id);
+    if (latestAfter.queue && latestAfter.queue.length > 0) {
+      handleRequestBotTrackEnded(srvId, botId, latestAfter.currentTrack?.id);
     } else {
       updateServerRythmBot(srvId, botId, prev => ({ ...prev, isPlaying: false, currentTrack: null }));
-      syncBotState(null, [], false, botState.voiceChannelId, srvId, botId, false, undefined);
+      syncBotState(null, [], false, latestAfter.voiceChannelId, srvId, botId, false, undefined);
     }
   };
 
-  const processBotMusicCommand = async (content: string, sender: { id: string; name: string; username: string }) => {
+  const processBotMusicCommand = async (
+    content: string,
+    sender: { id: string; name: string; username: string },
+    directAlbum?: UserAlbum
+  ) => {
     const raw = content.trim();
     if (!raw) return;
 
@@ -3596,7 +3724,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     let resolvedMentionedBot: CommunityUserProfile | undefined = undefined;
     let argsText = '';
 
-    const slashMatch = raw.match(/^\/(p|play|st|stop|sk|skip|q|queue|pause|resume|l|loop|help)(?:\s+([\s\S]*))?$/i);
+    const slashMatch = raw.match(/^\/(pa|playalbum|p|play|st|stop|sk|skip|q|queue|pause|resume|l|loop|help)(?:\s+([\s\S]*))?$/i);
     if (slashMatch) {
       cmdName = slashMatch[1].toLowerCase();
       const afterCmd = (slashMatch[2] || '').trim();
@@ -3635,7 +3763,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         resolvedMentionedBot = directMatch;
         explicitBotToken = tok;
         const afterTok = (leadTok?.[3] || '').trim();
-        const innerSlash = afterTok.match(/^\/(p|play|st|stop|sk|skip|q|queue|pause|resume|l|loop|help)(?:\s+([\s\S]*))?$/i);
+        const innerSlash = afterTok.match(/^\/(pa|playalbum|p|play|st|stop|sk|skip|q|queue|pause|resume|l|loop|help)(?:\s+([\s\S]*))?$/i);
         if (innerSlash) {
           cmdName = innerSlash[1].toLowerCase();
           argsText = (innerSlash[2] || '').trim();
@@ -3674,11 +3802,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return;
     }
 
-    // /play hoặc /p không kèm @id_bot -> CHỈ gọi bot yêu cầu đầu tiên theo thứ tự được tạo
+    // /play hoặc /p hoặc /pa không kèm @id_bot -> CHỈ gọi bot yêu cầu đầu tiên theo thứ tự được tạo
     // Các lệnh điều khiển không kèm @id_bot -> ưu tiên bot đang phát ở phòng thoại hiện tại hoặc bot đầu tiên
     const isPlayCmd = cmdName === 'p' || cmdName === 'play';
+    const isPlayAlbumCmd = cmdName === 'pa' || cmdName === 'playalbum';
     const selectedBot = resolvedMentionedBot || (
-      isPlayCmd
+      (isPlayCmd || isPlayAlbumCmd)
         ? firstDemandBot
         : (
             demandMusicBots.find((b: CommunityUserProfile) => {
@@ -3865,6 +3994,202 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return;
     }
 
+    // 5a. Lệnh Phát toàn bộ Album của bạn (/pa hoặc /playalbum)
+    if (isPlayAlbumCmd) {
+      const userAlbums = albums || [];
+      let targetAlbum: UserAlbum | undefined = directAlbum;
+      if (!targetAlbum) {
+        const albumQuery = argsText.replace(/^["']|["']$/g, '').trim().toLowerCase();
+        if (userAlbums.length === 0) {
+          sendBotChatMessage(
+            `📭 **@${sender.name}**, bạn chưa tạo album nào trong mục **Album của tôi**.\nHãy tạo album trước rồi gõ \`/pa\` để phát toàn bộ nhạc trong album nhé!`,
+            selectedBot
+          );
+          return;
+        }
+        if (!albumQuery) {
+          const listLines = userAlbums
+            .map((a, idx) => `${idx + 1}. **${a.title}** (${a.tracks.length} bài)`)
+            .join('\n');
+          sendBotChatMessage(
+            `💿 **DANH SÁCH ALBUM CỦA BẠN (${userAlbums.length}):**\n${listLines}\n\n💡 Gõ \`/pa \` trên thanh chat để hiện bảng chọn nhanh, hoặc \`/pa <tên album>\` để phát ngay!`,
+            selectedBot
+          );
+          return;
+        }
+        targetAlbum =
+          userAlbums.find(a => a.title.trim().toLowerCase() === albumQuery) ||
+          userAlbums.find(a => a.title.toLowerCase().includes(albumQuery));
+        if (!targetAlbum) {
+          const available = userAlbums.map(a => `**${a.title}**`).join(', ');
+          sendBotChatMessage(
+            `❌ Không tìm thấy album khớp **"${argsText.trim()}"**.\n💿 Album của bạn: ${available}`,
+            selectedBot
+          );
+          return;
+        }
+      }
+
+      if (!targetAlbum.tracks || targetAlbum.tracks.length === 0) {
+        sendBotChatMessage(`⚠️ Album **"${targetAlbum.title}"** hiện chưa có bài hát nào!`, selectedBot);
+        return;
+      }
+
+      const extractAlbumTrackYtId = (t: Track): string | null => {
+        const fromPath = extractYouTubeId(t.path_or_url || '');
+        if (fromPath) return fromPath;
+        const fromId = extractYouTubeId(t.id || '');
+        if (fromId) return fromId;
+        const m = `${t.path_or_url || ''} ${t.id || ''}`.match(
+          /(?:^|youtube_|yt_)([A-Za-z0-9_-]{11})(?:$|[^A-Za-z0-9_-])/
+        );
+        return m ? m[1] : null;
+      };
+
+      const readyTracks: RequestBotTrack[] = [];
+      const unresolvedTracks: Track[] = [];
+      for (let i = 0; i < targetAlbum.tracks.length; i++) {
+        const t = targetAlbum.tracks[i];
+        let ytId = extractAlbumTrackYtId(t);
+        if (!ytId && readyTracks.length === 0) {
+          try {
+            const searchRes = await invoke<SearchResult[]>('search_online', {
+              query: `${t.title} ${t.artist || ''}`.trim(),
+              source: 'youtube',
+            });
+            if (searchRes && searchRes.length > 0 && searchRes[0].url_or_id) {
+              ytId = extractYouTubeId(searchRes[0].url_or_id) || searchRes[0].url_or_id.replace(/^yt_/, '');
+            }
+          } catch {}
+        }
+        if (ytId) {
+          readyTracks.push({
+            id: `req_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+            title: t.title,
+            artist: t.artist || 'YouTube',
+            url_or_id: ytId,
+            requestedBy: { id: sender.id, name: sender.name },
+            thumbnail: t.cover_art || targetAlbum.cover_art || undefined,
+          });
+        } else {
+          unresolvedTracks.push(t);
+        }
+      }
+
+      if (readyTracks.length === 0) {
+        sendBotChatMessage(
+          `❌ Không tìm thấy nguồn phát trực tuyến khả dụng cho các bài trong album **"${targetAlbum.title}"**.`,
+          selectedBot
+        );
+        return;
+      }
+
+      const isBotCurrentlyActive = Boolean(botState.currentTrack && botState.isPlaying);
+      const targetVoiceChId =
+        (isBotCurrentlyActive ? botState.voiceChannelId : null) ||
+        connectedVoiceChannel ||
+        selectedServer.channels.find(c => c.type === 'voice')?.id ||
+        null;
+      const targetVoiceSrvId = connectedVoiceServerId || selectedServer.id;
+      const targetVoiceChObj = selectedServer.channels.find(c => c.id === targetVoiceChId);
+      const roomDisplayName = targetVoiceChObj ? getChannelName(targetVoiceChObj) : 'Phòng thoại';
+
+      if (targetVoiceChId) {
+        try {
+          localStorage.setItem('spytify_request_bot_voice_channel', targetVoiceChId);
+          localStorage.setItem('spytify_request_bot_voice_server', targetVoiceSrvId);
+        } catch {}
+      }
+      playAudioChime('join');
+
+      const totalCount = targetAlbum.tracks.length;
+      const latestState = getServerRythmBotFromRecord(serverRythmBotsRef.current, targetVoiceSrvId, targetBotId);
+      if (!latestState.currentTrack || !latestState.isPlaying) {
+        const firstTrack = readyTracks[0];
+        const restQueue = readyTracks.slice(1);
+        const startedAt = Date.now();
+        delete lastEndedBotTrackRef.current[targetBotKey];
+        requestBotTrackStartedAtRef.current = startedAt;
+        updateServerRythmBot(targetVoiceSrvId, targetBotId, prev => ({
+          ...prev,
+          currentTrack: firstTrack,
+          queue: restQueue,
+          isPlaying: true,
+          voiceChannelId: targetVoiceChId,
+          startedAt,
+        }));
+        persistBotCurrentTrack(firstTrack);
+        persistBotQueue(restQueue);
+
+        sendBotChatMessage(
+          `💿 **${targetBotName.toUpperCase()} ĐANG PHÁT ALBUM: "${targetAlbum.title}"** (${totalCount} bài hát)\n🎵 **Đang phát [1/${totalCount}]:** **${firstTrack.title}** - *${firstTrack.artist}*\n📍 Phòng thoại: **${roomDisplayName}** • 👤 Yêu cầu bởi: **@${sender.name}**\n⚡ Dùng \`/sk\` để qua bài • \`/q\` để xem hàng đợi • \`/st\` để dừng`,
+          selectedBot
+        );
+        syncBotState(firstTrack, restQueue, true, targetVoiceChId, targetVoiceSrvId, targetBotId, latestState.isLooping, startedAt);
+      } else {
+        const nextQueue = [...latestState.queue, ...readyTracks];
+        updateServerRythmBot(targetVoiceSrvId, targetBotId, prev => ({
+          ...prev,
+          queue: nextQueue,
+          voiceChannelId: prev.voiceChannelId || targetVoiceChId,
+        }));
+        persistBotQueue(nextQueue);
+
+        sendBotChatMessage(
+          `💿 **ĐÃ THÊM ALBUM VÀO HÀNG ĐỢI: "${targetAlbum.title}"** (+${totalCount} bài hát)\n📍 Phòng thoại: **${roomDisplayName}** • 👤 Yêu cầu bởi: **@${sender.name}**\n🔢 Hàng đợi hiện có **${nextQueue.length}** bài hát (Dùng \`/sk\` để chuyển bài ngay).`,
+          selectedBot
+        );
+        syncBotState(latestState.currentTrack, nextQueue, latestState.isPlaying, latestState.voiceChannelId || targetVoiceChId, targetVoiceSrvId, targetBotId, latestState.isLooping, latestState.startedAt);
+      }
+
+      // Tự động tìm YouTube ID chạy nền cho các bài local/audius/soundcloud còn lại trong album
+      if (unresolvedTracks.length > 0) {
+        (async () => {
+          for (let i = 0; i < unresolvedTracks.length; i++) {
+            const t = unresolvedTracks[i];
+            const curBot = getServerRythmBotFromRecord(serverRythmBotsRef.current, targetVoiceSrvId, targetBotId);
+            if (!curBot.currentTrack) break;
+            try {
+              const searchRes = await invoke<SearchResult[]>('search_online', {
+                query: `${t.title} ${t.artist || ''}`.trim(),
+                source: 'youtube',
+              });
+              const hit = searchRes?.[0];
+              const ytId = hit?.url_or_id ? (extractYouTubeId(hit.url_or_id) || hit.url_or_id.replace(/^yt_/, '')) : null;
+              if (!ytId) continue;
+              const checkAfter = getServerRythmBotFromRecord(serverRythmBotsRef.current, targetVoiceSrvId, targetBotId);
+              if (!checkAfter.currentTrack) break;
+              const resolvedTrack: RequestBotTrack = {
+                id: `req_${Date.now()}_bg_${i}_${Math.random().toString(36).slice(2, 6)}`,
+                title: t.title,
+                artist: t.artist || 'YouTube',
+                url_or_id: ytId,
+                requestedBy: { id: sender.id, name: sender.name },
+                thumbnail: t.cover_art || hit?.thumbnail || targetAlbum?.cover_art || undefined,
+              };
+              const nextQ = [...checkAfter.queue, resolvedTrack];
+              updateServerRythmBot(targetVoiceSrvId, targetBotId, prev => ({
+                ...prev,
+                queue: [...prev.queue, resolvedTrack],
+              }));
+              persistBotQueue(nextQ);
+              syncBotState(
+                checkAfter.currentTrack,
+                nextQ,
+                checkAfter.isPlaying,
+                checkAfter.voiceChannelId,
+                targetVoiceSrvId,
+                targetBotId,
+                checkAfter.isLooping,
+                checkAfter.startedAt
+              );
+            } catch {}
+          }
+        })();
+      }
+      return;
+    }
+
     // 5. Lệnh Phát nhạc (/p hoặc /play) -> /play <bài> chỉ gọi bot đầu tiên; /play @id_bot <bài> gọi đúng bot chỉ định
     if (isPlayCmd) {
       const rawQuery = argsText.replace(/^["']|["']$/g, '').trim();
@@ -3987,6 +4312,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     sendBotChatMessage(
       `🤖 **Xin chào @${sender.name}! Tôi là ${targetBotName} (\`@${targetBotId}\`) - Bot phát nhạc theo yêu cầu:**\n` +
       `• \`/play <tên bài hoặc link>\` (viết tắt \`/p\`): Gọi bot đầu tiên (**${firstDemandBot.display_name}**)\n` +
+      `• \`/pa\` (hoặc \`/pa [tên album]\`): Hiển thị Album của bạn & phát toàn bộ nhạc trong album\n` +
       `• \`/play @id_bot <tên bài hoặc link>\`: Chỉ định bot cụ thể phát nhạc\n` +
       `• \`/skip\` / \`/stop\` / \`/queue\` / \`/pause\` / \`/resume\` (có thể thêm \`@id_bot\`)${botListHint}`,
       selectedBot
@@ -4030,7 +4356,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         currentVoiceDjBot.id
       )
     );
-    const effectiveVol = (isBotMuted || isDeafened || isBotLocallyMuted) ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+    const effectiveVol = (isBotMuted || isDeafened || isBotLocallyMuted) ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
     if (effectiveVol === 0) {
       sendBotCmd('mute');
       sendBotCmd('setVolume', [0]);
@@ -4094,7 +4420,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               isUserInSameRoom &&
               !isVoiceBotKicked(srvId, botState.voiceChannelId || connectedVoiceChannel || '', botId);
             const isMuted = Boolean(locallyMutedUsers[botId] || isDeafened || !canUserHearBot);
-            const effectiveVol = isMuted ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+            const effectiveVol = isMuted ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
             try {
               matchedIframe?.contentWindow?.postMessage(
                 JSON.stringify({ event: 'command', func: effectiveVol === 0 ? 'mute' : 'unMute', args: [] }), '*'
@@ -4160,7 +4486,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               currentVoiceDjBot.id
             )
           ) : false;
-          const effectiveVol = (isBotMuted || isDeafened || isBotLocallyMuted) ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+          const effectiveVol = (isBotMuted || isDeafened || isBotLocallyMuted) ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
           if (effectiveVol === 0) {
             sendBotCmd('mute');
             sendBotCmd('setVolume', [0]);
@@ -4243,7 +4569,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         isUserInSameRoom &&
         !isVoiceBotKicked(srvId, botState.voiceChannelId || connectedVoiceChannel || '', botId);
       const isMuted = Boolean(locallyMutedUsers[botId] || isDeafened || !canUserHearBot);
-      const effectiveVol = isMuted ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+      const effectiveVol = isMuted ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
       try {
         iframeEl.contentWindow?.postMessage(
           JSON.stringify({ event: 'command', func: effectiveVol === 0 ? 'mute' : 'unMute', args: [] }), '*'
@@ -4334,7 +4660,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const persistSeenMessageIds = () => {
     if (!currentUser?.id) return;
     try {
-      const arr = Array.from(seenMessageIdsRef.current).slice(-500);
+      const arr = Array.from(seenMessageIdsRef.current).slice(-3000);
       localStorage.setItem(`spytify_seen_msg_ids_${currentUser.id}`, JSON.stringify(arr));
     } catch {}
   };
@@ -4797,21 +5123,142 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setTimeout(() => setAddFriendMessage(null), 4000);
   };
 
-  const handlePlayMemberTrack = async (member: { id?: string; name?: string; display_name?: string; listeningTrack?: Track | null; listening?: string | null }) => {
+  const memberCloudAlbumsCacheRef = useRef<Map<string, { fetchedAt: number; albums: UserAlbum[]; favorites: Track[] }>>(new Map());
+
+  const hydrateMemberAlbumQueue = async (
+    member: { id?: string; name?: string; display_name?: string; listeningAlbumId?: string | null },
+    playedTrack: Track
+  ) => {
+    const memberId = member.id;
+    const memberLabel = member.display_name || member.name || 'Thành viên';
+    if (!memberId) return;
+
+    if (isDemandBotId(memberId)) {
+      const botState = getServerRythmBot(selectedServer.id, memberId);
+      const rawBotTracks = [
+        ...(botState.currentTrack ? [botState.currentTrack] : []),
+        ...botState.queue,
+      ];
+      if (rawBotTracks.length > 0) {
+        const converted: Track[] = deduplicateTracks(
+          rawBotTracks.map(item => ({
+            id: item.id,
+            title: item.title,
+            artist: item.artist,
+            album: 'On-Demand Music Queue',
+            duration_secs: item.duration_secs || 180,
+            path_or_url: extractYouTubeId(item.url_or_id) || item.url_or_id,
+            source: 'youtube' as const,
+            cover_art: item.thumbnail || playedTrack.cover_art,
+          }))
+        );
+        const idx = converted.findIndex(
+          t => t.id === playedTrack.id || (Boolean(t.path_or_url) && t.path_or_url === playedTrack.path_or_url)
+        );
+        const finalQueue = idx !== -1
+          ? converted.map((t, i) => (i === idx ? playedTrack : t))
+          : [playedTrack, ...converted];
+        onPlayTrack(playedTrack, finalQueue, `Hàng đợi ${memberLabel}`);
+      }
+      return;
+    }
+
+    if (
+      ACTIVE_BOT_IDS.has(memberId) ||
+      memberId === 'usr_me' ||
+      memberId === currentUser?.id
+    ) {
+      return;
+    }
+
+    try {
+      const now = Date.now();
+      let cached = memberCloudAlbumsCacheRef.current.get(memberId);
+      if (!cached || now - cached.fetchedAt > 30_000) {
+        const cloudData = await cloudSyncPull(memberId);
+        if (!cloudData) return;
+        cached = {
+          fetchedAt: now,
+          albums: cloudData.albums || [],
+          favorites: cloudData.favorites || [],
+        };
+        memberCloudAlbumsCacheRef.current.set(memberId, cached);
+      }
+
+      const normTitle = playedTrack.title.trim().toLowerCase();
+      const normArtist = playedTrack.artist.trim().toLowerCase();
+      const normPlayedUrl = extractYouTubeId(playedTrack.path_or_url || '') || playedTrack.path_or_url;
+
+      const matchesPlayed = (t: Track) => {
+        if (t.id === playedTrack.id) return true;
+        const tUrl = extractYouTubeId(t.path_or_url || '') || t.path_or_url;
+        if (normPlayedUrl && tUrl && normPlayedUrl === tUrl) return true;
+        return t.title.trim().toLowerCase() === normTitle && t.artist.trim().toLowerCase() === normArtist;
+      };
+
+      const matchedAlbum =
+        (member.listeningAlbumId
+          ? cached.albums.find(a => a.id === member.listeningAlbumId && (a.tracks || []).length > 0)
+          : undefined) ||
+        cached.albums.find(a => (a.tracks || []).some(matchesPlayed)) ||
+        (playedTrack.album
+          ? cached.albums.find(
+              a => a.title.trim().toLowerCase() === playedTrack.album.trim().toLowerCase() && (a.tracks || []).length > 0
+            )
+          : undefined) ||
+        cached.albums.find(a => (a.tracks || []).length > 0);
+
+      const rawList = matchedAlbum?.tracks?.length
+        ? matchedAlbum.tracks
+        : cached.favorites?.length
+        ? cached.favorites
+        : [];
+
+      if (rawList.length === 0) return;
+
+      const normalizedList = deduplicateTracks(
+        rawList.map(t => {
+          if (t.source === 'youtube') {
+            const cleanYt = extractYouTubeId(t.path_or_url || t.id);
+            if (cleanYt) return { ...t, path_or_url: cleanYt };
+          }
+          return t;
+        })
+      );
+
+      const idx = normalizedList.findIndex(matchesPlayed);
+      const finalQueue = idx !== -1
+        ? normalizedList.map((t, i) => (i === idx ? playedTrack : t))
+        : [playedTrack, ...normalizedList];
+
+      const label = matchedAlbum
+        ? `Album của ${memberLabel}: ${matchedAlbum.title}`
+        : `Danh sách của ${memberLabel}`;
+
+      onPlayTrack(playedTrack, finalQueue, label);
+    } catch (err) {
+      console.warn('[Listen Along] Failed loading member album queue:', err);
+    }
+  };
+
+  const handlePlayMemberTrack = async (member: { id?: string; name?: string; display_name?: string; listeningTrack?: Track | null; listening?: string | null; listeningAlbumId?: string | null }) => {
     // 1. Nếu đã có Track hợp lệ (URL, YouTube Video ID 11 ký tự, hoặc đường dẫn cục bộ)
     const lt = member.listeningTrack;
     if (lt && lt.path_or_url) {
       const ytId = extractYouTubeId(lt.path_or_url);
       if (lt.source === 'youtube' && ytId) {
-        onPlayTrack({
+        const trackToPlay: Track = {
           ...lt,
           path_or_url: ytId,
           duration_secs: lt.album === 'On-Demand Music Queue' ? (lt.duration_secs > 0 ? lt.duration_secs : 180) : lt.duration_secs,
-        });
+        };
+        onPlayTrack(trackToPlay);
+        void hydrateMemberAlbumQueue(member, trackToPlay);
         return;
       }
       if (lt.source !== 'youtube' || /^[a-zA-Z0-9_-]{11}$/.test(lt.path_or_url.replace(/^yt_/, ''))) {
         onPlayTrack(lt);
+        void hydrateMemberAlbumQueue(member, lt);
         return;
       }
     }
@@ -4821,16 +5268,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const botState = getServerRythmBot(selectedServer.id, member.id);
       if (botState.currentTrack) {
         const cur = botState.currentTrack;
-        onPlayTrack({
+        const botTrack: Track = {
           id: cur.id,
           title: cur.title,
           artist: cur.artist,
           album: 'On-Demand Music Queue',
-          duration_secs: 180,
+          duration_secs: cur.duration_secs || 180,
           path_or_url: cur.url_or_id,
           source: 'youtube',
           cover_art: cur.thumbnail || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=60',
-        });
+        };
+        onPlayTrack(botTrack);
+        void hydrateMemberAlbumQueue(member, botTrack);
         return;
       }
       showVoiceToast(
@@ -4885,7 +5334,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const directYt = extractYouTubeId(cleaned);
       const parts = cleaned.split(' - ');
       if (directYt) {
-        onPlayTrack({
+        const directTrack: Track = {
           id: `yt_track_${Date.now()}`,
           title: parts[0] || cleaned,
           artist: parts[1] || 'Spytify Artist',
@@ -4894,7 +5343,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           path_or_url: directYt,
           source: 'youtube',
           cover_art: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
-        });
+        };
+        onPlayTrack(directTrack);
+        void hydrateMemberAlbumQueue(member, directTrack);
         return;
       }
 
@@ -4903,7 +5354,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (searchRes && searchRes.length > 0) {
           const first = searchRes[0];
           const vid = first.url_or_id.replace(/^yt_/, '');
-          onPlayTrack({
+          const searchedTrack: Track = {
             id: `yt_track_${vid}_${Date.now()}`,
             title: first.title || parts[0] || cleaned,
             artist: first.artist || parts[1] || 'YouTube',
@@ -4912,7 +5363,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             path_or_url: vid,
             source: 'youtube',
             cover_art: first.thumbnail || 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
-          });
+          };
+          onPlayTrack(searchedTrack);
+          void hydrateMemberAlbumQueue(member, searchedTrack);
           return;
         }
       } catch (err) {
@@ -5714,6 +6167,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const evictSelfFromKickedServer = (kickedServerId: string, toastMsg?: string) => {
     if (voluntaryServerLeaveRef.current.has(kickedServerId)) return;
     if (!kickedServerId || kickedServerId === 'srv_none' || kickedServerId === 'dm_private') return;
+    const targetSrv = serversRef.current.find(s => s.id === kickedServerId);
     if (
       connectedVoiceServerIdRef.current === kickedServerId ||
       voiceServerIdRef.current === kickedServerId
@@ -5723,6 +6177,37 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setVoiceParticipants(prev =>
       prev.filter(p => p.serverId !== kickedServerId)
     );
+    if (targetSrv?.channels?.length) {
+      const removedChannelIds = new Set(targetSrv.channels.map(c => c.id));
+      setUnreadChannelCounts(prev => {
+        const next = { ...prev };
+        let changed = false;
+        removedChannelIds.forEach(chId => {
+          if (chId in next) {
+            delete next[chId];
+            changed = true;
+          }
+        });
+        if (changed && currentUser?.id) {
+          try { localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next)); } catch {}
+        }
+        return changed ? next : prev;
+      });
+      setFirstUnreadMessageIds(prev => {
+        const next = { ...prev };
+        let changed = false;
+        removedChannelIds.forEach(chId => {
+          if (chId in next) {
+            delete next[chId];
+            changed = true;
+          }
+        });
+        if (changed && currentUser?.id) {
+          try { localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next)); } catch {}
+        }
+        return changed ? next : prev;
+      });
+    }
     setServers(prev => {
       if (!prev.some(s => s.id === kickedServerId)) return prev;
       const next = prev.filter(s => s.id !== kickedServerId);
@@ -5736,7 +6221,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       setIsServerSettingsOpen(false);
       onActiveServerChange?.(null);
     }
-    if (toastMsg) {
+    if (targetSrv && toastMsg) {
       showVoiceToast(toastMsg);
     }
   };
@@ -6154,7 +6639,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         owner_id: fromInvite.inviterId,
         is_custom: true,
         max_members: 50,
-        member_ids: [fromInvite.inviterId, currentUser.id, 'usr_me'],
+        member_ids: [fromInvite.inviterId, currentUser.id],
         moderator_ids: [],
         kicked_ids: [],
       };
@@ -6171,8 +6656,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     const nextKicked = existingKicked.filter(id => id !== currentUser.id);
     const nextMembers = Array.from(
-      new Set([...existingMembers, currentUser.id, 'usr_me', ...(targetSrv.owner_id ? [targetSrv.owner_id] : [])])
-    ).filter(id => !nextKicked.includes(id));
+      new Set([...existingMembers, currentUser.id, ...(targetSrv.owner_id ? [targetSrv.owner_id] : [])])
+    ).filter(id => id && id !== 'usr_me' && !nextKicked.includes(id));
 
     const updatedSrv: CommunityServer = {
       ...targetSrv,
@@ -6612,6 +7097,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           status: effStatus,
           listening: effListening,
           listeningTrack: effTrack,
+          listeningAlbumId: rt?.listeningAlbumId ?? u.listeningAlbumId ?? null,
           isHost: Boolean(u.isHost),
           userProfile: {
             ...u,
@@ -6622,6 +7108,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             status: effStatus,
             listening: effListening,
             listeningTrack: effTrack,
+            listeningAlbumId: rt?.listeningAlbumId ?? u.listeningAlbumId ?? null,
             followsCurrentUser: isUserFollowingMe(u.id),
           },
         };
@@ -6650,6 +7137,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           status: effStatus,
           listening: effStatus === 'offline' ? null : (rt.listening || null),
           listeningTrack: effStatus === 'offline' ? null : (rt.listeningTrack || null),
+          listeningAlbumId: effStatus === 'offline' ? null : (rt.listeningAlbumId || null),
           isHost: false,
           userProfile: {
             id: rt.id,
@@ -6661,6 +7149,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             bio: `Thành viên tại ${selectedServer.name}`,
             listening: effStatus === 'offline' ? null : (rt.listening || null),
             listeningTrack: effStatus === 'offline' ? null : (rt.listeningTrack || null),
+            listeningAlbumId: effStatus === 'offline' ? null : (rt.listeningAlbumId || null),
             isHost: false,
             followsCurrentUser: isUserFollowingMe(rt.id),
           },
@@ -6978,24 +7467,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const getVideoTransceiver = (pc: RTCPeerConnection, kind: 'camera' | 'screen') => {
     const videoTransceivers = pc.getTransceivers().filter(
-      transceiver => transceiver.receiver.track.kind === 'video'
+      transceiver => transceiver.receiver.track.kind === 'video' && !(transceiver as any).stopped
     );
-    return videoTransceivers[kind === 'camera' ? 0 : 1] || null;
+    // Ưu tiên các transceiver đã gắn với m-line (có mid) theo đúng thứ tự trong SDP để hai bên
+    // luôn khớp nhau: m-line video thứ nhất = camera, thứ hai = chia sẻ màn hình.
+    const associated = videoTransceivers
+      .filter(transceiver => transceiver.mid !== null)
+      .sort((a, b) => Number(a.mid) - Number(b.mid));
+    const ordered = associated.length >= 2 ? associated : videoTransceivers;
+    return ordered[kind === 'camera' ? 0 : 1] || null;
   };
+
+  // Ưu tiên video nhận qua LiveKit SFU (xuyên NAT ổn định) — P2P chỉ là phương án dự phòng
+  const lkCameraStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const lkScreenStreamsRef = useRef<Map<string, MediaStream>>(new Map());
 
   const applyRemoteVolume = (peerId: string) => {
     const el = remoteAudioRef.current.get(peerId);
     if (!el) return;
+    if (livekitVoice.hasRemoteAudio(peerId)) {
+      el.muted = true;
+      el.volume = 0;
+      return;
+    }
     const { speaker, deafened, users } = voiceVolRef.current;
     const isLocallyMuted = !!locallyMutedUsers[peerId];
     el.muted = deafened || isLocallyMuted;
-    el.volume = isLocallyMuted ? 0 : Math.max(0, Math.min(1, (speaker / 100) * ((users[peerId] ?? 100) / 100)));
+    el.volume = (deafened || isLocallyMuted) ? 0 : toPerceptualVolume((speaker / 100) * ((users[peerId] ?? 100) / 100));
   };
 
   useEffect(() => {
     voiceVolRef.current = { speaker: speakerVolume, deafened: isDeafened, users: userVolumes };
+    const scaledUsers: Record<string, number> = {};
+    Object.entries(userVolumes).forEach(([uid, pct]) => {
+      scaledUsers[uid] = Math.max(0, Math.min(2, (Number(pct) || 0) / 100));
+    });
+    livekitVoice.syncAudioMixState({
+      speakerVolume: speakerVolume / 100,
+      userVolumes: scaledUsers,
+      locallyMutedUsers,
+      isDeafened,
+    });
     remoteAudioRef.current.forEach((_, id) => applyRemoteVolume(id));
   }, [speakerVolume, isDeafened, userVolumes, locallyMutedUsers]);
+
+  useEffect(() => {
+    livekitVoice.setRemoteAudioPresenceListener((peerId) => {
+      applyRemoteVolume(peerId);
+    });
+    return () => livekitVoice.setRemoteAudioPresenceListener(undefined);
+  }, []);
 
   const closePeer = (peerId: string) => {
     const pc = peersRef.current.get(peerId);
@@ -7010,16 +7531,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       el.srcObject = null;
       remoteAudioRef.current.delete(peerId);
     }
-    removeScreenShare(peerId);
-    remoteCameraStreamsRef.current.delete(peerId);
-    setRemoteCameraStreams(prev => {
-      if (!prev[peerId]) return prev;
-      const next = { ...prev };
-      delete next[peerId];
-      return next;
-    });
-    // Dọn dẹp người dùng khỏi danh sách voice participants khi ngắt kết nối / shutdown
-    setVoiceParticipants(prev => prev.filter(p => p.id !== peerId));
+    // Giữ lại video đang nhận qua LiveKit SFU (không phụ thuộc kết nối P2P)
+    if (!lkScreenStreamsRef.current.has(peerId)) {
+      removeScreenShare(peerId);
+    }
+    if (!lkCameraStreamsRef.current.has(peerId)) {
+      remoteCameraStreamsRef.current.delete(peerId);
+      setRemoteCameraStreams(prev => {
+        if (!prev[peerId]) return prev;
+        const next = { ...prev };
+        delete next[peerId];
+        return next;
+      });
+    }
+    // KHÔNG xóa người dùng khỏi danh sách voice participants ở đây: kết nối WebRTC có thể rớt tạm thời
+    // (mạng chập chờn / NAT) trong khi người đó vẫn ở trong phòng. Danh sách chỉ được cập nhật bởi
+    // tín hiệu 'leave' hoặc khi quá hạn heartbeat (shutdown máy).
   };
 
   useEffect(() => {
@@ -7037,7 +7564,54 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       { urls: 'stun:stun1.l.google.com:19302' },
     ];
 
-    const createPeer = (peerId: string): RTCPeerConnection => {
+    let disposed = false;
+    const reconnectTimers = new Map<string, number>();
+
+    // Tự động kết nối lại WebRTC với người vẫn còn trong phòng khi đường truyền P2P bị rớt
+    const scheduleReconnect = (peerId: string, delayMs = 2500) => {
+      if (disposed || reconnectTimers.has(peerId)) return;
+      const timer = window.setTimeout(() => {
+        reconnectTimers.delete(peerId);
+        if (disposed || !myVoiceParticipantRef.current) return;
+        if (peersRef.current.has(peerId)) return;
+        const stillHere = voiceParticipantsRef.current.some(p => p.id === peerId);
+        if (!stillHere) return;
+        if (myId < peerId) {
+          makeOffer(peerId).catch(err => console.error('RTC reconnect offer error:', err));
+        } else {
+          send('rtc_hello', { from: myId, to: peerId });
+        }
+      }, delayMs);
+      reconnectTimers.set(peerId, timer);
+    };
+
+    // Gắn mic / camera / màn hình hiện tại vào các transceiver (dùng cho bên trả lời sau khi nhận offer)
+    const attachLocalMedia = async (pc: RTCPeerConnection) => {
+      const out = outboundStreamRef.current;
+      const audioTrack = out?.getAudioTracks().find(track => track.readyState === 'live') || null;
+      const audioTransceiver = pc.getTransceivers().find(t => t.receiver.track.kind === 'audio');
+      if (audioTransceiver && audioTrack && out) {
+        try {
+          await audioTransceiver.sender.replaceTrack(audioTrack);
+          (audioTransceiver.sender as any).setStreams?.(out);
+          audioTransceiver.direction = 'sendrecv';
+        } catch {}
+      }
+      const attachVideo = async (kind: 'camera' | 'screen', stream: MediaStream | null) => {
+        const transceiver = getVideoTransceiver(pc, kind);
+        const track = stream?.getVideoTracks().find(t => t.readyState === 'live') || null;
+        if (!transceiver || !track || !stream) return;
+        try {
+          await transceiver.sender.replaceTrack(track);
+          (transceiver.sender as any).setStreams?.(stream);
+          transceiver.direction = 'sendrecv';
+        } catch {}
+      };
+      await attachVideo('camera', cameraStreamRef.current);
+      await attachVideo('screen', screenStreamRef.current);
+    };
+
+    const createPeer = (peerId: string, bare = false): RTCPeerConnection => {
       const existing = peersRef.current.get(peerId);
       if (existing) {
         if (
@@ -7053,24 +7627,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       peersRef.current.set(peerId, pc);
 
-      const out = outboundStreamRef.current;
-      if (out && out.getAudioTracks().length > 0) {
-        out.getAudioTracks().forEach(t => pc.addTrack(t, out));
-      } else {
-        pc.addTransceiver('audio', { direction: 'recvonly' });
-      }
+      // Bên trả lời (bare) KHÔNG tự tạo transceiver trước: để setRemoteDescription tạo đúng thứ tự
+      // m-line của bên gọi (audio, camera, màn hình) -> tránh lệch camera/màn hình giữa hai bên.
+      if (!bare) {
+        const out = outboundStreamRef.current;
+        if (out && out.getAudioTracks().length > 0) {
+          out.getAudioTracks().forEach(t => pc.addTrack(t, out));
+        } else {
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+        }
 
-      const cameraTrack = cameraStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
-      if (cameraTrack && cameraStreamRef.current) {
-        pc.addTransceiver(cameraTrack, { direction: 'sendrecv', streams: [cameraStreamRef.current] });
-      } else {
-        pc.addTransceiver('video', { direction: 'recvonly' });
-      }
-      const screenTrack = screenStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
-      if (screenTrack && screenStreamRef.current) {
-        pc.addTransceiver(screenTrack, { direction: 'sendrecv', streams: [screenStreamRef.current] });
-      } else {
-        pc.addTransceiver('video', { direction: 'recvonly' });
+        const cameraTrack = cameraStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
+        if (cameraTrack && cameraStreamRef.current) {
+          pc.addTransceiver(cameraTrack, { direction: 'sendrecv', streams: [cameraStreamRef.current] });
+        } else {
+          pc.addTransceiver('video', { direction: 'recvonly' });
+        }
+        const screenTrack = screenStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
+        if (screenTrack && screenStreamRef.current) {
+          pc.addTransceiver(screenTrack, { direction: 'sendrecv', streams: [screenStreamRef.current] });
+        } else {
+          pc.addTransceiver('video', { direction: 'recvonly' });
+        }
       }
 
       pc.onicecandidate = (e) => {
@@ -7081,12 +7659,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (e.track.kind === 'video') {
           const videoStream = e.streams[0] || new MediaStream([e.track]);
           if (getVideoTransceiver(pc, 'camera') === e.transceiver) {
-            remoteCameraStreamsRef.current.set(peerId, videoStream);
-            setRemoteCameraStreams(prev => ({ ...prev, [peerId]: videoStream }));
             setVoiceParticipants(prev =>
               prev.map(p => (p.id === peerId ? { ...p, isCameraOn: true } : p))
             );
+            if (lkCameraStreamsRef.current.has(peerId)) return; // Đã có video qua LiveKit SFU
+            remoteCameraStreamsRef.current.set(peerId, videoStream);
+            setRemoteCameraStreams(prev => ({ ...prev, [peerId]: videoStream }));
             e.track.onended = () => {
+              if (remoteCameraStreamsRef.current.get(peerId) !== videoStream) return;
               remoteCameraStreamsRef.current.delete(peerId);
               setRemoteCameraStreams(prev => {
                 if (!prev[peerId]) return prev;
@@ -7100,15 +7680,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             };
             return;
           }
+          setVoiceParticipants(prev =>
+            prev.map(p => (p.id === peerId ? { ...p, isScreenSharing: true } : p))
+          );
+          if (lkScreenStreamsRef.current.has(peerId)) return; // Đã có màn hình qua LiveKit SFU
           remoteScreenStreamsRef.current.set(peerId, videoStream);
           const matchedVp = voiceParticipantsRef.current.find(p => p.id === peerId);
           const matchedReg = registeredUsers.find(u => u.id === peerId);
           const peerName = matchedVp?.name || matchedReg?.display_name || 'Thành viên';
           const peerAvatar = matchedVp?.avatar || matchedReg?.avatar || null;
-          setVoiceParticipants(prev =>
-            prev.map(p => (p.id === peerId ? { ...p, isScreenSharing: true } : p))
-          );
           e.track.onended = () => {
+            if (remoteScreenStreamsRef.current.get(peerId) !== videoStream) return;
             removeScreenShare(peerId);
             setVoiceParticipants(prev =>
               prev.map(p => (p.id === peerId ? { ...p, isScreenSharing: false } : p))
@@ -7151,19 +7733,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         el.play().catch(() => {});
       };
       pc.onconnectionstatechange = () => {
+        if (peersRef.current.get(peerId) !== pc) return;
         if (pc.connectionState === 'connected') setDmCallConnected(true);
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           closePeer(peerId);
+          scheduleReconnect(peerId);
         }
       };
       pc.oniceconnectionstatechange = () => {
+        if (peersRef.current.get(peerId) !== pc) return;
         if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
           closePeer(peerId);
+          scheduleReconnect(peerId);
         } else if (pc.iceConnectionState === 'disconnected') {
           setTimeout(() => {
             const currentPc = peersRef.current.get(peerId);
             if (
-              currentPc &&
+              currentPc === pc &&
               (currentPc.iceConnectionState === 'disconnected' ||
                 currentPc.iceConnectionState === 'failed' ||
                 currentPc.iceConnectionState === 'closed' ||
@@ -7171,6 +7757,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 currentPc.connectionState === 'closed')
             ) {
               closePeer(peerId);
+              scheduleReconnect(peerId);
             }
           }, 6000);
         }
@@ -7209,16 +7796,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       if (!payload || payload.to !== myId) return;
       setDmCallConnected(true);
       try {
-        let pc = createPeer(payload.from);
+        let pc = createPeer(payload.from, true);
+        let isFreshPeer = pc.getTransceivers().length === 0;
         if (pc.signalingState !== 'stable') {
           try {
             await pc.setLocalDescription({ type: 'rollback' } as RTCSessionDescriptionInit);
           } catch {
             closePeer(payload.from);
-            pc = createPeer(payload.from);
+            pc = createPeer(payload.from, true);
+            isFreshPeer = true;
           }
         }
         await pc.setRemoteDescription(payload.sdp);
+        if (isFreshPeer) {
+          await attachLocalMedia(pc);
+        }
         await flushIce(payload.from, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -7272,11 +7864,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     ch.on('broadcast', { event: 'voice_heartbeat' }, ({ payload }) => {
-      if (!payload || !payload.id) return;
+      if (!payload || !payload.id || payload.id === myId) return;
       const now = Date.now();
-      setVoiceParticipants(prev =>
-        prev.map(p => (p.id === payload.id ? { ...p, lastSeen: now } : p))
-      );
+      setVoiceParticipants(prev => {
+        const exists = prev.some(p => p.id === payload.id);
+        if (exists) {
+          return prev.map(p => (p.id === payload.id ? { ...p, lastSeen: now } : p));
+        }
+        // Tự phục hồi: người này vẫn đang ở trong phòng nhưng đã bị rớt khỏi danh sách -> thêm lại
+        if (payload.participant && payload.participant.id === payload.id) {
+          return [
+            ...prev,
+            {
+              ...payload.participant,
+              serverId: payload.participant.serverId || voiceServerIdRef.current,
+              lastSeen: now,
+            } as VoiceParticipant,
+          ];
+        }
+        return prev;
+      });
+      // Còn heartbeat mà chưa có kết nối WebRTC -> kết nối lại để nghe được tiếng
+      if (myVoiceParticipantRef.current && !peersRef.current.has(payload.id)) {
+        scheduleReconnect(payload.id, 500);
+      }
     });
 
     // Đồng bộ người tham gia voice & sự kiện nói/tắt mic trực tiếp trên kênh voice (đảm bảo không bị ngắt khi đổi server)
@@ -7393,12 +8004,67 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     return () => {
+      disposed = true;
+      reconnectTimers.forEach(timer => window.clearTimeout(timer));
+      reconnectTimers.clear();
       rtcSendRef.current = null;
       send('rtc_bye', { from: myId });
       Array.from(peersRef.current.keys()).forEach(closePeer);
       ch.unsubscribe();
     };
   }, [connectedVoiceChannel]);
+
+  // ──────── NHẬN CAMERA / MÀN HÌNH QUA LIVEKIT SFU (XUYÊN NAT, KHÔNG PHỤ THUỘC P2P) ────────
+  useEffect(() => {
+    livekitVoice.setRemoteVideoListener((peerId, source, track) => {
+      if (source === 'camera') {
+        if (track) {
+          const stream = new MediaStream([track]);
+          lkCameraStreamsRef.current.set(peerId, stream);
+          remoteCameraStreamsRef.current.set(peerId, stream);
+          setRemoteCameraStreams(prev => ({ ...prev, [peerId]: stream }));
+          setVoiceParticipants(prev => prev.map(p => (p.id === peerId ? { ...p, isCameraOn: true } : p)));
+        } else {
+          const lkStream = lkCameraStreamsRef.current.get(peerId);
+          lkCameraStreamsRef.current.delete(peerId);
+          if (lkStream && remoteCameraStreamsRef.current.get(peerId) === lkStream) {
+            remoteCameraStreamsRef.current.delete(peerId);
+            setRemoteCameraStreams(prev => {
+              if (!prev[peerId]) return prev;
+              const next = { ...prev };
+              delete next[peerId];
+              return next;
+            });
+          }
+        }
+        return;
+      }
+      if (track) {
+        const stream = new MediaStream([track]);
+        lkScreenStreamsRef.current.set(peerId, stream);
+        remoteScreenStreamsRef.current.set(peerId, stream);
+        const matchedVp = voiceParticipantsRef.current.find(p => p.id === peerId);
+        const matchedReg = registeredUsers.find(u => u.id === peerId);
+        upsertScreenShare(
+          {
+            userId: peerId,
+            userName: matchedVp?.name || matchedReg?.display_name || 'Thành viên',
+            avatar: matchedVp?.avatar || matchedReg?.avatar || null,
+            stream,
+          },
+          true
+        );
+        setVoiceParticipants(prev => prev.map(p => (p.id === peerId ? { ...p, isScreenSharing: true } : p)));
+      } else {
+        const lkStream = lkScreenStreamsRef.current.get(peerId);
+        lkScreenStreamsRef.current.delete(peerId);
+        if (lkStream && remoteScreenStreamsRef.current.get(peerId) === lkStream) {
+          removeScreenShare(peerId);
+        }
+      }
+    });
+    return () => livekitVoice.setRemoteVideoListener(undefined);
+  });
 
   // ──────── ĐỊNH KỲ PHÁT HEARTBEAT XÁC NHẬN ĐANG HOẠT ĐỘNG VÀ TRONG VOICE ────────
   useEffect(() => {
@@ -7416,6 +8082,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         rtcSendRef.current('voice_heartbeat', {
           id: myParticipantIdRef.current,
           channelId: connectedVoiceChannel,
+          participant: myVoiceParticipantRef.current,
+        });
+        // Phát thêm trên kênh server để người đang xem server (chưa vào phòng) giữ đúng danh sách
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'voice_heartbeat',
+          payload: {
+            id: myParticipantIdRef.current,
+            channelId: connectedVoiceChannel,
+            participant: myVoiceParticipantRef.current,
+          },
         });
       }
     }, 12000);
@@ -7427,14 +8104,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useEffect(() => {
     const staleInterval = setInterval(() => {
       const now = Date.now();
-      const STALE_TIMEOUT_MS = 40_000; // 40s không có heartbeat coi như đã shutdown máy
+      const STALE_TIMEOUT_MS = 60_000; // 60s không có heartbeat coi như đã shutdown máy
 
-      // 1. Dọn dẹp người trong phòng thoại
+      // 1. Dọn dẹp người trong phòng thoại — chỉ áp dụng cho phòng mình đang kết nối
+      //    (chỉ ở đó mới nhận được heartbeat đều đặn; phòng khác dựa vào tín hiệu 'leave').
+      const myVoiceChannelId = connectedVoiceChannelRef.current;
       setVoiceParticipants(prev => {
+        if (!myVoiceChannelId) return prev;
         let changed = false;
         const filtered = prev.filter(p => {
           if (p.id === myParticipantIdRef.current || p.id === currentUser?.id) return true;
           if (ACTIVE_BOT_IDS.has(p.id) || p.isBot) return true;
+          if (p.channelId && p.channelId !== myVoiceChannelId) return true;
           const ls = (p as any).lastSeen;
           if (ls && now - ls > STALE_TIMEOUT_MS) {
             changed = true;
@@ -7957,26 +8638,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           ...(serverAudit.removedServerIds || []),
           ...Array.from(deletedIds),
         ]);
+        // KHÔNG gọi recordDeletedServerId cho server chỉ vì mình chưa tham gia — chỉ đuổi khỏi rail/cache hiện tại
         serverAudit.removedServerIds.forEach(removedSrvId => {
-          recordDeletedServerId(removedSrvId, currentUser.id);
           evictSelfFromKickedServerRef.current(removedSrvId);
         });
 
         const cloudServers = (serverAudit.activeServers || []).filter(
           (cs: CommunityServer) => cs?.id && !removedServerSet.has(cs.id)
         );
-        if (cloudServers && cloudServers.length > 0) {
+        if (serverAudit.ok) {
           const mergeServerWithCloud = (localSrv: CommunityServer | undefined, cs: CommunityServer): CommunityServer => {
             const kickedSet = new Set<string>([
               ...(Array.isArray(cs.kicked_ids) ? cs.kicked_ids : []),
             ]);
+            const baseMembers = Array.isArray(cs.member_ids)
+              ? cs.member_ids
+              : Array.isArray(localSrv?.member_ids)
+              ? localSrv!.member_ids!
+              : [];
             const combinedMembers = Array.from(
               new Set([
-                ...(Array.isArray(localSrv?.member_ids) ? localSrv!.member_ids! : []),
-                ...(Array.isArray(cs.member_ids) ? cs.member_ids : []),
+                ...baseMembers,
                 ...(cs.owner_id ? [cs.owner_id] : []),
               ])
-            ).filter(id => !kickedSet.has(id) || id === cs.owner_id);
+            ).filter(id => id && id !== 'usr_me' && (!kickedSet.has(id) || id === cs.owner_id));
             const authoritativeMods = sanitizeModeratorIds(
               cs.moderator_ids,
               cs.owner_id,
@@ -8001,6 +8686,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
           syncServerCustomBotsToRegisteredUsers(cloudServers);
 
+          let nextMergedServers: CommunityServer[] = [];
           setServers(prev => {
             const byId = new Map<string, CommunityServer>();
 
@@ -8013,7 +8699,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             });
 
             // 2. Chỉ bảo toàn server vừa được tạo offline VÀ có cờ pending_cloud_sync
-            // Tuyệt đối không re-push hay giữ lại các server cũ đã bị xóa trên Cloud!
+            // Tuyệt đối không re-push hay giữ lại các server cũ đã bị xóa hoặc không thuộc về mình!
             prev.forEach(s => {
               if (!s?.id || s.id === 'srv_none') return;
               if (removedServerSet.has(s.id)) return;
@@ -8030,20 +8716,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               }
             });
 
-            const merged = applySavedServerOrder(currentUser.id, Array.from(byId.values()));
+            const merged = applySavedServerOrder(currentUser.id, dedupeServersById(Array.from(byId.values())));
+            nextMergedServers = merged;
             persistServers(merged);
             return merged;
           });
 
           setSelectedServer(prev => {
             if (!prev || prev.id === 'srv_none') {
-              return cloudServers.length > 0 ? cloudServers[0] : EMPTY_SERVER_FALLBACK;
-            }
-            if (removedServerSet.has(prev.id)) {
-              return cloudServers.length > 0 ? cloudServers[0] : EMPTY_SERVER_FALLBACK;
+              return nextMergedServers.length > 0 ? nextMergedServers[0] : EMPTY_SERVER_FALLBACK;
             }
             const matchedCloud = cloudServers.find((cs: CommunityServer) => cs?.id === prev.id);
             if (matchedCloud) return mergeServerWithCloud(prev, matchedCloud);
+            if (removedServerSet.has(prev.id) || !nextMergedServers.some(s => s.id === prev.id)) {
+              if (nextMergedServers.length > 0) return nextMergedServers[0];
+              setIsFriendsTabActive(true);
+              return EMPTY_SERVER_FALLBACK;
+            }
             return prev;
           });
         } else if (removedServerSet.size > 0) {
@@ -8488,6 +9177,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const srvId = payload.serverId || msg.server_id;
       const chId = payload.channelId || msg.channel_id;
       if (!srvId || !chId) return;
+      if (!serversRef.current.some(s => s.id === srvId)) return;
 
       notifyForMessageMentions(msg);
       const isWelcomeJoin = String(msg.id || '').startsWith('msg_welcome_');
@@ -8576,6 +9266,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         );
       } else if (payload.action === 'accepted' && payload.updatedServer) {
         const upd: CommunityServer = payload.updatedServer;
+        if (!serversRef.current.some(s => s.id === upd.id)) return;
         if (payload.targetUserId) {
           ensureMemberSyncedToServer(
             {
@@ -9026,6 +9717,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   publishedProfilePresenceRef.current.avatar = currentUser?.avatar || null;
   publishedProfilePresenceRef.current.bio = myBio || '';
 
+  const myListeningAlbumId = (() => {
+    if (!currentTrack || !albums || albums.length === 0) return null;
+    const curTitle = currentTrack.title.trim().toLowerCase();
+    const curArtist = currentTrack.artist.trim().toLowerCase();
+    const matched = albums.find(a =>
+      (a.tracks || []).some(
+        t =>
+          t.id === currentTrack.id ||
+          (Boolean(t.path_or_url) && t.path_or_url === currentTrack.path_or_url) ||
+          (t.title.trim().toLowerCase() === curTitle && t.artist.trim().toLowerCase() === curArtist)
+      )
+    );
+    return matched?.id || null;
+  })();
+
   const myPresencePayloadRef = useRef<any>(null);
   myPresencePayloadRef.current = {
     id: currentUser?.id || myParticipantIdRef.current,
@@ -9041,6 +9747,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     tags: resolveMemberTags('usr_me', selectedServer).map(t => t.id),
     listening: myVisibleListening,
     listeningTrack: myVisibleTrack,
+    listeningAlbumId: myListeningAlbumId,
   };
 
   // Đồng bộ ngay lập tức avatar mới khi currentUser.avatar thay đổi vào presence broadcast
@@ -9169,6 +9876,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const chatSenders = new Map<string, { id: string; username: string; display_name: string; avatar: string | null }>();
 
       if (cloudRows && cloudRows.length > 0) {
+        const locallyKnownIds = new Set(messagesRef.current.map(m => m.id));
+        const viewingChannelId =
+          !viewStateRef.current.isFriendsTabActive && viewStateRef.current.selectedServerId === currentSrvId
+            ? viewStateRef.current.selectedChannelId
+            : null;
         cloudRows.forEach(row => {
           if (
             !row.id ||
@@ -9194,6 +9906,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             created_at: row.created_at || '',
           };
           seenMessageIdsRef.current.add(row.id);
+          // Tin nhắn đã có sẵn trên máy (đã nhận trước đó) hoặc thuộc kênh đang mở -> không tính là chưa đọc
+          if (locallyKnownIds.has(row.id) || (viewingChannelId && message.channel_id === viewingChannelId)) {
+            return;
+          }
           trackUnreadServerMessage(currentSrvId, message);
         });
         persistSeenMessageIds();
@@ -9240,9 +9956,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           const otherSrvMsgs = allMsgs.filter(m => (m.server_id || selectedServer.id) !== currentSrvId);
 
           const merged = sortMessagesChronologically([...otherSrvMsgs, ...thisSrvMsgs]);
-          try {
-            localStorage.setItem(`spytify_server_messages_${currentUser.id}`, JSON.stringify(merged));
-          } catch {}
+          persistServerMessagesCache(currentUser.id, merged);
           return merged;
         });
 
@@ -9266,9 +9980,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           ...(selectedServer.owner_id ? [selectedServer.owner_id] : []),
           ...(cloudSrv?.owner_id ? [cloudSrv.owner_id] : []),
           currentUser.id,
-          'usr_me',
         ])
-      ).filter(id => !kickedSet.has(id) || id === (cloudSrv?.owner_id || selectedServer.owner_id));
+      ).filter(id => id && id !== 'usr_me' && (!kickedSet.has(id) || id === (cloudSrv?.owner_id || selectedServer.owner_id)));
 
       const effectiveOwnerId = cloudSrv?.owner_id || selectedServer.owner_id;
       const mergedModIds = sanitizeModeratorIds(
@@ -9513,6 +10226,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             },
           });
         }
+      });
+    });
+
+    channel.on('broadcast', { event: 'voice_heartbeat' }, ({ payload }) => {
+      if (!payload || !payload.id || payload.id === myParticipantIdRef.current) return;
+      const now = Date.now();
+      setVoiceParticipants(prev => {
+        const exists = prev.some(p => p.id === payload.id);
+        if (exists) {
+          return prev.map(p => (p.id === payload.id ? { ...p, lastSeen: now } : p));
+        }
+        if (payload.participant && payload.participant.id === payload.id) {
+          return [
+            ...prev,
+            {
+              ...payload.participant,
+              serverId: payload.participant.serverId || selectedServer.id,
+              lastSeen: now,
+            } as VoiceParticipant,
+          ];
+        }
+        return prev;
       });
     });
 
@@ -9849,7 +10584,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       screenStreamRef.current = stream;
       const myId = myParticipantIdRef.current;
       setIsScreenSharing(true);
-      livekitVoice.setScreenShareEnabled(true).catch(() => {});
+      // Publish đúng track đã chọn lên LiveKit SFU (không mở hộp chọn màn hình lần 2)
+      const sharedVideoTrack = stream.getVideoTracks()[0] || null;
+      livekitVoice.setLocalScreenTrack(sharedVideoTrack).catch(() => {});
       if (myVoiceParticipantRef.current) {
         myVoiceParticipantRef.current = { ...myVoiceParticipantRef.current, isScreenSharing: true };
       }
@@ -9909,7 +10646,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       screenStreamRef.current = null;
     }
     setIsScreenSharing(false);
-    livekitVoice.setScreenShareEnabled(false).catch(() => {});
+    livekitVoice.setLocalScreenTrack(null).catch(() => {});
     if (myVoiceParticipantRef.current) {
       myVoiceParticipantRef.current = { ...myVoiceParticipantRef.current, isScreenSharing: false };
     }
@@ -9947,12 +10684,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!connectedVoiceChannel) return;
     const myId = myParticipantIdRef.current;
     if (isCameraOn) {
-      if (cameraStreamRef.current) {
-        cameraStreamRef.current.getTracks().forEach(t => t.stop());
-        cameraStreamRef.current = null;
-      }
+      stopLocalCameraHardware();
       setIsCameraOn(false);
-      livekitVoice.setCameraEnabled(false);
       setVoiceParticipants(prev =>
         prev.map(p => (p.id === myId ? { ...p, isCameraOn: false } : p))
       );
@@ -9980,10 +10713,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
     } else {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-          audio: false,
-        });
+        stopLocalCameraHardware();
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+            audio: false,
+          });
+        } catch (firstErr: any) {
+          // Một số webcam / driver không hỗ trợ ràng buộc độ phân giải -> thử lại với cấu hình mặc định
+          if (firstErr?.name === 'NotAllowedError' || firstErr?.name === 'SecurityError') throw firstErr;
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
         const videoTrack = stream.getVideoTracks()[0];
         if (!videoTrack) {
           stream.getTracks().forEach(track => track.stop());
@@ -9991,7 +10732,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }
         cameraStreamRef.current = stream;
         setIsCameraOn(true);
-        livekitVoice.setCameraEnabled(true);
+        livekitVoice.setLocalCameraTrack(videoTrack).catch(() => {});
         setVoiceParticipants(prev =>
           prev.map(p => (p.id === myId ? { ...p, isCameraOn: true } : p))
         );
@@ -10017,9 +10758,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             console.warn('Cannot add camera video track to peer:', err);
           }
         });
-      } catch (err) {
+      } catch (err: any) {
         console.warn('Không thể mở camera:', err);
-        showVoiceToast(language === 'vi' ? 'Không thể mở camera. Hãy kiểm tra quyền truy cập camera.' : 'Unable to open the camera. Check camera permissions.');
+        const name = err?.name || '';
+        const viMsg =
+          name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'Spytify chưa được cấp quyền Camera. Vào Cài đặt Windows → Quyền riêng tư → Camera và bật "Cho phép ứng dụng máy tính truy cập camera".'
+            : name === 'NotReadableError' || name === 'AbortError'
+            ? 'Camera đang bị ứng dụng khác sử dụng (Zalo, Zoom, Teams, OBS...). Hãy tắt ứng dụng đó rồi thử lại.'
+            : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'Không tìm thấy camera nào trên máy.'
+            : 'Không thể mở camera. Hãy kiểm tra quyền truy cập camera.';
+        const enMsg =
+          name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'Camera permission denied. Enable camera access for desktop apps in Windows Privacy settings.'
+            : name === 'NotReadableError' || name === 'AbortError'
+            ? 'The camera is being used by another app. Close it and try again.'
+            : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'No camera found on this device.'
+            : 'Unable to open the camera. Check camera permissions.';
+        showVoiceToast(language === 'vi' ? viMsg : enMsg);
       }
     }
   };
@@ -10050,12 +10808,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     handleStopScreenShare();
     clearAllScreenShares();
     if (!preserveCamera) {
-      if (cameraStreamRef.current) {
-        cameraStreamRef.current.getTracks().forEach(t => t.stop());
-        cameraStreamRef.current = null;
-      }
+      stopLocalCameraHardware();
       setIsCameraOn(false);
-      livekitVoice.setCameraEnabled(false);
     }
     const myId = myParticipantIdRef.current;
     if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
@@ -10314,9 +11068,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const handleCreateServer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newServerName.trim()) return;
+    const normalizedName = newServerName.trim().toLowerCase();
+    // Chống tạo trùng 2 lần khi bấm nhanh trong vòng 3 giây
+    const hasRecentDuplicate = serversRef.current.some(s => {
+      if (s.owner_id !== currentUser?.id && s.owner_id !== 'usr_me') return false;
+      if (s.name.trim().toLowerCase() !== normalizedName) return false;
+      const ts = Number((s.id || '').split('_')[2]);
+      return Number.isFinite(ts) && Date.now() - ts < 3000;
+    });
+    if (hasRecentDuplicate) return;
 
     const p = serverPresets.find(x => x.key === newServerPreset) || serverPresets[0];
-    const srvId = `srv_custom_${Date.now()}`;
+    const srvId = `srv_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     const newChannels: CommunityChannel[] = p.defaultChannels.map((c, idx) => ({
       id: `ch_${srvId}_${idx}`,
@@ -10337,11 +11100,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       owner_id: currentUser?.id || 'usr_me',
       is_custom: true,
       max_members: 50,
-      member_ids: currentUser?.id ? ['usr_me', currentUser.id] : ['usr_me'],
+      member_ids: currentUser?.id ? [currentUser.id] : ['usr_me'],
       moderator_ids: [],
     };
 
-    const updated = [...servers, createdServer];
+    const updated = dedupeServersById([...serversRef.current, createdServer]);
     setServers(updated);
     persistServers(updated);
     pushCloudServer(createdServer).catch(() => {});
@@ -10355,10 +11118,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   // Send message
-  const handleSendMessage = async (e?: React.FormEvent) => {
+  const handleSendMessage = async (e?: React.FormEvent, overrideText?: string, directAlbum?: UserAlbum) => {
     if (e) e.preventDefault();
-    const clean = inputText.trim();
+    const clean = (overrideText ?? inputText).trim();
     if (!clean && !attachCurrentTrack && !pendingChatImage && !pendingChatFile) return;
+
+    // Nếu người dùng mới gõ "/pa" rồi bấm Gửi mà chưa chọn album -> mở popover danh sách Album của bạn
+    if (!overrideText && !directAlbum && /^\/(?:pa|playalbum)(?:\s+@[^\s]+)?$/i.test(clean) && albums.length > 0) {
+      setInputText(clean + ' ');
+      setAlbumPickerDismissed(false);
+      setSelectedAlbumPickerIndex(0);
+      chatTextInputRef.current?.focus();
+      return;
+    }
 
     const targetServerId = selectedServer.id;
     const targetChannelId = selectedChannel.id;
@@ -10467,12 +11239,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }).catch(() => {});
     }
 
-    // Kiểm tra và xử lý lệnh điều khiển bot phát nhạc theo yêu cầu (@Rythm /p, /st, /sk, /q)
+    // Kiểm tra và xử lý lệnh điều khiển bot phát nhạc theo yêu cầu (@Rythm /p, /pa, /st, /sk, /q)
     processBotMusicCommand(clean, {
       id: currentUser?.id || 'guest',
       name: myServerDisplayName,
       username: currentUser?.username || 'operative',
-    });
+    }, directAlbum);
+  };
+
+  const handlePickAlbumForBot = (album: UserAlbum, cmdPrefix: string) => {
+    if (!album.tracks || album.tracks.length === 0) {
+      showVoiceToast(language === 'vi' ? 'Album này chưa có bài hát nào!' : 'This album has no tracks yet!');
+      return;
+    }
+    setAlbumPickerDismissed(true);
+    setSelectedAlbumPickerIndex(0);
+    handleSendMessage(undefined, `${cmdPrefix}${album.title}`, album);
   };
 
   const handleSelectChatImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -11288,7 +12070,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             {getTranslation(language, 'community.loginRequiredTitle')}
           </h2>
           <p className="text-xs text-[#8e8e9f] mt-2 leading-relaxed">
-            {getTranslation(language, 'community.loginRequiredDesc')}
+            {isStandaloneDiscordMode
+              ? (language === 'vi'
+                  ? 'Vui lòng đăng nhập để tạo máy chủ, tham gia phòng thoại thời gian thực, kết bạn và trò chuyện cùng cộng đồng.'
+                  : 'Sign in to create servers, join real-time voice rooms, make friends, and chat with the community.')
+              : getTranslation(language, 'community.loginRequiredDesc')}
           </p>
 
           <div
@@ -11737,6 +12523,65 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             <Plus className="w-5 h-5 group-hover:rotate-90 transition-transform" />
           </button>
         </div>
+
+        {/* Bottom Pinned Tools (Spytify Remote & Profile Settings) in Standalone Web Mode */}
+        {isStandaloneDiscordMode && (
+          <div className="flex flex-col items-center gap-2 pt-2 border-t border-white/10 w-full flex-shrink-0">
+            {onOpenRemote && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavDrawerOpen(false);
+                  onOpenRemote();
+                }}
+                title={
+                  language === 'vi'
+                    ? 'Spytify Remote — Điều khiển nhạc trên máy tính'
+                    : 'Spytify Remote — Control Desktop Playback'
+                }
+                className={`w-11 h-11 rounded-3xl hover:rounded-xl border flex items-center justify-center transition-all cursor-pointer relative group ${
+                  isDesktopHostOnline
+                    ? isLight
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-600'
+                      : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/25'
+                    : isLight
+                    ? 'bg-[#ffffff] border-[#cbd5e1] text-[#475569] hover:text-[#0f172a]'
+                    : 'bg-[#0e0e14] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Laptop className="w-5 h-5" />
+                {isDesktopHostOnline && (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#09090b] animate-pulse"
+                    title={language === 'vi' ? 'PC đang kết nối' : 'PC Connected'}
+                  />
+                )}
+              </button>
+            )}
+
+            {onOpenProfileSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavDrawerOpen(false);
+                  onOpenProfileSettings();
+                }}
+                title={
+                  language === 'vi'
+                    ? 'Cài đặt Hồ sơ, Màu sắc & Avatar'
+                    : 'Profile, Colors & Avatar Settings'
+                }
+                className={`w-11 h-11 rounded-3xl hover:rounded-xl border flex items-center justify-center transition-all cursor-pointer group ${
+                  isLight
+                    ? 'bg-[#ffffff] border-[#cbd5e1] text-[#475569] hover:text-[#0f172a]'
+                    : 'bg-[#0e0e14] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Settings className="w-5 h-5 group-hover:rotate-45 transition-transform duration-200" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ──────────────── 2. CHANNELS LIST OR FRIENDS NAVIGATION COLUMN ──────────────── */}
@@ -12555,6 +13400,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                       status: 'online',
                                       listening: vp.listeningTrack ? `${vp.listeningTrack.title} - ${vp.listeningTrack.artist}` : (vp.listening || null),
                                       listeningTrack: vp.listeningTrack || null,
+                                      listeningAlbumId: vp.listeningAlbumId ?? null,
                                     },
                                     fromVoice: true,
                                   });
@@ -12717,7 +13563,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 }}
               >
                 {currentUser?.avatar ? (
-                  <img src={currentUser.avatar} alt={myServerDisplayName} className="w-full h-full object-cover" />
+                  <img src={currentUser.avatar} alt={myServerDisplayName} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                 ) : (
                   <span>{myServerDisplayName.charAt(0).toUpperCase()}</span>
                 )}
@@ -12761,6 +13607,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </p>
             </div>
           </button>
+
+          {isStandaloneDiscordMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileNavDrawerOpen(false);
+                if (onOpenProfileSettings) {
+                  onOpenProfileSettings();
+                } else {
+                  setIsAudioSettingsOpen(true);
+                }
+              }}
+              title={
+                onOpenProfileSettings
+                  ? (language === 'vi' ? 'Cài đặt Hồ sơ & Giao diện' : 'Profile & Appearance Settings')
+                  : (language === 'vi' ? 'Cài đặt Mic & Loa' : 'Voice & Audio Settings')
+              }
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer flex-shrink-0 ${
+                isLight
+                  ? 'bg-white hover:bg-[#e2e8f0] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
+                  : 'bg-[#12121c] hover:bg-[#1c1c2a] border-[#242436] text-[#888899] hover:text-white'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {/* Status & Server Nickname Popover Menu */}
           {isStatusMenuOpen && (
@@ -12828,6 +13700,116 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   {getTranslation(language, myUserThought ? 'community.editThought' : 'community.setThought')}
                 </span>
               </button>
+
+              {isStandaloneDiscordMode && (
+                <>
+                  <div className="my-1 border-t border-white/10" />
+
+                  {onOpenProfileSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsStatusMenuOpen(false);
+                        setMobileNavDrawerOpen(false);
+                        onOpenProfileSettings();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
+                    >
+                      <Palette className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                      <span className="font-semibold">
+                        {language === 'vi' ? 'Cài đặt Hồ sơ, Màu sắc & Avatar' : 'Profile, Colors & Avatar'}
+                      </span>
+                    </button>
+                  )}
+
+                  {onOpenRemote && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsStatusMenuOpen(false);
+                        setMobileNavDrawerOpen(false);
+                        onOpenRemote();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-white/5 cursor-pointer transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Laptop className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>{language === 'vi' ? 'Spytify Remote (Điều khiển PC)' : 'Spytify Remote (Control PC)'}</span>
+                      </span>
+                      {isDesktopHostOnline && (
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsStatusMenuOpen(false);
+                      setIsAudioSettingsOpen(true);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>{language === 'vi' ? 'Cài đặt Mic & Loa' : 'Voice & Audio Settings'}</span>
+                  </button>
+
+                  {onToggleTheme && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleTheme();
+                        setIsStatusMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
+                    >
+                      {isLight ? (
+                        <Moon className="w-3.5 h-3.5 text-indigo-400" />
+                      ) : (
+                        <Sun className="w-3.5 h-3.5 text-amber-400" />
+                      )}
+                      <span>
+                        {isLight
+                          ? (language === 'vi' ? 'Chuyển sang Giao diện Tối' : 'Switch to Dark Mode')
+                          : (language === 'vi' ? 'Chuyển sang Giao diện Sáng' : 'Switch to Light Mode')}
+                      </span>
+                    </button>
+                  )}
+
+                  {onLanguageChange && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLanguageChange(language === 'vi' ? 'en-US' : 'vi');
+                        setIsStatusMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-white/5 cursor-pointer transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Globe className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>{language === 'vi' ? 'Ngôn ngữ: Tiếng Việt' : 'Language: English'}</span>
+                      </span>
+                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-zinc-300 uppercase">
+                        {language === 'vi' ? 'VI → EN' : 'EN → VI'}
+                      </span>
+                    </button>
+                  )}
+
+                  {onLogout && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsStatusMenuOpen(false);
+                        onLogout();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-rose-500/15 text-rose-400 cursor-pointer transition-colors font-semibold"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Đăng xuất' : 'Log Out'}</span>
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
@@ -14500,6 +15482,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     {isCameraOn && (
                       <video
                         ref={(el) => {
+                          localCameraVideoElRef.current = el;
                           if (el && cameraStreamRef.current && el.srcObject !== cameraStreamRef.current) {
                             el.srcObject = cameraStreamRef.current;
                             el.play().catch(() => {});
@@ -14523,7 +15506,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           } : undefined}
                         >
                           {currentUser?.avatar ? (
-                            <img src={currentUser.avatar} alt="avatar" className="w-full h-full object-cover" />
+                            <img src={currentUser.avatar} alt="avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                           ) : (
                             <span>{(currentUser?.display_name || 'B').charAt(0).toUpperCase()}</span>
                           )}
@@ -14589,6 +15572,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           status: 'online',
                           listening: vp.listeningTrack ? `${vp.listeningTrack.title} - ${vp.listeningTrack.artist}` : (vp.listening || null),
                           listeningTrack: vp.listeningTrack || null,
+                          listeningAlbumId: vp.listeningAlbumId ?? null,
                         },
                         fromVoice: true,
                       });
@@ -14622,7 +15606,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                 }
                               } else {
                                 const botUserVol = userVolumes[vp.id] ?? 80;
-                                const eff = isDeafened ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+                                const eff = isDeafened ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
                                 if (eff > 0) {
                                   sendBotCmd('unMute');
                                   sendBotCmd('setVolume', [eff]);
@@ -14737,7 +15721,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              handlePlayMemberTrack({ id: vp.id, name: vp.name, listening: vp.listening, listeningTrack: vp.listeningTrack });
+                              handlePlayMemberTrack({ id: vp.id, name: vp.name, listening: vp.listening, listeningTrack: vp.listeningTrack, listeningAlbumId: vp.listeningAlbumId });
                             }}
                             title={`Bấm để nghe cùng ${vp.name}!`}
                             className="px-2.5 py-1 rounded-lg bg-black/85 border text-[10px] font-mono font-bold flex items-center gap-1.5 cursor-pointer hover:scale-105 transition-transform shadow-lg"
@@ -15451,6 +16435,107 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   );
                 }
 
+                // Kiểm tra trước xem người dùng có đang gõ `@id_bot` sau lệnh slash không
+                const slashMentionMatch = inputText.match(/^(\/(?:pa|playalbum|p|play|sk|skip|st|stop|q|queue|pause|resume|l|loop)\s+)@([^\s]*)$/i);
+
+                // ─────── /pa Album Picker Popover ("Album của bạn") ───────
+                const paAlbumMatch = !slashMentionMatch
+                  ? inputText.match(/^(\/(?:pa|playalbum)\s+(?:@[^\s]+\s+)?)(.*)$/i)
+                  : null;
+                if (!albumPickerDismissed && paAlbumMatch) {
+                  const paPrefix = paAlbumMatch[1];
+                  const paQuery = (paAlbumMatch[2] || '').trim().toLowerCase();
+                  const filteredAlbums = albums.filter(a => !paQuery || a.title.toLowerCase().includes(paQuery));
+                  const activeAlbIdx = filteredAlbums.length > 0 ? selectedAlbumPickerIndex % filteredAlbums.length : 0;
+                  return (
+                    <div className={`absolute bottom-full left-3 right-3 mb-2 rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-xl z-50 transition-all ${
+                      isLight ? 'bg-white/95 border-slate-300 text-slate-800' : 'bg-[#111115]/95 border-cyan-500/30 text-white'
+                    }`}>
+                      <div className={`px-3 py-2 border-b flex items-center justify-between text-[10px] font-mono uppercase tracking-wider font-bold ${
+                        isLight ? 'bg-slate-100/90 text-slate-600 border-slate-200' : 'bg-black/70 text-cyan-400 border-white/10'
+                      }`}>
+                        <span className="flex items-center gap-1.5">
+                          <Disc className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>{language === 'vi' ? `ALBUM CỦA BẠN (${filteredAlbums.length})` : `YOUR ALBUMS (${filteredAlbums.length})`}</span>
+                        </span>
+                        <span className="text-[9px] text-[#888] font-mono lowercase">
+                          {language === 'vi' ? '↑ ↓ để chọn • Enter/Click để phát cả album' : '↑ ↓ select • Enter/Click to play album'}
+                        </span>
+                      </div>
+
+                      {albums.length === 0 ? (
+                        <div className="px-3.5 py-4 text-xs text-zinc-400 font-mono text-center">
+                          {language === 'vi'
+                            ? '📭 Bạn chưa có album nào trong mục "Album của tôi". Hãy tạo album trước nhé!'
+                            : '📭 You have no albums yet in "Your Albums".'}
+                        </div>
+                      ) : filteredAlbums.length === 0 ? (
+                        <div className="px-3.5 py-4 text-xs text-zinc-400 font-mono text-center">
+                          {language === 'vi'
+                            ? '🔍 Không tìm thấy album nào khớp từ khóa.'
+                            : '🔍 No matching albums found.'}
+                        </div>
+                      ) : (
+                        <div className="max-h-60 overflow-y-auto py-1 divide-y divide-white/5 no-scrollbar">
+                          {filteredAlbums.map((alb, idx) => {
+                            const isSelected = idx === activeAlbIdx;
+                            const cover = alb.cover_art || alb.tracks?.[0]?.cover_art;
+                            const artistPreview = Array.from(
+                              new Set((alb.tracks || []).map(t => t.artist).filter(Boolean))
+                            ).slice(0, 3).join(', ');
+                            return (
+                              <button
+                                key={alb.id}
+                                type="button"
+                                ref={element => {
+                                  if (element && isSelected) {
+                                    element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                                  }
+                                }}
+                                onClick={() => handlePickAlbumForBot(alb, paPrefix)}
+                                onMouseEnter={() => setSelectedAlbumPickerIndex(idx)}
+                                className={`w-full px-3 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? isLight
+                                      ? 'bg-cyan-50 text-cyan-900 font-medium'
+                                      : 'bg-cyan-500/20 text-white'
+                                    : isLight
+                                    ? 'hover:bg-slate-100 text-slate-700'
+                                    : 'hover:bg-white/5 text-[#ccc]'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <div className="w-8 h-8 rounded-lg overflow-hidden bg-zinc-800 border border-white/10 flex items-center justify-center flex-shrink-0">
+                                    {cover ? (
+                                      <img src={cover} alt={alb.title} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <Disc className="w-4 h-4 text-cyan-400" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <span className="text-xs font-bold truncate block">{alb.title}</span>
+                                    <span className="text-[10px] text-zinc-400 truncate block">
+                                      {artistPreview || (alb.description || (language === 'vi' ? 'Album cá nhân' : 'Personal album'))}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full flex-shrink-0 border ${
+                                  isSelected
+                                    ? 'bg-cyan-500/25 text-cyan-300 border-cyan-400/50'
+                                    : 'bg-black/40 text-zinc-400 border-white/10'
+                                }`}>
+                                  {alb.tracks?.length || 0} {language === 'vi' ? 'bài' : 'tracks'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
                 // ─────── @ Mention Autocomplete cho User thành viên Server ───────
                 const atMentionMatch = inputText.match(/@([^@\s]*)$/);
                 const chatMentionQueryVal = atMentionMatch ? atMentionMatch[1].toLowerCase() : null;
@@ -15527,7 +16612,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 }
 
                 // Autocomplete @id_bot khi người dùng gõ `/play @...` hoặc `/sk @...`
-                const slashMentionMatch = inputText.match(/^(\/(?:p|play|sk|skip|st|stop|q|queue|pause|resume|l|loop)\s+)@([^\s]*)$/i);
                 const botFilter = slashMentionMatch ? (slashMentionMatch[2] || '').toLowerCase() : '';
                 const filteredMentionBots = slashMentionMatch
                   ? demandMusicBots.filter(b =>
@@ -15728,6 +16812,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     setInputText(e.target.value);
                     setSlashDismissed(false);
                     setSelectedSlashIndex(0);
+                    setAlbumPickerDismissed(false);
+                    setSelectedAlbumPickerIndex(0);
                     setMentionBotDismissed(false);
                     setSelectedMentionBotIndex(0);
                   }}
@@ -15753,6 +16839,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           e.preventDefault();
                           setInputText(selected.insertText);
                           setSlashDismissed(true);
+                          if (selected.name === '/pa') {
+                            setAlbumPickerDismissed(false);
+                            setSelectedAlbumPickerIndex(0);
+                          }
                         }
                       } else if (e.key === 'Escape') {
                         setSlashDismissed(true);
@@ -15760,7 +16850,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       return;
                     }
 
-                    const slashMentionMatch = inputText.match(/^(\/(?:p|play|sk|skip|st|stop|q|queue|pause|resume|l|loop)\s+)@([^\s]*)$/i);
+                    const slashMentionMatch = inputText.match(/^(\/(?:pa|playalbum|p|play|sk|skip|st|stop|q|queue|pause|resume|l|loop)\s+)@([^\s]*)$/i);
+                    const paAlbumMatchKbd = !slashMentionMatch
+                      ? inputText.match(/^(\/(?:pa|playalbum)\s+(?:@[^\s]+\s+)?)(.*)$/i)
+                      : null;
+                    if (!albumPickerDismissed && paAlbumMatchKbd && albums.length > 0) {
+                      const paPrefixKbd = paAlbumMatchKbd[1];
+                      const paQueryKbd = (paAlbumMatchKbd[2] || '').trim().toLowerCase();
+                      const filteredAlbumsKbd = albums.filter(a => !paQueryKbd || a.title.toLowerCase().includes(paQueryKbd));
+                      if (filteredAlbumsKbd.length > 0) {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setSelectedAlbumPickerIndex(prev => (prev + 1) % filteredAlbumsKbd.length);
+                          return;
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setSelectedAlbumPickerIndex(prev => (prev - 1 + filteredAlbumsKbd.length) % filteredAlbumsKbd.length);
+                          return;
+                        } else if (e.key === 'Enter' || e.key === 'Tab') {
+                          const pickedAlb = filteredAlbumsKbd[selectedAlbumPickerIndex % filteredAlbumsKbd.length];
+                          if (pickedAlb) {
+                            e.preventDefault();
+                            handlePickAlbumForBot(pickedAlb, paPrefixKbd);
+                            return;
+                          }
+                        } else if (e.key === 'Escape') {
+                          setAlbumPickerDismissed(true);
+                          return;
+                        }
+                      }
+                    }
                     const botFilter = slashMentionMatch ? (slashMentionMatch[2] || '').toLowerCase() : '';
                     const filteredBots = slashMentionMatch
                       ? demandMusicBots.filter(b =>
@@ -15815,6 +16934,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         e.preventDefault();
                         setInputText(`${slashMentionMatch[1]}@${picked.id} `);
                         setMentionBotDismissed(true);
+                        setAlbumPickerDismissed(false);
+                        setSelectedAlbumPickerIndex(0);
                       }
                     } else if (e.key === 'Escape') {
                       setMentionBotDismissed(true);
@@ -16325,7 +17446,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 voiceParticipants.some(p => p.id === memberMenu.member.id) ||
                 getEffectiveVoiceParticipants(selectedChannel).some(p => p.id === memberMenu.member.id);
 
-              if (!memberMenu.fromVoice || !isInVoice || memberMenu.member.id === 'usr_me' || memberMenu.member.id === currentUser?.id) {
+              if ((!memberMenu.fromVoice && !(connectedVoiceChannel && isInVoice)) || !isInVoice || memberMenu.member.id === 'usr_me' || memberMenu.member.id === currentUser?.id) {
                 return null;
               }
 
@@ -16338,16 +17459,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <Volume2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
                       {isTargetBot ? (language === 'vi' ? 'Âm lượng bot' : 'Bot volume') : (language === 'vi' ? 'Âm lượng mic người dùng' : 'User mic volume')}
                     </span>
-                    <span className="font-bold text-white font-mono">{currentVol}%</span>
+                    <span className="font-bold text-white font-mono">{Math.round(currentVol)}%</span>
                   </div>
                   <input
                     type="range"
                     min="0"
                     max="100"
-                    step="1"
+                    step="0.5"
                     value={currentVol}
                     onChange={(e) => {
                       const val = Number(e.target.value);
+                      livekitVoice.setUserVolume(memberMenu.member.id, val / 100);
                       setUserVolumes(prev => {
                         const next = { ...prev, [memberMenu.member.id]: val };
                         try { localStorage.setItem('spytify_user_volumes', JSON.stringify(next)); } catch {}
@@ -20098,7 +21220,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         currentVoiceDjBot.id
                       )
                     );
-                    const effectiveVol = (isBotMuted || isDeafened || isBotLocallyMuted) ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+                    const effectiveVol = (isBotMuted || isDeafened || isBotLocallyMuted) ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
                     if (effectiveVol === 0) {
                       sendBotCmd('mute');
                       sendBotCmd('setVolume', [0]);
@@ -20170,7 +21292,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       targetWin.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
                       const botUserVol = userVolumes[botId] ?? userVolumes['usr_music_bot'] ?? 80;
                       const isMuted = Boolean(locallyMutedUsers[botId] || isDeafened || !canUserHearBot);
-                      const effectiveVol = isMuted ? 0 : Math.round(botUserVol * (speakerVolume / 100));
+                      const effectiveVol = isMuted ? 0 : toPerceptualPlayerPercent((botUserVol / 100) * (speakerVolume / 100));
                       if (effectiveVol === 0) {
                         targetWin.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
                         targetWin.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [0] }), '*');

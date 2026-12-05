@@ -26,6 +26,8 @@ interface TrackTableProps {
   showMv?: boolean;
   volume?: number;
   onVolumeChange?: (vol: number) => void;
+  recommendMode?: 'fresh' | 'mix' | 'off';
+  onCycleRecommendMode?: () => void;
 }
 
 const ROW_HEIGHT = 54;
@@ -50,6 +52,8 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   showMv = false,
   volume = 0.8,
   onVolumeChange,
+  recommendMode = 'fresh',
+  onCycleRecommendMode,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -371,6 +375,45 @@ export const TrackTable: React.FC<TrackTableProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Next-Track Auto Mode (Smart DJ) Toggle Pill */}
+            {onCycleRecommendMode && (
+              <button
+                type="button"
+                onClick={onCycleRecommendMode}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold uppercase transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  recommendMode !== 'off'
+                    ? 'text-white shadow-sm'
+                    : 'bg-[#101016] border-[#1c1c28] text-zinc-400 hover:text-white hover:border-white/20'
+                }`}
+                style={
+                  recommendMode !== 'off'
+                    ? {
+                        backgroundColor: `${accentColor}22`,
+                        borderColor: `${accentColor}66`,
+                        color: '#ffffff',
+                      }
+                    : undefined
+                }
+                title={
+                  language === 'vi'
+                    ? 'Chế độ tự động chuyển bài tiếp theo (Smart DJ): Bấm để đổi Mới (FRESH) / Đan xen (MIX) / Tắt'
+                    : 'Next-track auto mode (Smart DJ): Click to cycle FRESH / MIX / Off'
+                }
+              >
+                <AudioLines
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={recommendMode !== 'off' ? { color: accentColor } : undefined}
+                />
+                <span>
+                  {recommendMode === 'fresh'
+                    ? (language === 'vi' ? 'Next: Mới' : 'Next: Fresh')
+                    : recommendMode === 'mix'
+                    ? 'Next: Mix'
+                    : (language === 'vi' ? 'Next: Tắt' : 'Next: Off')}
+                </span>
+              </button>
+            )}
+
             {/* Volume Control on TrackTable */}
             {onVolumeChange !== undefined && (
               <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#101016] border border-[#1c1c28]">
@@ -396,25 +439,30 @@ export const TrackTable: React.FC<TrackTableProps> = ({
                   )}
                 </button>
                 <div
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                    onVolumeChange(Math.round(ratio * 100) / 100);
-                  }}
                   onWheel={(e) => {
                     const safe = Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8));
-                    const step = e.deltaY < 0 ? 0.05 : -0.05;
-                    onVolumeChange(Math.max(0, Math.min(1, Math.round((safe + step) * 100) / 100)));
+                    const delta = safe <= 0.15 ? 0.01 : 0.02;
+                    const step = e.deltaY < 0 ? delta : -delta;
+                    onVolumeChange(Math.max(0, Math.min(1, Math.round((safe + step) * 200) / 200)));
                   }}
                   title={`Âm lượng: ${Math.round((volume ?? 0.8) * 100)}%`}
-                  className="w-16 h-3 flex items-center cursor-pointer group/vol relative"
+                  className="w-24 h-4 flex items-center cursor-pointer group/vol relative"
                 >
                   <div className="w-full h-[3px] group-hover/vol:h-[5px] bg-white/20 rounded-full overflow-hidden transition-all">
                     <div
                       className="h-full rounded-full transition-all"
-                      style={{ width: `${Math.round((volume ?? 0.8) * 100)}%`, backgroundColor: accentColor }}
+                      style={{ width: `${Math.max(0, Math.min(1, volume ?? 0.8)) * 100}%`, backgroundColor: accentColor }}
                     />
                   </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.005}
+                    value={Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8))}
+                    onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  />
                 </div>
               </div>
             )}

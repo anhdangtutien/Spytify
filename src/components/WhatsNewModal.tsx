@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Pin, Layout, Sliders, AudioLines, Move, X, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Volume2, Radio, Layout, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { LanguageCode } from '../locales/i18n';
 
 interface WhatsNewModalProps {
@@ -23,42 +23,42 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Sparkles className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Mới • Giao diện' : 'New • UI Animation',
-      title: isVi ? 'Tìm kiếm cuộn kính lúp & Banner Crossfade điện ảnh' : 'Animated Search & Cinematic Banner Crossfade',
+      icon: <ShieldCheck className="w-5 h-5 text-cyan-400" />,
+      tag: isVi ? 'Tài khoản • Bảo mật' : 'Auth • Security',
+      title: isVi ? 'Đăng nhập 2 Tab & Đồng bộ Avatar Google' : 'Dual-Tab Sign In & Google Avatar Sync',
       desc: isVi
-        ? 'Ô tìm kiếm thu nhỏ thành nút tròn thanh lịch, cuộn xoay kính lúp mượt mà khi mở rộng và thu gọn. Banner nghệ sĩ trên Trang chủ chuyển cảnh crossfade & Ken Burns zoom mượt mà, đẳng cấp.'
-        : 'Sleek search pill smoothly rolls the magnifying glass when expanding or collapsing. The Home hero showcase features smooth cinematic crossfade transitions with subtle zoom.',
+        ? 'Chia 2 tab Tài khoản trên máy (bảo mật riêng tư bắt buộc nhập mật khẩu nếu chưa lưu) & Tài khoản khác (Google ở trên + Username/Mật khẩu). Bắt buộc tạo Username & Mật khẩu, hỗ trợ xem/đổi mật khẩu qua Google và tự lấy Avatar Google.'
+        : 'Two dedicated tabs for Saved Accounts (enforcing password entry unless saved) and Other Account (Google on top + Username/Password), mandatory credential setup, Google-verified password view/reset, and auto Google avatar sync.',
     },
     {
-      icon: <Layout className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Thiết kế • Unslop' : 'Design • Minimal',
-      title: isVi ? 'Phong cách Minimal & Modern chuẩn Unslop' : 'Clean Minimal & Modern Aesthetic',
+      icon: <Volume2 className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Âm thanh • Smart DJ' : 'Audio • Smart DJ',
+      title: isVi ? 'Âm lượng 200 mức mượt & Chuyển bài Chéo thông minh' : '200-Step Volume Scaling & Seamless Crossfade',
       desc: isVi
-        ? 'Loại bỏ gradient màu mè, tối giản hóa bố cục bảng điều khiển, đồng bộ giao diện Dark/Light mode và hỗ trợ song ngữ toàn diện cho Spy Jam, Hồ sơ và Cài đặt âm thanh.'
-        : 'Clean matte surfaces without neon gradient bloat, full Dark/Light theme sync, and comprehensive bilingual support across Spy Jam, Profile, and Settings.',
+        ? 'Tinh chỉnh âm lượng mịn ở mức nhỏ, tự kiểm tra ngầm bài bị chặn để đổi nguồn trước khi crossfade, thêm nút DJ: Mới / Mix / Tắt ngay trên thanh phát & bảng nhạc, và hỗ trợ tìm bài bằng link YouTube, SoundCloud, Audius.'
+        : 'Perceptual 200-step volume curve at low levels, silent pre-validation before crossfading blocked tracks, quick DJ mode pill on PlayerBar & TrackTable, and direct URL search for YouTube, SoundCloud & Audius.',
     },
     {
-      icon: <Sliders className="w-5 h-5 text-sky-400" />,
-      tag: isVi ? 'Khám phá • Nhạc' : 'Discovery • Music',
-      title: isVi ? 'Bộ lọc thể loại Top 10 gọn gàng & Smart DJ tối ưu' : 'Streamlined Top 10 Genres & Smart DJ',
+      icon: <Radio className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Spy Jam • Phòng thoại' : 'Spy Jam • Voice',
+      title: isVi ? 'Bot phát Album /pa, Mic từng người & Tắt hẳn Camera' : '/pa Album Bot, Per-User Voice & Webcam Release',
       desc: isVi
-        ? 'Thay thế thanh tag cồng kềnh bằng menu chọn thể loại 22 dòng nhạc phong phú. Nút phát bài nguyên bản Spotify và luồng phát Smart DJ theo thời gian chính xác.'
-        : 'Replaced cluttered multi-row pill tags with an elegant dropdown supporting 22 genres, restored classic solid play buttons, and accurate time-of-day flow mixes.',
+        ? 'Thêm lệnh /pa chọn & phát trọn Album cá nhân, đồng bộ hàng đợi khi nghe chung theo Album thành viên, chỉnh âm lượng/mute từng người trong phòng thoại, ngắt hẳn phần cứng webcam khi tắt cam và lọc sạch máy chủ trùng/lạ.'
+        : 'Added /pa command to pick and play personal albums, member-album synced listening queues, per-participant voice volume/mute, instant webcam hardware shutdown, and cleaner server list loading.',
     },
     {
-      icon: <Pin className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Tiện ích' : 'Utility',
-      title: isVi ? 'Thanh Mini Player nổi (Desktop Mini Bar)' : 'Floating Mini Player Bar',
+      icon: <Layout className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Giao diện • Remote' : 'UI • Remote',
+      title: isVi ? 'Sửa đè Ghim, Khóa kích thước & Chế độ Remote' : 'Mini Bar Fix, Window Guard & Remote Mode',
       desc: isVi
-        ? 'Thu nhỏ Spytify thành thanh phát nhạc mini siêu gọn (380x76px). Luôn nổi trên cùng (Always-on-Top), kéo rê tự do khắp màn hình, ẩn toàn bộ thanh window và phát nhạc liền mạch.'
-        : 'Shrink Spytify directly into a compact floating mini player bar (380x76px). Always-on-Top, smoothly draggable, frameless, and seamless playback.',
+        ? 'Dàn lại thanh Ghim Mini Player (500x80px) không đè nút, khóa kích thước tối thiểu cửa sổ chính (1040x640px), và chuyển Connect sang chế độ Remote thuần (điện thoại nghe qua Bot Spy Jam).'
+        : 'Redesigned the floating Mini Bar (500x80px) into a collision-free layout, enforced a 1040x640px minimum window size, and streamlined Connect into dedicated Remote mode (mobile listens via Spy Jam Bot).',
     },
   ];
 
   return (
     <div 
-      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn select-none"
+      className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn select-none"
       onClick={onClose}
     >
       <div

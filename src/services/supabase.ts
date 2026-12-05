@@ -162,6 +162,7 @@ ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS salt TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS google_id TEXT;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS password_cipher TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS bio TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS thought TEXT;
 
@@ -415,6 +416,15 @@ export interface CloudUserData {
 /**
  * Registers / Syncs user account credentials to Supabase Cloud
  */
+/**
+ * Returns true only for genuine 64-char SHA-256 hex password hashes
+ * (treats 'GOOGLE_OAUTH', 'GOOGLE_AUTO_KEY', empty strings, etc. as unset passwords).
+ */
+export function isRealPasswordHash(hash?: string | null): boolean {
+  if (!hash || typeof hash !== 'string') return false;
+  return /^[0-9a-f]{64}$/i.test(hash.trim());
+}
+
 export async function cloudRegisterUser(
   user: User,
   email: string | null,
@@ -434,17 +444,17 @@ export async function cloudRegisterUser(
     if (existingProfileError) throw existingProfileError;
 
     const keepExistingPassword =
-      existingProfile?.password_hash &&
-      existingProfile.password_hash !== 'GOOGLE_OAUTH' &&
-      (passwordHash === 'GOOGLE_OAUTH' || passwordHash === 'GOOGLE_AUTO_KEY');
+      Boolean(existingProfile) &&
+      isRealPasswordHash(existingProfile?.password_hash) &&
+      !isRealPasswordHash(passwordHash);
 
     const { error } = await client.from('spytify_profiles').upsert({
       id: user.id,
       username: user.username,
       display_name: user.display_name,
       email: email || null,
-      password_hash: keepExistingPassword ? existingProfile.password_hash : passwordHash,
-      salt: keepExistingPassword ? existingProfile.salt : salt,
+      password_hash: keepExistingPassword && existingProfile ? existingProfile.password_hash : passwordHash,
+      salt: keepExistingPassword && existingProfile ? existingProfile.salt : salt,
       google_id: googleId || existingProfile?.google_id || null,
       avatar: user.avatar || existingProfile?.avatar || null,
       ...(existingProfile
@@ -529,20 +539,98 @@ export async function cloudFindUserByUsernameOrEmail(identifier: string): Promis
   }
 }
 
+async function sha256BytesWeb(input: string): Promise<Uint8Array> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+    return new Uint8Array(digest);
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < input.length; i++) {
+    out[i % 32] = (out[i % 32] * 31 + input.charCodeAt(i)) & 0xff;
+  }
+  return out;
+}
+
 /**
- * Updates password hash and salt for a user in Supabase Cloud
+ * Deterministic symmetric obfuscation matching Rust db::encrypt_password_for_user ("v1:" + hex)
+ * so verified users can view their saved password in Account Security across sessions/devices.
  */
-export async function cloudResetUserPassword(userId: string, passwordHash: string, salt: string): Promise<boolean> {
+export async function encryptPasswordForUser(
+  userId: string,
+  salt: string,
+  plainPassword: string
+): Promise<string> {
+  const bytes = new TextEncoder().encode(plainPassword);
+  let outHex = 'v1:';
+  const blockCache = new Map<number, Uint8Array>();
+  for (let idx = 0; idx < bytes.length; idx++) {
+    const blockIdx = Math.floor(idx / 32);
+    let keyBlock = blockCache.get(blockIdx);
+    if (!keyBlock) {
+      keyBlock = await sha256BytesWeb(`spytify_pwd_v1:${userId}:${salt}:${blockIdx}`);
+      blockCache.set(blockIdx, keyBlock);
+    }
+    const enc = bytes[idx] ^ keyBlock[idx % 32];
+    outHex += enc.toString(16).padStart(2, '0');
+  }
+  return outHex;
+}
+
+export async function decryptPasswordForUser(
+  userId: string,
+  salt: string,
+  cipher?: string | null
+): Promise<string | null> {
+  if (!cipher || !cipher.startsWith('v1:') || !salt) return null;
+  const hex = cipher.slice(3);
+  if (!hex || hex.length % 2 !== 0) return null;
+  const out = new Uint8Array(hex.length / 2);
+  const blockCache = new Map<number, Uint8Array>();
+  for (let idx = 0; idx < out.length; idx++) {
+    const byteVal = parseInt(hex.slice(idx * 2, idx * 2 + 2), 16);
+    if (Number.isNaN(byteVal)) return null;
+    const blockIdx = Math.floor(idx / 32);
+    let keyBlock = blockCache.get(blockIdx);
+    if (!keyBlock) {
+      keyBlock = await sha256BytesWeb(`spytify_pwd_v1:${userId}:${salt}:${blockIdx}`);
+      blockCache.set(blockIdx, keyBlock);
+    }
+    out[idx] = byteVal ^ keyBlock[idx % 32];
+  }
+  try {
+    return new TextDecoder().decode(out);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Updates password hash, salt, and recoverable cipher for a user in Supabase Cloud
+ */
+export async function cloudResetUserPassword(
+  userId: string,
+  passwordHash: string,
+  salt: string,
+  passwordCipher?: string | null
+): Promise<boolean> {
   const client = getSupabaseClient();
   if (!client || !userId) return false;
   try {
+    const basePayload = {
+      password_hash: passwordHash,
+      salt: salt,
+      updated_at: new Date().toISOString(),
+    };
+    if (passwordCipher) {
+      const { error: withCipherErr } = await client
+        .from('spytify_profiles')
+        .update({ ...basePayload, password_cipher: passwordCipher })
+        .eq('id', userId);
+      if (!withCipherErr) return true;
+    }
     const { error } = await client
       .from('spytify_profiles')
-      .update({
-        password_hash: passwordHash,
-        salt: salt,
-        updated_at: new Date().toISOString(),
-      })
+      .update(basePayload)
       .eq('id', userId);
     return !error;
   } catch (err) {
@@ -637,7 +725,19 @@ export async function cloudLoginUser(identifier: string, passwordPlain: string):
       return null;
     }
 
-    // Password matches! Import into local SQLite so it works offline
+    // Compute/preserve recoverable password cipher & import into local SQLite
+    const passwordCipher =
+      profile.password_cipher || (await encryptPasswordForUser(profile.id, profile.salt, passwordPlain));
+
+    if (!profile.password_cipher && passwordCipher) {
+      void Promise.resolve(
+        client
+          .from('spytify_profiles')
+          .update({ password_cipher: passwordCipher })
+          .eq('id', profile.id)
+      ).catch(() => {});
+    }
+
     const importedUser = await invoke<User>('auth_import_user', {
       id: profile.id,
       username: profile.username || cleanId,
@@ -646,6 +746,7 @@ export async function cloudLoginUser(identifier: string, passwordPlain: string):
       salt: profile.salt,
       displayName: profile.display_name || profile.username || cleanId,
       avatar: profile.avatar || null,
+      passwordCipher,
     });
 
     if (profile.two_factor_enabled && profile.two_factor_secret) {
@@ -673,15 +774,104 @@ export async function cloudLoginUser(identifier: string, passwordPlain: string):
  * - If an existing email/password account matches the Gmail, preserves its ID, username, password, 2FA & cloud data and links google_id.
  * - Otherwise creates a deterministic usr_... account and syncs it to Supabase Cloud.
  */
+function normalizeGoogleAvatarUrl(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes('googleusercontent.com')) {
+    return trimmed.replace(/=s\d+(-c)?$/i, '=s256-c');
+  }
+  return trimmed;
+}
+
+/**
+ * Extracts Google profile picture from Supabase Auth session user metadata, identities,
+ * or falls back to Google OAuth2 userinfo endpoint using provider_token.
+ */
+export async function extractGoogleAvatarFromSessionUser(
+  sessionUser: any,
+  providerToken?: string | null
+): Promise<string | null> {
+  if (!sessionUser) return null;
+  const meta = sessionUser.user_metadata || {};
+  const identities: any[] = Array.isArray(sessionUser.identities) ? sessionUser.identities : [];
+  const googleIdentity = identities.find((id: any) => id?.provider === 'google');
+
+  const candidate =
+    normalizeGoogleAvatarUrl(meta.avatar_url) ||
+    normalizeGoogleAvatarUrl(meta.picture) ||
+    normalizeGoogleAvatarUrl(googleIdentity?.identity_data?.avatar_url) ||
+    normalizeGoogleAvatarUrl(googleIdentity?.identity_data?.picture) ||
+    identities
+      .map(
+        (id: any) =>
+          normalizeGoogleAvatarUrl(id?.identity_data?.avatar_url) ||
+          normalizeGoogleAvatarUrl(id?.identity_data?.picture)
+      )
+      .find(Boolean) ||
+    null;
+
+  if (candidate) return candidate;
+
+  if (providerToken && typeof fetch === 'function') {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${providerToken}` },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const info = await res.json();
+        return normalizeGoogleAvatarUrl(info?.picture);
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Fetches basic profile info (including Google avatar) for a batch of user IDs.
+ */
+export async function cloudFetchProfilesBasicByIds(
+  userIds: string[]
+): Promise<Record<string, { avatar?: string | null; display_name?: string | null; email?: string | null; username?: string | null }>> {
+  const client = getSupabaseClient();
+  const map: Record<string, { avatar?: string | null; display_name?: string | null; email?: string | null; username?: string | null }> = {};
+  if (!client || !userIds.length) return map;
+  try {
+    const cleanIds = Array.from(new Set(userIds.filter(Boolean))).slice(0, 60);
+    const { data, error } = await client
+      .from('spytify_profiles')
+      .select('id, username, email, display_name, avatar')
+      .in('id', cleanIds);
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        if (row?.id) {
+          map[row.id] = {
+            avatar: normalizeGoogleAvatarUrl(row.avatar),
+            display_name: row.display_name || null,
+            email: row.email || null,
+            username: row.username || null,
+          };
+        }
+      }
+    }
+  } catch {}
+  return map;
+}
+
 export async function cloudLoginOrLinkGoogleUser(params: {
   googleId: string;
   email: string;
   displayName: string;
   avatar?: string | null;
-}): Promise<{ user: User; isNewUser: boolean }> {
+}): Promise<{ user: User; isNewUser: boolean; needsCredentialSetup: boolean }> {
   const cleanEmail = params.email.trim().toLowerCase();
   const googleId = params.googleId.trim();
   const fallbackName = params.displayName.trim() || cleanEmail.split('@')[0] || 'Google User';
+  const incomingGoogleAvatar = normalizeGoogleAvatarUrl(params.avatar);
   const client = getSupabaseClient();
 
   if (client && cleanEmail) {
@@ -707,11 +897,19 @@ export async function cloudLoginOrLinkGoogleUser(params: {
       }
 
       if (profile) {
-        const resolvedAvatar = profile.avatar || params.avatar || null;
+        const existingCustomAvatar =
+          profile.avatar && typeof profile.avatar === 'string' && profile.avatar.trim().startsWith('data:image/')
+            ? profile.avatar.trim()
+            : null;
+        const resolvedAvatar =
+          existingCustomAvatar ||
+          incomingGoogleAvatar ||
+          normalizeGoogleAvatarUrl(profile.avatar) ||
+          null;
         const resolvedDisplayName = profile.display_name || fallbackName;
 
-        // Link google_id & backfill avatar if missing, without overwriting password/username/bio
-        if ((!profile.google_id && googleId) || (!profile.avatar && params.avatar)) {
+        // Link google_id & backfill/refresh Google avatar (without overwriting custom uploaded data:image/ avatar)
+        if ((!profile.google_id && googleId) || (resolvedAvatar && resolvedAvatar !== profile.avatar)) {
           await client
             .from('spytify_profiles')
             .update({
@@ -730,6 +928,7 @@ export async function cloudLoginOrLinkGoogleUser(params: {
           salt: profile.salt || 'GOOGLE_OAUTH',
           displayName: resolvedDisplayName,
           avatar: resolvedAvatar,
+          passwordCipher: profile.password_cipher || null,
         });
 
         if (profile.two_factor_enabled && profile.two_factor_secret) {
@@ -747,7 +946,12 @@ export async function cloudLoginOrLinkGoogleUser(params: {
 
         if (profile.bio) importedUser.bio = profile.bio;
         if (profile.thought) importedUser.thought = profile.thought;
-        return { user: importedUser, isNewUser: false };
+        const hasRealPassword = isRealPasswordHash(profile.password_hash);
+        return {
+          user: importedUser,
+          isNewUser: false,
+          needsCredentialSetup: !hasRealPassword,
+        };
       }
     } catch (err) {
       console.warn('Supabase cloudLoginOrLinkGoogleUser lookup warning:', err);
@@ -759,7 +963,7 @@ export async function cloudLoginOrLinkGoogleUser(params: {
     googleId,
     email: cleanEmail,
     displayName: fallbackName,
-    avatar: params.avatar || null,
+    avatar: incomingGoogleAvatar,
   });
 
   if (client) {
@@ -770,16 +974,16 @@ export async function cloudLoginOrLinkGoogleUser(params: {
     }
   }
 
-  return { user, isNewUser: true };
+  return { user, isNewUser: true, needsCredentialSetup: true };
 }
 
 /**
  * Updates username for a newly created Google OAuth2 user (checks uniqueness in Supabase + updates SQLite).
  */
 export async function cloudUpdateGoogleUsername(user: User, rawUsername: string): Promise<User> {
-  const cleanUsername = rawUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+  const cleanUsername = rawUsername.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
   if (cleanUsername.length < 3 || cleanUsername.length > 24) {
-    throw new Error('Username phải từ 3–24 ký tự (chữ thường, số, dấu gạch dưới _)');
+    throw new Error('Username phải từ 3–24 ký tự (chữ thường, số, ., -, _)');
   }
 
   const client = getSupabaseClient();
@@ -817,6 +1021,173 @@ export async function cloudUpdateGoogleUsername(user: User, rawUsername: string)
   });
 
   return { ...user, ...updated, username: cleanUsername };
+}
+
+/**
+ * Completes mandatory Username + Password setup on Supabase Cloud & returns updated User.
+ */
+export async function cloudSetupUsernameAndPassword(
+  user: User,
+  rawUsername: string,
+  newPasswordHash: string,
+  newSalt: string,
+  passwordCipher?: string | null
+): Promise<User> {
+  const cleanUsername = rawUsername.trim().replace(/^@+/, '').toLowerCase();
+  if (cleanUsername.length < 3 || cleanUsername.length > 24 || !/^[a-z0-9_.-]+$/.test(cleanUsername)) {
+    throw new Error('Username phải từ 3–24 ký tự (chữ thường, số, ., -, _)');
+  }
+
+  const client = getSupabaseClient();
+  if (client) {
+    const { data: existing } = await client
+      .from('spytify_profiles')
+      .select('id, password_hash')
+      .ilike('username', cleanUsername)
+      .neq('id', user.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (existing) {
+      if (!isRealPasswordHash(existing.password_hash)) {
+        try {
+          await client.from('spytify_profiles').delete().eq('id', existing.id);
+        } catch {}
+      } else {
+        throw new Error('Username này đã có người sử dụng. Vui lòng chọn tên khác.');
+      }
+    }
+
+    const basePayload: Record<string, any> = {
+      id: user.id,
+      username: cleanUsername,
+      display_name: user.display_name || cleanUsername,
+      email: user.email || null,
+      password_hash: newPasswordHash,
+      salt: newSalt,
+      avatar: user.avatar || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    let saved = false;
+    if (passwordCipher) {
+      const { error: cipherErr } = await client
+        .from('spytify_profiles')
+        .upsert({ ...basePayload, password_cipher: passwordCipher }, { onConflict: 'id' });
+      if (!cipherErr) saved = true;
+    }
+
+    if (!saved) {
+      const { error } = await client
+        .from('spytify_profiles')
+        .upsert(basePayload, { onConflict: 'id' });
+      if (error) {
+        throw new Error(error.message || 'Không thể lưu Username & Mật khẩu lên Cloud.');
+      }
+    }
+  }
+
+  return { ...user, username: cleanUsername };
+}
+
+/**
+ * Links a verified Google account to an existing Username+Password account.
+ */
+export async function cloudLinkGoogleToExistingUser(
+  user: User,
+  googleProfile: { googleId: string; email: string; avatar?: string | null }
+): Promise<User> {
+  const cleanEmail = googleProfile.email.trim().toLowerCase();
+  const customAvatar =
+    user.avatar && typeof user.avatar === 'string' && user.avatar.trim().startsWith('data:image/')
+      ? user.avatar.trim()
+      : null;
+  const resolvedAvatar =
+    customAvatar ||
+    normalizeGoogleAvatarUrl(googleProfile.avatar) ||
+    normalizeGoogleAvatarUrl(user.avatar) ||
+    null;
+  const client = getSupabaseClient();
+
+  if (client && cleanEmail) {
+    const { data: other } = await client
+      .from('spytify_profiles')
+      .select('id, password_hash')
+      .or(`email.ilike.${cleanEmail},google_id.eq.${googleProfile.googleId}`)
+      .neq('id', user.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (other) {
+      if (isRealPasswordHash(other.password_hash)) {
+        throw new Error('Tài khoản Google này đã được liên kết với một tài khoản Spytify khác.');
+      }
+      await client.from('spytify_profiles').delete().eq('id', other.id);
+    }
+
+    const { error } = await client
+      .from('spytify_profiles')
+      .update({
+        google_id: googleProfile.googleId,
+        email: cleanEmail,
+        avatar: resolvedAvatar,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.id);
+
+    if (error) {
+      throw new Error(error.message || 'Không thể liên kết Google trên Cloud.');
+    }
+  }
+
+  return {
+    ...user,
+    email: cleanEmail,
+    avatar: resolvedAvatar,
+  };
+}
+
+/**
+ * Checks whether an account has configured its Password, Google Link, and recoverable password.
+ */
+export async function cloudGetAccountSecurityStatus(userId: string): Promise<{
+  hasPassword: boolean;
+  hasGoogle: boolean;
+  username?: string;
+  email?: string | null;
+  passwordHash?: string | null;
+  salt?: string | null;
+  passwordCipher?: string | null;
+  recoverablePassword?: string | null;
+} | null> {
+  const client = getSupabaseClient();
+  if (!client || !userId) return null;
+  try {
+    const { data, error } = await client
+      .from('spytify_profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const hasPassword = isRealPasswordHash(data.password_hash);
+    const hasGoogle = Boolean(data.google_id || data.email);
+    const recoverablePassword =
+      data.password_cipher && data.salt
+        ? await decryptPasswordForUser(userId, data.salt, data.password_cipher)
+        : null;
+    return {
+      hasPassword,
+      hasGoogle,
+      username: data.username || undefined,
+      email: data.email || null,
+      passwordHash: data.password_hash || null,
+      salt: data.salt || null,
+      passwordCipher: data.password_cipher || null,
+      recoverablePassword,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1514,12 +1885,27 @@ export async function pushCloudServer(server: any): Promise<boolean> {
     return false;
   }
   try {
+    const cleanMemberIds = Array.isArray(server.member_ids)
+      ? Array.from(new Set(server.member_ids.filter((id: string) => id && id !== 'usr_me')))
+      : [];
+    if (server.owner_id && server.owner_id !== 'usr_me' && !cleanMemberIds.includes(server.owner_id)) {
+      cleanMemberIds.push(server.owner_id);
+    }
+    const cleanModeratorIds = Array.isArray(server.moderator_ids)
+      ? Array.from(new Set(server.moderator_ids.filter((id: string) => id && id !== 'usr_me')))
+      : [];
+    const cleanServer = {
+      ...server,
+      member_ids: cleanMemberIds,
+      moderator_ids: cleanModeratorIds,
+    };
+
     const sentAt = new Date().toISOString();
     const { error: communityError } = await client.from('spytify_community_servers').upsert(
       {
-        id: server.id,
-        owner_id: server.owner_id || 'usr_me',
-        server_data: server,
+        id: cleanServer.id,
+        owner_id: cleanServer.owner_id || 'usr_me',
+        server_data: cleanServer,
         deleted: false,
         updated_at: sentAt,
       },
@@ -1531,14 +1917,14 @@ export async function pushCloudServer(server: any): Promise<boolean> {
 
     const { error: legacyError } = await client.from('spytify_direct_messages').upsert(
       {
-        id: `srv_reg_${server.id}`,
+        id: `srv_reg_${cleanServer.id}`,
         room_id: SERVERS_REGISTRY_ROOM_ID,
-        sender_id: server.owner_id || 'usr_me',
-        receiver_id: server.id,
-        sender_username: server.name || 'Server',
-        sender_display_name: server.name || 'Server',
-        sender_avatar: server.icon || '🎧',
-        content: JSON.stringify(server),
+        sender_id: cleanServer.owner_id || 'usr_me',
+        receiver_id: cleanServer.id,
+        sender_username: cleanServer.name || 'Server',
+        sender_display_name: cleanServer.name || 'Server',
+        sender_avatar: cleanServer.icon || '🎧',
+        content: JSON.stringify(cleanServer),
         created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         sent_at: sentAt,
       },
@@ -1666,6 +2052,7 @@ export interface CloudServerMembershipAudit {
   activeServers: any[];
   removedServerIds: string[];
   syncCursor?: string;
+  ok?: boolean;
 }
 
 export async function fetchCloudServerMembershipAudit(
@@ -1673,7 +2060,7 @@ export async function fetchCloudServerMembershipAudit(
   since?: string
 ): Promise<CloudServerMembershipAudit> {
   const client = getSupabaseClient();
-  if (!client || !userId) return { activeServers: [], removedServerIds: [] };
+  if (!client || !userId) return { activeServers: [], removedServerIds: [], ok: false };
   try {
     let communityQuery = client
       .from('spytify_community_servers')
@@ -1696,6 +2083,10 @@ export async function fetchCloudServerMembershipAudit(
     }
     if (legacyResult.error) {
       console.warn('Legacy community server registry fetch failed:', legacyResult.error);
+    }
+    const queryOk = !communityResult.error || !legacyResult.error;
+    if (!queryOk) {
+      return { activeServers: [], removedServerIds: [], ok: false };
     }
 
     const serversById = new Map<string, { server: any; timestamp: string; deleted: boolean }>();
@@ -1735,22 +2126,32 @@ export async function fetchCloudServerMembershipAudit(
         removedServerIds.push(serverId);
         continue;
       }
-      const isOwner = server.owner_id === userId || (server.owner_id === 'usr_me' && Array.isArray(server.member_ids) && server.member_ids.includes(userId));
+      // Tuyệt đối không dùng 'usr_me' làm điều kiện thành viên vì mọi server cũ đều có 'usr_me'
+      const isOwner = server.owner_id === userId;
       const isKicked = Array.isArray(server.kicked_ids) && server.kicked_ids.includes(userId);
-      const isMember = Array.isArray(server.member_ids) && (server.member_ids.includes(userId) || server.member_ids.includes('usr_me'));
+      const isMember = Array.isArray(server.member_ids) && server.member_ids.includes(userId);
       const isMod = Array.isArray(server.moderator_ids) && server.moderator_ids.includes(userId);
       if (!isOwner && isKicked) {
         removedServerIds.push(server.id);
       } else if (isOwner || isMember || isMod) {
-        activeServers.push(server);
+        const cleanMemberIds = Array.isArray(server.member_ids)
+          ? Array.from(new Set(server.member_ids.filter((id: string) => id && id !== 'usr_me')))
+          : [];
+        if (server.owner_id && server.owner_id !== 'usr_me' && !cleanMemberIds.includes(server.owner_id)) {
+          cleanMemberIds.push(server.owner_id);
+        }
+        activeServers.push({
+          ...server,
+          member_ids: cleanMemberIds,
+        });
       } else {
         removedServerIds.push(server.id);
       }
     }
-    return { activeServers, removedServerIds, syncCursor };
+    return { activeServers, removedServerIds, syncCursor, ok: true };
   } catch (error) {
     console.warn('Supabase server registry sync failed:', error);
-    return { activeServers: [], removedServerIds: [] };
+    return { activeServers: [], removedServerIds: [], ok: false };
   }
 }
 

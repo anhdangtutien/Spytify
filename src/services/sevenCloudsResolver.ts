@@ -67,7 +67,7 @@ export function cleanQueryTerm(text: string): string {
   return text
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     .replace(/\b(?:feat|ft|cùng với|với|official\s*music\s*video|official\s*video|mv|audio|lyrics?)\b/gi, ' ')
-    .replace(/[^a-zA-Z0-9\u00C0-\u024F\u1EA0-\u1EF9\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -116,34 +116,64 @@ export function isLyricChannelMatch(author?: string, title?: string): boolean {
  * Strictly verifies that a candidate video is actually the intended song
  * and NOT an unrelated song (such as a trending recommendation, unrelated artist or ad).
  */
+const hasCjk = (s: string): boolean => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u.test(s);
+const tokenizeMatch = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+
 export function isSongRelevantMatch(
   candidate: { title?: string; author?: string },
   targetTitle: string,
   targetArtist: string
 ): boolean {
   if (!candidate || !targetTitle) return false;
-  const cTitle = (candidate.title || '').toLowerCase();
-  const cAuthor = (candidate.author || '').toLowerCase();
-  const cleanT = cleanQueryTerm(targetTitle).toLowerCase();
-  const cleanA = cleanQueryTerm(targetArtist).toLowerCase();
+  const cTitleLower = (candidate.title || '').toLowerCase();
+  const cAuthorLower = (candidate.author || '').toLowerCase();
+  const targetTitleLower = targetTitle.toLowerCase();
 
-  // 1. Target title significant words matching
-  const tWords = cleanT.split(/\s+/).filter(w => w.length >= 3);
-  if (tWords.length > 0) {
-    const matchedCount = tWords.filter(w => cTitle.includes(w)).length;
-    const required = tWords.length <= 2 ? 1 : Math.max(1, Math.ceil(tWords.length * 0.4));
-    if (matchedCount < required) {
-      return false; // Title doesn't match at all -> REJECT!
-    }
+  // Từ chối bản remix/speed-up/cover/reaction/karaoke trừ khi bài gốc cũng có từ khóa đó
+  const unwantedVariants = ['nightcore', 'slowed', '8d', 'karaoke', 'instrumental', 'cover', 'reaction', 'parody'];
+  if (unwantedVariants.some(tag => cTitleLower.includes(tag) && !targetTitleLower.includes(tag))) {
+    return false;
   }
 
-  // 2. Reject prominent Vietnamese artist videos if the target song is international / different artist
-  const vietnameseArtists = ['sơn tùng', 'son tung', 'm-tp', 'hieuthuhai', 'đen vâu', 'den vau', 'soobin', 'tang duy tan'];
-  const isTargetVietnamese = vietnameseArtists.some(va => cleanA.includes(va) || cleanT.includes(va));
-  if (!isTargetVietnamese) {
-    const candidateHasVietnamese = vietnameseArtists.some(va => cTitle.includes(va) || cAuthor.includes(va));
-    if (candidateHasVietnamese) {
-      return false; // Target is international (e.g. 88rising / Rich Brian) but candidate is Sơn Tùng / V-Pop!
+  // 1. Kiểm tra khớp tên bài hát theo từng từ hoàn chỉnh (tránh "apt" khớp "chapter"/"rapture")
+  const cleanedT = cleanQueryTerm(targetTitle);
+  let tWords = tokenizeMatch(cleanedT).filter(w => w.length >= 2 || hasCjk(w));
+  if (tWords.length === 0) {
+    tWords = tokenizeMatch(targetTitle).filter(w => w.length >= 1);
+  }
+  if (tWords.length === 0) return false;
+
+  const cTitleTokens = new Set(tokenizeMatch(candidate.title || ''));
+  const matchedTitleCount = tWords.filter(w =>
+    hasCjk(w) ? cTitleLower.includes(w) : cTitleTokens.has(w)
+  ).length;
+  const requiredTitleCount = tWords.length <= 2 ? tWords.length : Math.ceil(tWords.length * 0.65);
+  if (matchedTitleCount < requiredTitleCount) {
+    return false;
+  }
+
+  // 2. Kiểm tra khớp nghệ sĩ khi biết tên nghệ sĩ (tránh bài trùng tên như "Taste", "Animals", "Stay")
+  const genericArtists = new Set([
+    'youtube',
+    'unknown',
+    'unknown artist',
+    'various artists',
+    'topic',
+    'soundcloud',
+    'audius',
+  ]);
+  const rawArtistLower = (targetArtist || '').trim().toLowerCase();
+  if (rawArtistLower && !genericArtists.has(rawArtistLower)) {
+    const aWords = tokenizeMatch(cleanQueryTerm(targetArtist)).filter(w => w.length >= 2 || hasCjk(w));
+    if (aWords.length > 0) {
+      const cAllTokens = new Set([...cTitleTokens, ...tokenizeMatch(candidate.author || '')]);
+      const cAllLower = `${cTitleLower} ${cAuthorLower}`;
+      const matchedArtist = aWords.some(w =>
+        hasCjk(w) ? cAllLower.includes(w) : cAllTokens.has(w)
+      );
+      if (!matchedArtist) {
+        return false;
+      }
     }
   }
 
@@ -213,19 +243,69 @@ async function queryYtSearch(query: string): Promise<Array<{ videoId: string; ti
  */
 const SONTUNG_SAMPLE_IDS = new Set(['abPmZCZZrFA', 'cp8ec_4vh_c', 'FN7ALfpGxiI', 'Llw9Q6akRo4', 'knW7-x7Y7RE', '6t-MjBazs3o', 'xypzmu5mMPY', 'psZ1g9fMfeo']);
 
-export function getCachedUnblockedVideoId(title: string, artist: string, blockedId?: string): string | null {
+export function setCachedUnblockedVideoId(title: string, artist: string, videoId: string): void {
+  if (!title || !videoId) return;
+  const cleanT = cleanQueryTerm(title);
+  const cleanA = cleanQueryTerm(artist);
+  if (!cleanT) return;
+  const cleanVid = extractCleanYtId(videoId) || videoId.trim();
+  if (!cleanVid) return;
+  const unblockKey = `${cleanT.toLowerCase()}___${cleanA.toLowerCase()}`;
+  unblockedAudioCache.set(unblockKey, cleanVid);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, cleanVid);
+    }
+  } catch {}
+}
+
+export function evictUnblockedAudioCache(title: string, artist: string, badVideoId?: string): void {
+  if (!title) return;
+  const cleanT = cleanQueryTerm(title);
+  const cleanA = cleanQueryTerm(artist);
+  if (!cleanT) return;
+  const cleanBad = badVideoId ? (extractCleanYtId(badVideoId) || badVideoId.trim()) : '';
+  const unblockKey = `${cleanT.toLowerCase()}___${cleanA.toLowerCase()}`;
+  const current = unblockedAudioCache.get(unblockKey);
+  if (!cleanBad || current === cleanBad) {
+    unblockedAudioCache.delete(unblockKey);
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const stored = sessionStorage.getItem(`spytify_unblocked_${unblockKey}`);
+      if (stored && (!cleanBad || stored === cleanBad)) {
+        sessionStorage.removeItem(`spytify_unblocked_${unblockKey}`);
+      }
+    }
+  } catch {}
+}
+
+export function getCachedUnblockedVideoId(
+  title: string,
+  artist: string,
+  blockedId?: string,
+  excludedVideoIds?: Iterable<string>
+): string | null {
   if (!title) return null;
   const cleanT = cleanQueryTerm(title);
   const cleanA = cleanQueryTerm(artist);
   if (!cleanT) return null;
+  const excluded = new Set<string>();
   const cleanBlocked = blockedId ? (extractCleanYtId(blockedId) || blockedId.trim()) : '';
+  if (cleanBlocked) excluded.add(cleanBlocked);
+  if (excludedVideoIds) {
+    for (const id of excludedVideoIds) {
+      const cleanId = extractCleanYtId(id) || id.trim();
+      if (cleanId) excluded.add(cleanId);
+    }
+  }
   const isSonTung = cleanA.includes('sơn tùng') || cleanA.includes('son tung') || cleanA.includes('m-tp');
   const unblockKey = `${cleanT.toLowerCase()}___${cleanA.toLowerCase()}`;
   if (unblockedAudioCache.has(unblockKey)) {
     const hit = unblockedAudioCache.get(unblockKey)!;
     if (!isSonTung && SONTUNG_SAMPLE_IDS.has(hit)) {
       unblockedAudioCache.delete(unblockKey);
-    } else if (hit && hit !== cleanBlocked) {
+    } else if (hit && !excluded.has(hit)) {
       return hit;
     }
   }
@@ -235,7 +315,7 @@ export function getCachedUnblockedVideoId(title: string, artist: string, blocked
       if (stored) {
         if (!isSonTung && SONTUNG_SAMPLE_IDS.has(stored)) {
           sessionStorage.removeItem(`spytify_unblocked_${unblockKey}`);
-        } else if (stored !== cleanBlocked) {
+        } else if (!excluded.has(stored)) {
           unblockedAudioCache.set(unblockKey, stored);
           return stored;
         }
@@ -347,10 +427,20 @@ export async function resolveUnblockedAudioVideoId(
   title: string,
   artist: string,
   blockedVideoId?: string,
-  candidateVideos?: Array<{ videoId: string; title: string; author?: string }>
+  candidateVideos?: Array<{ videoId: string; title: string; author?: string }>,
+  excludedVideoIds?: Iterable<string>
 ): Promise<string | null> {
   const cleanBlocked = blockedVideoId ? (extractCleanYtId(blockedVideoId) || blockedVideoId.trim()) : '';
   if (!title || title.trim().length === 0) return null;
+
+  const excluded = new Set<string>();
+  if (cleanBlocked) excluded.add(cleanBlocked);
+  if (excludedVideoIds) {
+    for (const id of excludedVideoIds) {
+      const cleanId = extractCleanYtId(id) || id.trim();
+      if (cleanId) excluded.add(cleanId);
+    }
+  }
 
   const cleanT = cleanQueryTerm(title);
   const cleanA = cleanQueryTerm(artist);
@@ -359,12 +449,12 @@ export async function resolveUnblockedAudioVideoId(
   const unblockKey = `${cleanT.toLowerCase()}___${cleanA.toLowerCase()}`;
   if (unblockedAudioCache.has(unblockKey)) {
     const hit = unblockedAudioCache.get(unblockKey)!;
-    if (hit !== cleanBlocked) return hit;
+    if (hit && !excluded.has(hit)) return hit;
   }
   try {
     if (typeof sessionStorage !== 'undefined') {
       const stored = sessionStorage.getItem(`spytify_unblocked_${unblockKey}`);
-      if (stored && stored !== cleanBlocked) {
+      if (stored && !excluded.has(stored)) {
         unblockedAudioCache.set(unblockKey, stored);
         return stored;
       }
@@ -375,14 +465,14 @@ export async function resolveUnblockedAudioVideoId(
   if (candidateVideos && candidateVideos.length > 0) {
     const poolHit = candidateVideos.find(i => {
       const vid = extractCleanYtId(i.videoId) || i.videoId;
-      if (!vid || vid === cleanBlocked) return false;
+      if (!vid || excluded.has(vid)) return false;
       if (!isSongRelevantMatch(i, title, artist)) return false;
       const author = (i.author || '').toLowerCase();
       const t = (i.title || '').toLowerCase();
       return isTopicChannel(author) || is7CloudsMatch(i) || isLyricChannelMatch(author, t) || t.includes('official audio') || t.includes('audio');
     }) || candidateVideos.find(i => {
       const vid = extractCleanYtId(i.videoId) || i.videoId;
-      return Boolean(vid && vid !== cleanBlocked && isSongRelevantMatch(i, title, artist));
+      return Boolean(vid && !excluded.has(vid) && isSongRelevantMatch(i, title, artist));
     });
 
     if (poolHit?.videoId) {
@@ -397,7 +487,7 @@ export async function resolveUnblockedAudioVideoId(
   const topicItems = await queryYtSearch(`${cleanT} ${cleanA} topic`);
   const topicHit = topicItems.find(i => {
     const vid = extractCleanYtId(i.videoId) || i.videoId;
-    if (!vid || vid === cleanBlocked) return false;
+    if (!vid || excluded.has(vid)) return false;
     if (!isSongRelevantMatch(i, title, artist)) return false;
     const author = (i.author || '').toLowerCase();
     const t = (i.title || '').toLowerCase();
@@ -414,7 +504,7 @@ export async function resolveUnblockedAudioVideoId(
   const sevenCloudsItems = await queryYtSearch(`${cleanT} ${cleanA} 7clouds rap`);
   const sevenCloudsHit = sevenCloudsItems.find(i => {
     const vid = extractCleanYtId(i.videoId) || i.videoId;
-    if (!vid || vid === cleanBlocked) return false;
+    if (!vid || excluded.has(vid)) return false;
     if (!isSongRelevantMatch(i, title, artist)) return false;
     return is7CloudsMatch(i);
   });
@@ -429,7 +519,7 @@ export async function resolveUnblockedAudioVideoId(
   const lyricItems = await queryYtSearch(`${cleanT} ${cleanA} lyrics`);
   const recognizedLyricHit = lyricItems.find(i => {
     const vid = extractCleanYtId(i.videoId) || i.videoId;
-    if (!vid || vid === cleanBlocked) return false;
+    if (!vid || excluded.has(vid)) return false;
     if (!isSongRelevantMatch(i, title, artist)) return false;
     return isLyricChannelMatch(i.author, i.title);
   });
@@ -443,7 +533,7 @@ export async function resolveUnblockedAudioVideoId(
   // 4. Any alternative video with "Lyrics", "Audio", "Visualizer" or "Topic" in the title that matches the song
   const anyAudioHit = [...topicItems, ...sevenCloudsItems, ...lyricItems].find(i => {
     const vid = extractCleanYtId(i.videoId) || i.videoId;
-    if (!vid || vid === cleanBlocked) return false;
+    if (!vid || excluded.has(vid)) return false;
     if (!isSongRelevantMatch(i, title, artist)) return false;
     const t = (i.title || '').toLowerCase();
     return t.includes('lyric') || t.includes('audio') || t.includes('topic') || t.includes('visualizer');
@@ -458,7 +548,7 @@ export async function resolveUnblockedAudioVideoId(
   // 5. Ultimate Fallback: Any alternate upload of the song from search that matches the song
   const anyAlternateHit = [...topicItems, ...sevenCloudsItems, ...lyricItems].find(i => {
     const vid = extractCleanYtId(i.videoId) || i.videoId;
-    return Boolean(vid && vid !== cleanBlocked && isSongRelevantMatch(i, title, artist));
+    return Boolean(vid && !excluded.has(vid) && isSongRelevantMatch(i, title, artist));
   });
   if (anyAlternateHit?.videoId) {
     const found = extractCleanYtId(anyAlternateHit.videoId) || anyAlternateHit.videoId;

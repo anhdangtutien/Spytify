@@ -139,6 +139,7 @@ export interface VoiceParticipant {
   isStreaming?: boolean;
   listening?: string | null;
   listeningTrack?: Track | null;
+  listeningAlbumId?: string | null;
   isScreenSharing?: boolean;
   isCameraOn?: boolean;
   custom_status?: string;
@@ -213,6 +214,7 @@ export interface CommunityUserProfile {
   custom_status?: string;
   listening?: string | null;
   listeningTrack?: Track | null;
+  listeningAlbumId?: string | null;
   isHost?: boolean;
   followsCurrentUser?: boolean;
   joinedAt?: string;

@@ -20,8 +20,8 @@ export interface UpdatePolicyResult {
 }
 
 // Baseline build timestamp for the current installed client
-export const CURRENT_BUILD_DATE = '2026-11-25T01:00:00Z';
-export const CURRENT_VERSION = '1.1.9';
+export const CURRENT_BUILD_DATE = '2026-12-05T16:00:00Z';
+export const CURRENT_VERSION = '1.2.0';
 
 export function resolveDirectInstallerUrl(rawUrl: string | undefined, version: string): string {
   const cleanVer = (version || CURRENT_VERSION).replace(/^v/, '').trim();
@@ -197,7 +197,7 @@ export async function checkStartupUpdatePolicy(force = false): Promise<UpdatePol
 
     const ghInfo = gh?.info;
     let targetVersion = cfg?.version || ghInfo?.version;
-    if (cfg?.version && ghInfo?.version && compareSemver(ghInfo.version, cfg.version) > 0 && !cfg?.isHotfix) {
+    if (cfg?.version && ghInfo?.version && compareSemver(ghInfo.version, cfg.version) > 0) {
       targetVersion = ghInfo.version;
     }
 
@@ -206,14 +206,16 @@ export async function checkStartupUpdatePolicy(force = false): Promise<UpdatePol
     const semverDiff = compareSemver(targetVersion, CURRENT_VERSION);
     const isNewerThanCurrent = semverDiff > 0;
 
-    // Hotfix check for SAME version (e.g. current is 1.1.4 and admin publishes a hotfix for 1.1.4)
+    // Hotfix check for SAME version (only if cfg matches CURRENT_VERSION and isn't superseded by a newer GitHub Release)
     const appliedPatchId = localStorage.getItem('spytify_applied_patch_id');
     const dismissedPatchId = localStorage.getItem('spytify_dismissed_patch_id');
     const dismissedVer = localStorage.getItem('spytify_dismissed_update_version');
 
-    // If version is not strictly newer, ONLY treat as update if an explicit hotfix patchId exists and hasn't been applied or dismissed
+    // If version is not strictly newer, ONLY treat as update if an explicit hotfix patchId exists for CURRENT_VERSION
     const isHotfix = Boolean(
       !isNewerThanCurrent &&
+      cfg?.version &&
+      compareSemver(cfg.version, CURRENT_VERSION) === 0 &&
       cfg?.isHotfix &&
       cfg?.patchId &&
       cfg.patchId !== appliedPatchId &&

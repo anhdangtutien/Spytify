@@ -46,8 +46,8 @@ fn open_mini_player_window(app: tauri::AppHandle) -> Result<(), String> {
         tauri::WebviewUrl::default()
     )
     .title("Spytify Mini Player")
-    .inner_size(360.0, 130.0)
-    .min_inner_size(320.0, 110.0)
+    .inner_size(500.0, 130.0)
+    .min_inner_size(480.0, 120.0)
     .decorations(false)
     .always_on_top(true)
     .resizable(true)
@@ -579,6 +579,17 @@ async fn get_artist_album_mix(
 
 #[tauri::command]
 async fn search_online(query: String, source: String) -> Result<Vec<SearchResult>, String> {
+    let trimmed = query.trim();
+    if sources::youtube::extract_youtube_url_id(trimmed).is_some() {
+        return sources::youtube::search_youtube(trimmed).await;
+    }
+    if sources::soundcloud::is_soundcloud_url(trimmed) {
+        return sources::soundcloud::resolve_soundcloud_url(trimmed).await;
+    }
+    if sources::audius::is_audius_url(trimmed) {
+        return sources::audius::resolve_audius_url(trimmed).await;
+    }
+
     match source.to_lowercase().as_str() {
         "youtube" => sources::youtube::search_youtube(&query).await,
         "audius" => sources::audius::search_audius(&query).await,
@@ -969,9 +980,16 @@ async fn oauth_prepare_callback_server(
 
 #[tauri::command]
 async fn oauth_wait_for_callback(
+    app: tauri::AppHandle,
     state: State<'_, oauth::OAuthCallbackState>,
 ) -> Result<oauth::OAuthCallbackResult, String> {
-    oauth::wait_for_callback(&state).await
+    let res = oauth::wait_for_callback(&state).await;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    res
 }
 
 #[tauri::command]
@@ -983,9 +1001,45 @@ fn auth_import_user(
     salt: String,
     display_name: String,
     avatar: Option<String>,
+    password_cipher: Option<String>,
     db: State<'_, DatabaseManager>,
 ) -> Result<User, String> {
-    db.import_user(&id, &username, email.as_deref(), &password_hash, &salt, &display_name, avatar.as_deref())
+    db.import_user(
+        &id,
+        &username,
+        email.as_deref(),
+        &password_hash,
+        &salt,
+        &display_name,
+        avatar.as_deref(),
+        password_cipher.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn auth_get_recoverable_password(user_id: String, db: State<'_, DatabaseManager>) -> Option<String> {
+    db.get_recoverable_password(&user_id)
+}
+
+#[tauri::command]
+fn auth_setup_username_and_password(
+    user_id: String,
+    new_username: String,
+    new_password: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(User, String, String, String), String> {
+    db.setup_username_and_password(&user_id, &new_username, &new_password)
+}
+
+#[tauri::command]
+fn auth_link_google_to_user(
+    user_id: String,
+    google_id: String,
+    email: String,
+    avatar: Option<String>,
+    db: State<'_, DatabaseManager>,
+) -> Result<User, String> {
+    db.link_google_to_user(&user_id, &google_id, &email, avatar.as_deref())
 }
 
 #[tauri::command]
@@ -2077,6 +2131,9 @@ pub fn run() {
             auth_update_avatar,
             auth_update_password,
             auth_import_user,
+            auth_get_recoverable_password,
+            auth_setup_username_and_password,
+            auth_link_google_to_user,
             auth_hash_password,
             auth_get_credentials,
             auth_set_two_factor,

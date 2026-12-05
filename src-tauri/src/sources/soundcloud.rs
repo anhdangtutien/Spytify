@@ -18,7 +18,133 @@ const FALLBACK_CLIENT_IDS: &[&str] = &[
 static ACTIVE_CLIENT_INDEX: AtomicUsize = AtomicUsize::new(0);
 static CACHED_DYNAMIC_CLIENT_ID: Mutex<Option<String>> = Mutex::new(None);
 
+pub fn is_soundcloud_url(input: &str) -> bool {
+    let lower = input.trim().to_lowercase();
+    lower.contains("soundcloud.com/")
+}
+
+pub async fn resolve_soundcloud_url(raw_url: &str) -> Result<Vec<SearchResult>, String> {
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut clean_url = raw_url.trim().to_string();
+    if !clean_url.starts_with("http://") && !clean_url.starts_with("https://") {
+        clean_url = format!("https://{}", clean_url);
+    }
+
+    if clean_url.contains("on.soundcloud.com/") || clean_url.contains("m.soundcloud.com/") {
+        if let Ok(res) = client.get(&clean_url).send().await {
+            let final_url = res.url().as_str().to_string();
+            if final_url.contains("soundcloud.com/") {
+                clean_url = final_url;
+            }
+        }
+    }
+    clean_url = clean_url.split('?').next().unwrap_or(&clean_url).to_string();
+
+    let encoded_url = urlencoding_simple(&clean_url);
+
+    // Strategy 1: SoundCloud v2 /resolve with dynamic or fallback client_id
+    let mut candidate_ids: Vec<String> = Vec::new();
+    if let Some(dyn_id) = get_or_fetch_client_id(&client).await {
+        candidate_ids.push(dyn_id);
+    }
+    for &cid in FALLBACK_CLIENT_IDS {
+        candidate_ids.push(cid.to_string());
+    }
+
+    for cid in candidate_ids {
+        let resolve_api = format!(
+            "https://api-v2.soundcloud.com/resolve?url={}&client_id={}",
+            encoded_url, cid
+        );
+        if let Ok(res) = client
+            .get(&resolve_api)
+            .header("Accept", "application/json")
+            .header("Origin", "https://soundcloud.com")
+            .header("Referer", "https://soundcloud.com/")
+            .send()
+            .await
+        {
+            if res.status().is_success() {
+                if let Ok(val) = res.json::<Value>().await {
+                    let kind = val.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+                    if kind == "playlist" {
+                        if let Some(arr) = val.get("tracks").and_then(|v| v.as_array()) {
+                            let parsed: Vec<SearchResult> = arr.iter().filter_map(parse_sc_track).collect();
+                            if !parsed.is_empty() {
+                                return Ok(parsed);
+                            }
+                        }
+                    } else if let Some(track) = parse_sc_track(&val) {
+                        return Ok(vec![track]);
+                    }
+                }
+            }
+        }
+    }
+
+    // Strategy 2: SoundCloud oEmbed
+    let oembed_url = format!("https://soundcloud.com/oembed?format=json&url={}", encoded_url);
+    if let Ok(res) = client.get(&oembed_url).header("Accept", "application/json").send().await {
+        if res.status().is_success() {
+            if let Ok(val) = res.json::<Value>().await {
+                if let Some(title) = val.get("title").and_then(|v| v.as_str()) {
+                    let artist = val
+                        .get("author_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("SoundCloud Artist")
+                        .to_string();
+                    let thumbnail = val
+                        .get("thumbnail_url")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    return Ok(vec![SearchResult {
+                        title: title.to_string(),
+                        artist,
+                        album: "SoundCloud Direct Link".to_string(),
+                        duration_secs: 210,
+                        source: TrackSource::SoundCloud,
+                        url_or_id: clean_url,
+                        thumbnail,
+                    }]);
+                }
+            }
+        }
+    }
+
+    // Strategy 3: Path fallback so any valid SoundCloud track link stays directly playable
+    let parts: Vec<&str> = clean_url
+        .split("soundcloud.com/")
+        .nth(1)
+        .unwrap_or("")
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.len() >= 2 {
+        return Ok(vec![SearchResult {
+            title: parts[1].replace('-', " "),
+            artist: parts[0].replace('-', " "),
+            album: "SoundCloud Direct Link".to_string(),
+            duration_secs: 210,
+            source: TrackSource::SoundCloud,
+            url_or_id: clean_url,
+            thumbnail: None,
+        }]);
+    }
+
+    Err("Could not resolve SoundCloud URL".to_string())
+}
+
 pub async fn search_soundcloud(query: &str) -> Result<Vec<SearchResult>, String> {
+    if is_soundcloud_url(query) {
+        return resolve_soundcloud_url(query).await;
+    }
+
     let client = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
         .timeout(std::time::Duration::from_secs(8))

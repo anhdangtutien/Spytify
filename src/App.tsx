@@ -19,6 +19,7 @@ import { AddToAlbumModal } from './components/AddToAlbumModal';
 import { CreateAlbumFromSelectionModal } from './components/CreateAlbumFromSelectionModal';
 import { EqualizerModal } from './components/EqualizerModal';
 import { ConnectModal } from './components/ConnectModal';
+import { SpytifyRemoteModal } from './components/SpytifyRemoteModal';
 import { KaraokeModal } from './components/KaraokeModal';
 import { QueueModal } from './components/QueueModal';
 import { MiniPlayerWidget } from './components/MiniPlayerWidget';
@@ -31,10 +32,10 @@ import { SplashScreen } from './components/SplashScreen';
 import { UpdateModal } from './components/UpdateModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { checkGitHubUpdate, checkStartupUpdatePolicy, UpdateInfo, CURRENT_VERSION, compareSemver, resolveDirectInstallerUrl } from './services/updater';
-import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser, getSupabaseClient, cloudLoginOrLinkGoogleUser } from './services/supabase';
+import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser, getSupabaseClient, cloudLoginOrLinkGoogleUser, cloudGetAccountSecurityStatus, extractGoogleAvatarFromSessionUser, isRealPasswordHash } from './services/supabase';
 import { openWebsite } from './services/website';
-import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor } from './utils/trackUtils';
-import { resolve7CloudsVideoId, cleanTrackMetadata, getCached7CloudsVideoId, getCachedUnblockedVideoId, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
+import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent } from './utils/trackUtils';
+import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix } from './types';
 import { FolderPlus, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, ModernHomeIcon } from './components/Icons';
@@ -43,6 +44,9 @@ import { getLanguageAiSeeds, getLanguageAiPopupLabel } from './services/smartDjL
 import { initRemoteConfigSync, RemoteBroadcastNotification } from './services/remoteConfigListener';
 import { getOfflineAudioBlobUrl } from './services/tauriWebShim';
 import spytifyLogo from './assets/spytify-logo.png';
+
+// Tạm thời chỉ giữ lại chế độ Spy Jam (Discord-style) trên bản Web; Desktop Tauri vẫn giữ đầy đủ Spytify Music
+const WEB_SPY_JAM_ONLY_MODE = true;
 
 function createSilentKeepAliveWavUri(): string {
   const sampleRate = 8000;
@@ -117,12 +121,33 @@ export default function App() {
       localStorage.setItem('spytify_volume', String(volume));
     } catch {}
   }, [volume]);
-  const [currentView, setCurrentView] = useState<ViewType>('library');
-  const [viewHistory, setViewHistory] = useState<ViewType[]>(['library']);
+  const isWebSpyJamOnly =
+    WEB_SPY_JAM_ONLY_MODE &&
+    !(
+      typeof window !== 'undefined' &&
+      Boolean((window as any).__TAURI_INTERNALS__) &&
+      !Boolean((window as any).__TAURI_WEB_SHIM__)
+    );
+
+  const [currentView, setCurrentView] = useState<ViewType>(isWebSpyJamOnly ? 'community' : 'library');
+  const [viewHistory, setViewHistory] = useState<ViewType[]>([isWebSpyJamOnly ? 'community' : 'library']);
   const [viewHistoryIndex, setViewHistoryIndex] = useState<number>(0);
   const [topSearchQuery, setTopSearchQuery] = useState<string>('');
 
+  useEffect(() => {
+    if (isWebSpyJamOnly) {
+      document.title = 'Spy Jam';
+      if (currentView !== 'community') {
+        setCurrentView('community');
+      }
+    }
+  }, [isWebSpyJamOnly, currentView]);
+
   const handleNavigateView = useCallback((nextView: ViewType) => {
+    if (isWebSpyJamOnly) {
+      setCurrentView('community');
+      return;
+    }
     setCurrentView(nextView);
     setViewHistory(prev => {
       const sliced = prev.slice(0, viewHistoryIndex + 1);
@@ -130,26 +155,28 @@ export default function App() {
       return [...sliced, nextView];
     });
     setViewHistoryIndex(prev => prev + 1);
-  }, [viewHistoryIndex]);
+  }, [viewHistoryIndex, isWebSpyJamOnly]);
 
   const canGoBack = viewHistoryIndex > 0;
   const canGoForward = viewHistoryIndex < viewHistory.length - 1;
 
   const handleGoBack = useCallback(() => {
+    if (isWebSpyJamOnly) return;
     if (viewHistoryIndex > 0) {
       const prevIdx = viewHistoryIndex - 1;
       setViewHistoryIndex(prevIdx);
       setCurrentView(viewHistory[prevIdx]);
     }
-  }, [viewHistoryIndex, viewHistory]);
+  }, [viewHistoryIndex, viewHistory, isWebSpyJamOnly]);
 
   const handleGoForward = useCallback(() => {
+    if (isWebSpyJamOnly) return;
     if (viewHistoryIndex < viewHistory.length - 1) {
       const nextIdx = viewHistoryIndex + 1;
       setViewHistoryIndex(nextIdx);
       setCurrentView(viewHistory[nextIdx]);
     }
-  }, [viewHistoryIndex, viewHistory]);
+  }, [viewHistoryIndex, viewHistory, isWebSpyJamOnly]);
 
   const handleTopSearchChange = useCallback((q: string) => {
     setTopSearchQuery(q);
@@ -159,6 +186,7 @@ export default function App() {
   }, [currentView, handleNavigateView]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [mustSetupCredentialsUser, setMustSetupCredentialsUser] = useState<User | null>(null);
   const [smartDjEnabled, setSmartDjEnabled] = useState(true);
   const [recommendMode, setRecommendMode] = useState<'fresh' | 'mix' | 'off'>(() => {
     return (localStorage.getItem('spytify_recommend_mode') as 'fresh' | 'mix' | 'off') || 'fresh';
@@ -216,24 +244,8 @@ export default function App() {
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [isMandatoryUpdate, setIsMandatoryUpdate] = useState(false);
 
-  // What's New Notification State (Auto-triggers when updated to a new version)
+  // What's New Notification State (Auto-triggers when updated to a new version right after splash finishes)
   const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
-
-  useEffect(() => {
-    try {
-      const lastSeenVer = localStorage.getItem('spytify_last_seen_whatsnew_ver');
-      if (lastSeenVer !== CURRENT_VERSION) {
-        setIsWhatsNewOpen(true);
-      }
-    } catch {}
-  }, []);
-
-  const handleCloseWhatsNew = useCallback(() => {
-    setIsWhatsNewOpen(false);
-    try {
-      localStorage.setItem('spytify_last_seen_whatsnew_ver', CURRENT_VERSION);
-    } catch {}
-  }, []);
 
   // Audio Equalizer (EQ) State
   const [isEqualizerOpen, setIsEqualizerOpen] = useState(false);
@@ -255,13 +267,39 @@ export default function App() {
   // Mobile Full-screen Now Playing Sheet
   const [isMobilePlayerOpen, setIsMobilePlayerOpen] = useState(false);
 
+  // Auto-show What's New dialog cleanly after Splash screen finishes on Desktop Tauri
+  useEffect(() => {
+    if (showSplash) return;
+    const isDesktopTauri =
+      typeof window !== 'undefined' &&
+      Boolean((window as any).__TAURI_INTERNALS__) &&
+      !Boolean((window as any).__TAURI_WEB_SHIM__);
+    if (!isDesktopTauri) return;
+    try {
+      const lastSeenVer = localStorage.getItem('spytify_last_seen_whatsnew_ver');
+      if (lastSeenVer !== CURRENT_VERSION) {
+        setIsWhatsNewOpen(true);
+      }
+    } catch {}
+  }, [showSplash]);
+
+  const handleCloseWhatsNew = useCallback(() => {
+    setIsWhatsNewOpen(false);
+    try {
+      localStorage.setItem('spytify_last_seen_whatsnew_ver', CURRENT_VERSION);
+    } catch {}
+  }, []);
+
   // Realtime Remote Config & Broadcast Banner
   const [remoteBroadcast, setRemoteBroadcast] = useState<RemoteBroadcastNotification | null>(null);
   const [isBroadcastDismissed, setIsBroadcastDismissed] = useState(false);
 
   // Initialize Close to Tray, Background Update Check & Remote Config Sync
   useEffect(() => {
-    const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
+    const isDesktopTauri =
+      typeof window !== 'undefined' &&
+      Boolean((window as any).__TAURI_INTERNALS__) &&
+      !Boolean((window as any).__TAURI_WEB_SHIM__);
 
     const handleBroadcastEvent = (e: any) => {
       const b = e.detail;
@@ -306,7 +344,7 @@ export default function App() {
 
     // Listen to real-time remote config updates from Spytify Dashboard
     const handleRemoteConfigUpdated = (e: any) => {
-      if (isWebShim) return;
+      if (!isDesktopTauri) return;
       const config = e.detail;
       if (!config || !config.version) return;
       const semverDiff = compareSemver(config.version, CURRENT_VERSION);
@@ -365,7 +403,7 @@ export default function App() {
       }
     };
 
-    if (!isWebShim) {
+    if (isDesktopTauri) {
       window.addEventListener('spytify:remote-config-updated', handleRemoteConfigUpdated);
       performStartupUpdateCheck();
     }
@@ -1036,6 +1074,7 @@ export default function App() {
       setActiveQueue(clean);
       activeQueueContextRef.current = 'albums';
       setActiveQueueContext('albums');
+      setCustomQueueTitle(album.title ? `Album: ${album.title}` : null);
       playTrackInternal(clean[0]);
       showNotification(`${getTranslation(language, 'toast.playingAlbum')}: ${album.title}`);
     }
@@ -1059,6 +1098,7 @@ export default function App() {
   const [activeQueueContext, setActiveQueueContext] = useState<string>('library');
   const activeQueueContextRef = useRef<string>('library');
   useEffect(() => { activeQueueContextRef.current = activeQueueContext; }, [activeQueueContext]);
+  const [customQueueTitle, setCustomQueueTitle] = useState<string | null>(null);
 
   // Tracks whether the next song in 'mix' mode should be a brand-new discovery (true)
   // or the next song from the current playlist (false), strictly alternating 1-by-1.
@@ -1204,9 +1244,22 @@ export default function App() {
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [isKaraokeModalOpen, setIsKaraokeModalOpen] = useState(false);
   const [isQueueModalOpen, setIsQueueModalOpen] = useState(false);
+  const [isWebProfileSettingsOpen, setIsWebProfileSettingsOpen] = useState(false);
+  const [isWebRemoteOpen, setIsWebRemoteOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isWebProfileSettingsOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsWebProfileSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isWebProfileSettingsOpen]);
   const [remoteQueue, setRemoteQueue] = useState<Track[]>([]);
-  const [connectPlaybackTarget, setConnectPlaybackTarget] = useState<'desktop' | 'this_device'>('desktop');
-  const connectPlaybackTargetRef = useRef<'desktop' | 'this_device'>('desktop');
+  const [connectPlaybackTarget, setConnectPlaybackTarget] = useState<'desktop'>('desktop');
+  const connectPlaybackTargetRef = useRef<'desktop'>('desktop');
   connectPlaybackTargetRef.current = connectPlaybackTarget;
   const remoteSeekTimestampRef = useRef<number>(0);
   const remoteSeekCooldownRef = useRef<number>(0);
@@ -1253,7 +1306,7 @@ export default function App() {
     const handleResize = () => {
       setWindowHeight(window.innerHeight);
       setWindowWidth(window.innerWidth);
-      if (!isDesktopMiniBar && window.innerWidth >= 800 && window.innerHeight >= 500) {
+      if (!isDesktopMiniBar && window.innerWidth >= 1040 && window.innerHeight >= 640) {
         preMiniBarSizeRef.current = { width: window.innerWidth, height: window.innerHeight };
         try {
           localStorage.setItem('spytify_pre_minibar_size', JSON.stringify(preMiniBarSizeRef.current));
@@ -1263,6 +1316,38 @@ export default function App() {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [isDesktopMiniBar]);
+
+  // Enforce comfortable minimum window size on Tauri Desktop startup so all player/header icons remain visible
+  useEffect(() => {
+    if (!isTauriApp || isDesktopMiniBar) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        const { LogicalSize } = await import('@tauri-apps/api/dpi');
+        if (cancelled) return;
+        const win = getCurrentWindow();
+        await win.setMinSize(new LogicalSize(1040, 640));
+        const isMax = await win.isMaximized();
+        if (!isMax && !cancelled) {
+          const factor = await win.scaleFactor();
+          const outer = await win.outerSize();
+          const logical = outer.toLogical(factor);
+          if (logical.width < 1040 || logical.height < 640) {
+            await win.setSize(
+              new LogicalSize(
+                Math.max(1040, Math.round(logical.width)),
+                Math.max(640, Math.round(logical.height))
+              )
+            );
+          }
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isTauriApp]);
 
   const isWindowShrunkToMini = windowHeight > 0 && windowHeight <= 140;
   const effectiveIsMiniBar = isDesktopMiniBar || isWindowShrunkToMini;
@@ -1400,6 +1485,18 @@ export default function App() {
   const ytHasStartedPlayingRef = useRef(false);
   const ytMusicFallbackActiveRef = useRef(false);
   const ytMusicFallbackTriedRef = useRef(false);
+  const playSessionIdRef = useRef(0);
+  const originalYtVideoIdRef = useRef<string | null>(null);
+  const triedYtVideoIdsRef = useRef<Set<string>>(new Set());
+  const blockedYtVideoIdsRef = useRef<Set<string>>(new Set());
+  const verifiedYtPlayableIdsRef = useRef<Set<string>>(new Set());
+  const preloadedYtStreamsRef = useRef<Map<string, { streamUrl: string; proxyUrl?: string | null; durationSecs: number }>>(new Map());
+  const prevalidatingIdsRef = useRef<Set<string>>(new Set());
+  const ytProbeIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [ytProbeVideoId, setYtProbeVideoId] = useState<string | null>(null);
+  const ytProbeQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const ytRecoveringSessionRef = useRef<number | null>(null);
+  const ytBufferingExtendedRef = useRef(false);
   const consecutiveAutoSkipsRef = useRef(0);
   const lastAutoSkipTimestampRef = useRef(0);
   const handleYouTubeBlockedOrStalledRef = useRef<(track: Track) => void>(() => {});
@@ -1778,6 +1875,41 @@ export default function App() {
     }
   };
 
+  // Verify whether a signed-in user already registered a Username & Password (instead of placeholder 'GOOGLE_OAUTH')
+  const verifyAccountCredentialsSetup = useCallback(async (user: User) => {
+    try {
+      const creds = await invoke<[string, string] | null>('auth_get_credentials', { userId: user.id }).catch(() => null);
+      if (creds && isRealPasswordHash(creds[0])) {
+        return; // Local account already has real SHA-256 password
+      }
+
+      if (isSupabaseConfigured()) {
+        const status = await cloudGetAccountSecurityStatus(user.id);
+        if (status?.hasPassword && status.passwordHash && status.salt) {
+          // Sync existing cloud username/password into local SQLite silently
+          const synced = await invoke<User>('auth_import_user', {
+            id: user.id,
+            username: status.username || user.username,
+            email: status.email || user.email || null,
+            passwordHash: status.passwordHash,
+            salt: status.salt,
+            displayName: user.display_name || status.username || user.username,
+            avatar: user.avatar || null,
+            passwordCipher: status.passwordCipher || null,
+          }).catch(() => null);
+          if (synced) {
+            setCurrentUser(prev => (prev && prev.id === synced.id ? { ...prev, ...synced } : prev));
+          }
+          return;
+        }
+      }
+
+      // Missing password setup -> force mandatory Username & Password registration modal
+      setMustSetupCredentialsUser(user);
+      setIsAuthModalOpen(true);
+    } catch {}
+  }, []);
+
   // ─── RESTORE USER SESSION FROM SQLITE ──────────────────────────────────────
   useEffect(() => {
     const savedUserId = localStorage.getItem('spytify_active_user_id') || localStorage.getItem('soundify_active_user_id');
@@ -1792,6 +1924,23 @@ export default function App() {
               localStorage.setItem('soundify_active_user_id', user.id);
             } catch {}
             loadFavoritesFromDb(user.id);
+            verifyAccountCredentialsSetup(user);
+
+            // Backfill Google avatar if local user has empty avatar
+            if (!user.avatar || !user.avatar.trim()) {
+              const sb = getSupabaseClient();
+              sb?.auth.getSession().then(async ({ data }) => {
+                const sess = data?.session;
+                if (sess?.user?.email && (!user.email || sess.user.email.toLowerCase() === user.email.toLowerCase())) {
+                  const gAvatar = await extractGoogleAvatarFromSessionUser(sess.user, sess.provider_token);
+                  if (gAvatar && currentUserRef.current?.id === user.id) {
+                    setCurrentUser(prev => prev ? { ...prev, avatar: gAvatar } : null);
+                    invoke('auth_update_avatar', { userId: user.id, avatar: gAvatar }).catch(() => {});
+                    cloudSyncPush(user.id, { avatar: gAvatar }).catch(() => {});
+                  }
+                }
+              }).catch(() => {});
+            }
 
             // Ensure Supabase Cloud has credentials & updated data
             if (isSupabaseConfigured()) {
@@ -1898,12 +2047,9 @@ export default function App() {
           sessionUser.email.split('@')[0] ||
           'Google User'
         );
-        const avatar =
-          sessionUser.user_metadata?.avatar_url ||
-          sessionUser.user_metadata?.picture ||
-          null;
+        const avatar = await extractGoogleAvatarFromSessionUser(sessionUser, session?.provider_token);
 
-        const { user } = await cloudLoginOrLinkGoogleUser({
+        const { user, needsCredentialSetup } = await cloudLoginOrLinkGoogleUser({
           googleId,
           email: sessionUser.email,
           displayName,
@@ -1918,7 +2064,12 @@ export default function App() {
         }
 
         handleLoginSuccess(user);
-        setIsAuthModalOpen(false);
+        if (needsCredentialSetup) {
+          setMustSetupCredentialsUser(user);
+          setIsAuthModalOpen(true);
+        } else {
+          setIsAuthModalOpen(false);
+        }
       } catch (err) {
         console.error('[OAuth] Failed to finalize Google session:', err);
       } finally {
@@ -1967,6 +2118,7 @@ export default function App() {
       // Ignore QuotaExceededError if localStorage cache is full
     }
     loadFavoritesFromDb(user.id);
+    verifyAccountCredentialsSetup(user);
     showNotification(getTranslation(language, 'toast.welcomeUser', { name: user.display_name }));
 
     // Auto-sync with Supabase Cloud if configured
@@ -2039,13 +2191,16 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    setMustSetupCredentialsUser(null);
+    setIsWebProfileSettingsOpen(false);
+    setIsWebRemoteOpen(false);
     setCurrentUser(null);
     setCommunityServerColor(null);
     localStorage.removeItem('spytify_active_user_id');
     localStorage.removeItem('soundify_active_user_id');
     getSupabaseClient()?.auth.signOut().catch(() => {});
     showNotification(getTranslation(language, 'toast.loggedOut'));
-    setCurrentView('library');
+    setCurrentView(isWebSpyJamOnly ? 'community' : 'library');
   };
 
   const handleCycleRecommendMode = () => {
@@ -2287,12 +2442,17 @@ export default function App() {
         }
 
         if (cur) {
+          const sessionAtNextStart = playSessionIdRef.current;
           try {
             showNotification(`🌟 ${getTranslation(language, 'toast.findingNewTracks')}`);
             const related = await invoke<SearchResult[]>('get_related_tracks', {
               title: cur.title,
               artist: cur.artist,
             });
+            // Nếu người dùng đã bấm chọn bài khác trong lúc đang tìm bài liên quan -> hủy kết quả cũ!
+            if (playSessionIdRef.current !== sessionAtNextStart || currentTrackRef.current?.id !== cur.id) {
+              return;
+            }
 
             if (related && related.length > 0) {
               const listened = listenedHistoryTitlesRef.current;
@@ -2685,7 +2845,7 @@ export default function App() {
               sendYtCmd('mute', [], ytChannel);
             }
             if (!crossfadeActiveRef.current) {
-              sendYtCmd('setVolume', [Math.round(curVol * 100)], ytChannel);
+              sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], ytChannel);
             }
             if (isPlayingRef.current) {
               sendYtCmd('playVideo', [], ytChannel);
@@ -2711,7 +2871,7 @@ export default function App() {
               sendYtCmd('mute', [], ytChannel);
             }
             if (!crossfadeActiveRef.current) {
-              sendYtCmd('setVolume', [Math.round(curVol * 100)], ytChannel);
+              sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], ytChannel);
             }
             sendYtCmd('playVideo', [], ytChannel);
           }
@@ -2728,6 +2888,8 @@ export default function App() {
           if (ytChannel === activeYtChannelRef.current && currentTrackRef.current?.source === 'youtube') {
             if (data.info === 1) {
               // State 1: PLAYING - genuine playback began
+              const activeVidPlaying = ytChannel === 1 ? latestYtVideoId1Ref.current : latestYtVideoId2Ref.current;
+              if (activeVidPlaying) verifiedYtPlayableIdsRef.current.add(activeVidPlaying);
               isPlayingRef.current = true;
               setIsPlaying(true);
               if (!playStartTimestampRef.current) {
@@ -2737,7 +2899,25 @@ export default function App() {
               if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
               if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
             } else if (data.info === 3) {
-              // State 3: BUFFERING - keep waiting for playback, do NOT clear watchdog timer
+              // State 3: BUFFERING - gia hạn watchdog thêm 1 lần để tránh skip oan khi mạng chậm
+              if (!ytHasStartedPlayingRef.current && !ytBufferingExtendedRef.current && ytUnavailableTimerRef.current) {
+                ytBufferingExtendedRef.current = true;
+                clearTimeout(ytUnavailableTimerRef.current);
+                const bufferedTrack = currentTrackRef.current;
+                const sessionAtBuffer = playSessionIdRef.current;
+                ytUnavailableTimerRef.current = setTimeout(() => {
+                  if (
+                    playSessionIdRef.current === sessionAtBuffer &&
+                    !ytHasStartedPlayingRef.current &&
+                    currentTrackRef.current?.source === 'youtube' &&
+                    currentTrackRef.current?.id === bufferedTrack?.id &&
+                    !ytMusicFallbackActiveRef.current
+                  ) {
+                    console.warn('[YouTube Watchdog] Buffering timed out after 4s. Triggering recovery...');
+                    handleYouTubeBlockedOrStalledRef.current(currentTrackRef.current);
+                  }
+                }, 4000);
+              }
             } else if (data.info === 2) {
               // State 2: PAUSED
               // Bỏ qua trạng thái pause thoáng qua ngay sau khi chuyển bài (YouTube phát tín hiệu cued/buffering)
@@ -2830,7 +3010,7 @@ export default function App() {
             }
             if (data.info.muted === true && volumeRef.current > 0) {
               sendYtCmd('unMute', [], ytChannel);
-              sendYtCmd('setVolume', [Math.round(volumeRef.current * 100)], ytChannel);
+              sendYtCmd('setVolume', [toPerceptualPlayerPercent(volumeRef.current)], ytChannel);
             }
             if (data.info.playerState === 1) {
               ytHasStartedPlayingRef.current = true;
@@ -2841,7 +3021,7 @@ export default function App() {
               if (!isTrayModeRef.current) setIsPlaying(true);
               if (!crossfadeActiveRef.current) {
                 const curVol = volumeRef.current;
-                const volPct = Math.round(curVol * 100);
+                const volPct = toPerceptualPlayerPercent(curVol);
                 sendYtCmd(curVol === 0 ? 'mute' : 'unMute', [], ytChannel);
                 sendYtCmd('setVolume', [volPct], ytChannel);
               }
@@ -2878,7 +3058,7 @@ export default function App() {
               setIsPlaying(true);
               playStartTimestampRef.current = Date.now();
               if (!crossfadeActiveRef.current) {
-                sendScCmd('setVolume', volumeRef.current * 100, scChannel);
+                sendScCmd('setVolume', toPerceptualPlayerPercent(volumeRef.current), scChannel);
               }
             }
           }
@@ -2945,7 +3125,7 @@ export default function App() {
           } else {
             sendYtCmd('unMute', [], ch);
           }
-          sendYtCmd('setVolume', [Math.round(curVol * 100)], ch);
+          sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], ch);
         }
         if (
           isPlayingRef.current &&
@@ -3071,7 +3251,7 @@ export default function App() {
           ytMusicFallbackTriedRef.current = true;
           const vid = extractCleanYtId(erroredTrack.path_or_url || erroredTrack.id);
           if (vid) {
-            loadOrMountYtChannel(vid, activeYtChannelRef.current, volumeRef.current * 100);
+            loadOrMountYtChannel(vid, activeYtChannelRef.current, toPerceptualPlayerPercent(volumeRef.current));
             return;
           }
         }
@@ -3309,14 +3489,14 @@ export default function App() {
           const factor = await win.scaleFactor();
           const outerSize = await win.outerSize();
           const logical = outerSize.toLogical(factor);
-          if (logical.width >= 750 && logical.height >= 480) {
+          if (logical.width >= 1000 && logical.height >= 600) {
             preMiniBarSizeRef.current = { width: Math.round(logical.width), height: Math.round(logical.height) };
             try {
               localStorage.setItem('spytify_pre_minibar_size', JSON.stringify(preMiniBarSizeRef.current));
             } catch {}
           }
         } catch {
-          if (typeof window !== 'undefined' && window.innerWidth >= 750 && window.innerHeight >= 480) {
+          if (typeof window !== 'undefined' && window.innerWidth >= 1000 && window.innerHeight >= 600) {
             preMiniBarSizeRef.current = { width: window.innerWidth, height: window.innerHeight };
           }
         }
@@ -3324,8 +3504,8 @@ export default function App() {
         if (isMax) {
           await win.unmaximize();
         }
-        await win.setMinSize(new LogicalSize(360, 72));
-        await win.setSize(new LogicalSize(430, 76));
+        await win.setMinSize(new LogicalSize(480, 78));
+        await win.setSize(new LogicalSize(500, 80));
         await win.setAlwaysOnTop(true);
         await win.setResizable(false);
       } catch (err) {
@@ -3341,7 +3521,7 @@ export default function App() {
         const { getCurrentWindow } = await import('@tauri-apps/api/window');
         const { LogicalSize } = await import('@tauri-apps/api/dpi');
         const win = getCurrentWindow();
-        await win.setMinSize(new LogicalSize(800, 520));
+        await win.setMinSize(new LogicalSize(1040, 640));
         await win.setAlwaysOnTop(false);
         await win.setResizable(true);
 
@@ -3350,8 +3530,8 @@ export default function App() {
           await win.maximize();
         } else {
           // Restore exact window scale and dimensions saved before pin mode
-          const targetW = Math.max(800, preMiniBarSizeRef.current?.width || 1280);
-          const targetH = Math.max(520, preMiniBarSizeRef.current?.height || 820);
+          const targetW = Math.max(1040, preMiniBarSizeRef.current?.width || 1280);
+          const targetH = Math.max(640, preMiniBarSizeRef.current?.height || 820);
           await win.setSize(new LogicalSize(targetW, targetH));
           // Center restored window on screen as requested
           await win.center();
@@ -3388,7 +3568,7 @@ export default function App() {
     const popup = window.open(
       miniUrl,
       'SpytifyMini',
-      'width=360,height=130,menubar=no,toolbar=no,location=no,status=no,resizable=no'
+      'width=500,height=130,menubar=no,toolbar=no,location=no,status=no,resizable=no'
     );
     if (popup) {
       popup.focus();
@@ -3467,7 +3647,7 @@ export default function App() {
         if (!crossfadeActiveRef.current) {
           const curVol = volumeRef.current;
           sendYtCmd(curVol === 0 ? 'mute' : 'unMute', [], channel);
-          sendYtCmd('setVolume', [Math.round(curVol * 100)], channel);
+          sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], channel);
         }
         if (!ytHasStartedPlayingRef.current) {
           sendYtCmd('playVideo', [], channel);
@@ -3509,7 +3689,7 @@ export default function App() {
         sendYtCmd('setVolume', [0], channel);
       } else {
         const curVol = volumeRef.current;
-        sendYtCmd('setVolume', [Math.round(curVol * 100)], channel);
+        sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], channel);
       }
     } catch {}
   };
@@ -3560,7 +3740,7 @@ export default function App() {
             const cur = currentTimeRef.current || 0;
             onlineAudioRef.current.src = streamProxy;
             onlineAudioRef.current.currentTime = cur;
-            onlineAudioRef.current.volume = volumeRef.current;
+            onlineAudioRef.current.volume = toPerceptualVolume(volumeRef.current);
             (onlineAudioRef.current as any).playsInline = true;
             onlineAudioRef.current.setAttribute('playsinline', 'true');
             onlineAudioRef.current.play().then(() => {
@@ -3667,12 +3847,236 @@ export default function App() {
     }
   };
 
+  // Silent background YouTube embed playability probe + pre-resolution for uninterrupted crossfade
+  const probeYoutubeEmbedPlayable = useCallback((videoId: string): Promise<'playable' | 'blocked' | 'inconclusive'> => {
+    const cleanVid = extractCleanYtId(videoId) || videoId.trim();
+    if (!cleanVid) return Promise.resolve('blocked');
+    if (verifiedYtPlayableIdsRef.current.has(cleanVid)) return Promise.resolve('playable');
+    if (blockedYtVideoIdsRef.current.has(cleanVid)) return Promise.resolve('blocked');
+
+    const runProbe = () => new Promise<'playable' | 'blocked' | 'inconclusive'>((resolve) => {
+      if (
+        crossfadeActiveRef.current ||
+        isTrayModeRef.current ||
+        (typeof document !== 'undefined' && document.hidden)
+      ) {
+        resolve('inconclusive');
+        return;
+      }
+
+      let finished = false;
+      let readySeen = false;
+      let bufferingSeen = false;
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+      const finish = (status: 'playable' | 'blocked' | 'inconclusive') => {
+        if (finished) return;
+        finished = true;
+        if (timeoutId) clearTimeout(timeoutId);
+        window.removeEventListener('message', onProbeMsg);
+        try {
+          const win = ytProbeIframeRef.current?.contentWindow;
+          win?.postMessage(JSON.stringify({ event: 'command', func: 'stopVideo', args: [] }), '*');
+        } catch {}
+        setYtProbeVideoId(curr => (curr === cleanVid ? null : curr));
+        resolve(status);
+      };
+
+      const onProbeMsg = (event: MessageEvent) => {
+        const probeWin = ytProbeIframeRef.current?.contentWindow;
+        if (!probeWin || event.source !== probeWin) return;
+        try {
+          const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          if (!data) return;
+
+          if (data.event === 'onReady') {
+            readySeen = true;
+            probeWin.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
+            probeWin.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [0] }), '*');
+            probeWin.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+          } else if (data.event === 'onError' || data.info?.errorCode) {
+            finish('blocked');
+          } else if (data.event === 'onStateChange') {
+            if (data.info === 1) {
+              finish('playable');
+            } else if (data.info === 3) {
+              bufferingSeen = true;
+            } else if (data.info === 2) {
+              finish('blocked');
+            } else if (data.info === 5 || data.info === -1) {
+              probeWin.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
+              probeWin.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+            }
+          } else if (data.event === 'infoDelivery' && data.info) {
+            if (data.info.playerState === 1 || (typeof data.info.currentTime === 'number' && data.info.currentTime > 0)) {
+              finish('playable');
+            }
+          }
+        } catch {}
+      };
+
+      window.addEventListener('message', onProbeMsg);
+      setYtProbeVideoId(cleanVid);
+
+      timeoutId = setTimeout(() => {
+        if (crossfadeActiveRef.current || (typeof document !== 'undefined' && document.hidden)) {
+          finish('inconclusive');
+        } else if (readySeen && !bufferingSeen) {
+          finish('blocked');
+        } else {
+          finish('inconclusive');
+        }
+      }, 3500);
+    });
+
+    const chained = ytProbeQueueRef.current.then(runProbe, runProbe);
+    ytProbeQueueRef.current = chained.catch(() => 'inconclusive');
+    return chained;
+  }, []);
+
+  const prevalidateTrackForSeamlessSwitch = useCallback(async (candidate: Track | null | undefined) => {
+    if (!candidate || candidate.source !== 'youtube' || checkIsLiveTrack(candidate)) return;
+    const rawVid = extractCleanYtId(candidate.path_or_url || candidate.id);
+    if (!rawVid) return;
+
+    if (verifiedYtPlayableIdsRef.current.has(rawVid)) return;
+    const existingAlt = blockedYtVideoIdsRef.current.has(rawVid)
+      ? getCachedUnblockedVideoId(candidate.title, candidate.artist, rawVid, blockedYtVideoIdsRef.current)
+      : null;
+    if (
+      blockedYtVideoIdsRef.current.has(rawVid) &&
+      ((existingAlt && verifiedYtPlayableIdsRef.current.has(existingAlt)) || preloadedYtStreamsRef.current.has(rawVid))
+    ) {
+      return;
+    }
+
+    if (prevalidatingIdsRef.current.has(rawVid)) return;
+    prevalidatingIdsRef.current.add(rawVid);
+
+    try {
+      let status = await probeYoutubeEmbedPlayable(rawVid);
+      if (status === 'playable') {
+        verifiedYtPlayableIdsRef.current.add(rawVid);
+        return;
+      }
+
+      if (status === 'blocked') {
+        blockedYtVideoIdsRef.current.add(rawVid);
+
+        if (recommendModeRef.current === 'fresh' && !isScopedPlaylistContext(activeQueueContextRef.current)) {
+          if (candidate.title) listenedHistoryTitlesRef.current.add(candidate.title.trim().toLowerCase());
+          if (candidate.id) listenedHistoryTitlesRef.current.add(candidate.id.toLowerCase());
+          listenedHistoryTitlesRef.current.add(rawVid.toLowerCase());
+
+          if (preloadedNextTrackRef.current?.id === candidate.id) {
+            const remaining = preloadedAlternativesRef.current.filter(alt => {
+              if (alt.id === candidate.id) return false;
+              const altVid = alt.source === 'youtube' ? extractCleanYtId(alt.path_or_url || alt.id) : null;
+              return !altVid || !blockedYtVideoIdsRef.current.has(altVid);
+            });
+            const nextFresh = remaining[0] || null;
+            preloadedNextTrackRef.current = nextFresh;
+            setPreloadedNextTrack(nextFresh);
+            preloadedAlternativesRef.current = remaining.slice(1);
+            setPreloadedAlternatives(remaining.slice(1));
+            if (remaining.length < 2 && currentTrackRef.current) {
+              fetchUpcomingForTrack(currentTrackRef.current);
+            }
+          }
+          return;
+        }
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const altVid = await resolveUnblockedAudioVideoId(
+            candidate.title,
+            candidate.artist,
+            rawVid,
+            undefined,
+            blockedYtVideoIdsRef.current
+          );
+          if (!altVid || blockedYtVideoIdsRef.current.has(altVid)) break;
+
+          const altStatus = await probeYoutubeEmbedPlayable(altVid);
+          if (altStatus === 'playable') {
+            verifiedYtPlayableIdsRef.current.add(altVid);
+            setCachedUnblockedVideoId(candidate.title, candidate.artist, altVid);
+            return;
+          }
+          if (altStatus === 'blocked') {
+            blockedYtVideoIdsRef.current.add(altVid);
+            evictUnblockedAudioCache(candidate.title, candidate.artist, altVid);
+          } else {
+            break;
+          }
+        }
+
+        if (isTauriApp && !preloadedYtStreamsRef.current.has(rawVid)) {
+          try {
+            const res = await invoke<{
+              stream_url: string | null;
+              proxy_url?: string | null;
+              resolved_video_id: string;
+              duration_secs: number;
+            }>('resolve_youtube_music_stream', {
+              videoId: rawVid,
+              title: candidate.title,
+              artist: candidate.artist,
+            });
+            const streamUrl = res.proxy_url || res.stream_url;
+            if (streamUrl) {
+              preloadedYtStreamsRef.current.set(rawVid, {
+                streamUrl,
+                proxyUrl: res.proxy_url,
+                durationSecs: res.duration_secs || 0,
+              });
+            }
+          } catch {}
+        }
+      }
+    } finally {
+      prevalidatingIdsRef.current.delete(rawVid);
+    }
+  }, [isTauriApp, probeYoutubeEmbedPlayable]);
+
+  useEffect(() => {
+    if (isCrossfading && ytProbeVideoId) {
+      setYtProbeVideoId(null);
+    }
+  }, [isCrossfading, ytProbeVideoId]);
+
+  useEffect(() => {
+    if (!isPlaying || isCrossfading || isTrayModeRef.current) return;
+    const candidates: Track[] = [];
+    const seen = new Set<string>();
+    for (const t of [effectiveUpcomingTrack, upcomingTrack, preloadedNextTrack]) {
+      if (t && t.source === 'youtube' && !seen.has(t.id)) {
+        seen.add(t.id);
+        candidates.push(t);
+      }
+    }
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      for (const cand of candidates) {
+        if (cancelled || crossfadeActiveRef.current) break;
+        await prevalidateTrackForSeamlessSwitch(cand);
+      }
+    }, 2200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [effectiveUpcomingTrack?.id, upcomingTrack?.id, preloadedNextTrack?.id, currentTrack?.id, isPlaying, isCrossfading, prevalidateTrackForSeamlessSwitch]);
+
   // Auto-resolve blocked/unavailable YouTube videos via YouTube Music API (`WEB_REMIX` + `VISIONOS` direct audio stream)
   const fallbackToYoutubeMusicStream = async (track: Track): Promise<boolean> => {
     if (ytMusicFallbackTriedRef.current) return false;
     ytMusicFallbackTriedRef.current = true;
 
-    const rawVid = extractCleanYtId(track.path_or_url || track.id);
+    const sessionAtStart = playSessionIdRef.current;
+    const rawVid = originalYtVideoIdRef.current || extractCleanYtId(track.path_or_url || track.id);
     const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
 
     try {
@@ -3688,35 +4092,68 @@ export default function App() {
       });
 
       // Ensure user hasn't switched to another track while resolving
-      if (currentTrackRef.current?.id !== track.id) return true;
+      if (playSessionIdRef.current !== sessionAtStart || currentTrackRef.current?.id !== track.id) return true;
 
       const streamUrl = (isTauriApp && res.proxy_url) ? res.proxy_url : (res.stream_url || res.proxy_url);
-      if (streamUrl && onlineAudioRef.current) {
+      const duringCrossfade = crossfadeActiveRef.current;
+      let targetAudio = onlineAudioRef.current;
+      if (duringCrossfade) {
+        const currentAudioEl = activeAudioChannelRef.current === 1 ? onlineAudio1Ref.current : onlineAudio2Ref.current;
+        if (currentAudioEl && !currentAudioEl.paused && currentAudioEl.src) {
+          const altCh: 1 | 2 = activeAudioChannelRef.current === 1 ? 2 : 1;
+          activeAudioChannelRef.current = altCh;
+          targetAudio = altCh === 1 ? onlineAudio1Ref.current : onlineAudio2Ref.current;
+          onlineAudioRef.current = targetAudio;
+        }
+      }
+
+      if (streamUrl && targetAudio) {
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
         clearYtLoadTimers();
-        sendYtCmd('pauseVideo', [], 1);
-        sendYtCmd('pauseVideo', [], 2);
-        sendYtCmd('stopVideo', [], 1);
-        sendYtCmd('stopVideo', [], 2);
-        latestYtVideoId1Ref.current = null;
-        latestYtVideoId2Ref.current = null;
-        setYtVideoId1(null);
-        setYtVideoId2(null);
+        const activeCh = activeYtChannelRef.current;
+        if (duringCrossfade) {
+          sendYtCmd('pauseVideo', [], activeCh);
+          sendYtCmd('stopVideo', [], activeCh);
+          if (activeCh === 1) {
+            latestYtVideoId1Ref.current = null;
+            setYtVideoId1(null);
+          } else {
+            latestYtVideoId2Ref.current = null;
+            setYtVideoId2(null);
+          }
+        } else {
+          sendYtCmd('pauseVideo', [], 1);
+          sendYtCmd('pauseVideo', [], 2);
+          sendYtCmd('stopVideo', [], 1);
+          sendYtCmd('stopVideo', [], 2);
+          latestYtVideoId1Ref.current = null;
+          latestYtVideoId2Ref.current = null;
+          setYtVideoId1(null);
+          setYtVideoId2(null);
+        }
         setShowYoutubeVideo(false);
 
-        ytMusicFallbackActiveRef.current = true;
-        onlineAudioRef.current.pause();
-        if (isWebShim) {
-          onlineAudioRef.current.removeAttribute('crossorigin');
-        } else {
-          onlineAudioRef.current.crossOrigin = 'anonymous';
+        if (rawVid) {
+          preloadedYtStreamsRef.current.set(rawVid, {
+            streamUrl,
+            proxyUrl: res.proxy_url,
+            durationSecs: res.duration_secs || 0,
+          });
         }
-        (onlineAudioRef.current as any).playsInline = true;
-        onlineAudioRef.current.setAttribute('playsinline', 'true');
-        onlineAudioRef.current.setAttribute('webkit-playsinline', 'true');
-        onlineAudioRef.current.src = streamUrl;
-        onlineAudioRef.current.volume = volumeRef.current;
-        attachAudioElementToEqualizer(onlineAudioRef.current);
+
+        ytMusicFallbackActiveRef.current = true;
+        targetAudio.pause();
+        if (isWebShim) {
+          targetAudio.removeAttribute('crossorigin');
+        } else {
+          targetAudio.crossOrigin = 'anonymous';
+        }
+        (targetAudio as any).playsInline = true;
+        targetAudio.setAttribute('playsinline', 'true');
+        targetAudio.setAttribute('webkit-playsinline', 'true');
+        targetAudio.src = streamUrl;
+        targetAudio.volume = duringCrossfade ? 0 : toPerceptualVolume(volumeRef.current);
+        attachAudioElementToEqualizer(targetAudio);
 
         if (res.duration_secs > 0) {
           durationRef.current = res.duration_secs;
@@ -3724,11 +4161,11 @@ export default function App() {
         }
 
         try {
-          await onlineAudioRef.current.play();
+          await targetAudio.play();
         } catch (playErr) {
           if (res.proxy_url && res.proxy_url !== streamUrl) {
-            onlineAudioRef.current.src = res.proxy_url;
-            await onlineAudioRef.current.play();
+            targetAudio.src = res.proxy_url;
+            await targetAudio.play();
           } else {
             throw playErr;
           }
@@ -3745,11 +4182,22 @@ export default function App() {
         return true;
       }
 
-      if (res.resolved_video_id && res.resolved_video_id !== rawVid) {
+      if (
+        res.resolved_video_id &&
+        res.resolved_video_id !== rawVid &&
+        !blockedYtVideoIdsRef.current.has(res.resolved_video_id) &&
+        !triedYtVideoIdsRef.current.has(res.resolved_video_id)
+      ) {
+        triedYtVideoIdsRef.current.add(res.resolved_video_id);
         ytHasStartedPlayingRef.current = false;
         isPlayingRef.current = true;
         setIsPlaying(true);
-        loadOrMountYtChannel(res.resolved_video_id, activeYtChannelRef.current, volumeRef.current * 100);
+        loadOrMountYtChannel(
+          res.resolved_video_id,
+          activeYtChannelRef.current,
+          duringCrossfade ? 0 : toPerceptualPlayerPercent(volumeRef.current),
+          true
+        );
         return true;
       }
     } catch (err) {
@@ -3758,80 +4206,167 @@ export default function App() {
     return false;
   };
 
-  // Auto-resolve blocked/unavailable YouTube tracks via Topic/7clouds/Lyric channels or YouTube Music direct audio stream
+  // Auto-resolve blocked/unavailable YouTube tracks via direct YouTube Music stream first on Desktop,
+  // or verified unblocked Topic/Lyric channels.
   const handleYouTubeBlockedOrStalled = async (erroredTrack: Track) => {
     if (currentTrackRef.current?.id !== erroredTrack.id || currentTrackRef.current?.source !== 'youtube') return;
+    const sessionAtStart = playSessionIdRef.current;
+    if (ytRecoveringSessionRef.current === sessionAtStart) return;
+    ytRecoveringSessionRef.current = sessionAtStart;
+
     if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
     if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
 
-    console.warn('[YouTube Player] Video stalled or blocked:', erroredTrack.title, erroredTrack.artist);
-    const cleanBlocked = extractCleanYtId(erroredTrack.path_or_url || erroredTrack.id);
-
-    // 0. Extract immediate candidates from active search results pool (0ms instant resolution!)
-    let candidateVideos: Array<{ videoId: string; title: string; author?: string }> = [];
-    if (lastSearchResultsRef.current.length > 0) {
-      const cleanT = cleanQueryTerm(erroredTrack.title).toLowerCase();
-      candidateVideos = lastSearchResultsRef.current
-        .filter(r => {
-          const rClean = cleanQueryTerm(r.title).toLowerCase();
-          return rClean === cleanT || rClean.includes(cleanT) || cleanT.includes(rClean);
-        })
-        .map(r => ({
-          videoId: extractCleanYtId(r.url_or_id) || r.url_or_id,
-          title: r.title,
-          author: r.artist,
-        }))
-        .filter(i => i.videoId && i.videoId !== cleanBlocked);
+    const activeCh = activeYtChannelRef.current;
+    const failedVid =
+      (activeCh === 1 ? latestYtVideoId1Ref.current : latestYtVideoId2Ref.current) ||
+      extractCleanYtId(erroredTrack.path_or_url || erroredTrack.id);
+    if (failedVid) {
+      blockedYtVideoIdsRef.current.add(failedVid);
+      triedYtVideoIdsRef.current.add(failedVid);
     }
 
-    // 1. Try finding unblocked video ID via candidate pool, Topic channel, 7clouds, or lyric alternative
-    try {
-      const unblockedVid = await resolveUnblockedAudioVideoId(
-        erroredTrack.title,
-        erroredTrack.artist,
-        cleanBlocked,
-        candidateVideos
+    console.warn('[YouTube Player] Video stalled or blocked:', erroredTrack.title, erroredTrack.artist, failedVid);
+
+    if (recommendModeRef.current === 'fresh' && !isScopedPlaylistContext(activeQueueContextRef.current)) {
+      if (erroredTrack.title) listenedHistoryTitlesRef.current.add(erroredTrack.title.trim().toLowerCase());
+      if (erroredTrack.id) listenedHistoryTitlesRef.current.add(erroredTrack.id.toLowerCase());
+      if (failedVid) listenedHistoryTitlesRef.current.add(failedVid.toLowerCase());
+
+      showNotification(
+        language === 'vi'
+          ? `⏭ "${erroredTrack.title}" bị chặn — Smart DJ chuyển sang bài mới khác...`
+          : `⏭ "${erroredTrack.title}" restricted — skipping to a new Smart DJ track...`
       );
+      isSkippingRef.current = false;
+      handleNextRef.current(false, false);
+      return;
+    }
 
-      if (currentTrackRef.current?.id !== erroredTrack.id) return;
-
-      if (unblockedVid && unblockedVid !== cleanBlocked) {
-        console.log('[YouTube Player] Switched to unblocked video:', unblockedVid);
-        ytHasStartedPlayingRef.current = false;
-        isPlayingRef.current = true;
-        setIsPlaying(true);
-        playStartTimestampRef.current = Date.now();
-        if (currentTrackRef.current) {
-          currentTrackRef.current.path_or_url = unblockedVid;
+    const tryFallbackYoutubeMusic = async (): Promise<boolean> => {
+      try {
+        const recovered = await fallbackToYoutubeMusicStream(erroredTrack);
+        if (playSessionIdRef.current !== sessionAtStart) return true;
+        if (recovered) {
+          if (ytMusicFallbackActiveRef.current) {
+            showNotification(
+              language === 'vi'
+                ? `🎧 Đã chuyển sang luồng âm thanh trực tiếp: ${erroredTrack.title}`
+                : `🎧 Switched to direct audio stream`
+            );
+          }
+          return true;
         }
-        setCurrentTrack(prev => prev ? { ...prev, path_or_url: unblockedVid } : prev);
-        loadOrMountYtChannel(unblockedVid, activeYtChannelRef.current, volumeRef.current * 100, true);
-        showNotification(language === 'vi' ? `▶ Đã đổi sang nguồn phát không bị chặn: ${erroredTrack.title}` : `▶ Switched to unblocked audio stream`);
-        return;
+      } catch (err) {
+        console.warn('[YouTube Player] Fallback stream error:', err);
       }
-    } catch (err) {
-      console.warn('[YouTube Player] Error resolving unblocked video:', err);
-    }
+      return false;
+    };
 
-    // 2. Fallback to direct HTML5 audio stream via YouTube Music API
+    const tryUnblockedAlternateIframe = async (): Promise<boolean> => {
+      let candidateVideos: Array<{ videoId: string; title: string; author?: string }> = [];
+      if (lastSearchResultsRef.current.length > 0) {
+        candidateVideos = lastSearchResultsRef.current
+          .filter(r => r.source === 'youtube')
+          .map(r => ({
+            videoId: extractCleanYtId(r.url_or_id) || r.url_or_id,
+            title: r.title,
+            author: r.artist,
+          }))
+          .filter(
+            i =>
+              i.videoId &&
+              i.videoId !== failedVid &&
+              !blockedYtVideoIdsRef.current.has(i.videoId) &&
+              !triedYtVideoIdsRef.current.has(i.videoId)
+          );
+      }
+
+      try {
+        const unblockedVid = await resolveUnblockedAudioVideoId(
+          erroredTrack.title,
+          erroredTrack.artist,
+          failedVid || undefined,
+          candidateVideos
+        );
+
+        if (playSessionIdRef.current !== sessionAtStart || currentTrackRef.current?.id !== erroredTrack.id) {
+          return true;
+        }
+
+        if (
+          unblockedVid &&
+          unblockedVid !== failedVid &&
+          !blockedYtVideoIdsRef.current.has(unblockedVid) &&
+          !triedYtVideoIdsRef.current.has(unblockedVid)
+        ) {
+          console.log('[YouTube Player] Switched to unblocked video:', unblockedVid);
+          triedYtVideoIdsRef.current.add(unblockedVid);
+          ytHasStartedPlayingRef.current = false;
+          ytBufferingExtendedRef.current = false;
+          isPlayingRef.current = true;
+          setIsPlaying(true);
+          playStartTimestampRef.current = Date.now();
+          loadOrMountYtChannel(unblockedVid, activeYtChannelRef.current, crossfadeActiveRef.current ? 0 : toPerceptualPlayerPercent(volumeRef.current), true);
+          if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
+          ytUnavailableTimerRef.current = setTimeout(() => {
+            if (
+              playSessionIdRef.current === sessionAtStart &&
+              !ytHasStartedPlayingRef.current &&
+              currentTrackRef.current?.source === 'youtube' &&
+              currentTrackRef.current?.id === erroredTrack.id &&
+              !ytMusicFallbackActiveRef.current
+            ) {
+              handleYouTubeBlockedOrStalledRef.current(currentTrackRef.current);
+            }
+          }, 4500);
+          showNotification(
+            language === 'vi'
+              ? `▶ Đã đổi sang nguồn phát không bị chặn: ${erroredTrack.title}`
+              : `▶ Switched to unblocked audio stream`
+          );
+          return true;
+        }
+      } catch (err) {
+        console.warn('[YouTube Player] Error resolving unblocked video:', err);
+      }
+      return false;
+    };
+
     try {
-      const recovered = await fallbackToYoutubeMusicStream(erroredTrack);
-      if (recovered) {
-        showNotification(language === 'vi' ? `🎧 Đã chuyển sang luồng âm thanh trực tiếp: ${erroredTrack.title}` : `🎧 Switched to direct audio stream`);
-        return;
-      }
-    } catch (err) {
-      console.warn('[YouTube Player] Fallback stream error:', err);
-    }
+      const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
 
-    // 3. If all sources failed and user is still on this track, skip to next track
-    if (currentTrackRef.current?.id === erroredTrack.id && !ytHasStartedPlayingRef.current) {
-      showNotification(language === 'vi' 
-        ? '⚠️ Bài hát này bị chặn bản quyền. Tự động chuyển bài tiếp theo...' 
-        : '⚠️ Track is copyright restricted. Skipping to next...');
-      setTimeout(() => {
-        handleNext();
-      }, 1000);
+      // Trên Desktop Tauri: ưu tiên phát luồng trực tiếp của CHÍNH bài gốc qua VISIONOS proxy trước
+      // (không bị chặn bản quyền embed như iframe), tránh đổi nhầm sang video khác!
+      if (isTauriApp && !isWebShim) {
+        if (await tryFallbackYoutubeMusic()) return;
+        if (await tryUnblockedAlternateIframe()) return;
+      } else {
+        if (await tryUnblockedAlternateIframe()) return;
+        if (await tryFallbackYoutubeMusic()) return;
+      }
+
+      if (
+        playSessionIdRef.current === sessionAtStart &&
+        currentTrackRef.current?.id === erroredTrack.id &&
+        !ytHasStartedPlayingRef.current &&
+        !ytMusicFallbackActiveRef.current
+      ) {
+        showNotification(
+          language === 'vi'
+            ? '⚠️ Bài hát này bị chặn bản quyền. Tự động chuyển bài tiếp theo...'
+            : '⚠️ Track is copyright restricted. Skipping to next...'
+        );
+        setTimeout(() => {
+          if (playSessionIdRef.current === sessionAtStart && currentTrackRef.current?.id === erroredTrack.id) {
+            handleNext();
+          }
+        }, 1000);
+      }
+    } finally {
+      if (ytRecoveringSessionRef.current === sessionAtStart) {
+        ytRecoveringSessionRef.current = null;
+      }
     }
   };
   handleYouTubeBlockedOrStalledRef.current = handleYouTubeBlockedOrStalled;
@@ -3848,7 +4383,7 @@ export default function App() {
           ytMusicFallbackActiveRef.current = false;
         }
         if (!currentSrc || currentSrc !== vid) {
-          loadOrMountYtChannel(vid, curCh, volumeRef.current * 100);
+          loadOrMountYtChannel(vid, curCh, toPerceptualPlayerPercent(volumeRef.current));
         } else {
           sendYtCmd('playVideo', [], curCh);
         }
@@ -3870,6 +4405,7 @@ export default function App() {
       return;
     }
     const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
+    const myPlaySession = ++playSessionIdRef.current;
     userInitiatedPauseRef.current = false;
 
     // Mobile / iOS WebKit: Prime audio elements synchronously during user gesture BEFORE any await
@@ -3936,6 +4472,7 @@ export default function App() {
 
       for (const cid of candidateIds) {
         const blobUrl = await getOfflineAudioBlobUrl(cid);
+        if (playSessionIdRef.current !== myPlaySession) return;
         if (blobUrl) {
           resolvedOfflineBlobUrl = blobUrl;
           break;
@@ -4043,7 +4580,7 @@ export default function App() {
               if (!results || results.length === 0) {
                 results = await invoke<SearchResult[]>('search_online', { query, source: 'all' });
               }
-              if (currentTrackRef.current?.id !== track.id) return;
+              if (playSessionIdRef.current !== myPlaySession || currentTrackRef.current?.id !== track.id) return;
               if (results && results.length > 0 && results[0].url_or_id) {
                 const hit = results[0];
                 track = {
@@ -4095,12 +4632,17 @@ export default function App() {
     }
 
     const previousTrack = currentTrackRef.current;
+    const previousYtWasFallbackAudio = ytMusicFallbackActiveRef.current;
     currentTrackRef.current = track;
     setCurrentTrack(track);
     currentTimeRef.current = 0;
     setCurrentTime(0);
     ytMusicFallbackActiveRef.current = false;
     ytMusicFallbackTriedRef.current = false;
+    ytRecoveringSessionRef.current = null;
+    ytBufferingExtendedRef.current = false;
+    triedYtVideoIdsRef.current = new Set();
+    originalYtVideoIdRef.current = track.source === 'youtube' ? extractCleanYtId(track.path_or_url || track.id) : null;
 
     // Immediately broadcast track start and updated queue to remote clients
     if (isConnectHostActiveRef.current || spytifyConnect.getIsHostRunning()) {
@@ -4245,7 +4787,7 @@ export default function App() {
               onlineAudio1Ref.current.crossOrigin = 'anonymous';
             }
             onlineAudio1Ref.current.src = fileUrl;
-            onlineAudio1Ref.current.volume = volumeRef.current;
+            onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
             await onlineAudio1Ref.current.play();
             isPlayingRef.current = true;
             setIsPlaying(true);
@@ -4256,7 +4798,7 @@ export default function App() {
               onlineAudio1Ref.current.removeAttribute('crossorigin');
               const fileUrl = convertFileSrc(track.path_or_url);
               onlineAudio1Ref.current.src = fileUrl;
-              onlineAudio1Ref.current.volume = volumeRef.current;
+              onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
               await onlineAudio1Ref.current.play();
               isPlayingRef.current = true;
               setIsPlaying(true);
@@ -4272,7 +4814,7 @@ export default function App() {
           try {
             if (onlineAudio1Ref.current) onlineAudio1Ref.current.src = '';
             await invoke('play_track', { track });
-            try { await invoke('set_volume', { volume: volumeRef.current }); } catch {}
+            try { await invoke('set_volume', { volume: toPerceptualVolume(volumeRef.current) }); } catch {}
             isPlayingRef.current = true;
             setIsPlaying(true);
             showNotification(`▶ ${track.title} - ${track.artist}`);
@@ -4294,12 +4836,72 @@ export default function App() {
         if (onlineAudio2Ref.current) onlineAudio2Ref.current.src = '';
 
         const rawVid = extractCleanYtId(track.path_or_url || track.id);
-        const cachedUnblocked = getCachedUnblockedVideoId(track.title, track.artist, rawVid);
-        const cached7c = getCached7CloudsVideoId(track.title, track.artist);
-        const videoId = cachedUnblocked || cached7c || rawVid;
-        if (!cachedUnblocked && !cached7c && track.title) {
-          resolve7CloudsVideoId(track.title, track.artist, rawVid).catch(() => {});
+        const cachedUnblocked =
+          rawVid && blockedYtVideoIdsRef.current.has(rawVid)
+            ? getCachedUnblockedVideoId(track.title, track.artist, rawVid, blockedYtVideoIdsRef.current)
+            : null;
+        const preloadedStream =
+          rawVid && blockedYtVideoIdsRef.current.has(rawVid) && !cachedUnblocked
+            ? preloadedYtStreamsRef.current.get(rawVid)
+            : undefined;
+
+        if (preloadedStream && onlineAudio1Ref.current) {
+          activeAudioChannelRef.current = 1;
+          onlineAudioRef.current = onlineAudio1Ref.current;
+          sendYtCmd('pauseVideo', [], 1);
+          sendYtCmd('pauseVideo', [], 2);
+          sendYtCmd('stopVideo', [], 1);
+          sendYtCmd('stopVideo', [], 2);
+          latestYtVideoId1Ref.current = null;
+          latestYtVideoId2Ref.current = null;
+          setYtVideoId1(null);
+          setYtVideoId2(null);
+          setShowYoutubeVideo(false);
+          ytMusicFallbackActiveRef.current = true;
+          ytMusicFallbackTriedRef.current = true;
+          if (isWebShim) {
+            onlineAudio1Ref.current.removeAttribute('crossorigin');
+          } else {
+            onlineAudio1Ref.current.crossOrigin = 'anonymous';
+          }
+          (onlineAudio1Ref.current as any).playsInline = true;
+          onlineAudio1Ref.current.setAttribute('playsinline', 'true');
+          onlineAudio1Ref.current.setAttribute('webkit-playsinline', 'true');
+          onlineAudio1Ref.current.src = preloadedStream.streamUrl;
+          onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
+          attachAudioElementToEqualizer(onlineAudio1Ref.current);
+          if (preloadedStream.durationSecs > 0) {
+            durationRef.current = preloadedStream.durationSecs;
+            if (!isTrayModeRef.current) setDuration(preloadedStream.durationSecs);
+          }
+          try {
+            await onlineAudio1Ref.current.play();
+            ytHasStartedPlayingRef.current = true;
+            isPlayingRef.current = true;
+            setIsPlaying(true);
+            playStartTimestampRef.current = Date.now();
+            showNotification(`🎵 YouTube Music Hi-Fi: ${track.title}`);
+            return;
+          } catch {
+            if (preloadedStream.proxyUrl && preloadedStream.proxyUrl !== preloadedStream.streamUrl) {
+              try {
+                onlineAudio1Ref.current.src = preloadedStream.proxyUrl;
+                await onlineAudio1Ref.current.play();
+                ytHasStartedPlayingRef.current = true;
+                isPlayingRef.current = true;
+                setIsPlaying(true);
+                playStartTimestampRef.current = Date.now();
+                showNotification(`🎵 YouTube Music Hi-Fi: ${track.title}`);
+                return;
+              } catch {}
+            }
+            ytMusicFallbackActiveRef.current = false;
+            ytMusicFallbackTriedRef.current = false;
+          }
         }
+
+        const videoId = cachedUnblocked || rawVid;
+        if (videoId) triedYtVideoIdsRef.current.add(videoId);
 
         activeYtChannelRef.current = 1;
         setActiveYtChannel(1);
@@ -4314,7 +4916,7 @@ export default function App() {
         ytHasStartedPlayingRef.current = false;
         isPlayingRef.current = true;
         setIsPlaying(true);
-        loadOrMountYtChannel(videoId, 1, curVol * 100);
+        loadOrMountYtChannel(videoId, 1, toPerceptualPlayerPercent(curVol));
         showNotification(`▶ YouTube Hi-Fi: ${track.title}`);
 
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
@@ -4334,20 +4936,21 @@ export default function App() {
             }
             const vol = volumeRef.current;
             sendYtCmd(vol === 0 ? 'mute' : 'unMute', [], 1);
-            sendYtCmd('setVolume', [Math.round(vol * 100)], 1);
+            sendYtCmd('setVolume', [toPerceptualPlayerPercent(vol)], 1);
             sendYtCmd('playVideo', [], 1);
           }
         }, 1000);
 
-        const fallbackDelayMs = isWebShim ? 2500 : 1800;
+        const fallbackDelayMs = isWebShim ? 5000 : 4500;
         ytUnavailableTimerRef.current = setTimeout(() => {
           if (
+            playSessionIdRef.current === myPlaySession &&
             !ytHasStartedPlayingRef.current &&
             currentTrackRef.current?.source === 'youtube' &&
             currentTrackRef.current?.id === track.id &&
             !ytMusicFallbackActiveRef.current
           ) {
-            console.warn('[YouTube Watchdog] Video has not started playing after 1.8s. Triggering recovery...');
+            console.warn(`[YouTube Watchdog] Video has not started playing after ${fallbackDelayMs}ms. Triggering recovery...`);
             handleYouTubeBlockedOrStalled(currentTrackRef.current);
           }
         }, fallbackDelayMs);
@@ -4385,7 +4988,7 @@ export default function App() {
           sendScCmd('pause', undefined, 2);
           setScTrackUrl2(null);
           setScTrackUrl1(scUrl);
-          sendScCmd('setVolume', volumeRef.current * 100, 1);
+          sendScCmd('setVolume', toPerceptualPlayerPercent(volumeRef.current), 1);
           isPlayingRef.current = true;
           setIsPlaying(true);
           showNotification(`▶ SoundCloud: ${track.title}`);
@@ -4437,7 +5040,7 @@ export default function App() {
               onlineAudio1Ref.current.crossOrigin = 'anonymous';
             }
             onlineAudio1Ref.current.src = streamUrl;
-            onlineAudio1Ref.current.volume = volumeRef.current;
+            onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
             onlineAudio1Ref.current.load();
             await onlineAudio1Ref.current.play();
             isPlayingRef.current = true;
@@ -4512,6 +5115,8 @@ export default function App() {
     // Toast notification for Spotify Crossfade
     showNotification(`🔀 ${getTranslation(language, 'settings.crossfadingToast', { seconds: crossfadeDurationRef.current })}: ${track.title} - ${track.artist}`);
 
+    let inYtUsesDirectStream = false;
+
     // Start incoming track with volume = 0
     if (track.source === 'local') {
       activeAudioChannelRef.current = inAudioChannel;
@@ -4532,34 +5137,92 @@ export default function App() {
       }
 
     } else if (track.source === 'youtube') {
-      activeYtChannelRef.current = inYtChannel;
-      setActiveYtChannel(inYtChannel);
       const rawVid = extractCleanYtId(track.path_or_url || track.id);
-      const cachedUnblocked = getCachedUnblockedVideoId(track.title, track.artist, rawVid);
-      const cached7c = getCached7CloudsVideoId(track.title, track.artist);
-      const videoId = cachedUnblocked || cached7c || rawVid;
-      if (!cachedUnblocked && !cached7c && track.title) {
-        resolve7CloudsVideoId(track.title, track.artist, rawVid).catch(() => {});
-      }
-      ytHasStartedPlayingRef.current = false;
-      isPlayingRef.current = true;
-      setIsPlaying(true);
-      playStartTimestampRef.current = Date.now();
-      const initialVolPct = (isMobileWeb && outYtChannel === inYtChannel) ? Math.round(volumeRef.current * 100) : 0;
-      loadOrMountYtChannel(videoId, inYtChannel, initialVolPct);
+      const cachedUnblocked =
+        rawVid && blockedYtVideoIdsRef.current.has(rawVid)
+          ? getCachedUnblockedVideoId(track.title, track.artist, rawVid, blockedYtVideoIdsRef.current)
+          : null;
+      const preloadedStream =
+        rawVid && blockedYtVideoIdsRef.current.has(rawVid) && !cachedUnblocked
+          ? preloadedYtStreamsRef.current.get(rawVid)
+          : undefined;
 
-      if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
-      ytUnavailableTimerRef.current = setTimeout(() => {
-        if (
-          !ytHasStartedPlayingRef.current &&
-          currentTrackRef.current?.source === 'youtube' &&
-          currentTrackRef.current?.id === track.id &&
-          !ytMusicFallbackActiveRef.current
-        ) {
-          console.warn('[YouTube Crossfade Watchdog] Video has not started playing after 1.8s. Triggering recovery...');
-          handleYouTubeBlockedOrStalled(currentTrackRef.current);
+      if (preloadedStream && inAudio) {
+        inYtUsesDirectStream = true;
+        ytMusicFallbackActiveRef.current = true;
+        ytMusicFallbackTriedRef.current = true;
+        activeAudioChannelRef.current = inAudioChannel;
+        onlineAudioRef.current = inAudio;
+        setShowYoutubeVideo(false);
+        if (isWebShim) {
+          inAudio.removeAttribute('crossorigin');
+        } else {
+          inAudio.crossOrigin = 'anonymous';
         }
-      }, 1800);
+        (inAudio as any).playsInline = true;
+        inAudio.setAttribute('playsinline', 'true');
+        inAudio.setAttribute('webkit-playsinline', 'true');
+        inAudio.src = preloadedStream.streamUrl;
+        inAudio.volume = 0;
+        attachAudioElementToEqualizer(inAudio);
+        if (preloadedStream.durationSecs > 0) {
+          durationRef.current = preloadedStream.durationSecs;
+          if (!isTrayModeRef.current) setDuration(preloadedStream.durationSecs);
+        }
+        try {
+          await inAudio.play();
+          ytHasStartedPlayingRef.current = true;
+          isPlayingRef.current = true;
+          setIsPlaying(true);
+          playStartTimestampRef.current = Date.now();
+        } catch {
+          if (preloadedStream.proxyUrl && preloadedStream.proxyUrl !== preloadedStream.streamUrl) {
+            try {
+              inAudio.src = preloadedStream.proxyUrl;
+              await inAudio.play();
+              ytHasStartedPlayingRef.current = true;
+              isPlayingRef.current = true;
+              setIsPlaying(true);
+              playStartTimestampRef.current = Date.now();
+            } catch {
+              inYtUsesDirectStream = false;
+              ytMusicFallbackActiveRef.current = false;
+              ytMusicFallbackTriedRef.current = false;
+            }
+          } else {
+            inYtUsesDirectStream = false;
+            ytMusicFallbackActiveRef.current = false;
+            ytMusicFallbackTriedRef.current = false;
+          }
+        }
+      }
+
+      if (!inYtUsesDirectStream) {
+        activeYtChannelRef.current = inYtChannel;
+        setActiveYtChannel(inYtChannel);
+        const videoId = cachedUnblocked || rawVid;
+        if (videoId) triedYtVideoIdsRef.current.add(videoId);
+        ytHasStartedPlayingRef.current = false;
+        isPlayingRef.current = true;
+        setIsPlaying(true);
+        playStartTimestampRef.current = Date.now();
+        const initialVolPct = (isMobileWeb && outYtChannel === inYtChannel) ? toPerceptualPlayerPercent(volumeRef.current) : 0;
+        loadOrMountYtChannel(videoId, inYtChannel, initialVolPct);
+
+        if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
+        ytUnavailableTimerRef.current = setTimeout(() => {
+          if (
+            playSessionIdRef.current === myPlaySession &&
+            !ytHasStartedPlayingRef.current &&
+            currentTrackRef.current?.source === 'youtube' &&
+            currentTrackRef.current?.id === track.id &&
+            !ytMusicFallbackActiveRef.current
+          ) {
+            console.warn('[YouTube Crossfade Watchdog] Video has not started playing after 4.5s. Triggering recovery...');
+            handleYouTubeBlockedOrStalled(currentTrackRef.current);
+          }
+        }, 4500);
+      }
 
     } else if (track.source === 'audius') {
       activeAudioChannelRef.current = inAudioChannel;
@@ -4603,44 +5266,62 @@ export default function App() {
     }
 
     // Launch Equal-Power Crossfade Fader Loop (50ms interval)
-    const durationMs = (isMobileWeb && outYtChannel === inYtChannel)
+    const durationMs = (isMobileWeb && outYtChannel === inYtChannel && !inYtUsesDirectStream && !previousYtWasFallbackAudio)
       ? 1200
       : Math.max(1000, crossfadeDurationRef.current * 1000);
     const startTime = Date.now();
     setIsCrossfading(true);
     crossfadeActiveRef.current = true;
 
+    const outUsesAudio = outSource === 'local' || outSource === 'audius' || (outSource === 'youtube' && previousYtWasFallbackAudio);
+
     if (crossfadeTimerRef.current) clearInterval(crossfadeTimerRef.current);
     crossfadeTimerRef.current = setInterval(() => {
       const elapsed = Date.now() - startTime;
       const progress = Math.min(1, elapsed / durationMs);
-      const baseVol = volumeRef.current;
+      const baseUiVol = volumeRef.current;
+      const baseGain = toPerceptualVolume(baseUiVol);
+      const basePct = toPerceptualPlayerPercent(baseUiVol);
 
-      // Equal-power crossfade curve: constant perceived loudness
-      const outVol = Math.cos(progress * 0.5 * Math.PI) * baseVol;
-      const inVol = Math.sin(progress * 0.5 * Math.PI) * baseVol;
+      // Equal-power crossfade curve scaled by perceptual user volume
+      const cosFactor = Math.cos(progress * 0.5 * Math.PI);
+      const sinFactor = Math.sin(progress * 0.5 * Math.PI);
+      const outGain = Math.max(0, Math.min(1, cosFactor * baseGain));
+      const inGain = Math.max(0, Math.min(1, sinFactor * baseGain));
+      const outPct = Math.max(0, Math.min(100, Math.round(cosFactor * basePct)));
+      const inPct = Math.max(0, Math.min(100, Math.round(sinFactor * basePct)));
+
+      const inUsesAudio =
+        track.source === 'local' ||
+        track.source === 'audius' ||
+        (track.source === 'youtube' && (inYtUsesDirectStream || ytMusicFallbackActiveRef.current));
+      const activeInAudio = track.source === 'youtube' ? (onlineAudioRef.current || inAudio) : inAudio;
 
       // Fade out outgoing channel
-      if (outYtChannel !== inYtChannel) {
-        if (outSource === 'local' || outSource === 'audius' || (outSource === 'youtube' && ytMusicFallbackActiveRef.current)) {
-          if (outAudio) outAudio.volume = Math.max(0, Math.min(1, outVol));
-        } else if (outSource === 'youtube') {
-          sendYtCmd('setVolume', [Math.max(0, Math.min(100, Math.round(outVol * 100)))], outYtChannel);
-        } else if (outSc) {
-          sendScCmd('setVolume', Math.max(0, Math.min(100, Math.round(outVol * 100))), outScChannel);
+      if (outUsesAudio) {
+        if (outAudio && !(inUsesAudio && outAudio === activeInAudio)) {
+          outAudio.volume = outGain;
+        }
+      } else if (outSource === 'youtube') {
+        if (inUsesAudio || track.source !== 'youtube' || outYtChannel !== inYtChannel) {
+          sendYtCmd('setVolume', [outPct], outYtChannel);
+        }
+      } else if (outSc) {
+        if (track.source !== 'soundcloud' || outScChannel !== inScChannel) {
+          sendScCmd('setVolume', outPct, outScChannel);
         }
       }
 
       // Fade in incoming channel
-      if (track.source === 'local' || track.source === 'audius' || (track.source === 'youtube' && ytMusicFallbackActiveRef.current)) {
-        if (inAudio) inAudio.volume = Math.max(0, Math.min(1, inVol));
+      if (inUsesAudio) {
+        if (activeInAudio) activeInAudio.volume = inGain;
       } else if (track.source === 'youtube') {
-        if (baseVol > 0) {
+        if (baseUiVol > 0) {
           sendYtCmd('unMute', [], inYtChannel);
         }
-        sendYtCmd('setVolume', [Math.max(0, Math.min(100, Math.round(inVol * 100)))], inYtChannel);
+        sendYtCmd('setVolume', [inPct], inYtChannel);
       } else if (track.source === 'soundcloud') {
-        sendScCmd('setVolume', Math.max(0, Math.min(100, Math.round(inVol * 100))), inScChannel);
+        sendScCmd('setVolume', inPct, inScChannel);
       }
 
       if (progress >= 1) {
@@ -4652,13 +5333,13 @@ export default function App() {
         setIsCrossfading(false);
 
         // Stop and clean up outgoing channel completely (only if distinct from incoming)
-        if (outYtChannel !== inYtChannel) {
-          if (outSource === 'local' || outSource === 'audius' || (outSource === 'youtube' && ytMusicFallbackActiveRef.current)) {
-            if (outAudio) {
-              outAudio.pause();
-              outAudio.src = '';
-            }
-          } else if (outSource === 'youtube') {
+        if (outUsesAudio) {
+          if (outAudio && !(inUsesAudio && outAudio === activeInAudio)) {
+            outAudio.pause();
+            outAudio.src = '';
+          }
+        } else if (outSource === 'youtube') {
+          if (inUsesAudio || track.source !== 'youtube' || outYtChannel !== inYtChannel) {
             sendYtCmd('pauseVideo', [], outYtChannel);
             sendYtCmd('stopVideo', [], outYtChannel);
             if (outYtChannel === 1) {
@@ -4672,7 +5353,9 @@ export default function App() {
               ytIframeSrc2Ref.current = null;
               setYtIframeSrc2(null);
             }
-          } else if (outSc) {
+          }
+        } else if (outSc) {
+          if (track.source !== 'soundcloud' || outScChannel !== inScChannel) {
             sendScCmd('pause', undefined, outScChannel);
             if (outScChannel === 1) setScTrackUrl1(null);
             else setScTrackUrl2(null);
@@ -4680,12 +5363,13 @@ export default function App() {
         }
 
         // Finalize incoming volume to set volume (use current volumeRef in case user moved slider during crossfade)
-        const finalVol = volumeRef.current;
-        const finalPct = Math.round(finalVol * 100);
-        if (track.source === 'local' || track.source === 'audius' || (track.source === 'youtube' && ytMusicFallbackActiveRef.current)) {
-          if (inAudio) inAudio.volume = finalVol;
+        const finalUiVol = volumeRef.current;
+        const finalGain = toPerceptualVolume(finalUiVol);
+        const finalPct = toPerceptualPlayerPercent(finalUiVol);
+        if (inUsesAudio) {
+          if (activeInAudio) activeInAudio.volume = finalGain;
         } else if (track.source === 'youtube') {
-          if (finalVol > 0) {
+          if (finalUiVol > 0) {
             sendYtCmd('unMute', [], inYtChannel);
           }
           sendYtCmd('setVolume', [finalPct], inYtChannel);
@@ -4696,12 +5380,17 @@ export default function App() {
     }, 50);
   };
 
-  const handlePlayTrack = (track: Track, customQueue?: Track[]) => {
+  const handlePlayTrack = (track: Track, customQueue?: Track[], customContextLabel?: string) => {
     // Nếu bài hát này đang phát, giữ phát liên tục (không reload giật lag hay bắt đầu lại từ 0:00)
     if (currentTrackRef.current?.id === track.id && isPlayingRef.current) {
       if (customQueue && customQueue.length > 0) {
+        setTracks(prev => deduplicateTracks([...customQueue, ...prev]));
         activeQueueRef.current = customQueue;
         setActiveQueue(customQueue);
+        activeQueueContextRef.current = 'albums';
+        setActiveQueueContext('albums');
+        setCustomQueueTitle(customContextLabel || null);
+        lockedPlaylistNextRef.current = { forTrackId: null, isShuffle: false, ctx: '', track: null };
       }
       return;
     }
@@ -4712,11 +5401,15 @@ export default function App() {
     }
 
     if (customQueue && customQueue.length > 0) {
+      setTracks(prev => deduplicateTracks([...customQueue, ...prev]));
       activeQueueRef.current = customQueue;
       setActiveQueue(customQueue);
       activeQueueContextRef.current = 'albums';
       setActiveQueueContext('albums');
+      setCustomQueueTitle(customContextLabel || null);
+      lockedPlaylistNextRef.current = { forTrackId: null, isShuffle: false, ctx: '', track: null };
     } else {
+      setCustomQueueTitle(null);
       activeQueueContextRef.current = currentView;
       setActiveQueueContext(currentView);
       activeQueueRef.current = displayedTracksRef.current;
@@ -4941,22 +5634,23 @@ export default function App() {
     }
     setVolume(clamped);
     volumeRef.current = clamped;
-    const volPct = Math.round(clamped * 100);
+    const perceptualGain = toPerceptualVolume(clamped);
+    const perceptualPct = toPerceptualPlayerPercent(clamped);
 
     try { localStorage.setItem('spytify_volume', String(clamped)); } catch {}
-    try { await invoke('set_volume', { volume: clamped }); } catch {}
+    try { await invoke('set_volume', { volume: perceptualGain }); } catch {}
 
     const muteCmd = clamped === 0 ? 'mute' : 'unMute';
     sendYtCmd(muteCmd, [], 1);
     sendYtCmd(muteCmd, [], 2);
-    sendYtCmd('setVolume', [volPct], 1);
-    sendYtCmd('setVolume', [volPct], 2);
+    sendYtCmd('setVolume', [perceptualPct], 1);
+    sendYtCmd('setVolume', [perceptualPct], 2);
 
-    sendScCmd('setVolume', volPct);
+    sendScCmd('setVolume', perceptualPct);
 
-    if (onlineAudio1Ref.current) onlineAudio1Ref.current.volume = clamped;
-    if (onlineAudio2Ref.current) onlineAudio2Ref.current.volume = clamped;
-    if (onlineAudioRef.current) onlineAudioRef.current.volume = clamped;
+    if (onlineAudio1Ref.current) onlineAudio1Ref.current.volume = perceptualGain;
+    if (onlineAudio2Ref.current) onlineAudio2Ref.current.volume = perceptualGain;
+    if (onlineAudioRef.current) onlineAudioRef.current.volume = perceptualGain;
 
     window.dispatchEvent(new CustomEvent('spytify-volume-change', { detail: clamped }));
 
@@ -5234,7 +5928,35 @@ export default function App() {
             handleVolumeChangeRef.current(cmd.volume);
             break;
           case 'PLAY_TRACK':
+            if (cmd.queue && Array.isArray(cmd.queue) && cmd.queue.length > 0) {
+              activeQueueRef.current = cmd.queue;
+              setActiveQueue(cmd.queue);
+              activeQueueContextRef.current = 'albums';
+              setActiveQueueContext('albums');
+              setCustomQueueTitle(cmd.contextTitle || null);
+            }
             if (cmd.track) playTrackInternal(cmd.track);
+            break;
+          case 'ADD_TO_QUEUE':
+            if (cmd.track) {
+              setActiveQueue(prev => {
+                const next = deduplicateTracks([...prev, cmd.track]);
+                activeQueueRef.current = next;
+                spytifyConnect.broadcastPlaybackState({
+                  currentTrack: currentTrackRef.current,
+                  isPlaying: isPlayingRef.current,
+                  currentTime: currentTimeRef.current || 0,
+                  duration: durationRef.current || (currentTrackRef.current?.duration_secs || 0),
+                  volume: volumeRef.current,
+                  queue: next.slice(0, 50),
+                  lanStreamBaseUrl: lanStreamBaseUrlRef.current,
+                  activeDeviceId: 'desktop',
+                  activeDeviceName: 'Spytify Desktop',
+                  timestamp: Date.now(),
+                }, true);
+                return next;
+              });
+            }
             break;
           case 'REORDER_QUEUE':
             handleReorderQueueRef.current(cmd.fromIndex, cmd.toIndex);
@@ -5303,7 +6025,7 @@ export default function App() {
         startConnectHost();
       }
     }
-  }, [isTauriApp, currentUser?.id]);
+  }, [isTauriApp, currentUser?.id, startConnectHost]);
 
   const handleToggleConnectHost = useCallback(async () => {
     if (!isTauriApp) {
@@ -5326,7 +6048,7 @@ export default function App() {
     showNotification(language === 'vi' ? `Trạm phát Spytify Connect đã bật theo tài khoản${accountInfo}! Sẵn sàng kết nối với iPhone` : `Spytify Connect is live for your account${accountInfo}! Ready for iPhone remote control`);
   }, [currentUser, language, isTauriApp, startConnectHost]);
 
-  const handleConnectAsClient = useCallback(async () => {
+  const handleConnectAsClient = useCallback(async (forceReconnect = false) => {
     const effectiveUserId = getEffectiveRemoteUserId();
     const ok = await spytifyConnect.connectAsClient(
       effectiveUserId,
@@ -5377,7 +6099,7 @@ export default function App() {
           }
           if (typeof remoteState.volume === 'number') {
             if (Date.now() >= mobileVolumeCooldownRef.current) {
-              if (Math.abs((volumeRef.current || 0) - remoteState.volume) > 0.01) {
+              if (Math.abs((volumeRef.current || 0) - remoteState.volume) > 0.004) {
                 setVolume(remoteState.volume);
                 volumeRef.current = remoteState.volume;
               }
@@ -5418,35 +6140,20 @@ export default function App() {
     }
   }, [isConnectClientActive, language, handleConnectAsClient]);
 
-  const handleSelectConnectTarget = useCallback((target: 'desktop' | 'this_device') => {
-    setConnectPlaybackTarget(target);
-    connectPlaybackTargetRef.current = target;
-
-    if (target === 'this_device') {
-      spytifyConnect.sendCommand({ type: 'PAUSE' });
-      const trackToPlay = currentTrackRef.current;
-      if (trackToPlay) {
-        playTrackInternal(trackToPlay);
-        if (currentTimeRef.current > 0) {
-          setTimeout(() => {
-            handleSeekRef.current(currentTimeRef.current);
-          }, 300);
-        }
+  const handleSelectConnectTarget = useCallback((_target?: 'desktop') => {
+    setConnectPlaybackTarget('desktop');
+    connectPlaybackTargetRef.current = 'desktop';
+    onlineAudioRef.current?.pause();
+    sendYtCmd('pauseVideo');
+    const trackToPlay = currentTrackRef.current;
+    if (trackToPlay) {
+      spytifyConnect.sendCommand({ type: 'PLAY_TRACK', track: trackToPlay });
+      if (currentTimeRef.current > 0) {
+        spytifyConnect.sendCommand({ type: 'SEEK', time: currentTimeRef.current });
       }
-      showNotification(language === 'vi' ? 'Đã chuyển phát nhạc sang iPhone' : 'Transferred playback to iPhone');
-    } else {
-      onlineAudioRef.current?.pause();
-      sendYtCmd('pauseVideo');
-      const trackToPlay = currentTrackRef.current;
-      if (trackToPlay) {
-        spytifyConnect.sendCommand({ type: 'PLAY_TRACK', track: trackToPlay });
-        if (currentTimeRef.current > 0) {
-          spytifyConnect.sendCommand({ type: 'SEEK', time: currentTimeRef.current });
-        }
-      }
-      spytifyConnect.sendCommand({ type: 'PLAY' });
-      showNotification(language === 'vi' ? 'Đã chuyển phát nhạc sang Desktop' : 'Transferred playback to Desktop');
     }
+    spytifyConnect.sendCommand({ type: 'PLAY' });
+    showNotification(language === 'vi' ? 'Đã kết nối điều khiển từ xa tới Spytify Desktop' : 'Synced remote playback with Spytify Desktop');
   }, [language]);
 
   const handleDisconnectConnectClient = useCallback(async () => {
@@ -5493,7 +6200,7 @@ export default function App() {
               const streamProxy = `/api/yt-stream?proxy=1&videoId=${encodeURIComponent(vid)}`;
               onlineAudioRef.current.src = streamProxy;
               onlineAudioRef.current.currentTime = currentTimeRef.current || 0;
-              onlineAudioRef.current.volume = volumeRef.current;
+              onlineAudioRef.current.volume = toPerceptualVolume(volumeRef.current);
               await onlineAudioRef.current.play();
               ytMusicFallbackActiveRef.current = true;
               return;
@@ -5818,25 +6525,20 @@ export default function App() {
     catch { return []; }
   };
 
-  const handlePlaySearchResult = (result: SearchResult, allResults?: SearchResult[]) => {
-    if (allResults && allResults.length > 0) {
-      lastSearchResultsRef.current = allResults;
-    }
+  const convertSearchResultToTrack = (result: SearchResult): Track => {
     const cleaned = result.source === 'youtube'
       ? cleanTrackMetadata(result.title, result.artist)
       : { title: result.title, artist: result.artist };
     const safeUrl = result.url_or_id.replace(/[^a-zA-Z0-9_-]/g, '_');
     const deterministicId = `${result.source}_${safeUrl}`;
 
-    // Prevent duplicate entries by reusing existing track if already in library
     const existing = tracks.find(
-      t => t.id === deterministicId ||
-           (t.path_or_url && t.path_or_url === result.url_or_id) ||
-           (t.title.trim().toLowerCase() === cleaned.title.trim().toLowerCase() &&
-            t.artist.trim().toLowerCase() === cleaned.artist.trim().toLowerCase())
+      t =>
+        t.id === deterministicId ||
+        (Boolean(result.url_or_id) && t.path_or_url === result.url_or_id)
     );
 
-    const track: Track = existing || {
+    return existing || {
       id: deterministicId,
       title: cleaned.title,
       artist: cleaned.artist,
@@ -5846,9 +6548,17 @@ export default function App() {
       cover_art: result.thumbnail,
       source: result.source,
     };
+  };
+
+  const handlePlaySearchResult = (result: SearchResult, allResults?: SearchResult[]) => {
+    if (allResults && allResults.length > 0) {
+      lastSearchResultsRef.current = allResults;
+    }
+    const track = convertSearchResultToTrack(result);
 
     activeQueueContextRef.current = currentView;
     setActiveQueueContext(currentView);
+    setCustomQueueTitle(null);
 
     // If search or view provided the list of results, preload genuine recommendations instantly
     let queueFromResults: Track[] = [track];
@@ -5857,10 +6567,9 @@ export default function App() {
         const safeUrl = r.url_or_id.replace(/[^a-zA-Z0-9_-]/g, '_');
         const deterministicId = `${r.source}_${safeUrl}`;
         const existing = tracks.find(
-          t => t.id === deterministicId ||
-               (t.path_or_url && t.path_or_url === r.url_or_id) ||
-               (t.title.trim().toLowerCase() === r.title.trim().toLowerCase() &&
-                t.artist.trim().toLowerCase() === r.artist.trim().toLowerCase())
+          t =>
+            t.id === deterministicId ||
+            (Boolean(r.url_or_id) && t.path_or_url === r.url_or_id)
         );
         return existing || {
           id: deterministicId,
@@ -5940,6 +6649,7 @@ export default function App() {
     setActiveQueue(albumTracks);
     activeQueueContextRef.current = 'artist_mix';
     setActiveQueueContext('artist_mix');
+    setCustomQueueTitle(mix.title ? `Album Mix: ${mix.title}` : null);
 
     // Khởi tạo preloaded next track là bài tiếp theo trong album
     const nextIdx = (targetIndex + 1) % albumTracks.length;
@@ -5960,9 +6670,17 @@ export default function App() {
       {showIosInstallBanner && (
         <div className="md:hidden px-3 py-2 bg-[#12121e] border-b border-white/10 flex items-center justify-between gap-2 text-[11px] z-50 flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <img src={spytifyLogo} alt="Spytify" className="w-6 h-6 rounded-lg flex-shrink-0" />
+            {isWebSpyJamOnly ? (
+              <SpyJamIcon className="w-5 h-5 flex-shrink-0" style={{ color: activeAccentColor }} />
+            ) : (
+              <img src={spytifyLogo} alt="Spytify" className="w-6 h-6 rounded-lg flex-shrink-0" />
+            )}
             <p className="text-zinc-200 leading-tight truncate">
-              Cài App iPhone: bấm <strong>Chia sẻ (⬆️)</strong> ➔ <strong>Thêm vào MH chính</strong>
+              {isWebSpyJamOnly ? (
+                <>Cài Spy Jam iPhone: bấm <strong>Chia sẻ (⬆️)</strong> ➔ <strong>Thêm vào MH chính</strong></>
+              ) : (
+                <>Cài App iPhone: bấm <strong>Chia sẻ (⬆️)</strong> ➔ <strong>Thêm vào MH chính</strong></>
+              )}
             </p>
           </div>
           <button
@@ -5982,7 +6700,7 @@ export default function App() {
       )}
 
       {/* ─── SPOTIFY UNIFIED CUSTOM TITLEBAR (DESKTOP / TAURI FRAMELESS) ─── */}
-      {!effectiveIsMiniBar && (
+      {!effectiveIsMiniBar && !isWebSpyJamOnly && (
         <CustomTitleBar
           currentView={currentView}
           onNavigateView={handleNavigateView}
@@ -6004,7 +6722,7 @@ export default function App() {
           isTauriApp={isTauriApp}
           onOpenWebsite={() => openWebsite()}
           accentColor={activeAccentColor}
-          onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
+          onOpenWhatsNew={isTauriApp ? () => setIsWhatsNewOpen(true) : undefined}
         />
       )}
 
@@ -6039,11 +6757,12 @@ export default function App() {
           onFinish={() => setShowSplash(false)}
           themeMode={themeMode}
           accentColor={accentColor}
+          isSpyJamOnly={isWebSpyJamOnly}
         />
       )}
 
       {/* ─── NEXT TRACK POPUP (SMOOTH PLAYBACK FLOATING WIDGET) ── */}
-      {isNextTrackPopupVisible && (
+      {!isWebSpyJamOnly && isNextTrackPopupVisible && (
         <div 
           ref={nextTrackPopupCallbackRef}
           className={`fixed left-2.5 right-2.5 sm:left-auto z-50 p-2.5 sm:p-3.5 rounded-2xl border shadow-2xl flex flex-col gap-2 sm:gap-2.5 transition-all duration-300 max-h-[55vh] sm:max-h-none overflow-y-auto ${
@@ -6301,7 +7020,9 @@ export default function App() {
       {!isTrayMode && statusMessage && (
         <div 
           className={`fixed ${
-            isPlayerBarMinimized
+            isWebSpyJamOnly
+              ? 'bottom-4'
+              : isPlayerBarMinimized
               ? 'bottom-[calc(96px+env(safe-area-inset-bottom,0px))] md:bottom-[36px]'
               : 'bottom-[calc(116px+env(safe-area-inset-bottom,0px))] md:bottom-[60px]'
           } left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1.5rem)] px-4 sm:px-5 py-2 sm:py-2.5 rounded-full font-mono text-[11px] sm:text-xs flex items-center gap-2 sm:gap-2.5 transition-all duration-300 animate-in fade-in slide-in-from-bottom-3 border shadow-2xl backdrop-blur-xl whitespace-nowrap pointer-events-none`}
@@ -6323,40 +7044,61 @@ export default function App() {
 
       {!isTrayMode && (
         <>
-          <AddToAlbumModal
-            isOpen={isAddToAlbumModalOpen}
-            onClose={() => {
-              setIsAddToAlbumModalOpen(false);
-              setTrackToAddToAlbum(null);
-            }}
-            trackToAdd={trackToAddToAlbum}
-            albums={albums}
-            onAddTrackToAlbum={handleAddTrackToAlbum}
-            onCreateAlbum={handleCreateAlbum}
-            language={language}
-            accentColor={activeAccentColor}
-          />
+          {!isWebSpyJamOnly && (
+            <>
+              <AddToAlbumModal
+                isOpen={isAddToAlbumModalOpen}
+                onClose={() => {
+                  setIsAddToAlbumModalOpen(false);
+                  setTrackToAddToAlbum(null);
+                }}
+                trackToAdd={trackToAddToAlbum}
+                albums={albums}
+                onAddTrackToAlbum={handleAddTrackToAlbum}
+                onCreateAlbum={handleCreateAlbum}
+                language={language}
+                accentColor={activeAccentColor}
+              />
 
-          {/* Create Custom Album from Selected Downloaded Tracks Modal */}
-          <CreateAlbumFromSelectionModal
-            isOpen={isCreateAlbumFromSelectionOpen}
-            onClose={() => setIsCreateAlbumFromSelectionOpen(false)}
-            availableTracks={tracks.filter(t => t.source === 'local')}
-            onCreateAlbum={handleCreateAlbumWithSelectedTracks}
-            language={language}
-            accentColor={activeAccentColor}
-          />
+              {/* Create Custom Album from Selected Downloaded Tracks Modal */}
+              <CreateAlbumFromSelectionModal
+                isOpen={isCreateAlbumFromSelectionOpen}
+                onClose={() => setIsCreateAlbumFromSelectionOpen(false)}
+                availableTracks={tracks.filter(t => t.source === 'local')}
+                onCreateAlbum={handleCreateAlbumWithSelectedTracks}
+                language={language}
+                accentColor={activeAccentColor}
+              />
+            </>
+          )}
 
           {/* Auth Modal */}
           <AuthModal
             isOpen={isAuthModalOpen}
-            onClose={() => setIsAuthModalOpen(false)}
+            onClose={() => {
+              if (!mustSetupCredentialsUser) {
+                setIsAuthModalOpen(false);
+              }
+            }}
             onSuccess={handleLoginSuccess}
             language={language}
+            isSpyJamOnly={isWebSpyJamOnly}
+            accentColor={activeAccentColor}
+            setupCredentialsUser={mustSetupCredentialsUser}
+            onCredentialsCompleted={(updatedUser) => {
+              setMustSetupCredentialsUser(null);
+              handleLoginSuccess(updatedUser);
+              setIsAuthModalOpen(false);
+            }}
+            onLogoutForcedSetup={() => {
+              setMustSetupCredentialsUser(null);
+              setIsAuthModalOpen(false);
+              handleLogout();
+            }}
           />
 
           {/* Software Update Modal (Desktop only — Web stays in sync via GitHub/Vercel) */}
-          {updateInfo && !(typeof window !== 'undefined' && (window as any).__TAURI_WEB_SHIM__) && (
+          {isTauriApp && updateInfo && (
             <UpdateModal
               isOpen={isUpdateModalOpen}
               updateInfo={updateInfo}
@@ -6370,54 +7112,223 @@ export default function App() {
             />
           )}
 
-          {/* What's New Feature Announcement Modal */}
-          <WhatsNewModal
-            isOpen={isWhatsNewOpen}
-            onClose={handleCloseWhatsNew}
-            version={CURRENT_VERSION}
-            language={language}
-            accentColor={activeAccentColor}
-          />
+          {/* What's New Feature Announcement Modal (Desktop only) */}
+          {isTauriApp && (
+            <WhatsNewModal
+              isOpen={isWhatsNewOpen}
+              onClose={handleCloseWhatsNew}
+              version={CURRENT_VERSION}
+              language={language}
+              accentColor={activeAccentColor}
+            />
+          )}
 
-          {/* Audio Equalizer (EQ) Modal */}
-          <EqualizerModal
-            isOpen={isEqualizerOpen}
-            onClose={() => {
-              setIsEqualizerOpen(false);
-              setIsEqualizerActive(loadEqualizerState().enabled);
-            }}
-            currentTrack={currentTrack}
-            accentColor={activeAccentColor}
-            themeMode={themeMode}
-            language={language}
-            crossfadeDuration={crossfadeDuration}
-            onUpdateCrossfadeDuration={setCrossfadeDuration}
-            showVisualizer={showVisualizer}
-            onToggleVisualizer={() => setShowVisualizer(p => !p)}
-            sleepTimerMinutes={sleepTimerMinutes}
-            sleepTimerRemainingSecs={sleepTimerRemainingSecs}
-            onSetSleepTimer={handleSetSleepTimer}
-            playbackRate={playbackRate}
-            onUpdatePlaybackRate={handleUpdatePlaybackRate}
-            audioFxPreset={audioFxPreset}
-            onUpdateAudioFxPreset={handleUpdateAudioFxPreset}
-          />
+          {!isWebSpyJamOnly && (
+            <>
+              {/* Audio Equalizer (EQ) Modal */}
+              <EqualizerModal
+                isOpen={isEqualizerOpen}
+                onClose={() => {
+                  setIsEqualizerOpen(false);
+                  setIsEqualizerActive(loadEqualizerState().enabled);
+                }}
+                currentTrack={currentTrack}
+                accentColor={activeAccentColor}
+                themeMode={themeMode}
+                language={language}
+                crossfadeDuration={crossfadeDuration}
+                onUpdateCrossfadeDuration={setCrossfadeDuration}
+                showVisualizer={showVisualizer}
+                onToggleVisualizer={() => setShowVisualizer(p => !p)}
+                sleepTimerMinutes={sleepTimerMinutes}
+                sleepTimerRemainingSecs={sleepTimerRemainingSecs}
+                onSetSleepTimer={handleSetSleepTimer}
+                playbackRate={playbackRate}
+                onUpdatePlaybackRate={handleUpdatePlaybackRate}
+                audioFxPreset={audioFxPreset}
+                onUpdateAudioFxPreset={handleUpdateAudioFxPreset}
+              />
 
-          {/* Spytify Connect Device Switcher Modal */}
-          <ConnectModal
-            isOpen={isConnectModalOpen}
-            onClose={() => setIsConnectModalOpen(false)}
-            isHostOnline={isHostOnline}
-            hostName={connectHostName}
-            playbackTarget={connectPlaybackTarget}
-            onSelectTarget={handleSelectConnectTarget}
-            onDisconnect={handleDisconnectConnectClient}
-            currentTrack={currentTrack}
-            isPlaying={isPlaying}
-            accentColor={activeAccentColor}
-            themeMode={themeMode}
-            language={language}
-          />
+              {/* Spytify Connect Remote-Only Modal */}
+              <ConnectModal
+                isOpen={isConnectModalOpen}
+                onClose={() => setIsConnectModalOpen(false)}
+                isHostOnline={isHostOnline}
+                hostName={connectHostName}
+                playbackTarget={connectPlaybackTarget}
+                onSelectTarget={handleSelectConnectTarget}
+                onDisconnect={handleDisconnectConnectClient}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
+                accentColor={activeAccentColor}
+                themeMode={themeMode}
+                language={language}
+                isTauriApp={isTauriApp}
+                isConnectHostActive={isConnectHostActive}
+                onToggleConnectHost={isTauriApp ? handleToggleConnectHost : undefined}
+                isClientConnected={isConnectClientActive}
+                onReconnectClient={!isTauriApp ? () => { handleConnectAsClient(); } : undefined}
+                onOpenFullRemote={!isTauriApp ? () => {
+                  setIsConnectModalOpen(false);
+                  setIsWebRemoteOpen(true);
+                } : undefined}
+              />
+            </>
+          )}
+
+          {/* Discord-Style Full-Screen Profile & Settings Overlay (Standalone Spy Jam Web) */}
+          {isWebSpyJamOnly && isWebProfileSettingsOpen && (
+            <div
+              className={`fixed inset-0 z-[110] flex flex-col overflow-hidden animate-in fade-in duration-150 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] ${
+                themeMode === 'light' ? 'bg-slate-50 text-slate-900' : 'bg-[#06060a] text-white'
+              }`}
+            >
+              <div
+                className={`px-4 sm:px-6 py-3 border-b flex items-center justify-between flex-shrink-0 ${
+                  themeMode === 'light' ? 'bg-white border-slate-200' : 'bg-[#09090f] border-white/10'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: activeAccentColor, boxShadow: `0 0 10px ${activeAccentColor}` }}
+                  />
+                  <h2 className="text-sm font-bold tracking-tight truncate">
+                    {language === 'vi' ? 'Cài đặt Hồ sơ & Ứng dụng' : 'User & App Settings'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsWebProfileSettingsOpen(false)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                    themeMode === 'light'
+                      ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
+                      : 'bg-white/5 hover:bg-white/15 border-white/10 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{language === 'vi' ? 'Đóng (ESC)' : 'Close (ESC)'}</span>
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6">
+                <ProfileView
+                  currentUser={currentUser}
+                  language={language}
+                  onUpdateLanguage={handleUpdateLanguage}
+                  accentColor={accentColor}
+                  themeMode={themeMode}
+                  onUpdateAccentColor={handleUpdateAccentColor}
+                  onToggleThemeMode={handleToggleThemeMode}
+                  onUpdateAvatar={handleUpdateAvatar}
+                  onUpdateBio={handleUpdateBio}
+                  onLogout={handleLogout}
+                  onOpenAuth={() => {
+                    setIsWebProfileSettingsOpen(false);
+                    setIsAuthModalOpen(true);
+                  }}
+                  onPlayTrack={handlePlayTrack}
+                  screenShareFps={screenShareFps}
+                  onScreenShareFpsChange={handleUpdateScreenShareFps}
+                  downloadFolder={downloadFolder}
+                  onChangeDownloadFolder={handleChangeDownloadFolder}
+                  onOpenDownloadFolder={handleOpenDownloadFolder}
+                  onUpdateAlbums={(updatedAlbums) => {
+                    persistAlbumsForUser(currentUser?.id, updatedAlbums);
+                    setAlbums(updatedAlbums);
+                  }}
+                  crossfadeDuration={crossfadeDuration}
+                  onUpdateCrossfadeDuration={setCrossfadeDuration}
+                  volume={volume}
+                  onVolumeChange={handleVolumeChange}
+                  isBackgroundPlayEnabled={isBackgroundPlayEnabled}
+                  onToggleBackgroundPlay={handleToggleBackgroundPlay}
+                  isStandaloneWebMode={true}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Dedicated Spytify Remote Modal (Phone/Web -> Control Desktop PC Playback) */}
+          {!isTauriApp && (
+            <SpytifyRemoteModal
+              isOpen={isWebRemoteOpen}
+              onClose={() => setIsWebRemoteOpen(false)}
+              currentUser={currentUser}
+              onOpenAuth={() => {
+                setIsWebRemoteOpen(false);
+                setIsAuthModalOpen(true);
+              }}
+              isHostOnline={isHostOnline}
+              hostName={connectHostName}
+              isClientConnected={isConnectClientActive}
+              onReconnect={() => {
+                handleConnectAsClient(true)
+                  .then((ok) => {
+                    spytifyConnect.sendCommand({ type: 'REQUEST_STATE' });
+                    if (!ok) {
+                      showNotification(
+                        language === 'vi'
+                          ? 'Đang thử kết nối lại tới Spytify Desktop...'
+                          : 'Retrying connection to Spytify Desktop...'
+                      );
+                    }
+                  })
+                  .catch(() => {});
+              }}
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={duration}
+              volume={volume}
+              remoteQueue={remoteQueue}
+              albums={albums}
+              onSearchOnline={handleSearchOnline}
+              onPlaySearchResult={(res) => {
+                const track = convertSearchResultToTrack(res);
+                spytifyConnect.sendCommand({ type: 'PLAY_TRACK', track });
+                showNotification(
+                  language === 'vi'
+                    ? `▶ Đang phát "${track.title}" trên máy tính`
+                    : `▶ Playing "${track.title}" on Desktop`
+                );
+              }}
+              onAddSearchResultToQueue={(res) => {
+                const track = convertSearchResultToTrack(res);
+                spytifyConnect.sendCommand({ type: 'ADD_TO_QUEUE', track });
+                setRemoteQueue(prev => deduplicateTracks([...prev, track]));
+                showNotification(
+                  language === 'vi'
+                    ? `➕ Đã thêm "${track.title}" vào hàng đợi PC`
+                    : `➕ Added "${track.title}" to PC queue`
+                );
+              }}
+              onPlayAlbumTrack={(track, albumTracks, albumTitle) => {
+                spytifyConnect.sendCommand({
+                  type: 'PLAY_TRACK',
+                  track,
+                  queue: albumTracks,
+                  contextTitle: albumTitle,
+                });
+                setRemoteQueue(albumTracks.slice(0, 50));
+                showNotification(
+                  language === 'vi'
+                    ? `▶ Đang phát "${track.title}" (${albumTitle}) trên máy tính`
+                    : `▶ Playing "${track.title}" (${albumTitle}) on Desktop`
+                );
+              }}
+              onTogglePlay={handleTogglePlay}
+              onPrev={handleUserPrev}
+              onNext={handleUserNext}
+              onSeek={handleSeek}
+              onVolumeChange={handleVolumeChange}
+              onPlayTrack={handlePlayQueueTrack}
+              onRemoveFromQueue={handleRemoveFromQueue}
+              accentColor={activeAccentColor}
+              themeMode={themeMode}
+              language={language}
+            />
+          )}
         </>
       )}
 
@@ -6606,6 +7517,30 @@ export default function App() {
         </div>
       )}
 
+      {/* Silent muted YouTube embed pre-check probe for seamless crossfade */}
+      {ytProbeVideoId && (
+        <div className="fixed -top-96 -left-96 w-1 h-1 overflow-hidden opacity-0 pointer-events-none" aria-hidden="true">
+          <iframe
+            key={`probe_${ytProbeVideoId}`}
+            ref={ytProbeIframeRef}
+            src={`https://www.youtube.com/embed/${ytProbeVideoId}?enablejsapi=1&autoplay=1&mute=1&playsinline=1&controls=0&modestbranding=1&rel=0`}
+            onLoad={() => {
+              try {
+                const win = ytProbeIframeRef.current?.contentWindow;
+                if (!win) return;
+                win.postMessage(JSON.stringify({ event: 'listening', id: 99, channel: 'widget' }), '*');
+                win.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
+                win.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [0] }), '*');
+                win.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+              } catch {}
+            }}
+            title="YouTube Precheck Probe"
+            className="w-full h-full border-0"
+            allow="autoplay; encrypted-media"
+          />
+        </div>
+      )}
+
       {/* SoundCloud Widget 1 — hidden player */}
       {scTrackUrl1 && (
         <div className="fixed -top-1 -left-1 w-1 h-1 overflow-hidden opacity-0 pointer-events-none">
@@ -6621,7 +7556,7 @@ export default function App() {
                 sendScCmd('addEventListener', 'playProgress', 1);
                 sendScCmd('addEventListener', 'seek', 1);
                 if (!crossfadeActiveRef.current) {
-                  sendScCmd('setVolume', volumeRef.current * 100, 1);
+                  sendScCmd('setVolume', toPerceptualPlayerPercent(volumeRef.current), 1);
                 } else if (activeScChannelRef.current === 1) {
                   sendScCmd('setVolume', 0, 1);
                 }
@@ -6649,7 +7584,7 @@ export default function App() {
                 sendScCmd('addEventListener', 'playProgress', 2);
                 sendScCmd('addEventListener', 'seek', 2);
                 if (!crossfadeActiveRef.current) {
-                  sendScCmd('setVolume', volumeRef.current * 100, 2);
+                  sendScCmd('setVolume', toPerceptualPlayerPercent(volumeRef.current), 2);
                 } else if (activeScChannelRef.current === 2) {
                   sendScCmd('setVolume', 0, 2);
                 }
@@ -6665,26 +7600,28 @@ export default function App() {
       {/* Main Layout (Persistently mounted to keep WebRTC, Screen Share, Audio & Radio Bots alive) */}
       <div className={`flex flex-1 overflow-hidden relative ${effectiveIsMiniBar ? 'hidden' : ''}`}>
         {/* Desktop Sidebar */}
-        <div className="hidden md:flex h-full flex-shrink-0">
-          <Sidebar
-            currentView={currentView}
-            onViewChange={handleNavigateView}
-            onSelectFolder={handleSelectFolder}
-            localTrackCount={localCount}
-            favoritesCount={favorites.size}
-            albumCount={albums.length}
-            currentUser={currentUser}
-            onOpenAuth={() => setIsAuthModalOpen(true)}
-            accentColor={activeAccentColor}
-            themeMode={themeMode}
-            language={language}
-            isCollapsed={isSidebarCollapsed}
-            onToggleCollapse={toggleSidebarCollapse}
-          />
-        </div>
+        {!isWebSpyJamOnly && (
+          <div className="hidden md:flex h-full flex-shrink-0">
+            <Sidebar
+              currentView={currentView}
+              onViewChange={handleNavigateView}
+              onSelectFolder={handleSelectFolder}
+              localTrackCount={localCount}
+              favoritesCount={favorites.size}
+              albumCount={albums.length}
+              currentUser={currentUser}
+              onOpenAuth={() => setIsAuthModalOpen(true)}
+              accentColor={activeAccentColor}
+              themeMode={themeMode}
+              language={language}
+              isCollapsed={isSidebarCollapsed}
+              onToggleCollapse={toggleSidebarCollapse}
+            />
+          </div>
+        )}
 
         {/* Mobile Sidebar Drawer (Only on Web on Mobile Phones) */}
-        {!isTauriApp && isMobileSidebarOpen && (
+        {!isTauriApp && !isWebSpyJamOnly && isMobileSidebarOpen && (
           <div
             className="md:hidden fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex"
             onClick={() => setIsMobileSidebarOpen(false)}
@@ -6719,7 +7656,7 @@ export default function App() {
 
         <main className="flex-1 flex flex-col overflow-hidden bg-[#000000] min-w-0">
           {/* Admin Realtime Broadcast Banner */}
-          {remoteBroadcast && !isBroadcastDismissed && (
+          {remoteBroadcast && !isBroadcastDismissed && (isTauriApp || remoteBroadcast.type !== 'update') && (
             <div
               className={`px-4 py-2 text-xs flex items-center justify-between border-b transition-all z-50 animate-fadeIn ${
                 remoteBroadcast.type === 'alert'
@@ -6764,6 +7701,7 @@ export default function App() {
           <div className={`flex-1 p-0 overflow-hidden flex flex-col ${currentView === 'community' ? '' : 'hidden'}`}>
             <CommunityView
               currentUser={currentUser}
+              albums={albums}
               currentTrack={currentTrack}
               isPlaying={isPlaying}
               onPlayTrack={handlePlayTrack}
@@ -6779,10 +7717,25 @@ export default function App() {
               themeMode={themeMode}
               onActiveServerChange={(server) => setCommunityServerColor(server ? server.accent_color : null)}
               onIncomingVoiceCall={() => setCurrentView('community')}
+              isStandaloneDiscordMode={isWebSpyJamOnly}
+              onLogout={handleLogout}
+              onToggleTheme={handleToggleThemeMode}
+              onLanguageChange={handleUpdateLanguage}
+              onOpenProfileSettings={() => setIsWebProfileSettingsOpen(true)}
+              onOpenRemote={() => {
+                setIsWebRemoteOpen(true);
+                handleConnectAsClient(false)
+                  .then(() => {
+                    spytifyConnect.sendCommand({ type: 'REQUEST_STATE' });
+                  })
+                  .catch(() => {});
+              }}
+              isDesktopHostOnline={isHostOnline}
             />
           </div>
 
           {/* ─── Main Standard Views Container ─── */}
+          {!isWebSpyJamOnly && (
           <div className={`flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 md:px-7 md:py-5 ${currentView !== 'community' ? '' : 'hidden'}`}>
             {showVisualizer && currentView !== 'profile' && currentView !== 'ai_mix' && currentView !== 'community' && (
               <AudioVisualizer 
@@ -6889,10 +7842,10 @@ export default function App() {
                 downloadFolder={downloadFolder}
                 onChangeDownloadFolder={handleChangeDownloadFolder}
                 onOpenDownloadFolder={handleOpenDownloadFolder}
-                onOpenUpdateModal={(info) => {
+                onOpenUpdateModal={isTauriApp ? (info) => {
                   setUpdateInfo(info);
                   setIsUpdateModalOpen(true);
-                }}
+                } : undefined}
                 onUpdateAlbums={(updatedAlbums) => {
                   persistAlbumsForUser(currentUser?.id, updatedAlbums);
                   setAlbums(updatedAlbums);
@@ -6961,6 +7914,8 @@ export default function App() {
                   favorites={favorites}
                   volume={volume}
                   onVolumeChange={handleVolumeChange}
+                  recommendMode={recommendMode}
+                  onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
                   accentColor={accentColor}
@@ -7021,6 +7976,8 @@ export default function App() {
                   favorites={favorites}
                   volume={volume}
                   onVolumeChange={handleVolumeChange}
+                  recommendMode={recommendMode}
+                  onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
                   accentColor={accentColor}
@@ -7081,6 +8038,8 @@ export default function App() {
                   favorites={favorites}
                   volume={volume}
                   onVolumeChange={handleVolumeChange}
+                  recommendMode={recommendMode}
+                  onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
                   accentColor={accentColor}
@@ -7159,6 +8118,8 @@ export default function App() {
                   favorites={favorites}
                   volume={volume}
                   onVolumeChange={handleVolumeChange}
+                  recommendMode={recommendMode}
+                  onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
                   accentColor={accentColor}
@@ -7190,11 +8151,12 @@ export default function App() {
               </div>
             )}
           </div>
+          )}
         </main>
       </div>
 
       {/* Ultra Hi-Fi Player Bar */}
-      {!effectiveIsMiniBar && (
+      {!effectiveIsMiniBar && !isWebSpyJamOnly && (
         <PlayerBar
           language={language}
           isCompact={true}
@@ -7265,7 +8227,7 @@ export default function App() {
           isHostOnline={isHostOnline}
           playbackTarget={connectPlaybackTarget}
           onToggleConnectClient={!isTauriApp ? handleToggleConnectClient : undefined}
-          onOpenConnectModal={!isTauriApp ? () => setIsConnectModalOpen(true) : undefined}
+          onOpenConnectModal={!isTauriApp ? () => setIsWebRemoteOpen(true) : () => setIsConnectModalOpen(true)}
           onOpenKaraoke={() => {
             setIsQueueModalOpen(false);
             setIsKaraokeModalOpen(prev => !prev);
@@ -7282,7 +8244,7 @@ export default function App() {
       )}
 
       {/* Mobile Bottom Navigation Bar (Only for Web on Mobile Phones, NEVER on Desktop Tauri) */}
-      {!isTauriApp && (
+      {!isTauriApp && !isWebSpyJamOnly && (
         <nav
           className={`md:hidden flex items-center justify-around border-t z-40 flex-shrink-0 pb-[env(safe-area-inset-bottom,0px)] select-none ${
             themeMode === 'light'
@@ -7315,7 +8277,9 @@ export default function App() {
       )}
 
       {/* Karaoke & Synced Lyrics Mode Modal */}
-      <KaraokeModal
+      {!isWebSpyJamOnly && (
+        <>
+          <KaraokeModal
         isOpen={isKaraokeModalOpen && !isQueueModalOpen && !effectiveIsMiniBar}
         onClose={() => setIsKaraokeModalOpen(false)}
         currentTrack={currentTrack}
@@ -7380,8 +8344,10 @@ export default function App() {
             setPreloadedAlternatives(seeds.slice(1, 11));
           }
         }}
-        activeContextTitle={getPlaylistModeLabel(activeQueueContext)}
-      />
+        activeContextTitle={customQueueTitle || getPlaylistModeLabel(activeQueueContext)}
+          />
+        </>
+      )}
     </div>
   );
 }

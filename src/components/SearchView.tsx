@@ -71,15 +71,31 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchReqIdRef = useRef<number>(0);
 
-  // Sync with external query from top custom titlebar
+  const isDirectUrlQuery = (s: string) =>
+    /^(https?:\/\/|www\.|(?:music\.)?youtube\.com\/|youtu\.be\/|(?:on\.|m\.)?soundcloud\.com\/|audius\.co\/)/i.test(
+      s.trim()
+    );
+
+  // Sync with external query from top custom titlebar with debounce & URL fast-path
   useEffect(() => {
-    if (initialQuery !== undefined && initialQuery !== query) {
+    if (initialQuery === undefined) return;
+    if (initialQuery !== query) {
       setQuery(initialQuery);
-      if (initialQuery.trim()) {
-        doSearch(initialQuery, filter);
-      }
     }
+    const trimmed = initialQuery.trim();
+    if (!trimmed) {
+      searchReqIdRef.current += 1;
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+    const delayMs = isDirectUrlQuery(trimmed) ? 40 : 260;
+    const timer = setTimeout(() => {
+      doSearch(trimmed, filter);
+    }, delayMs);
+    return () => clearTimeout(timer);
   }, [initialQuery]);
 
   const addToSearchHistory = (term?: string | null) => {
@@ -214,19 +230,30 @@ export const SearchView: React.FC<SearchViewProps> = ({
   }, [query, isTyping, localTracks]);
 
   const doSearch = async (q: string, f: Filter) => {
-    if (!q.trim()) return;
-    addToSearchHistory(q);
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    const reqId = ++searchReqIdRef.current;
+    addToSearchHistory(trimmed);
     setIsTyping(false);
     setShowSuggestions(false);
+    const isUrl = isDirectUrlQuery(trimmed);
+    if (f === 'local' && !isUrl) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const res = await onSearchOnline(q.trim(), f === 'all' ? 'all' : f);
+      const effectiveSource = isUrl ? 'all' : (f === 'all' ? 'all' : f);
+      const res = await onSearchOnline(trimmed, effectiveSource);
+      if (reqId !== searchReqIdRef.current) return;
       // Keep memory low by capping DOM results to 24 items
       setResults(res ? res.slice(0, 24) : []);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (reqId === searchReqIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 

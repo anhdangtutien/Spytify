@@ -64,7 +64,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.1.8: Thiết kế Unslop Minimal & Modern, thanh tìm kiếm cuộn kính lúp mở rộng mượt mà, chuyển cảnh hero banner crossfade điện ảnh, đồng bộ Dark/Light theme & đa ngôn ngữ toàn diện cho Spy Jam & Settings.'
+          releaseBody: 'Spytify v1.2.0: Hệ thống đăng nhập 2 tab (bảo mật riêng tư bắt buộc mật khẩu cho tài khoản chưa lưu, Google OAuth2 ở trên, tự đồng bộ Avatar Google & xem/đổi mật khẩu qua Google), âm lượng 200 mức mượt, tiền kiểm tra chống chặn khi crossfade, nút Smart DJ ngay thanh phát, tìm kiếm link YouTube/SoundCloud/Audius, lệnh /pa phát Album & chỉnh mic từng người trong Spy Jam, tự ngắt đèn webcam khi tắt cam và sửa lỗi đè layout Ghim Mini Bar.'
           releaseDraft: false
           prerelease: false
 
@@ -128,7 +128,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.1.8: Thiết kế Unslop Minimal & Modern, thanh tìm kiếm cuộn kính lúp mở rộng mượt mà, chuyển cảnh hero banner crossfade điện ảnh, đồng bộ Dark/Light theme & đa ngôn ngữ toàn diện cho Spy Jam & Settings. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.0: Hệ thống đăng nhập 2 tab (bảo mật riêng tư bắt buộc mật khẩu cho tài khoản chưa lưu, Google OAuth2 ở trên, tự đồng bộ Avatar Google & xem/đổi mật khẩu qua Google), âm lượng 200 mức mượt, tiền kiểm tra chống chặn khi crossfade, nút Smart DJ ngay thanh phát, tìm kiếm link YouTube/SoundCloud/Audius, lệnh /pa phát Album & chỉnh mic từng người trong Spy Jam, tự ngắt đèn webcam khi tắt cam và sửa lỗi đè layout Ghim Mini Bar. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

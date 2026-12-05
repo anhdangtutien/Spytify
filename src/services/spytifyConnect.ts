@@ -24,7 +24,8 @@ export type ConnectCommand =
   | { type: 'PREV' }
   | { type: 'SEEK'; time: number }
   | { type: 'SET_VOLUME'; volume: number }
-  | { type: 'PLAY_TRACK'; track: Track }
+  | { type: 'PLAY_TRACK'; track: Track; queue?: Track[]; contextTitle?: string }
+  | { type: 'ADD_TO_QUEUE'; track: Track }
   | { type: 'REORDER_QUEUE'; fromIndex: number; toIndex: number }
   | { type: 'REMOVE_FROM_QUEUE'; trackId: string }
   | { type: 'PLAY_QUEUE_INDEX'; index: number }
@@ -45,6 +46,15 @@ class SpytifyConnectService {
   private isHostRunning = false;
   private isClientConnected = false;
   private isHostOnline = false;
+  private clientChannelSubscribed = false;
+  private hostChannelSubscribed = false;
+  private lastHostBroadcastAt = 0;
+
+  private hostCommandHandler: CommandCallback | null = null;
+  private pendingClientCommands: ConnectCommand[] = [];
+  private retryStateTimers: ReturnType<typeof setTimeout>[] = [];
+  private clientId = 'web_' + Math.random().toString(36).slice(2, 10);
+  private connectPromise: Promise<boolean> | null = null;
 
   private onStateCallbacks: Set<StateCallback> = new Set();
   private onCommandCallbacks: Set<CommandCallback> = new Set();
@@ -53,6 +63,49 @@ class SpytifyConnectService {
 
   private lastState: ConnectPlaybackState | null = null;
   private lastBroadcastTime = 0;
+
+  private clearRetryTimers(): void {
+    while (this.retryStateTimers.length > 0) {
+      const t = this.retryStateTimers.pop();
+      if (t) clearTimeout(t);
+    }
+  }
+
+  private syncHostFromPresence(channel: any, userId: string): boolean {
+    if (!channel) return false;
+    try {
+      const state = channel.presenceState?.() || {};
+      let hasHost = false;
+      let foundName = 'Spytify Desktop';
+      for (const presences of Object.values(state)) {
+        if (Array.isArray(presences)) {
+          const h = presences.find(
+            (p: any) =>
+              p &&
+              p.role === 'host' &&
+              (p.userId === userId || p.hostId === userId || !p.userId)
+          ) as any;
+          if (h) {
+            hasHost = true;
+            if (h.name) foundName = h.name;
+            break;
+          }
+        }
+      }
+      if (hasHost) {
+        this.isHostOnline = true;
+        this.discoveredHostId = userId;
+        this.discoveredHostName = foundName;
+        this.notifyHostStatus(true);
+      } else if (Date.now() - this.lastHostBroadcastAt > 10000) {
+        this.isHostOnline = false;
+        this.notifyHostStatus(false);
+      }
+      return hasHost;
+    } catch {
+      return false;
+    }
+  }
 
   // ──────────────────────────────────────────────────────────────────────────
   // DESKTOP HOST METHODS (Direction 1 & 3: Master Broadcaster & Sync Engine)
@@ -67,17 +120,16 @@ class SpytifyConnectService {
     onCommand?: CommandCallback,
     hostDeviceName = 'Spytify Desktop'
   ): Promise<boolean> {
-    if (this.isHostRunning && this.activeUserId === userId) {
+    if (onCommand) {
+      this.hostCommandHandler = onCommand;
+    }
+    if (this.isHostRunning && this.activeUserId === userId && this.realtimeChannel && this.hostChannelSubscribed) {
       return true;
     }
 
     await this.stopHost();
     this.activeUserId = userId;
     this.discoveredHostName = hostDeviceName;
-
-    if (onCommand) {
-      this.onCommandCallbacks.add(onCommand);
-    }
 
     const client = getSupabaseClient();
     if (!client) {
@@ -92,39 +144,88 @@ class SpytifyConnectService {
         try { client.removeChannel(existingRemote); } catch {}
       }
 
-      this.realtimeChannel = client.channel(channelName, {
+      const ch = client.channel(channelName, {
         config: { broadcast: { self: false }, presence: { key: `desktop_${userId}` } },
       });
+      this.realtimeChannel = ch;
+      this.hostChannelSubscribed = false;
 
-      this.realtimeChannel
+      ch
         .on('broadcast', { event: 'remote_cmd' }, ({ payload }: { payload: ConnectCommand }) => {
           if (!payload) return;
           console.log(`[Spytify Connect] Host (${userId}) received command:`, payload);
-          if (payload.type === 'REQUEST_STATE' && this.lastState) {
-            this.broadcastPlaybackState(this.lastState, true);
-            return;
-          }
-          this.onCommandCallbacks.forEach(cb => cb(payload));
-        })
-        .subscribe(async (status: string) => {
-          if (status === 'SUBSCRIBED' && this.realtimeChannel) {
-            await this.realtimeChannel.track({
-              role: 'host',
-              userId,
-              name: hostDeviceName,
-              onlineAt: Date.now(),
-            });
-            this.realtimeChannel.send({
+          if (payload.type === 'REQUEST_STATE') {
+            ch.send({
               type: 'broadcast',
               event: 'host_online',
               payload: { hostId: userId, name: hostDeviceName, timestamp: Date.now() },
             }).catch(() => {});
+            if (this.hostCommandHandler) {
+              this.hostCommandHandler(payload);
+            } else if (this.lastState) {
+              this.broadcastPlaybackState(this.lastState, true);
+            }
+            this.onCommandCallbacks.forEach(cb => cb(payload));
+            return;
+          }
+          this.hostCommandHandler?.(payload);
+          this.onCommandCallbacks.forEach(cb => cb(payload));
+        })
+        .on('presence', { event: 'join' }, ({ newPresences }: { newPresences?: any[] }) => {
+          const hasClient = Array.isArray(newPresences) && newPresences.some((p: any) => p?.role === 'client');
+          if (!hasClient || !this.hostChannelSubscribed) return;
+          ch.send({
+            type: 'broadcast',
+            event: 'host_online',
+            payload: { hostId: userId, name: hostDeviceName, timestamp: Date.now() },
+          }).catch(() => {});
+          if (this.hostCommandHandler) {
+            this.hostCommandHandler({ type: 'REQUEST_STATE' });
+          } else if (this.lastState) {
+            this.broadcastPlaybackState(this.lastState, true);
           }
         });
 
+      const subscribed = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
+          resolve(ok);
+        };
+        const timeoutId = setTimeout(() => finish(false), 6000);
+
+        ch.subscribe(async (status: string) => {
+          if (status === 'SUBSCRIBED') {
+            this.hostChannelSubscribed = true;
+            try {
+              await ch.track({
+                role: 'host',
+                userId,
+                name: hostDeviceName,
+                onlineAt: Date.now(),
+              });
+            } catch {}
+            ch.send({
+              type: 'broadcast',
+              event: 'host_online',
+              payload: { hostId: userId, name: hostDeviceName, timestamp: Date.now() },
+            }).catch(() => {});
+            if (this.lastState) {
+              this.broadcastPlaybackState(this.lastState, true);
+            }
+            finish(true);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            this.hostChannelSubscribed = false;
+            finish(false);
+          }
+        });
+      });
+
       this.isHostRunning = true;
       this.notifyHostStatus(true);
-      return true;
+      return subscribed || Boolean(this.realtimeChannel);
     } catch (err) {
       console.error('[Spytify Connect] Failed to start Host:', err);
       await this.stopHost();
@@ -134,6 +235,7 @@ class SpytifyConnectService {
 
   public async stopHost(): Promise<void> {
     this.isHostRunning = false;
+    this.hostChannelSubscribed = false;
     this.notifyHostStatus(false);
 
     const client = getSupabaseClient();
@@ -155,7 +257,7 @@ class SpytifyConnectService {
    */
   public broadcastPlaybackState(state: ConnectPlaybackState, force = false): void {
     this.lastState = state;
-    if (!this.isHostRunning) return;
+    if (!this.isHostRunning || !this.hostChannelSubscribed || !this.realtimeChannel) return;
 
     const now = Date.now();
     if (!force && (now - this.lastBroadcastTime < 400)) {
@@ -163,13 +265,11 @@ class SpytifyConnectService {
     }
     this.lastBroadcastTime = now;
 
-    if (this.realtimeChannel) {
-      this.realtimeChannel.send({
-        type: 'broadcast',
-        event: 'state_update',
-        payload: state,
-      }).catch(() => {});
-    }
+    this.realtimeChannel.send({
+      type: 'broadcast',
+      event: 'state_update',
+      payload: state,
+    }).catch(() => {});
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -178,14 +278,18 @@ class SpytifyConnectService {
 
   /**
    * Connects as Mobile Client:
-   * Instantly binds to Desktop Host for remote control and state sync.
+   * Unified channel for host presence monitoring, state sync, and remote commands.
    */
   public async connectAsClient(
     userId: string,
-    onState?: StateCallback
+    onState?: StateCallback,
+    forceReconnect = false
   ): Promise<boolean> {
     if (onState) {
       this.onStateCallbacks.add(onState);
+      if (this.lastState && this.activeUserId === userId) {
+        try { onState(this.lastState); } catch {}
+      }
     }
 
     const client = getSupabaseClient();
@@ -194,51 +298,158 @@ class SpytifyConnectService {
       return false;
     }
 
-    try {
-      this.activeUserId = userId;
-      await this.disconnectClient();
+    if (
+      !forceReconnect &&
+      this.isClientConnected &&
+      this.activeUserId === userId &&
+      this.realtimeChannel &&
+      this.clientChannelSubscribed
+    ) {
+      this.syncHostFromPresence(this.realtimeChannel, userId);
+      this.sendRemoteCommand({ type: 'REQUEST_STATE' });
+      return true;
+    }
 
-      // Dedicated account channel: Only devices on the same account communicate
-      const channelName = `spytify_remote_${userId}`;
-      const existing = client.getChannels().find((c: any) => c.topic === `realtime:${channelName}`);
-      if (existing) {
-        try { client.removeChannel(existing); } catch {}
-      }
+    if (!forceReconnect && this.connectPromise && this.activeUserId === userId) {
+      return this.connectPromise;
+    }
 
-      this.realtimeChannel = client.channel(channelName, {
-        config: { broadcast: { self: false } },
-      });
+    const prevUserId = this.activeUserId;
+    const promise = (async (): Promise<boolean> => {
+      try {
+        await this.disconnectClient();
+        if (prevUserId && prevUserId !== userId) {
+          this.isHostOnline = false;
+          this.lastState = null;
+          this.lastHostBroadcastAt = 0;
+          this.discoveredHostId = null;
+          this.notifyHostStatus(false);
+        }
+        this.activeUserId = userId;
 
-      this.realtimeChannel
-        .on('broadcast', { event: 'state_update' }, ({ payload }: { payload: ConnectPlaybackState }) => {
-          if (!payload) return;
-          this.lastState = payload;
-          this.isHostOnline = true;
-          this.notifyHostStatus(true);
-          this.onStateCallbacks.forEach(cb => cb(payload));
-        })
-        .on('broadcast', { event: 'host_online' }, ({ payload }: { payload: { hostId: string; name?: string } }) => {
-          if (payload?.hostId === userId) {
-            this.discoveredHostId = payload.hostId;
-            if (payload.name) this.discoveredHostName = payload.name;
+        const channelName = `spytify_remote_${userId}`;
+        const existing = client.getChannels().find((c: any) => c.topic === `realtime:${channelName}`);
+        if (existing) {
+          try { client.removeChannel(existing); } catch {}
+        }
+
+        const ch = client.channel(channelName, {
+          config: { broadcast: { self: false }, presence: { key: this.clientId } },
+        });
+        this.realtimeChannel = ch;
+        this.clientChannelSubscribed = false;
+
+        ch
+          .on('broadcast', { event: 'state_update' }, ({ payload }: { payload: ConnectPlaybackState }) => {
+            if (!payload) return;
+            this.lastState = payload;
+            this.lastHostBroadcastAt = Date.now();
             this.isHostOnline = true;
+            this.discoveredHostId = userId;
+            if (payload.activeDeviceName) this.discoveredHostName = payload.activeDeviceName;
             this.notifyHostStatus(true);
-          }
-        })
-        .subscribe((status: string) => {
-          if (status === 'SUBSCRIBED') {
-            this.sendRemoteCommand({ type: 'REQUEST_STATE' });
-          }
+            this.onStateCallbacks.forEach(cb => cb(payload));
+          })
+          .on('broadcast', { event: 'host_online' }, ({ payload }: { payload: { hostId?: string; name?: string } }) => {
+            if (!payload?.hostId || payload.hostId === userId) {
+              this.lastHostBroadcastAt = Date.now();
+              this.discoveredHostId = payload?.hostId || userId;
+              if (payload?.name) this.discoveredHostName = payload.name;
+              this.isHostOnline = true;
+              this.notifyHostStatus(true);
+              this.sendRemoteCommand({ type: 'REQUEST_STATE' });
+            }
+          })
+          .on('presence', { event: 'sync' }, () => {
+            this.syncHostFromPresence(ch, userId);
+          })
+          .on('presence', { event: 'join' }, () => {
+            const hasHost = this.syncHostFromPresence(ch, userId);
+            if (hasHost || this.isHostOnline) {
+              this.sendRemoteCommand({ type: 'REQUEST_STATE' });
+            }
+          })
+          .on('presence', { event: 'leave' }, () => {
+            this.syncHostFromPresence(ch, userId);
+          });
+
+        const ok = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const finish = (res: boolean) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeoutId);
+            resolve(res);
+          };
+          const timeoutId = setTimeout(() => finish(false), 6000);
+
+          ch.subscribe(async (status: string) => {
+            if (status === 'SUBSCRIBED') {
+              this.clientChannelSubscribed = true;
+              this.isClientConnected = true;
+              this.notifyClientStatus(true);
+
+              try {
+                await ch.track({
+                  role: 'client',
+                  userId,
+                  clientId: this.clientId,
+                  onlineAt: Date.now(),
+                });
+              } catch {}
+
+              this.syncHostFromPresence(ch, userId);
+
+              // Flush queued commands & request playback state
+              const queued = [...this.pendingClientCommands];
+              this.pendingClientCommands = [];
+              for (const queuedCmd of queued) {
+                this.sendRemoteCommand(queuedCmd);
+              }
+              this.sendRemoteCommand({ type: 'REQUEST_STATE' });
+
+              this.clearRetryTimers();
+              this.retryStateTimers.push(
+                setTimeout(() => {
+                  if (this.clientChannelSubscribed && (!this.lastState || !this.isHostOnline)) {
+                    this.syncHostFromPresence(ch, userId);
+                    this.sendRemoteCommand({ type: 'REQUEST_STATE' });
+                  }
+                }, 1000),
+                setTimeout(() => {
+                  if (this.clientChannelSubscribed && (!this.lastState || !this.isHostOnline)) {
+                    this.syncHostFromPresence(ch, userId);
+                    this.sendRemoteCommand({ type: 'REQUEST_STATE' });
+                  }
+                }, 2800)
+              );
+
+              finish(true);
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+              this.clientChannelSubscribed = false;
+              finish(false);
+            }
+          });
         });
 
-      this.isClientConnected = true;
-      this.notifyClientStatus(true);
-      return true;
-    } catch (err) {
-      console.error('[Spytify Connect] Failed to connect as client:', err);
-      await this.disconnectClient();
-      return false;
-    }
+        if (!ok) {
+          this.isClientConnected = Boolean(this.realtimeChannel && this.clientChannelSubscribed);
+          this.notifyClientStatus(this.isClientConnected);
+        }
+        return ok;
+      } catch (err) {
+        console.error('[Spytify Connect] Failed to connect as client:', err);
+        await this.disconnectClient();
+        return false;
+      } finally {
+        if (this.connectPromise === promise) {
+          this.connectPromise = null;
+        }
+      }
+    })();
+
+    this.connectPromise = promise;
+    return promise;
   }
 
   public async connectClient(userId: string, onState?: StateCallback): Promise<boolean> {
@@ -246,7 +457,10 @@ class SpytifyConnectService {
   }
 
   public async disconnectClient(): Promise<void> {
+    this.clearRetryTimers();
+    this.clientChannelSubscribed = false;
     this.isClientConnected = false;
+    this.pendingClientCommands = [];
     this.notifyClientStatus(false);
 
     const client = getSupabaseClient();
@@ -263,15 +477,24 @@ class SpytifyConnectService {
     const client = getSupabaseClient();
     if (!client) return;
 
-    if (this.realtimeChannel) {
-      this.realtimeChannel.send({
-        type: 'broadcast',
-        event: 'remote_cmd',
-        payload: cmd,
-      }).catch((err: any) => {
-        console.warn('[Spytify Connect] Send remote command failed on user channel:', err);
-      });
+    if (!this.realtimeChannel || !this.clientChannelSubscribed) {
+      if (cmd.type === 'REQUEST_STATE' && this.pendingClientCommands.some(c => c.type === 'REQUEST_STATE')) {
+        return;
+      }
+      if (this.pendingClientCommands.length >= 10) {
+        this.pendingClientCommands.shift();
+      }
+      this.pendingClientCommands.push(cmd);
+      return;
     }
+
+    this.realtimeChannel.send({
+      type: 'broadcast',
+      event: 'remote_cmd',
+      payload: cmd,
+    }).catch((err: any) => {
+      console.warn('[Spytify Connect] Send remote command failed on user channel:', err);
+    });
   }
 
   public sendCommand(cmd: ConnectCommand): void {
@@ -283,12 +506,11 @@ class SpytifyConnectService {
   }
 
   /**
-   * Subscribes to host presence updates (to know if Desktop is online without connecting).
-   * Strictly isolates monitoring to the user's personal account channel.
+   * Subscribes to host presence & state on the unified account channel.
    */
   public monitorHostOnline(userId: string, onHostStatus: StatusCallback): () => void {
     this.onHostStatusCallbacks.add(onHostStatus);
-    
+
     // If this current instance is already hosting on Desktop, it's definitely online
     if (this.isHostRunning) {
       this.isHostOnline = true;
@@ -300,109 +522,11 @@ class SpytifyConnectService {
     }
 
     onHostStatus(this.isHostOnline);
+    void this.connectAsClient(userId);
 
-    const client = getSupabaseClient();
-    if (!client) return () => { this.onHostStatusCallbacks.delete(onHostStatus); };
-
-    try {
-      const channelName = `spytify_remote_${userId}`;
-      let monChannel: any = client.getChannels().find((c: any) => c.topic === `realtime:${channelName}`);
-      
-      // If a channel already exists and is subscribed or joining, NEVER call .on() to avoid Supabase exception
-      if (monChannel && (monChannel.state === 'joined' || monChannel.state === 'joining' || monChannel.subState === 'joined')) {
-        try {
-          const state = monChannel.presenceState?.() || {};
-          let hasHost = false;
-          let foundName = 'Spytify Desktop';
-          for (const presences of Object.values(state)) {
-            if (Array.isArray(presences)) {
-              const h = presences.find((p: any) => p && p.role === 'host' && (p.userId === userId || p.hostId === userId)) as any;
-              if (h) {
-                hasHost = true;
-                if (h.name) foundName = h.name;
-                break;
-              }
-            }
-          }
-          if (hasHost) {
-            this.isHostOnline = true;
-            this.discoveredHostId = userId;
-            this.discoveredHostName = foundName;
-            this.notifyHostStatus(true);
-          }
-        } catch {}
-        return () => {
-          this.onHostStatusCallbacks.delete(onHostStatus);
-        };
-      }
-
-      if (!monChannel) {
-        monChannel = client.channel(channelName, {
-          config: { broadcast: { self: false } },
-        });
-
-        try {
-          monChannel.on('broadcast', { event: 'host_online' }, ({ payload }: { payload: { hostId: string; name?: string } }) => {
-            if (payload?.hostId === userId) {
-              this.discoveredHostId = payload.hostId;
-              if (payload.name) this.discoveredHostName = payload.name;
-              this.isHostOnline = true;
-              this.notifyHostStatus(true);
-            }
-          });
-        } catch {}
-
-        try {
-          monChannel.on('broadcast', { event: 'state_update' }, ({ payload }: { payload: ConnectPlaybackState }) => {
-            if (payload) {
-              this.lastState = payload;
-              this.isHostOnline = true;
-              this.notifyHostStatus(true);
-              this.onStateCallbacks.forEach(cb => cb(payload));
-            }
-          });
-        } catch {}
-
-        try {
-          monChannel.on('presence', { event: 'sync' }, () => {
-            try {
-              const state = monChannel.presenceState();
-              let hasHost = false;
-              let foundName = 'Spytify Desktop';
-              for (const presences of Object.values(state)) {
-                if (Array.isArray(presences)) {
-                  const h = presences.find((p: any) => p && p.role === 'host' && (p.userId === userId || p.hostId === userId)) as any;
-                  if (h) {
-                    hasHost = true;
-                    if (h.name) foundName = h.name;
-                    break;
-                  }
-                }
-              }
-              this.isHostOnline = hasHost;
-              if (hasHost) {
-                this.discoveredHostId = userId;
-                this.discoveredHostName = foundName;
-              }
-              this.notifyHostStatus(hasHost);
-            } catch {}
-          });
-        } catch {}
-
-        try {
-          monChannel.subscribe();
-        } catch {}
-      }
-
-      return () => {
-        this.onHostStatusCallbacks.delete(onHostStatus);
-      };
-    } catch (err) {
-      console.warn('[Spytify Connect] monitorHostOnline error:', err);
-      return () => {
-        this.onHostStatusCallbacks.delete(onHostStatus);
-      };
-    }
+    return () => {
+      this.onHostStatusCallbacks.delete(onHostStatus);
+    };
   }
 
   // ──────────────────────────────────────────────────────────────────────────

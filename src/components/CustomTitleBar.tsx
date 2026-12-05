@@ -501,14 +501,14 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
             }`}
             title={
               isConnectHostActive
-                ? (language === 'vi' ? 'Spytify Connect: Trạm phát đang bật (Bấm để xem mã / cài đặt)' : 'Spytify Connect: Broadcaster Active')
+                ? (language === 'vi' ? 'Spytify Remote: Trạm phát đang bật (Bấm để xem cài đặt)' : 'Spytify Remote: Broadcaster Active')
                 : isConnectClientActive
-                ? (language === 'vi' ? 'Spytify Connect: Đang kết nối điều khiển Desktop' : 'Spytify Connect: Connected to Desktop')
-                : (language === 'vi' ? 'Spytify Connect: Phát nhạc & điều khiển từ xa trên iPhone' : 'Spytify Connect: Stream & Remote Control')
+                ? (language === 'vi' ? 'Spytify Remote: Đang kết nối điều khiển Desktop' : 'Spytify Remote: Connected to Desktop')
+                : (language === 'vi' ? 'Spytify Remote: Điều khiển nhạc trên máy tính từ xa bằng điện thoại' : 'Spytify Remote: Control Desktop remotely from phone')
             }
           >
             <Cast className={`w-3.5 h-3.5 shrink-0 ${isConnectHostActive || isConnectClientActive ? 'text-emerald-400 animate-pulse' : 'text-zinc-400'}`} />
-            <span className="text-[11px] font-semibold">Connect</span>
+            <span className="text-[11px] font-semibold">Remote</span>
             {(isConnectHostActive || isConnectClientActive) && (
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 animate-ping" />
             )}
@@ -559,7 +559,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           title={currentUser ? (currentUser.display_name || currentUser.username || '') : 'Đăng nhập'}
         >
           {currentUser?.avatar ? (
-            <img src={currentUser.avatar} alt="" className="w-full h-full object-cover" />
+            <img src={currentUser.avatar} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
           ) : (
             <UserIcon className="w-4 h-4 text-zinc-400" />
           )}

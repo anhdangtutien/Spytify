@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { SpytifyBrandLogo } from './Icons';
+import { SpytifyBrandLogo, SpyJamIcon } from './Icons';
 
 interface SplashScreenProps {
   onFinish: () => void;
   themeMode?: 'dark' | 'light';
   accentColor?: string;
+  isSpyJamOnly?: boolean;
 }
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({
   onFinish,
   themeMode,
   accentColor,
+  isSpyJamOnly = false,
 }) => {
   const effectiveTheme =
     themeMode || ((localStorage.getItem('spytify_theme_mode') as 'dark' | 'light') || 'dark');
@@ -58,11 +60,24 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         }}
         className="relative flex flex-col items-center justify-center"
       >
-        <SpytifyBrandLogo
-          accentColor={effectiveAccent}
-          themeMode={effectiveTheme}
-          className="w-24 h-24 rounded-3xl"
-        />
+        {isSpyJamOnly ? (
+          <div
+            className="w-24 h-24 rounded-3xl flex items-center justify-center border shadow-2xl"
+            style={{
+              backgroundColor: `${effectiveAccent}18`,
+              borderColor: `${effectiveAccent}45`,
+              boxShadow: `0 0 30px ${effectiveAccent}30`,
+            }}
+          >
+            <SpyJamIcon className="w-14 h-14" style={{ color: effectiveAccent }} />
+          </div>
+        ) : (
+          <SpytifyBrandLogo
+            accentColor={effectiveAccent}
+            themeMode={effectiveTheme}
+            className="w-24 h-24 rounded-3xl"
+          />
+        )}
       </div>
 
       {/* Simple clean brand name below */}
@@ -72,7 +87,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         }}
         className="mt-3 text-lg font-extrabold tracking-widest uppercase"
       >
-        Spytify
+        {isSpyJamOnly ? 'Spy Jam' : 'Spytify'}
       </h1>
     </div>
   );

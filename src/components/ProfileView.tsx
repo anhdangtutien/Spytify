@@ -10,15 +10,23 @@ import {
   Folder, FolderOpen, FolderDown, Copy, CheckCheck, ExternalLink, Zap, Power, Monitor,
   Mic, Volume2, Sliders, RotateCcw, Volume1, Search, Edit3, ChevronRight,
   ShieldCheck, CheckCircle2, UserCheck, AlertCircle, Info, Lock,
-  QrCode, Smartphone, KeyRound, ShieldAlert, AlertTriangle, ArrowUpRight
+  QrCode, Smartphone, KeyRound, ShieldAlert, AlertTriangle, ArrowUpRight,
+  Eye, EyeOff
 } from 'lucide-react';
 import { getContrastTextColor } from '../utils/trackUtils';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { 
   getStoredSupabaseConfig, getCustomSupabaseConfig, saveStoredSupabaseConfig, resetToDefaultSupabase,
   isSupabaseConfigured, cloudSyncPush, cloudSyncPull, SUPABASE_SCHEMA_SQL, testSupabaseConnection,
   cloudSetTwoFactor,
   cloudSetTwoFactorScope,
-  cloudResetUserPassword
+  cloudResetUserPassword,
+  cloudGetAccountSecurityStatus,
+  cloudFetchProfilesBasicByIds,
+  extractGoogleAvatarFromSessionUser,
+  getSupabaseClient,
+  encryptPasswordForUser,
+  isRealPasswordHash
 } from '../services/supabase';
 import { generateTotpSecret, getOtpAuthUrl, getQrCodeImageUrl, verifyTotp } from '../services/totp';
 import { checkStartupUpdatePolicy, CURRENT_VERSION, UpdateInfo } from '../services/updater';
@@ -51,6 +59,7 @@ interface ProfileViewProps {
   onVolumeChange?: (volume: number) => void;
   isBackgroundPlayEnabled?: boolean;
   onToggleBackgroundPlay?: () => void;
+  isStandaloneWebMode?: boolean;
 }
 
 // 8 Curated Spy / Classified Theme Colors
@@ -115,6 +124,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   downloadFolder = '',
   onChangeDownloadFolder,
   onOpenDownloadFolder,
+  isStandaloneWebMode = false,
   onOpenUpdateModal,
   onUpdateAlbums,
   screenShareFps,
@@ -272,9 +282,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   // Popup xác nhận hủy 2FA
   const [showDisable2FaConfirmModal, setShowDisable2FaConfirmModal] = useState(false);
 
-  // Popup Đổi / Reset Mật Khẩu
+  // Popup Đổi / Reset Mật Khẩu & Xem mật khẩu hiện tại
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
-  const [changePasswordVerifyMode, setChangePasswordVerifyMode] = useState<'password' | 'authenticator'>('password');
+  const [changePasswordVerifyMode, setChangePasswordVerifyMode] = useState<'google_linked' | 'password' | 'authenticator'>('password');
   const [currentPasswordInput, setCurrentPasswordInput] = useState('');
   const [changePasswordTotpInput, setChangePasswordTotpInput] = useState('');
   const [newPasswordInput, setNewPasswordInput] = useState('');
@@ -282,6 +292,55 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [changePasswordLoading, setChangePasswordLoading] = useState(false);
   const [changePasswordError, setChangePasswordError] = useState<string | null>(null);
   const [changePasswordSuccess, setChangePasswordSuccess] = useState<string | null>(null);
+  const [recoverablePassword, setRecoverablePassword] = useState<string | null>(null);
+  const [showCurrentPasswordPlain, setShowCurrentPasswordPlain] = useState(false);
+  const [copiedCurrentPassword, setCopiedCurrentPassword] = useState(false);
+  const [showNewPasswordPlain, setShowNewPasswordPlain] = useState(false);
+
+  // Load recoverable password from SQLite cipher, Quick Login cache, or Cloud
+  useEffect(() => {
+    setShowCurrentPasswordPlain(false);
+    setCopiedCurrentPassword(false);
+    if (!currentUser?.id) {
+      setRecoverablePassword(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      let found: string | null = null;
+      try {
+        found = await invoke<string | null>('auth_get_recoverable_password', { userId: currentUser.id });
+      } catch {}
+      if (!found) {
+        try {
+          const raw = localStorage.getItem('spytify_saved_account_profiles');
+          if (raw) {
+            const list = JSON.parse(raw);
+            if (Array.isArray(list)) {
+              const matched = list.find(
+                (a: any) =>
+                  a?.id === currentUser.id ||
+                  (currentUser.username && a?.username?.toLowerCase() === currentUser.username.toLowerCase())
+              );
+              if (matched?.savedPassword) found = matched.savedPassword;
+            }
+          }
+        } catch {}
+      }
+      if (!found && isSupabaseConfigured()) {
+        try {
+          const status = await cloudGetAccountSecurityStatus(currentUser.id);
+          if (status?.recoverablePassword) found = status.recoverablePassword;
+        } catch {}
+      }
+      if (!cancelled) {
+        setRecoverablePassword(found || null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id, currentUser?.username]);
 
   // Sync 2FA state from SQLite on component mount
   useEffect(() => {
@@ -430,14 +489,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const requires2FaForReset = twoFactorEnabled && (twoFactorScope === 'both' || twoFactorScope === 'reset_password');
+  const hasLinkedGoogle = Boolean(currentUser?.email && currentUser.email.includes('@'));
+
   const handleOpenChangePasswordModal = () => {
     setCurrentPasswordInput('');
     setChangePasswordTotpInput('');
     setNewPasswordInput('');
     setConfirmNewPasswordInput('');
+    setShowNewPasswordPlain(false);
     setChangePasswordError(null);
     setChangePasswordSuccess(null);
-    setChangePasswordVerifyMode(twoFactorEnabled ? 'authenticator' : 'password');
+    setChangePasswordVerifyMode(requires2FaForReset ? 'authenticator' : hasLinkedGoogle ? 'google_linked' : 'password');
     setShowChangePasswordModal(true);
   };
 
@@ -459,7 +522,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setChangePasswordLoading(true);
     try {
       // 1. Xác thực danh tính
-      if (changePasswordVerifyMode === 'authenticator') {
+      if (requires2FaForReset || changePasswordVerifyMode === 'authenticator') {
         // Xác thực qua Google Authenticator
         let secret = secret2Fa || currentUser.two_factor_secret;
         if (!secret) {
@@ -475,13 +538,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         if (!isValid) {
           throw new Error('Mã Google Authenticator (6 chữ số) không chính xác hoặc đã hết hạn.');
         }
+      } else if (changePasswordVerifyMode === 'google_linked' && hasLinkedGoogle) {
+        // Đã đăng nhập qua tài khoản Google liên kết -> cho phép đổi mật khẩu trực tiếp không cần mật khẩu cũ
       } else {
         // Xác thực qua mật khẩu hiện tại
         if (!currentPasswordInput) {
           throw new Error('Vui lòng nhập mật khẩu hiện tại của bạn.');
         }
         const creds = await invoke<[string, string] | null>('auth_get_credentials', { userId: currentUser.id });
-        if (creds) {
+        if (creds && isRealPasswordHash(creds[0])) {
           const [storedHash, salt] = creds;
           const inputHash = await invoke<string>('auth_hash_password', { password: currentPasswordInput, salt });
           if (inputHash !== storedHash) {
@@ -490,16 +555,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }
       }
 
-      // 2. Cập nhật mật khẩu mới vào SQLite
+      // 2. Cập nhật mật khẩu mới vào SQLite (tự động mã hóa password_cipher để xem lại)
       const [newHash, newSalt] = await invoke<[string, string]>('auth_update_password', {
         userId: currentUser.id,
         newPassword: newPasswordInput,
       });
 
-      // 3. Đồng bộ mật khẩu mới lên Supabase Cloud
+      // 3. Đồng bộ mật khẩu mới + cipher lên Supabase Cloud
       if (isSupabaseConfigured()) {
-        await cloudResetUserPassword(currentUser.id, newHash, newSalt);
+        const pwdCipher = await encryptPasswordForUser(currentUser.id, newSalt, newPasswordInput);
+        await cloudResetUserPassword(currentUser.id, newHash, newSalt, pwdCipher);
       }
+
+      // 4. Cập nhật bản xem mật khẩu & bộ nhớ Đăng nhập nhanh (chỉ cập nhật nếu tài khoản này đã bật lưu mật khẩu trước đó)
+      setRecoverablePassword(newPasswordInput);
+      try {
+        const raw = localStorage.getItem('spytify_saved_account_profiles');
+        if (raw) {
+          const list = JSON.parse(raw);
+          if (Array.isArray(list)) {
+            const updatedList = list.map((acc: any) =>
+              acc?.id === currentUser.id && acc?.savedPassword
+                ? { ...acc, savedPassword: newPasswordInput }
+                : acc
+            );
+            localStorage.setItem('spytify_saved_account_profiles', JSON.stringify(updatedList));
+          }
+        }
+      } catch {}
 
       setChangePasswordSuccess('🎉 Đổi mật khẩu thành công!');
       setTimeout(() => {
@@ -508,12 +591,90 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         setChangePasswordTotpInput('');
         setNewPasswordInput('');
         setConfirmNewPasswordInput('');
+        setShowNewPasswordPlain(false);
         setChangePasswordSuccess(null);
       }, 1500);
     } catch (err: any) {
       setChangePasswordError(err?.message || 'Không thể đổi mật khẩu lúc này.');
     } finally {
       setChangePasswordLoading(false);
+    }
+  };
+
+  // Sync Avatar directly from linked Google account
+  const [isSyncingGoogleAvatar, setIsSyncingGoogleAvatar] = useState(false);
+  const handleSyncGoogleAvatar = async () => {
+    if (!currentUser?.id) return;
+    setIsSyncingGoogleAvatar(true);
+    try {
+      const sb = getSupabaseClient();
+      if (!sb) {
+        alert('Chưa kết nối Supabase Cloud để lấy ảnh đại diện Google.');
+        return;
+      }
+
+      // 1. Check current Supabase Google Auth session
+      const { data: sessData } = await sb.auth.getSession();
+      const sess = sessData?.session;
+      if (sess?.user && (!currentUser.email || sess.user.email?.toLowerCase() === currentUser.email.toLowerCase())) {
+        const gAv = await extractGoogleAvatarFromSessionUser(sess.user, sess.provider_token);
+        if (gAv) {
+          onUpdateAvatar(gAv);
+          return;
+        }
+      }
+
+      // 2. Check Cloud spytify_profiles if already saved on another device
+      const profMap = await cloudFetchProfilesBasicByIds([currentUser.id]);
+      const cloudAv = profMap[currentUser.id]?.avatar;
+      if (cloudAv && !cloudAv.startsWith('data:image/')) {
+        onUpdateAvatar(cloudAv);
+        return;
+      }
+
+      // 3. Otherwise trigger quick Google OAuth2 sign-in to fetch fresh Google profile picture
+      if (isWebShim) {
+        await sb.auth.signInWithOAuth({
+          provider: 'google',
+          options: { redirectTo: window.location.origin, queryParams: { prompt: 'select_account' } },
+        });
+        return;
+      }
+
+      const redirectUri = await invoke<string>('oauth_prepare_callback_server');
+      const { data, error: oauthErr } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: redirectUri,
+          skipBrowserRedirect: true,
+          queryParams: { access_type: 'offline', prompt: 'select_account' },
+        },
+      });
+      if (oauthErr || !data?.url) throw oauthErr || new Error('Không thể mở đăng nhập Google');
+      await openUrl(data.url);
+      const callback = await invoke<{ code?: string | null; access_token?: string | null; refresh_token?: string | null; error?: string | null }>('oauth_wait_for_callback');
+      if (callback.error) throw new Error(callback.error);
+      let sUser: any = null;
+      let pTok: string | null = null;
+      if (callback.code) {
+        const { data: sd } = await sb.auth.exchangeCodeForSession(callback.code);
+        sUser = sd?.session?.user || sd?.user;
+        pTok = sd?.session?.provider_token || null;
+      } else if (callback.access_token && callback.refresh_token) {
+        const { data: sd } = await sb.auth.setSession({ access_token: callback.access_token, refresh_token: callback.refresh_token });
+        sUser = sd?.session?.user || sd?.user;
+        pTok = sd?.session?.provider_token || null;
+      }
+      const fetchedAv = await extractGoogleAvatarFromSessionUser(sUser, pTok);
+      if (fetchedAv) {
+        onUpdateAvatar(fetchedAv);
+      } else {
+        alert('Không lấy được ảnh đại diện từ tài khoản Google này.');
+      }
+    } catch (err: any) {
+      alert('Không thể đồng bộ Avatar Google: ' + (err?.message || String(err)));
+    } finally {
+      setIsSyncingGoogleAvatar(false);
     }
   };
 
@@ -947,7 +1108,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               }}
             >
               {currentUser?.avatar ? (
-                <img src={currentUser.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                <img src={currentUser.avatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               ) : (
                 <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
               )}
@@ -1180,7 +1341,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 }}
               >
                 {currentUser?.avatar ? (
-                  <img src={currentUser.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                  <img src={currentUser.avatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                 ) : (
                   <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
                 )}
@@ -1268,6 +1429,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   { key: 'language', label: getTranslation(language, 'settings.navLanguage'), icon: Globe },
                   { key: 'activity_history', label: getTranslation(language, 'settings.navHistory'), icon: Clock },
                 ]
+                  .filter(item => !isStandaloneWebMode || (item.key !== 'download_storage' && item.key !== 'activity_history'))
                   .filter(item => !searchFilter || item.label.toLowerCase().includes(searchFilter.toLowerCase()))
                   .map(item => {
                     const isCur = activeTab === item.key;
@@ -1453,18 +1615,65 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {getTranslation(language, 'settings.passwordSecurity')}
               </h3>
               <div className={`p-4 rounded-2xl border space-y-3 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-                <div className="flex items-center justify-between pb-2 border-b border-[rgba(255,255,255,0.06)]">
-                  <div>
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.password')}</p>
-                    <p className="text-[11px] text-zinc-400 font-mono">••••••••••••</p>
+                <div className="flex items-center justify-between pb-2.5 border-b border-[rgba(255,255,255,0.06)] gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white">Tài khoản Google bảo vệ & khôi phục</p>
+                    <p className="text-[11px] text-zinc-400 font-mono truncate mt-0.5">
+                      {currentUser?.email ? currentUser.email : 'Chưa liên kết Google (hãy đăng nhập Google để gắn)'}
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleOpenChangePasswordModal}
-                    className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
-                  >
-                    Đổi mật khẩu
-                  </button>
+                  {currentUser?.email ? (
+                    <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-bold shrink-0 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Đã gắn Google</span>
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 font-bold shrink-0">
+                      Chưa liên kết
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pb-2.5 border-b border-[rgba(255,255,255,0.06)] gap-3 flex-wrap">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.password')}</p>
+                    <p className={`text-[11px] font-mono mt-0.5 break-all ${showCurrentPasswordPlain && recoverablePassword ? 'text-cyan-300 font-semibold' : 'text-zinc-400'}`}>
+                      {showCurrentPasswordPlain
+                        ? (recoverablePassword || 'Chưa lưu bản xem trước — bấm Đổi mật khẩu để đặt mật khẩu mới')
+                        : '••••••••••••'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPasswordPlain(p => !p)}
+                      className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors flex items-center gap-1.5"
+                    >
+                      {showCurrentPasswordPlain ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      <span>{showCurrentPasswordPlain ? 'Ẩn' : 'Xem mật khẩu'}</span>
+                    </button>
+                    {showCurrentPasswordPlain && recoverablePassword && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(recoverablePassword);
+                          setCopiedCurrentPassword(true);
+                          setTimeout(() => setCopiedCurrentPassword(false), 2000);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-xs font-mono font-bold text-cyan-300 cursor-pointer transition-colors flex items-center gap-1"
+                      >
+                        {copiedCurrentPassword ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedCurrentPassword ? 'Đã chép' : 'Copy'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleOpenChangePasswordModal}
+                      className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                    >
+                      Đổi mật khẩu
+                    </button>
+                  </div>
                 </div>
 
                 <div className="pb-3 border-b border-[rgba(255,255,255,0.06)]">
@@ -1635,14 +1844,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 )}
               </div>
 
-              {/* Upload Button */}
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full py-3 px-4 rounded-xl border border-dashed border-[rgba(255,255,255,0.08)] hover:border-white/50 bg-[#0c0c10] hover:bg-[#121218] transition-all flex items-center justify-center gap-2.5 text-xs font-semibold text-white cursor-pointer group"
-              >
-                <Upload className="w-4 h-4 text-zinc-400 group-hover:text-white transition-colors" />
-                <span>{getTranslation(language, 'profile.uploadAvatar')}</span>
-              </button>
+              {/* Upload & Sync Google Avatar Buttons */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full py-3 px-4 rounded-xl border border-dashed border-[rgba(255,255,255,0.08)] hover:border-white/50 bg-[#0c0c10] hover:bg-[#121218] transition-all flex items-center justify-center gap-2.5 text-xs font-semibold text-white cursor-pointer group"
+                >
+                  <Upload className="w-4 h-4 text-zinc-400 group-hover:text-white transition-colors" />
+                  <span>{getTranslation(language, 'profile.uploadAvatar')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSyncGoogleAvatar}
+                  disabled={isSyncingGoogleAvatar}
+                  className="w-full py-3 px-4 rounded-xl border border-white/15 hover:border-cyan-400/50 bg-[#0c0c10] hover:bg-[#121218] transition-all flex items-center justify-center gap-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-4 h-4 text-cyan-400 ${isSyncingGoogleAvatar ? 'animate-spin' : ''}`} />
+                  <span>{isSyncingGoogleAvatar ? 'Đang lấy ảnh Google...' : 'Lấy Avatar từ Google'}</span>
+                </button>
+              </div>
 
               {/* Presets */}
               <div>
@@ -1934,7 +2156,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       type="range"
                       min="0"
                       max="1"
-                      step="0.01"
+                      step="0.005"
                       value={volume ?? 0.8}
                       onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
                       style={{ accentColor }}
@@ -3084,53 +3306,76 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
 
             <form onSubmit={handleSaveNewPassword} className="space-y-3.5">
-              {/* Nếu tài khoản có 2FA, cho phép chọn cách xác minh */}
-              {twoFactorEnabled && (
+              {/* Chọn phương thức xác minh: Google đã liên kết / Mật khẩu hiện tại / Google Authenticator */}
+              {(twoFactorEnabled || hasLinkedGoogle) && (
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
                     Phương thức xác minh danh tính:
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setChangePasswordVerifyMode('authenticator')}
-                      className={`p-2.5 rounded-xl text-left border text-xs flex items-center gap-2 cursor-pointer transition-all ${
-                        changePasswordVerifyMode === 'authenticator'
-                          ? 'text-white font-bold shadow-md'
-                          : 'bg-[#121218] border-white/10 text-zinc-400 hover:text-white'
-                      }`}
-                      style={changePasswordVerifyMode === 'authenticator' ? {
-                        backgroundColor: `${accentColor}18`,
-                        borderColor: `${accentColor}60`,
-                        color: accentColor,
-                      } : undefined}
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={changePasswordVerifyMode === 'authenticator' ? { color: accentColor } : undefined} />
-                      <span>Google Authenticator</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setChangePasswordVerifyMode('password')}
-                      className={`p-2.5 rounded-xl text-left border text-xs flex items-center gap-2 cursor-pointer transition-all ${
-                        changePasswordVerifyMode === 'password'
-                          ? 'text-white font-bold shadow-md'
-                          : 'bg-[#121218] border-white/10 text-zinc-400 hover:text-white'
-                      }`}
-                      style={changePasswordVerifyMode === 'password' ? {
-                        backgroundColor: `${accentColor}18`,
-                        borderColor: `${accentColor}60`,
-                        color: accentColor,
-                      } : undefined}
-                    >
-                      <Lock className="w-3.5 h-3.5 shrink-0" style={changePasswordVerifyMode === 'password' ? { color: accentColor } : undefined} />
-                      <span>Mật khẩu hiện tại</span>
-                    </button>
+                  <div className={`grid gap-2 ${twoFactorEnabled && hasLinkedGoogle ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                    {hasLinkedGoogle && !requires2FaForReset && (
+                      <button
+                        type="button"
+                        onClick={() => setChangePasswordVerifyMode('google_linked')}
+                        className={`p-2 rounded-xl text-left border text-[11px] flex items-center gap-1.5 cursor-pointer transition-all ${
+                          changePasswordVerifyMode === 'google_linked'
+                            ? 'text-white font-bold shadow-md'
+                            : 'bg-[#121218] border-white/10 text-zinc-400 hover:text-white'
+                        }`}
+                        style={changePasswordVerifyMode === 'google_linked' ? {
+                          backgroundColor: `${accentColor}18`,
+                          borderColor: `${accentColor}60`,
+                          color: accentColor,
+                        } : undefined}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={changePasswordVerifyMode === 'google_linked' ? { color: accentColor } : undefined} />
+                        <span className="truncate">Google liên kết</span>
+                      </button>
+                    )}
+                    {twoFactorEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setChangePasswordVerifyMode('authenticator')}
+                        className={`p-2 rounded-xl text-left border text-[11px] flex items-center gap-1.5 cursor-pointer transition-all ${
+                          changePasswordVerifyMode === 'authenticator'
+                            ? 'text-white font-bold shadow-md'
+                            : 'bg-[#121218] border-white/10 text-zinc-400 hover:text-white'
+                        }`}
+                        style={changePasswordVerifyMode === 'authenticator' ? {
+                          backgroundColor: `${accentColor}18`,
+                          borderColor: `${accentColor}60`,
+                          color: accentColor,
+                        } : undefined}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={changePasswordVerifyMode === 'authenticator' ? { color: accentColor } : undefined} />
+                        <span className="truncate">2FA Authenticator</span>
+                      </button>
+                    )}
+                    {!requires2FaForReset && (
+                      <button
+                        type="button"
+                        onClick={() => setChangePasswordVerifyMode('password')}
+                        className={`p-2 rounded-xl text-left border text-[11px] flex items-center gap-1.5 cursor-pointer transition-all ${
+                          changePasswordVerifyMode === 'password'
+                            ? 'text-white font-bold shadow-md'
+                            : 'bg-[#121218] border-white/10 text-zinc-400 hover:text-white'
+                        }`}
+                        style={changePasswordVerifyMode === 'password' ? {
+                          backgroundColor: `${accentColor}18`,
+                          borderColor: `${accentColor}60`,
+                          color: accentColor,
+                        } : undefined}
+                      >
+                        <Lock className="w-3.5 h-3.5 shrink-0" style={changePasswordVerifyMode === 'password' ? { color: accentColor } : undefined} />
+                        <span className="truncate">Mật khẩu cũ</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
 
               {/* Input xác minh */}
-              {twoFactorEnabled && changePasswordVerifyMode === 'authenticator' ? (
+              {requires2FaForReset || changePasswordVerifyMode === 'authenticator' ? (
                 <div>
                   <label className="block text-[11px] font-mono text-zinc-400 mb-1">
                     Mã xác thực Google Authenticator (6 chữ số):
@@ -3145,6 +3390,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     onChange={(e) => setChangePasswordTotpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     className="w-full py-2 px-3 bg-[#07070a] text-white font-mono tracking-widest text-center font-bold text-base rounded-xl border border-white/20 focus:border-white/50 outline-none transition-colors"
                   />
+                </div>
+              ) : changePasswordVerifyMode === 'google_linked' && hasLinkedGoogle ? (
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] leading-relaxed flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                  <span>
+                    Đã xác minh qua tài khoản Google liên kết (<strong className="text-white font-mono">{currentUser?.email}</strong>) — bạn có thể đặt mật khẩu mới ngay mà không cần nhớ mật khẩu cũ.
+                  </span>
                 </div>
               ) : (
                 <div>
@@ -3164,11 +3416,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
               {/* Mật khẩu mới */}
               <div>
-                <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-                  Mật khẩu mới (tối thiểu 6 ký tự):
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-mono text-zinc-400">
+                    Mật khẩu mới (tối thiểu 6 ký tự):
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPasswordPlain(p => !p)}
+                    className="text-[10px] font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    {showNewPasswordPlain ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    <span>{showNewPasswordPlain ? 'Ẩn' : 'Hiện mật khẩu'}</span>
+                  </button>
+                </div>
                 <input
-                  type="password"
+                  type={showNewPasswordPlain ? 'text' : 'password'}
                   required
                   minLength={6}
                   value={newPasswordInput}
@@ -3184,7 +3446,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   Nhập lại mật khẩu mới:
                 </label>
                 <input
-                  type="password"
+                  type={showNewPasswordPlain ? 'text' : 'password'}
                   required
                   minLength={6}
                   value={confirmNewPasswordInput}

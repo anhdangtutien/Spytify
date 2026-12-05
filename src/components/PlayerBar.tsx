@@ -67,7 +67,7 @@ interface PlayerBarProps {
   onToggleConnectHost?: () => void;
   isConnectClientActive?: boolean;
   isHostOnline?: boolean;
-  playbackTarget?: 'desktop' | 'this_device';
+  playbackTarget?: 'desktop';
   onToggleConnectClient?: () => void;
   onOpenConnectModal?: () => void;
   onOpenKaraoke?: () => void;
@@ -1027,6 +1027,38 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           </button>
         )}
 
+        {/* Smart DJ Mode Toggle (Mới / Mix / Tắt) */}
+        {onCycleRecommendMode && (
+          <button
+            type="button"
+            onClick={onCycleRecommendMode}
+            title={
+              language === 'vi'
+                ? `Smart DJ (${recommendMode === 'fresh' ? 'Mới: tự phát bài mới hoàn toàn' : recommendMode === 'mix' ? 'Mix: xen kẽ bài cũ & mới' : 'Tắt'})`
+                : `Smart DJ Mode (${recommendMode.toUpperCase()})`
+            }
+            style={recommendMode !== 'off' ? {
+              color: accentColor,
+              backgroundColor: `${accentColor}18`,
+              borderColor: `${accentColor}45`,
+            } : undefined}
+            className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono font-bold uppercase transition-all cursor-pointer border shrink-0 ${
+              recommendMode === 'off'
+                ? 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5 border-white/10'
+                : 'hover:brightness-110'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline">
+              {recommendMode === 'fresh'
+                ? (language === 'vi' ? 'DJ: Mới' : 'DJ: Fresh')
+                : recommendMode === 'mix'
+                ? 'DJ: Mix'
+                : (language === 'vi' ? 'DJ: Tắt' : 'DJ: Off')}
+            </span>
+          </button>
+        )}
+
         {/* Playback Queue (Slide-in Drawer) */}
         {onOpenQueue && (
           <button
@@ -1090,11 +1122,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 title={`Âm lượng: ${Math.round(safeVolume * 100)}%`}
                 onWheel={(e) => {
                   e.preventDefault();
-                  const step = e.deltaY < 0 ? 0.05 : -0.05;
-                  const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 100) / 100));
+                  const delta = safeVolume <= 0.15 ? 0.01 : 0.02;
+                  const step = e.deltaY < 0 ? delta : -delta;
+                  const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 200) / 200));
                   onVolumeChange(next);
                 }}
-                className={`relative flex items-center ${isCompact ? 'w-10 sm:w-12' : 'w-20'} h-4 group cursor-pointer transition-all`}
+                className={`relative flex items-center ${isCompact ? 'w-14 sm:w-16' : 'w-28'} h-4 group cursor-pointer transition-all`}
               >
                 <div 
                   className="absolute w-full h-[4px] rounded-full group-hover:h-[6px] transition-all overflow-hidden border border-black/5"
@@ -1111,7 +1144,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   style={{ left: `${safeVolume * 100}%`, backgroundColor: accentColor, boxShadow: `0 0 6px ${accentColor}` }}
                 />
                 <input
-                  type="range" min={0} max={1} step={0.01} value={safeVolume}
+                  type="range" min={0} max={1} step={0.005} value={safeVolume}
                   onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
                   className="absolute w-full opacity-0 h-full cursor-pointer"
                 />
@@ -1406,7 +1439,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 type="range"
                 min={0}
                 max={1}
-                step={0.01}
+                step={0.005}
                 value={Math.max(0, Math.min(1, volume))}
                 onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -1416,6 +1449,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
           {/* Secondary Utility Row */}
           <div className="flex items-center justify-around pt-2 border-t border-white/10 text-xs">
+            {onCycleRecommendMode && (
+              <button
+                type="button"
+                onClick={onCycleRecommendMode}
+                style={recommendMode !== 'off' ? { color: accentColor } : undefined}
+                className={`flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer ${
+                  recommendMode !== 'off' ? '' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+                <span className="text-[10px]">
+                  {recommendMode === 'fresh' ? 'DJ: Mới' : recommendMode === 'mix' ? 'DJ: Mix' : 'DJ: Tắt'}
+                </span>
+              </button>
+            )}
             {onOpenKaraoke && (
               <button
                 type="button"

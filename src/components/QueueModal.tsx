@@ -74,11 +74,21 @@ export const QueueModal: React.FC<QueueModalProps> = ({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
 
-  // Filter out the current track if it's already at index 0 of the queue
+  // Show tracks coming up AFTER currentTrack (wrapping around so album/queue order is accurate)
   const upcomingTracks = useMemo(() => {
-    return queue.filter(
-      (t, idx) => !(currentTrack && idx === 0 && (t.id === currentTrack.id || t.path_or_url === currentTrack.path_or_url))
+    if (!currentTrack || queue.length === 0) return queue;
+    const curTitle = currentTrack.title.trim().toLowerCase();
+    const curArtist = currentTrack.artist.trim().toLowerCase();
+    const curIdx = queue.findIndex(
+      t =>
+        t.id === currentTrack.id ||
+        (Boolean(t.path_or_url) && Boolean(currentTrack.path_or_url) && t.path_or_url === currentTrack.path_or_url) ||
+        (t.title.trim().toLowerCase() === curTitle && t.artist.trim().toLowerCase() === curArtist)
     );
+    if (curIdx !== -1) {
+      return [...queue.slice(curIdx + 1), ...queue.slice(0, curIdx)];
+    }
+    return queue;
   }, [queue, currentTrack]);
 
   // Combine Smart DJ candidate tracks

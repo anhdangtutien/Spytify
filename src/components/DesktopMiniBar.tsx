@@ -141,7 +141,6 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const isNarrow = containerWidth < 380;
   const isSuperNarrow = containerWidth < 320;
 
   const effectiveDuration = duration && duration > 0 ? duration : currentTrack?.duration_secs || 0;
@@ -165,7 +164,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
     if (!onVolumeChange) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    onVolumeChange(Math.round(ratio * 100) / 100);
+    onVolumeChange(Math.round(ratio * 200) / 200);
   };
 
   const handleStartDragging = (e: React.MouseEvent) => {
@@ -188,7 +187,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
   return (
     <div
       ref={rootRef}
-      className="w-full h-full min-w-[360px] min-h-[72px] bg-[#07070a] border border-white/15 text-white select-none flex flex-col justify-between overflow-hidden relative shadow-2xl cursor-move"
+      className="w-full h-full min-w-[440px] min-h-[72px] bg-[#07070a] border border-white/15 text-white select-none flex flex-col justify-between overflow-hidden relative shadow-2xl cursor-move"
       data-tauri-drag-region="true"
       onMouseDown={handleStartDragging}
       onDoubleClick={onRestoreFull}
@@ -209,20 +208,14 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
 
       {/* Main Bar Content Row */}
       <div 
-        className="flex items-center justify-between px-3 py-1.5 flex-1 min-w-0 gap-2 cursor-move relative"
+        className="flex items-center justify-between px-3.5 py-1.5 flex-1 min-w-0 gap-3 cursor-move relative"
         data-tauri-drag-region="true"
         style={{ WebkitAppRegion: 'drag' } as any}
         onMouseDown={handleStartDragging}
       >
         {/* Left: Thumbnail + Track Details */}
         <div 
-          className={`flex items-center gap-2 min-w-0 overflow-hidden ${
-            !isNarrow 
-              ? 'max-w-[calc(50%-55px)] flex-1' 
-              : isSuperNarrow 
-                ? 'shrink min-w-0 max-w-[100px]' 
-                : 'shrink min-w-0 max-w-[140px]'
-          }`}
+          className="flex items-center gap-2 min-w-[115px] flex-1 overflow-hidden"
           data-tauri-drag-region="true"
           style={{ WebkitAppRegion: 'drag' } as any}
         >
@@ -260,11 +253,9 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
           </div>
         </div>
 
-        {/* Center: Playback Controls (Dead Center at >= 380px, shifted left at < 380px) */}
+        {/* Center: Playback Controls (clean flex column so it never collides with volume/actions) */}
         <div 
-          className={`flex items-center gap-1 shrink-0 no-drag z-10 ${
-            !isNarrow ? 'absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : 'shrink-0 ml-1'
-          }`}
+          className="flex items-center justify-center gap-1.5 shrink-0 no-drag z-10"
           style={{ WebkitAppRegion: 'no-drag' } as any}
         >
           {/* Previous Track */}
@@ -318,8 +309,9 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                 onClick={handleMuteToggle}
                 onWheel={(e) => {
                   e.stopPropagation();
-                  const step = e.deltaY < 0 ? 0.05 : -0.05;
-                  const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 100) / 100));
+                  const delta = safeVolume <= 0.15 ? 0.01 : 0.02;
+                  const step = e.deltaY < 0 ? delta : -delta;
+                  const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 200) / 200));
                   onVolumeChange(next);
                 }}
                 title={safeVolume === 0 ? 'Bật âm lượng (Cuộn chuột để tăng/giảm)' : `Âm lượng: ${Math.round(safeVolume * 100)}% (Cuộn chuột để tăng/giảm)`}
@@ -340,12 +332,13 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                   onClick={handleVolumeSeek}
                   onWheel={(e) => {
                     e.stopPropagation();
-                    const step = e.deltaY < 0 ? 0.05 : -0.05;
-                    const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 100) / 100));
+                    const delta = safeVolume <= 0.15 ? 0.01 : 0.02;
+                    const step = e.deltaY < 0 ? delta : -delta;
+                    const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 200) / 200));
                     onVolumeChange(next);
                   }}
                   title={`Âm lượng: ${Math.round(safeVolume * 100)}% (Kéo hoặc cuộn chuột)`}
-                  className="w-14 sm:w-16 h-3 flex items-center cursor-pointer group/vol relative"
+                  className="w-16 sm:w-20 h-4 flex items-center cursor-pointer group/vol relative"
                 >
                   <div className="w-full h-[3px] group-hover/vol:h-[5px] bg-white/20 rounded-full overflow-hidden transition-all">
                     <div
@@ -353,6 +346,15 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                       style={{ width: `${safeVolume * 100}%`, backgroundColor: accentColor }}
                     />
                   </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.005}
+                    value={safeVolume}
+                    onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer no-drag"
+                  />
                 </div>
               )}
             </div>

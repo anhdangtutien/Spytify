@@ -21,12 +21,14 @@ export function extractCleanYtId(raw?: string): string | null {
 export function deduplicateTracks(tracks: Track[]): Track[] {
   if (!tracks || !Array.isArray(tracks)) return [];
   const seenIds = new Set<string>();
+  const seenPaths = new Set<string>();
   const seenTitles = new Set<string>();
   const result: Track[] = [];
 
   for (const t of tracks) {
     if (!t) continue;
     const rawId = (t.id || '').trim().toLowerCase();
+    const rawPath = (t.path_or_url || '').trim();
     const rawTitle = (t.title || '').trim().toLowerCase();
     const rawArtist = (t.artist || '').trim().toLowerCase();
 
@@ -34,18 +36,19 @@ export function deduplicateTracks(tracks: Track[]): Track[] {
       continue;
     }
 
-    const titleKey = rawTitle ? `${rawTitle}___${rawArtist}` : '';
+    if (rawPath && seenPaths.has(rawPath)) {
+      continue;
+    }
+
+    // Chỉ gộp trùng khi trùng cả tên bài VÀ nghệ sĩ — không gộp các bài khác nghệ sĩ chỉ vì trùng tên
+    const titleKey = rawTitle && rawArtist ? `${rawTitle}___${rawArtist}` : '';
     if (titleKey && seenTitles.has(titleKey)) {
       continue;
     }
 
-    if (rawTitle && seenTitles.has(rawTitle)) {
-      continue;
-    }
-
     if (rawId) seenIds.add(rawId);
+    if (rawPath) seenPaths.add(rawPath);
     if (titleKey) seenTitles.add(titleKey);
-    if (rawTitle) seenTitles.add(rawTitle);
     result.push(t);
   }
 
@@ -131,4 +134,25 @@ export function handleImageError(
   if (img.src !== DEFAULT_COVER_FALLBACK) {
     img.src = DEFAULT_COVER_FALLBACK;
   }
+}
+
+/**
+ * Converts a linear UI volume slider value (0..1, displayed 0%..100%)
+ * to a perceptual gain (0..1) for HTML5 <audio>, WebRTC, and Rust Rodio.
+ * Low slider values (5%..25%) become genuinely quiet while 100% stays at full gain.
+ */
+export function toPerceptualVolume(uiVol: number): number {
+  const v = Math.max(0, Math.min(1, typeof uiVol === 'number' && !isNaN(uiVol) ? uiVol : 0.8));
+  if (v <= 0) return 0;
+  return Math.pow(v, 2.4);
+}
+
+/**
+ * Converts a linear UI volume slider value (0..1) to a perceptual 0..100 integer
+ * for YouTube / SoundCloud iframe player APIs.
+ */
+export function toPerceptualPlayerPercent(uiVol: number): number {
+  const v = Math.max(0, Math.min(1, typeof uiVol === 'number' && !isNaN(uiVol) ? uiVol : 0.8));
+  if (v <= 0) return 0;
+  return Math.max(1, Math.min(100, Math.round(Math.pow(v, 2.2) * 100)));
 }
