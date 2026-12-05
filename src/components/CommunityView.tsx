@@ -11,7 +11,7 @@ import {
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
   Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
-  Sun, Moon, Globe, Laptop, Home
+  Sun, Moon, Globe, Laptop, Home, FolderPlus
 } from 'lucide-react';
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
@@ -63,7 +63,8 @@ import { MarqueeText } from './MarqueeText';
 
 const isTauriRuntime = () =>
   typeof window !== 'undefined' &&
-  ('__TAURI__' in window || '__TAURI_INTERNALS__' in window);
+  ('__TAURI__' in window || '__TAURI_INTERNALS__' in window) &&
+  !Boolean((window as any).__TAURI_WEB_SHIM__);
 
 interface CommunityViewProps {
   currentUser: User | null;
@@ -93,6 +94,7 @@ interface CommunityViewProps {
   onLanguageChange?: (lang: LanguageCode) => void;
   onOpenProfileSettings?: () => void;
   onOpenRemote?: () => void;
+  onAddToAlbum?: (track: Track) => void;
   isDesktopHostOnline?: boolean;
   onBackgroundActivityChange?: (active: boolean) => void;
   onUnreadCountChange?: (count: number) => void;
@@ -1094,6 +1096,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onLanguageChange,
   onOpenProfileSettings,
   onOpenRemote,
+  onAddToAlbum,
   isDesktopHostOnline = false,
   onBackgroundActivityChange,
   onUnreadCountChange,
@@ -1831,8 +1834,67 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // ──────── ON-DEMAND MUSIC BOT (RYTHM / USR_MUSIC_BOT) RIÊNG BIỆT CHO TỪNG SERVER ────────
   const requestBotIframesRef = useRef<Record<string, HTMLIFrameElement | null>>({});
+  const webDemandBotAudiosRef = useRef<Record<string, HTMLAudioElement | null>>({});
+  const [webBotFallbackIframes, setWebBotFallbackIframes] = useState<Record<string, boolean>>({});
+  const [isWebBotAudioBlocked, setIsWebBotAudioBlocked] = useState(false);
+  const syncDemandBotAudioNowRef = useRef<(opts?: {
+    forcePlayInActiveRoom?: boolean;
+    overrideVoiceChannel?: string | null;
+    overrideVoiceServerId?: string | null;
+  }) => void>(() => {});
   const lastEndedBotTrackRef = useRef<Record<string, string>>({});
   const chatTextInputRef = useRef<HTMLInputElement | null>(null);
+
+  const buildWebBotStreamCandidates = (track: RequestBotTrack): string[] => {
+    const rawId = String(track.url_or_id || '').trim();
+    const vid = extractYouTubeId(rawId) || rawId.replace(/^yt_/, '');
+    if (!vid) return [];
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+    const isLocalOrigin =
+      !origin ||
+      origin.includes('localhost') ||
+      origin.includes('127.0.0.1') ||
+      origin.startsWith('tauri://');
+    const streamBase = isLocalOrigin ? 'https://spytify-website-rho.vercel.app' : origin;
+    return [
+      `${streamBase}/api/yt-stream?proxy=1&videoId=${encodeURIComponent(vid)}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}`,
+      `https://inv.nadeko.net/latest_version?id=${encodeURIComponent(vid)}&itag=140&local=true`,
+      `https://invidious.nerdvpn.de/latest_version?id=${encodeURIComponent(vid)}&itag=140&local=true`,
+    ];
+  };
+
+  useEffect(() => {
+    if (isDesktopDevice) return;
+    const unlockWebBotAudio = () => {
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
+          setTimeout(() => {
+            ctx.close().catch(() => {});
+          }, 250);
+        }
+      } catch {}
+      const hasPausedBotAudio = Object.entries(webDemandBotAudiosRef.current).some(([, el]) => {
+        return Boolean(el && el.paused);
+      });
+      if (isWebBotAudioBlocked || hasPausedBotAudio) {
+        syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: true });
+      }
+    };
+    window.addEventListener('pointerdown', unlockWebBotAudio, { capture: true, passive: true });
+    window.addEventListener('touchstart', unlockWebBotAudio, { capture: true, passive: true });
+    window.addEventListener('keydown', unlockWebBotAudio, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockWebBotAudio, { capture: true } as any);
+      window.removeEventListener('touchstart', unlockWebBotAudio, { capture: true } as any);
+      window.removeEventListener('keydown', unlockWebBotAudio, { capture: true } as any);
+    };
+  }, [isDesktopDevice, isWebBotAudioBlocked]);
 
   type ServerDemandBotState = {
     currentTrack: RequestBotTrack | null;
@@ -3633,8 +3695,62 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           }
         }
       });
+
+      Object.entries(webDemandBotAudiosRef.current).forEach(([botKey, audioEl]) => {
+        if (!audioEl) return;
+        const { srvId, botId } = parseDemandBotKey(botKey);
+        const botState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+        if (!botState.currentTrack) return;
+
+        const canHear =
+          Boolean(botState.isPlaying) &&
+          canHearDemandBotLive(srvId, botId, botState.voiceChannelId, activeVoiceCh, activeVoiceSrv);
+        const botUserVol = prefs.userVolumes[botId] ?? prefs.userVolumes['usr_music_bot'] ?? 80;
+        const isLocallyOrDeafMuted = Boolean(prefs.locallyMutedUsers[botId] || prefs.isDeafened || !canHear);
+        const gain = isLocallyOrDeafMuted
+          ? 0
+          : Math.max(0, Math.min(1, toPerceptualVolume((botUserVol / 100) * (prefs.speakerVolume / 100))));
+
+        audioEl.muted = isLocallyOrDeafMuted || gain === 0;
+        audioEl.volume = gain;
+
+        if (!botState.isPlaying || !canHear) {
+          if (!audioEl.paused) {
+            audioEl.pause();
+          }
+          return;
+        }
+
+        if (!isLocallyOrDeafMuted && gain > 0 && (audioEl.paused || opts?.forcePlayInActiveRoom)) {
+          if (botState.startedAt) {
+            const elapsedSecs = Math.floor((Date.now() - botState.startedAt) / 1000);
+            if (
+              elapsedSecs > 3 &&
+              elapsedSecs < 14400 &&
+              isFinite(audioEl.currentTime) &&
+              Math.abs(audioEl.currentTime - elapsedSecs) > 4 &&
+              (!audioEl.duration || !isFinite(audioEl.duration) || elapsedSecs < audioEl.duration - 2)
+            ) {
+              try {
+                audioEl.currentTime = elapsedSecs;
+              } catch {}
+            }
+          }
+          audioEl
+            .play()
+            .then(() => {
+              setIsWebBotAudioBlocked(false);
+            })
+            .catch((err: any) => {
+              if (err?.name === 'NotAllowedError') {
+                setIsWebBotAudioBlocked(true);
+              }
+            });
+        }
+      });
     } catch {}
   };
+  syncDemandBotAudioNowRef.current = syncDemandBotAudioNow;
 
   // ──────── ON-DEMAND MUSIC BOT (RYTHM / USR_MUSIC_BOT) HELPERS & LOGIC ────────
   const persistBotCurrentTrack = (track: RequestBotTrack | null) => {
@@ -4023,12 +4139,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return;
     }
 
-    // Kiểm tra quyền điều khiển bot đối với các lệnh can thiệp (skip, stop, pause, loop)
-    const isControlCmd = ['st', 'stop', 'sk', 'skip', 'pause', 'l', 'loop'].includes(cmdName);
+    // Kiểm tra quyền điều khiển bot đối với các lệnh can thiệp (skip, stop, pause, resume, loop)
+    const isControlCmd = ['st', 'stop', 'sk', 'skip', 'pause', 'resume', 'l', 'loop'].includes(cmdName);
     if (isControlCmd) {
       const isRequester = botState.currentTrack?.requestedBy?.id === sender.id;
-      if (!canManageServer && !isRequester) {
-        sendBotChatMessage(`⚠️ Chỉ Chủ Server, Mod hoặc người đã yêu cầu bài hát này mới có quyền điều khiển **${targetBotName}**.`, selectedBot);
+      const isInSameVoiceRoom = Boolean(
+        connectedVoiceChannel &&
+        (!botState.voiceChannelId || botState.voiceChannelId === connectedVoiceChannel)
+      );
+      if (cmdName === 'st' || cmdName === 'stop') {
+        const requesterStillInVoice = Boolean(
+          botState.currentTrack?.requestedBy?.id &&
+          voiceParticipants.some(
+            vp => vp.channelId === connectedVoiceChannel && vp.id === botState.currentTrack?.requestedBy?.id
+          )
+        );
+        if (!canManageServer && !isRequester && !(isInSameVoiceRoom && !requesterStillInVoice)) {
+          sendBotChatMessage(`⚠️ Chỉ Chủ Server, Mod hoặc người đã yêu cầu bài hát này mới có quyền dừng **${targetBotName}**.`, selectedBot);
+          return;
+        }
+      } else if (!canManageServer && !isRequester && !isInSameVoiceRoom) {
+        sendBotChatMessage(`⚠️ Vui lòng tham gia đúng phòng thoại với **${targetBotName}** để điều khiển phát nhạc.`, selectedBot);
         return;
       }
     }
@@ -4085,6 +4216,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         const nextTrack = botState.queue[0];
         const nextQueue = botState.queue.slice(1);
         const startedAt = Date.now();
+        delete lastEndedBotTrackRef.current[targetBotKey];
+        requestBotTrackStartedAtRef.current = startedAt;
         updateServerRythmBot(selectedServer.id, targetBotId, prev => ({
           ...prev,
           currentTrack: nextTrack,
@@ -4094,6 +4227,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }));
         persistBotCurrentTrack(nextTrack);
         persistBotQueue(nextQueue);
+        setTimeout(() => syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: true }), 150);
+        setTimeout(() => syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: true }), 800);
 
         sendBotChatMessage(
           `⏭️ **ĐÃ SKIP BÀI HÁT** (Bởi @${sender.name})\n🎶 **Đang phát tiếp theo:** **${nextTrack.title}** - *${nextTrack.artist}*\n👤 Yêu cầu bởi: **@${nextTrack.requestedBy.name}**\n🔢 Còn **${nextQueue.length}** bài trong hàng đợi.`,
@@ -4132,7 +4267,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         requestBotIframesRef.current[targetBotKey]?.contentWindow?.postMessage(
           JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*'
         );
+        webDemandBotAudiosRef.current[targetBotKey]?.pause();
       } catch {}
+      setTimeout(() => syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: false }), 50);
       sendBotChatMessage(`⏸️ **ĐÃ TẠM DỪNG PHÁT NHẠC** (Bởi @${sender.name}). Dùng \`/resume${targetBotId === firstDemandBot.id ? '' : ` @${targetBotId}`}\` để tiếp tục.`, selectedBot);
       syncBotState(botState.currentTrack, botState.queue, false, botState.voiceChannelId, selectedServer.id, targetBotId, botState.isLooping, botState.startedAt);
       return;
@@ -4149,6 +4286,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*'
         );
       } catch {}
+      setTimeout(() => syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: true }), 50);
       sendBotChatMessage(`▶️ **TIẾP TỤC PHÁT NHẠC** (Bởi @${sender.name}): **${botState.currentTrack.title}**.`, selectedBot);
       syncBotState(botState.currentTrack, botState.queue, true, botState.voiceChannelId, selectedServer.id, targetBotId, botState.isLooping, botState.startedAt);
       return;
@@ -8310,10 +8448,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
   }, [connectedVoiceChannel]);
 
+  const hasActiveDemandBot = Object.values(serverRythmBots).some(st => Boolean(st?.currentTrack && st.isPlaying));
+
   useEffect(() => {
-    const isBusy = Boolean(connectedVoiceChannel || incomingVoiceInvite || isCameraOn || isScreenSharing);
+    const isBusy = Boolean(connectedVoiceChannel || incomingVoiceInvite || isCameraOn || isScreenSharing || hasActiveDemandBot);
     onBackgroundActivityChangeRef.current?.(isBusy);
-  }, [connectedVoiceChannel, incomingVoiceInvite, isCameraOn, isScreenSharing]);
+  }, [connectedVoiceChannel, incomingVoiceInvite, isCameraOn, isScreenSharing, hasActiveDemandBot]);
 
   useEffect(() => {
     return () => {
@@ -10569,6 +10709,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           voiceChannelId: payload.voiceChannelId || null,
           startedAt: payload.startedAt,
         }));
+        setTimeout(() => {
+          syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: Boolean(payload.isPlaying) });
+        }, 120);
       }
     });
 
@@ -11013,12 +11156,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         )
       );
       myVoiceParticipantRef.current = myParticipant;
+      setIsWebBotAudioBlocked(false);
       rtcSendRef.current?.('voice_presence', { action: 'join', participant: myParticipant });
       if (activeChannelRef.current) {
         activeChannelRef.current.send({
           type: 'broadcast',
           event: 'voice_presence',
           payload: { action: 'join', participant: myParticipant },
+        });
+        activeChannelRef.current.send({
+          type: 'broadcast',
+          event: 'voice_sync_request',
+          payload: {},
         });
       }
       globalSocialChannelRef.current?.send({
@@ -11076,12 +11225,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       ).catch(() => {});
 
       myVoiceParticipantRef.current = { ...myParticipant, isMuted: true };
+      setIsWebBotAudioBlocked(false);
       rtcSendRef.current?.('voice_presence', { action: 'join', participant: { ...myParticipant, isMuted: true } });
       if (activeChannelRef.current) {
         activeChannelRef.current.send({
           type: 'broadcast',
           event: 'voice_presence',
           payload: { action: 'join', participant: { ...myParticipant, isMuted: true } },
+        });
+        activeChannelRef.current.send({
+          type: 'broadcast',
+          event: 'voice_sync_request',
+          payload: {},
         });
       }
       globalSocialChannelRef.current?.send({
@@ -16079,6 +16234,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
             {/* Participants Grid (Luôn căn giữa ngang) */}
             <div className="w-full max-w-5xl flex flex-col items-center pt-2 pb-6">
+              {!isDesktopDevice && isWebBotAudioBlocked && isConnectedToCurrentVoice && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsWebBotAudioBlocked(false);
+                    syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: true });
+                    sendBotCmd('unMute');
+                    sendBotCmd('playVideo');
+                  }}
+                  style={{ borderColor: `${accentColor}70` }}
+                  className="mb-4 px-4 py-2 rounded-full bg-black/85 border text-xs font-mono font-bold text-white flex items-center gap-2 shadow-lg cursor-pointer hover:scale-[1.03] transition-transform animate-pulse"
+                >
+                  <Volume2 className="w-4 h-4" style={{ color: accentColor }} />
+                  <span>{language === 'vi' ? 'Bấm để bật âm thanh nhạc Bot trên trình duyệt' : 'Tap to enable Bot music audio in browser'}</span>
+                </button>
+              )}
               {draggedMember && (isServerOwner || isServerMod) && (
                 <div
                   onDragOver={(e) => { e.preventDefault(); setIsDragOverKickZone(true); }}
@@ -16249,6 +16420,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   setIsBotSpeaking(true);
                                 }
                               }
+                              setTimeout(() => {
+                                syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: !willSilence });
+                              }, 0);
                             }}
                             title={isBotSilenced ? `Bật tiếng loa phòng (${vp.name})` : `Tắt tiếng loa phòng (${vp.name})`}
                             className={`px-2.5 py-1 rounded-lg bg-black/85 border text-[10px] font-mono font-bold flex items-center gap-1.5 cursor-pointer hover:scale-105 transition-transform shadow-lg ${
@@ -16292,33 +16466,66 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             >
                               {isBotSilenced ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                             </button>
-                            {canManageServer && (
-                              isDemandBotId(vp.id) ? (
+                            {isDemandBotId(vp.id) ? (() => {
+                              const activeBotSrvId = connectedVoiceServerId || selectedServer.id;
+                              const curBotState = getServerRythmBot(activeBotSrvId, vp.id);
+                              const curBotTrack = curBotState.currentTrack;
+                              const canSkipBot = canManageServer || Boolean(connectedVoiceChannel);
+                              const canStopBot = canManageServer || Boolean(currentUser?.id && curBotTrack?.requestedBy?.id === currentUser.id);
+                              if (!canSkipBot && !canStopBot && !(onAddToAlbum && curBotTrack)) return null;
+                              return (
                                 <div className="flex items-center gap-0.5 ml-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      processBotMusicCommand(`/sk @${vp.id}`, { id: currentUser?.id || 'guest', name: myServerDisplayName, username: currentUser?.username || 'operative' });
-                                    }}
-                                    className="p-1 rounded bg-white/5 hover:bg-white/15 text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer"
-                                    title="Bỏ qua bài hát hiện tại (/skip)"
-                                  >
-                                    <SkipForward className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      processBotMusicCommand(`/st @${vp.id}`, { id: currentUser?.id || 'guest', name: myServerDisplayName, username: currentUser?.username || 'operative' });
-                                    }}
-                                    className="p-1 rounded bg-white/5 hover:bg-white/15 text-red-400 hover:text-red-300 transition-colors cursor-pointer"
-                                    title="Dừng phát và bot rời phòng (/stop)"
-                                  >
-                                    <Square className="w-3 h-3" />
-                                  </button>
+                                  {onAddToAlbum && curBotTrack && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onAddToAlbum({
+                                          id: `youtube_${curBotTrack.url_or_id}`,
+                                          title: curBotTrack.title,
+                                          artist: curBotTrack.artist || 'YouTube',
+                                          album: 'Spy Jam Bot',
+                                          duration_secs: 210,
+                                          path_or_url: curBotTrack.url_or_id,
+                                          cover_art: curBotTrack.thumbnail || vp.avatar || null,
+                                          source: 'youtube',
+                                        });
+                                      }}
+                                      className="p-1 rounded bg-white/5 hover:bg-white/15 text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
+                                      title={language === 'vi' ? 'Thêm bài bot đang phát vào Album' : 'Add current bot track to Album'}
+                                    >
+                                      <FolderPlus className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                  {canSkipBot && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        processBotMusicCommand(`/sk @${vp.id}`, { id: currentUser?.id || 'guest', name: myServerDisplayName, username: currentUser?.username || 'operative' });
+                                      }}
+                                      className="p-1 rounded bg-white/5 hover:bg-white/15 text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer"
+                                      title="Bỏ qua bài hát hiện tại (/skip)"
+                                    >
+                                      <SkipForward className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                  {canStopBot && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        processBotMusicCommand(`/st @${vp.id}`, { id: currentUser?.id || 'guest', name: myServerDisplayName, username: currentUser?.username || 'operative' });
+                                      }}
+                                      className="p-1 rounded bg-white/5 hover:bg-white/15 text-red-400 hover:text-red-300 transition-colors cursor-pointer"
+                                      title="Dừng phát và bot rời phòng (/stop)"
+                                    >
+                                      <Square className="w-3 h-3" />
+                                    </button>
+                                  )}
                                 </div>
-                              ) : (
+                              );
+                            })() : canManageServer ? (
                                 <>
                                   <button
                                     type="button"
@@ -16343,8 +16550,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                     <Edit3 className="w-3 h-3" />
                                   </button>
                                 </>
-                              )
-                            )}
+                            ) : null}
                           </div>
                         </div>
                       );
@@ -16898,15 +17104,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               </div>
                             </div>
 
-                            <button
-                              onClick={() => onPlayTrack(msg.track_embed!)}
-                              className={`p-2 rounded-lg transition-all cursor-pointer flex-shrink-0 ${
-                                isLight ? 'bg-[#f1f5f9] hover:bg-[#0f172a] text-[#0f172a] hover:text-white' : 'bg-white/10 hover:bg-white text-white hover:text-black'
-                              }`}
-                              title="Phát bài này"
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                            </button>
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                              {onAddToAlbum && (
+                                <button
+                                  type="button"
+                                  onClick={() => onAddToAlbum(msg.track_embed!)}
+                                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                                    isLight ? 'bg-[#f1f5f9] hover:bg-slate-200 text-[#0f172a]' : 'bg-white/10 hover:bg-white/20 text-white'
+                                  }`}
+                                  title={language === 'vi' ? 'Thêm vào Album' : 'Add to Album'}
+                                >
+                                  <FolderPlus className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => onPlayTrack(msg.track_embed!)}
+                                className={`p-2 rounded-lg transition-all cursor-pointer ${
+                                  isLight ? 'bg-[#f1f5f9] hover:bg-[#0f172a] text-[#0f172a] hover:text-white' : 'bg-white/10 hover:bg-white text-white hover:text-black'
+                                }`}
+                                title="Phát bài này"
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              </button>
+                            </div>
                           </div>
                         )}
                         {/* Embedded Attached Image */}
@@ -18124,7 +18344,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     className="w-full h-1 bg-[#262638] rounded-lg appearance-none cursor-pointer"
                     style={{ accentColor }}
                   />
-                  {isTargetBot && canManageServer && (() => {
+                  {isTargetBot && (canManageServer || (isDemandBotId(memberMenu.member.id) && Boolean(connectedVoiceChannel))) && (() => {
                     const targetMenuDemandState = getServerRythmBot(selectedServer.id, memberMenu.member.id);
                     return isDemandBotId(memberMenu.member.id) ? (
                       <div className="flex flex-col gap-1.5 mt-2">
@@ -18146,22 +18366,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               <SkipForward className="w-3 h-3" />
                               <span>Skip</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                processBotMusicCommand(`/st @${memberMenu.member.id}`, {
-                                  id: currentUser?.id || 'guest',
-                                  name: myServerDisplayName,
-                                  username: currentUser?.username || 'operative',
-                                });
-                                setMemberMenu(null);
-                              }}
-                              className="py-1 px-2 rounded bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-300 font-mono text-[10px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                              title="Dừng phát và xóa hàng đợi"
-                            >
-                              <Square className="w-3 h-3" />
-                              <span>{language === 'vi' ? 'Dừng' : 'Stop'}</span>
-                            </button>
+                            {(canManageServer || targetMenuDemandState.currentTrack?.requestedBy?.id === currentUser?.id) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  processBotMusicCommand(`/st @${memberMenu.member.id}`, {
+                                    id: currentUser?.id || 'guest',
+                                    name: myServerDisplayName,
+                                    username: currentUser?.username || 'operative',
+                                  });
+                                  setMemberMenu(null);
+                                }}
+                                className="py-1 px-2 rounded bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-300 font-mono text-[10px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                                title="Dừng phát và xóa hàng đợi"
+                              >
+                                <Square className="w-3 h-3" />
+                                <span>{language === 'vi' ? 'Dừng' : 'Stop'}</span>
+                              </button>
+                            )}
                           </div>
                         )}
                         <button
@@ -21849,7 +22071,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             title={`Loa phát thanh phòng - ${currentVoiceDjBot.name} (${streamInfo.title})`}
             allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
             referrerPolicy="strict-origin-when-cross-origin"
-            className="fixed bottom-0 right-0 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-50"
+            className={
+              isDesktopDevice
+                ? 'fixed bottom-0 right-0 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-50'
+                : 'fixed bottom-1 right-1 w-2 h-2 opacity-[0.02] pointer-events-none z-10'
+            }
             onLoad={() => {
               try {
                 const initSpeaker = () => {
@@ -21900,7 +22126,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {(() => {
         const activeSpeakers = new Map<string, { srvId: string; botId: string; botState: ServerDemandBotState }>();
         Object.entries(serverRythmBots).forEach(([rawKey, st]) => {
-          if (!st?.currentTrack || !st.isPlaying) return;
+          if (!st?.currentTrack) return;
           const { srvId, botId } = parseDemandBotKey(rawKey);
           const canonicalKey = getDemandBotKey(srvId, botId);
           activeSpeakers.set(canonicalKey, { srvId, botId, botState: st });
@@ -21914,6 +22140,74 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         return Array.from(activeSpeakers.entries()).map(([botKey, { srvId, botId, botState }]) => {
           const track = botState.currentTrack!;
           const botProfile = resolveBotProfileById(botId);
+          const fallbackKey = `${botKey}_${track.url_or_id}`;
+          const useWebAudio = !isDesktopDevice && !webBotFallbackIframes[fallbackKey];
+
+          if (useWebAudio) {
+            const candidates = buildWebBotStreamCandidates(track);
+            const initialSrc = candidates[0] || '';
+            return (
+              <audio
+                ref={el => {
+                  if (el) {
+                    webDemandBotAudiosRef.current[botKey] = el;
+                  } else {
+                    delete webDemandBotAudiosRef.current[botKey];
+                  }
+                }}
+                key={`web_request_bot_${botKey}_${track.id}_${track.url_or_id}`}
+                src={initialSrc}
+                playsInline
+                preload="auto"
+                className="hidden"
+                onLoadedMetadata={e => {
+                  const el = e.currentTarget;
+                  const latestBotState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+                  if (latestBotState.startedAt) {
+                    const elapsedSecs = Math.floor((Date.now() - latestBotState.startedAt) / 1000);
+                    if (
+                      elapsedSecs > 3 &&
+                      elapsedSecs < 14400 &&
+                      (!el.duration || !isFinite(el.duration) || elapsedSecs < el.duration - 2)
+                    ) {
+                      try {
+                        el.currentTime = elapsedSecs;
+                      } catch {}
+                    }
+                  }
+                  syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: Boolean(latestBotState.isPlaying) });
+                }}
+                onCanPlay={() => {
+                  const latestBotState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+                  syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: Boolean(latestBotState.isPlaying) });
+                }}
+                onPlay={() => {
+                  setIsWebBotAudioBlocked(false);
+                }}
+                onEnded={() => {
+                  handleRequestBotTrackEnded(srvId, botId, track.id);
+                }}
+                onError={e => {
+                  const el = e.currentTarget;
+                  const curIdx = parseInt(el.dataset.streamIdx || '0', 10);
+                  const nextIdx = curIdx + 1;
+                  if (nextIdx < candidates.length) {
+                    el.dataset.streamIdx = String(nextIdx);
+                    el.src = candidates[nextIdx];
+                    el.load();
+                    const latestBotState = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, botId);
+                    if (latestBotState.isPlaying) {
+                      el.play().catch(() => {});
+                    }
+                  } else {
+                    setWebBotFallbackIframes(prev => ({ ...prev, [fallbackKey]: true }));
+                  }
+                }}
+              />
+            );
+          }
+
+          if (!botState.isPlaying) return null;
 
           return (
             <iframe
@@ -21929,7 +22223,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               title={`${botProfile.display_name} Bot - ${track.title}`}
               allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
               referrerPolicy="strict-origin-when-cross-origin"
-              className="fixed bottom-0 right-0 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-50"
+              className={
+                isDesktopDevice
+                  ? 'fixed bottom-0 right-0 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-50'
+                  : 'fixed bottom-1 right-1 w-2 h-2 opacity-[0.02] pointer-events-none z-10'
+              }
               onLoad={() => {
                 try {
                   const initBotSpeaker = () => {

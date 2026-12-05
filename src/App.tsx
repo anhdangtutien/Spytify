@@ -931,6 +931,16 @@ export default function App() {
   const [isAddToAlbumModalOpen, setIsAddToAlbumModalOpen] = useState(false);
   const [isCreateAlbumFromSelectionOpen, setIsCreateAlbumFromSelectionOpen] = useState(false);
 
+  const syncAlbumsToRemoteHost = (updatedAlbums: UserAlbum[]) => {
+    const isDesktopNative =
+      typeof window !== 'undefined' &&
+      Boolean((window as any).__TAURI_INTERNALS__) &&
+      !Boolean((window as any).__TAURI_WEB_SHIM__);
+    if (!isDesktopNative) {
+      spytifyConnect.sendCommand({ type: 'SYNC_ALBUMS', albums: updatedAlbums });
+    }
+  };
+
   const handleCreateAlbum = (title: string, description: string, initialTracks?: Track[]): UserAlbum => {
     const userId = currentUserRef.current?.id;
     const cleanTracks = initialTracks ? deduplicateTracks(initialTracks) : [];
@@ -948,6 +958,7 @@ export default function App() {
       if (userId && isSupabaseConfigured()) {
         cloudSyncPush(userId, { albums: updated }).catch(console.error);
       }
+      syncAlbumsToRemoteHost(updated);
       return updated;
     });
     showNotification(`${getTranslation(language, 'toast.albumCreated')}: ${title}`);
@@ -994,6 +1005,7 @@ export default function App() {
       if (userId && isSupabaseConfigured()) {
         cloudSyncPush(userId, { albums: updated }).catch(console.error);
       }
+      syncAlbumsToRemoteHost(updated);
       return updated;
     });
     showNotification(getTranslation(language, 'toast.albumDeleted'));
@@ -1007,6 +1019,7 @@ export default function App() {
       if (userId && isSupabaseConfigured()) {
         cloudSyncPush(userId, { albums: updated }).catch(console.error);
       }
+      syncAlbumsToRemoteHost(updated);
       return updated;
     });
     showNotification(getTranslation(language, 'album.updated'));
@@ -1094,6 +1107,9 @@ export default function App() {
       if (!wasAlreadyPresent && userId && isSupabaseConfigured()) {
         cloudSyncPush(userId, { albums: updated }).catch(console.error);
       }
+      if (!wasAlreadyPresent) {
+        syncAlbumsToRemoteHost(updated);
+      }
       return updated;
     });
     if (wasAlreadyPresent) {
@@ -1116,6 +1132,7 @@ export default function App() {
       if (userId && isSupabaseConfigured()) {
         cloudSyncPush(userId, { albums: updated }).catch(console.error);
       }
+      syncAlbumsToRemoteHost(updated);
       return updated;
     });
     showNotification(getTranslation(language, 'toast.trackRemovedFromAlbum'));
@@ -1208,6 +1225,8 @@ export default function App() {
     }
     return displayedTracksRef.current.length > 0 ? displayedTracksRef.current : tracksRef.current;
   };
+  const getEffectiveQueueRef = useRef(getEffectiveQueue);
+  getEffectiveQueueRef.current = getEffectiveQueue;
 
   const getNextPlaylistTrack = (cur: Track | null): Track | null => {
     const queue = getEffectiveQueue();
@@ -2470,7 +2489,7 @@ export default function App() {
       // - 'mix' (Mix): Xen kẽ 1 bài cũ (trong Playlist đang phát) ↔ 1 bài mới hoàn toàn (ngoài Playlist)
       // Lưu ý: Nếu người dùng đang nghe trong Scoped Playlist (Album nghệ sĩ, Album của tôi, Nhạc yêu thích), luôn ưu tiên phát tiếp trong Album/Playlist đó!
       const isScoped = isScopedPlaylistContext(activeQueueContextRef.current);
-      if (recommendModeRef.current !== 'off' && !isScoped) {
+      if ((recommendModeRef.current !== 'off' && !isScoped) || (isManualSkip && all.length <= 1)) {
         const mode = recommendModeRef.current;
 
         // 4A. Nếu ở chế độ 'mix' và tới lượt phát bài CŨ trong Playlist:
@@ -5782,6 +5801,9 @@ export default function App() {
     }, 50);
   };
 
+  const playTrackInternalRef = useRef(playTrackInternal);
+  playTrackInternalRef.current = playTrackInternal;
+
   const handlePlayTrack = (track: Track, customQueue?: Track[], customContextLabel?: string) => {
     // Nếu bài hát này đang phát, giữ phát liên tục (không reload giật lag hay bắt đầu lại từ 0:00)
     if (currentTrackRef.current?.id === track.id && isPlayingRef.current) {
@@ -6094,9 +6116,11 @@ export default function App() {
     // Khi đang trong Album / Playlist cụ thể (Album nghệ sĩ, Album người dùng, Yêu thích, Local):
     // Luôn ưu tiên chuyển bài tiếp theo tuần tự trong chính Album / Playlist đó!
     const isDedicatedPlaylist = isScopedPlaylistContext(activeQueueContextRef.current);
+    const curId = currentTrackRef.current?.id;
+    const effectiveQueueLen = getEffectiveQueue().length;
     if (isDedicatedPlaylist) {
       const nextTrack = getNextPlaylistTrack(currentTrackRef.current);
-      if (nextTrack) {
+      if (nextTrack && (!curId || nextTrack.id !== curId || effectiveQueueLen > 1)) {
         playTrackInternal(nextTrack);
         return;
       }
@@ -6109,8 +6133,10 @@ export default function App() {
     }
 
     const nextTrack = getNextPlaylistTrack(currentTrackRef.current);
-    if (nextTrack) {
+    if (nextTrack && (!curId || nextTrack.id !== curId || effectiveQueueLen > 1)) {
       playTrackInternal(nextTrack);
+    } else {
+      handleNext(true);
     }
   };
 
@@ -6330,19 +6356,32 @@ export default function App() {
             handleVolumeChangeRef.current(cmd.volume);
             break;
           case 'PLAY_TRACK':
+            if (currentTrackRef.current && cmd.track && currentTrackRef.current.id !== cmd.track.id) {
+              playbackHistoryStackRef.current.push(currentTrackRef.current);
+              if (playbackHistoryStackRef.current.length > 50) {
+                playbackHistoryStackRef.current.shift();
+              }
+              playbackForwardStackRef.current = [];
+            }
             if (cmd.queue && Array.isArray(cmd.queue) && cmd.queue.length > 0) {
               activeQueueRef.current = cmd.queue;
               setActiveQueue(cmd.queue);
               activeQueueContextRef.current = 'albums';
               setActiveQueueContext('albums');
               setCustomQueueTitle(cmd.contextTitle || null);
+              lockedPlaylistNextRef.current = { forTrackId: null, isShuffle: false, ctx: '', track: null };
+            } else if (cmd.track && !activeQueueRef.current.some(t => t.id === cmd.track.id)) {
+              const nextQ = deduplicateTracks([...activeQueueRef.current, cmd.track]);
+              activeQueueRef.current = nextQ;
+              setActiveQueue(nextQ);
             }
-            if (cmd.track) playTrackInternal(cmd.track);
+            if (cmd.track) playTrackInternalRef.current(cmd.track);
             break;
           case 'ADD_TO_QUEUE':
             if (cmd.track) {
               setActiveQueue(prev => {
-                const next = deduplicateTracks([...prev, cmd.track]);
+                const base = prev.length > 0 ? prev : getEffectiveQueueRef.current();
+                const next = deduplicateTracks([...base, cmd.track]);
                 activeQueueRef.current = next;
                 spytifyConnect.broadcastPlaybackState({
                   currentTrack: currentTrackRef.current,
@@ -6367,10 +6406,17 @@ export default function App() {
             handleRemoveFromQueueRef.current(cmd.trackId);
             break;
           case 'PLAY_QUEUE_INDEX': {
-            const q = getEffectiveQueue();
-            if (q[cmd.index]) playTrackInternal(q[cmd.index]);
+            const q = getEffectiveQueueRef.current();
+            if (q[cmd.index]) playTrackInternalRef.current(q[cmd.index]);
             break;
           }
+          case 'SYNC_ALBUMS':
+            if (Array.isArray(cmd.albums)) {
+              setAlbums(cmd.albums);
+              albumsRef.current = cmd.albums;
+              persistAlbumsForUser(currentUserRef.current?.id, cmd.albums);
+            }
+            break;
           case 'REQUEST_STATE':
             spytifyConnect.broadcastPlaybackState({
               currentTrack: currentTrackRef.current,
@@ -6378,7 +6424,7 @@ export default function App() {
               currentTime: currentTimeRef.current || 0,
               duration: durationRef.current || (currentTrackRef.current?.duration_secs || 0),
               volume: volumeRef.current,
-              queue: getEffectiveQueue().slice(0, 50),
+              queue: getEffectiveQueueRef.current().slice(0, 50),
               lanStreamBaseUrl: lanStreamBaseUrlRef.current,
               activeDeviceId: 'desktop',
               activeDeviceName: 'Spytify Desktop',
@@ -6410,7 +6456,7 @@ export default function App() {
         currentTime: currentTimeRef.current,
         duration: durationRef.current,
         volume: volumeRef.current,
-        queue: getEffectiveQueue().slice(0, 50),
+        queue: getEffectiveQueueRef.current().slice(0, 50),
         lanStreamBaseUrl: lanStreamBaseUrlRef.current,
         activeDeviceId: 'desktop',
         activeDeviceName: 'Spytify Desktop',
@@ -6450,68 +6496,75 @@ export default function App() {
     showNotification(language === 'vi' ? `Trạm phát Spytify Connect đã bật theo tài khoản${accountInfo}! Sẵn sàng kết nối với iPhone` : `Spytify Connect is live for your account${accountInfo}! Ready for iPhone remote control`);
   }, [currentUser, language, isTauriApp, startConnectHost]);
 
+  const remoteStateHandlerRef = useRef<(remoteState: ConnectPlaybackState) => void>(() => {});
+  remoteStateHandlerRef.current = (remoteState: ConnectPlaybackState) => {
+    if (remoteState.lanStreamBaseUrl) {
+      lanStreamBaseUrlRef.current = remoteState.lanStreamBaseUrl;
+      setLanStreamBaseUrl(remoteState.lanStreamBaseUrl);
+    }
+    if (remoteState.activeDeviceName) {
+      setConnectHostName(remoteState.activeDeviceName);
+    }
+
+    if (connectPlaybackTargetRef.current === 'desktop') {
+      if (remoteState.currentTrack) {
+        const isNewTrack = !currentTrackRef.current || currentTrackRef.current.id !== remoteState.currentTrack.id;
+        if (isNewTrack) {
+          setCurrentTrack(remoteState.currentTrack);
+          currentTrackRef.current = remoteState.currentTrack;
+          const initTime = typeof remoteState.currentTime === 'number' ? remoteState.currentTime : 0;
+          setCurrentTime(initTime);
+          currentTimeRef.current = initTime;
+        }
+      }
+      if (typeof remoteState.isPlaying === 'boolean') {
+        if (isPlayingRef.current !== remoteState.isPlaying) {
+          setIsPlaying(remoteState.isPlaying);
+          isPlayingRef.current = remoteState.isPlaying;
+        }
+      }
+      if (typeof remoteState.currentTime === 'number') {
+        if (mobileSeekTargetRef.current !== null && Date.now() < remoteSeekCooldownRef.current) {
+          if (Math.abs(remoteState.currentTime - mobileSeekTargetRef.current) <= 3.0) {
+            mobileSeekTargetRef.current = null;
+            setCurrentTime(remoteState.currentTime);
+            currentTimeRef.current = remoteState.currentTime;
+          }
+        } else {
+          mobileSeekTargetRef.current = null;
+          setCurrentTime(remoteState.currentTime);
+          currentTimeRef.current = remoteState.currentTime;
+        }
+      }
+      if (typeof remoteState.duration === 'number' && remoteState.duration > 0) {
+        if (durationRef.current !== remoteState.duration) {
+          setDuration(remoteState.duration);
+          durationRef.current = remoteState.duration;
+        }
+      }
+      if (typeof remoteState.volume === 'number') {
+        if (Date.now() >= mobileVolumeCooldownRef.current) {
+          if (Math.abs((volumeRef.current || 0) - remoteState.volume) > 0.004) {
+            setVolume(remoteState.volume);
+            volumeRef.current = remoteState.volume;
+          }
+        }
+      }
+      if (remoteState.queue && Array.isArray(remoteState.queue)) {
+        setRemoteQueue(remoteState.queue);
+      }
+    }
+  };
+
+  const stableRemoteStateCallback = useCallback((remoteState: ConnectPlaybackState) => {
+    remoteStateHandlerRef.current(remoteState);
+  }, []);
+
   const handleConnectAsClient = useCallback(async (forceReconnect = false) => {
     const effectiveUserId = getEffectiveRemoteUserId();
     const ok = await spytifyConnect.connectAsClient(
       effectiveUserId,
-      (remoteState: ConnectPlaybackState) => {
-        if (remoteState.lanStreamBaseUrl) {
-          lanStreamBaseUrlRef.current = remoteState.lanStreamBaseUrl;
-          setLanStreamBaseUrl(remoteState.lanStreamBaseUrl);
-        }
-        if (remoteState.activeDeviceName) {
-          setConnectHostName(remoteState.activeDeviceName);
-        }
-
-        if (connectPlaybackTargetRef.current === 'desktop') {
-          if (remoteState.currentTrack) {
-            const isNewTrack = !currentTrackRef.current || currentTrackRef.current.id !== remoteState.currentTrack.id;
-            if (isNewTrack) {
-              setCurrentTrack(remoteState.currentTrack);
-              currentTrackRef.current = remoteState.currentTrack;
-              const initTime = typeof remoteState.currentTime === 'number' ? remoteState.currentTime : 0;
-              setCurrentTime(initTime);
-              currentTimeRef.current = initTime;
-            }
-          }
-          if (typeof remoteState.isPlaying === 'boolean') {
-            if (isPlayingRef.current !== remoteState.isPlaying) {
-              setIsPlaying(remoteState.isPlaying);
-              isPlayingRef.current = remoteState.isPlaying;
-            }
-          }
-          if (typeof remoteState.currentTime === 'number') {
-            if (mobileSeekTargetRef.current !== null && Date.now() < remoteSeekCooldownRef.current) {
-              if (Math.abs(remoteState.currentTime - mobileSeekTargetRef.current) <= 3.0) {
-                mobileSeekTargetRef.current = null;
-                setCurrentTime(remoteState.currentTime);
-                currentTimeRef.current = remoteState.currentTime;
-              }
-            } else {
-              mobileSeekTargetRef.current = null;
-              setCurrentTime(remoteState.currentTime);
-              currentTimeRef.current = remoteState.currentTime;
-            }
-          }
-          if (typeof remoteState.duration === 'number' && remoteState.duration > 0) {
-            if (durationRef.current !== remoteState.duration) {
-              setDuration(remoteState.duration);
-              durationRef.current = remoteState.duration;
-            }
-          }
-          if (typeof remoteState.volume === 'number') {
-            if (Date.now() >= mobileVolumeCooldownRef.current) {
-              if (Math.abs((volumeRef.current || 0) - remoteState.volume) > 0.004) {
-                setVolume(remoteState.volume);
-                volumeRef.current = remoteState.volume;
-              }
-            }
-          }
-          if (remoteState.queue && Array.isArray(remoteState.queue)) {
-            setRemoteQueue(remoteState.queue);
-          }
-        }
-      },
+      stableRemoteStateCallback,
       forceReconnect
     );
 
@@ -6519,7 +6572,7 @@ export default function App() {
       setIsConnectClientActive(true);
     }
     return ok;
-  }, [getEffectiveRemoteUserId]);
+  }, [getEffectiveRemoteUserId, stableRemoteStateCallback]);
 
   // Auto-connect mobile client, and re-connect when account logs in
   useEffect(() => {
@@ -7460,26 +7513,26 @@ export default function App() {
 
       {!isTrayMode && (
         <>
+          {isAddToAlbumModalOpen && (
+            <Suspense fallback={null}>
+              <AddToAlbumModal
+                isOpen={isAddToAlbumModalOpen}
+                onClose={() => {
+                  setIsAddToAlbumModalOpen(false);
+                  setTrackToAddToAlbum(null);
+                }}
+                trackToAdd={trackToAddToAlbum}
+                albums={albums}
+                onAddTrackToAlbum={handleAddTrackToAlbum}
+                onCreateAlbum={handleCreateAlbum}
+                language={language}
+                accentColor={activeAccentColor}
+              />
+            </Suspense>
+          )}
+
           {!isWebSpyJamOnly && (
             <>
-              {isAddToAlbumModalOpen && (
-                <Suspense fallback={null}>
-                  <AddToAlbumModal
-                    isOpen={isAddToAlbumModalOpen}
-                    onClose={() => {
-                      setIsAddToAlbumModalOpen(false);
-                      setTrackToAddToAlbum(null);
-                    }}
-                    trackToAdd={trackToAddToAlbum}
-                    albums={albums}
-                    onAddTrackToAlbum={handleAddTrackToAlbum}
-                    onCreateAlbum={handleCreateAlbum}
-                    language={language}
-                    accentColor={activeAccentColor}
-                  />
-                </Suspense>
-              )}
-
               {/* Create Custom Album from Selected Downloaded Tracks Modal */}
               {isCreateAlbumFromSelectionOpen && (
                 <Suspense fallback={null}>
@@ -7719,9 +7772,18 @@ export default function App() {
               remoteQueue={remoteQueue}
               albums={albums}
               onSearchOnline={handleSearchOnline}
-              onPlaySearchResult={(res) => {
+              onPlaySearchResult={(res, allResults) => {
                 const track = convertSearchResultToTrack(res);
-                spytifyConnect.sendCommand({ type: 'PLAY_TRACK', track });
+                const searchQueue = Array.isArray(allResults) && allResults.length > 0
+                  ? deduplicateTracks(allResults.map(convertSearchResultToTrack))
+                  : [track];
+                spytifyConnect.sendCommand({
+                  type: 'PLAY_TRACK',
+                  track,
+                  queue: searchQueue,
+                  contextTitle: language === 'vi' ? 'Tìm kiếm Remote' : 'Remote Search',
+                });
+                setRemoteQueue(searchQueue.slice(0, 50));
                 showNotification(
                   language === 'vi'
                     ? `▶ Đang phát "${track.title}" trên máy tính`
@@ -7738,6 +7800,22 @@ export default function App() {
                     : `➕ Added "${track.title}" to PC queue`
                 );
               }}
+              onAddToAlbum={(track) => {
+                if (!currentUser) {
+                  setIsAuthModalOpen(true);
+                  return;
+                }
+                setTrackToAddToAlbum(track);
+                setIsAddToAlbumModalOpen(true);
+              }}
+              onCreateAlbum={(title) => {
+                if (!currentUser) {
+                  setIsAuthModalOpen(true);
+                  return;
+                }
+                handleCreateAlbum(title, '');
+              }}
+              onRemoveTrackFromAlbum={handleRemoveTrackFromAlbum}
               onPlayAlbumTrack={(track, albumTracks, albumTitle) => {
                 spytifyConnect.sendCommand({
                   type: 'PLAY_TRACK',
@@ -8170,11 +8248,29 @@ export default function App() {
                   onOpenProfileSettings={() => setIsWebProfileSettingsOpen(true)}
                   onOpenRemote={() => {
                     setIsWebRemoteOpen(true);
+                    if (currentUser?.id && isSupabaseConfigured()) {
+                      cloudSyncPull(currentUser.id)
+                        .then(data => {
+                          if (data?.albums && Array.isArray(data.albums)) {
+                            setAlbums(data.albums);
+                            persistAlbumsForUser(currentUser.id, data.albums);
+                          }
+                        })
+                        .catch(() => {});
+                    }
                     handleConnectAsClient(false)
                       .then(() => {
                         spytifyConnect.sendCommand({ type: 'REQUEST_STATE' });
                       })
                       .catch(() => {});
+                  }}
+                  onAddToAlbum={(track) => {
+                    if (!currentUser) {
+                      setIsAuthModalOpen(true);
+                      return;
+                    }
+                    setTrackToAddToAlbum(track);
+                    setIsAddToAlbumModalOpen(true);
                   }}
                   isDesktopHostOnline={isHostOnline}
                   onBackgroundActivityChange={handleCommunityBackgroundActivityChange}

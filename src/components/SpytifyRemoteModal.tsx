@@ -22,6 +22,7 @@ import {
   Loader2,
   ArrowLeft,
   Check,
+  FolderPlus,
 } from 'lucide-react';
 import { SearchResult, Track, User, UserAlbum } from '../types';
 import { LanguageCode } from '../locales/i18n';
@@ -45,8 +46,11 @@ interface SpytifyRemoteModalProps {
   remoteQueue: Track[];
   albums: UserAlbum[];
   onSearchOnline: (query: string, source: string) => Promise<SearchResult[]>;
-  onPlaySearchResult: (result: SearchResult) => void;
+  onPlaySearchResult: (result: SearchResult, allResults?: SearchResult[]) => void;
   onAddSearchResultToQueue: (result: SearchResult) => void;
+  onAddToAlbum?: (track: Track) => void;
+  onCreateAlbum?: (title: string) => void;
+  onRemoveTrackFromAlbum?: (albumId: string, trackId: string) => void;
   onPlayAlbumTrack: (track: Track, albumTracks: Track[], albumTitle: string) => void;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -86,6 +90,9 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
   onSearchOnline,
   onPlaySearchResult,
   onAddSearchResultToQueue,
+  onAddToAlbum,
+  onCreateAlbum,
+  onRemoveTrackFromAlbum,
   onPlayAlbumTrack,
   onTogglePlay,
   onPrev,
@@ -116,6 +123,8 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
 
   // Albums tab state
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+  const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
+  const [newAlbumName, setNewAlbumName] = useState('');
   const [isReconnecting, setIsReconnecting] = useState(false);
 
   const handleReconnectClick = () => {
@@ -183,11 +192,22 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
     runSearch(searchQuery, searchSource);
   };
 
+  const searchResultToTrack = (res: SearchResult): Track => ({
+    id: `${res.source}_${res.url_or_id}`,
+    title: res.title,
+    artist: res.artist,
+    album: res.album || 'Spytify',
+    duration_secs: res.duration_secs || 200,
+    path_or_url: res.url_or_id,
+    cover_art: res.thumbnail || null,
+    source: res.source,
+  });
+
   const selectedAlbum = selectedAlbumId
     ? albums.find((a) => a.id === selectedAlbumId) || null
     : null;
 
-  const canShowTabs = Boolean(currentUser && isHostOnline);
+  const canShowTabs = Boolean(currentUser);
 
   return (
     <div
@@ -346,7 +366,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                 <span>{isVi ? 'Đăng nhập ngay' : 'Sign In Now'}</span>
               </button>
             </div>
-          ) : !isHostOnline ? (
+          ) : (activeTab === 'player' && !isHostOnline) ? (
             <div className="py-4 text-center space-y-4">
               <div
                 className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border ${
@@ -438,6 +458,21 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                     {currentTrack?.artist || (isVi ? 'Tìm nhạc hoặc chọn Album để phát lên PC' : 'Search a track or pick an Album to play on PC')}
                   </p>
                 </div>
+
+                {currentTrack && onAddToAlbum && (
+                  <button
+                    type="button"
+                    onClick={() => onAddToAlbum(currentTrack)}
+                    title={isVi ? 'Thêm vào Album' : 'Add to Album'}
+                    className={`p-2 rounded-xl border transition-colors cursor-pointer shrink-0 ${
+                      isLight
+                        ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                        : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/15'
+                    }`}
+                  >
+                    <FolderPlus className="w-4 h-4" style={{ color: accentColor }} />
+                  </button>
+                )}
               </div>
 
               {/* Interactive Seekbar */}
@@ -637,6 +672,19 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                             </p>
                             <p className="text-[10px] text-zinc-400 truncate">{t.artist}</p>
                           </div>
+                          {onAddToAlbum && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onAddToAlbum(t);
+                              }}
+                              title={isVi ? 'Thêm vào Album' : 'Add to Album'}
+                              className="p-1.5 rounded-lg text-zinc-500 hover:text-cyan-400 hover:bg-cyan-500/10 opacity-70 sm:opacity-0 group-hover:opacity-100 transition-all cursor-pointer shrink-0"
+                            >
+                              <FolderPlus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {
@@ -772,7 +820,13 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                     return (
                       <div
                         key={key}
-                        onClick={() => onPlaySearchResult(res)}
+                        onClick={() => {
+                          if (isHostOnline) {
+                            onPlaySearchResult(res, searchResults);
+                          } else if (onAddToAlbum) {
+                            onAddToAlbum(searchResultToTrack(res));
+                          }
+                        }}
                         className={`p-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors group ${
                           isLight
                             ? 'bg-slate-50/70 hover:bg-slate-100 border-slate-200/80'
@@ -809,25 +863,45 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAddSearchResultToQueue(res);
-                            setAddedResultKey(key);
-                            setTimeout(() => setAddedResultKey((prev) => (prev === key ? null : prev)), 1500);
-                          }}
-                          title={isVi ? 'Thêm vào hàng đợi PC' : 'Add to PC queue'}
-                          className={`p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                            isAdded
-                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                              : isLight
-                              ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
-                              : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/15'
-                          }`}
-                        >
-                          {isAdded ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                        </button>
+                        {onAddToAlbum && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAddToAlbum(searchResultToTrack(res));
+                            }}
+                            title={isVi ? 'Thêm vào Album' : 'Add to Album'}
+                            className={`p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                              isLight
+                                ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                                : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/15'
+                            }`}
+                          >
+                            <FolderPlus className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                          </button>
+                        )}
+
+                        {isHostOnline && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAddSearchResultToQueue(res);
+                              setAddedResultKey(key);
+                              setTimeout(() => setAddedResultKey((prev) => (prev === key ? null : prev)), 1500);
+                            }}
+                            title={isVi ? 'Thêm vào hàng đợi PC' : 'Add to PC queue'}
+                            className={`p-2 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                              isAdded
+                                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
+                                : isLight
+                                ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                                : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/15'
+                            }`}
+                          >
+                            {isAdded ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -853,7 +927,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                       <span>{isVi ? 'Tất cả Album' : 'All Albums'}</span>
                     </button>
 
-                    {selectedAlbum.tracks.length > 0 && (
+                    {isHostOnline && selectedAlbum.tracks.length > 0 && (
                       <button
                         type="button"
                         onClick={() =>
@@ -907,10 +981,12 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                         return (
                           <div
                             key={`${track.id}_${idx}`}
-                            onClick={() =>
-                              onPlayAlbumTrack(track, selectedAlbum.tracks, selectedAlbum.title)
-                            }
-                            className={`p-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors group ${
+                            onClick={() => {
+                              if (isHostOnline) {
+                                onPlayAlbumTrack(track, selectedAlbum.tracks, selectedAlbum.title);
+                              }
+                            }}
+                            className={`p-2 rounded-xl border flex items-center gap-2.5 ${isHostOnline ? 'cursor-pointer' : ''} transition-colors group ${
                               isCurrent
                                 ? isLight
                                   ? 'bg-slate-100 border-slate-300'
@@ -945,86 +1021,167 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                               </p>
                               <p className="text-[10px] text-zinc-400 truncate">{track.artist}</p>
                             </div>
-                            <Play className="w-3.5 h-3.5 text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                            {onRemoveTrackFromAlbum && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onRemoveTrackFromAlbum(selectedAlbum.id, track.id);
+                                }}
+                                title={isVi ? 'Xoá khỏi Album' : 'Remove from Album'}
+                                className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 opacity-75 sm:opacity-0 group-hover:opacity-100 transition-all cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {isHostOnline && (
+                              <Play className="w-3.5 h-3.5 text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                            )}
                           </div>
                         );
                       })}
                     </div>
                   )}
                 </>
-              ) : albums.length === 0 ? (
-                <div
-                  className={`p-6 rounded-2xl border text-center space-y-1.5 ${
-                    isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.02] border-white/5'
-                  }`}
-                >
-                  <Layers className="w-6 h-6 text-zinc-500 mx-auto" />
-                  <p className="text-xs font-semibold text-zinc-400">
-                    {isVi
-                      ? 'Chưa có Album nào được đồng bộ từ tài khoản của bạn.'
-                      : 'No synced albums found on your account.'}
-                  </p>
-                </div>
               ) : (
-                <div className="max-h-[52vh] overflow-y-auto space-y-2 pr-1">
-                  {albums.map((album) => {
-                    const thumb = album.cover_art || album.tracks[0]?.cover_art || '';
-                    return (
-                      <div
-                        key={album.id}
-                        onClick={() => setSelectedAlbumId(album.id)}
-                        className={`p-2.5 rounded-2xl border flex items-center gap-3 cursor-pointer transition-colors group ${
-                          isLight
-                            ? 'bg-slate-50 hover:bg-slate-100 border-slate-200'
-                            : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/10'
+                <>
+                  {onCreateAlbum && (
+                    isCreatingAlbum ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const clean = newAlbumName.trim();
+                          if (!clean) return;
+                          onCreateAlbum(clean);
+                          setNewAlbumName('');
+                          setIsCreatingAlbum(false);
+                        }}
+                        className="flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={newAlbumName}
+                          onChange={(e) => setNewAlbumName(e.target.value)}
+                          placeholder={isVi ? 'Nhập tên Album mới...' : 'New album name...'}
+                          autoFocus
+                          className={`flex-1 px-3 py-2 rounded-xl border text-xs outline-none ${
+                            isLight
+                              ? 'bg-slate-50 border-slate-300 text-slate-900'
+                              : 'bg-[#12131c] border-white/15 text-white placeholder-zinc-500'
+                          }`}
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newAlbumName.trim()}
+                          style={{
+                            backgroundColor: accentColor,
+                            color: getContrastTextColor(accentColor),
+                          }}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {isVi ? 'Tạo' : 'Create'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCreatingAlbum(false);
+                            setNewAlbumName('');
+                          }}
+                          className="p-2 rounded-xl text-zinc-400 hover:text-white cursor-pointer shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setIsCreatingAlbum(true)}
+                        style={{ borderColor: `${accentColor}45` }}
+                        className={`w-full py-2 px-3 rounded-xl border border-dashed text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/5 text-white'
                         }`}
                       >
-                        <div className="w-12 h-12 rounded-xl overflow-hidden bg-black/50 border border-white/10 shrink-0 flex items-center justify-center">
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt={album.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <Layers className="w-5 h-5 text-zinc-500" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold truncate">{album.title}</p>
-                          <p className="text-[10px] text-zinc-400 truncate mt-0.5">
-                            {album.tracks.length} {isVi ? 'bài hát' : 'tracks'}
-                          </p>
-                        </div>
-                        {album.tracks.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onPlayAlbumTrack(album.tracks[0], album.tracks, album.title);
-                            }}
-                            style={{
-                              backgroundColor: accentColor,
-                              color: getContrastTextColor(accentColor),
-                            }}
-                            title={isVi ? 'Phát album lên PC' : 'Play album on PC'}
-                            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer hover:scale-105 transition-transform shadow-md"
+                        <Plus className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                        <span style={{ color: accentColor }}>{isVi ? 'Tạo Album mới' : 'Create New Album'}</span>
+                      </button>
+                    )
+                  )}
+
+                  {albums.length === 0 ? (
+                    <div
+                      className={`p-6 rounded-2xl border text-center space-y-1.5 ${
+                        isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.02] border-white/5'
+                      }`}
+                    >
+                      <Layers className="w-6 h-6 text-zinc-500 mx-auto" />
+                      <p className="text-xs font-semibold text-zinc-400">
+                        {isVi
+                          ? 'Chưa có Album nào được đồng bộ từ tài khoản của bạn.'
+                          : 'No synced albums found on your account.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="max-h-[48vh] overflow-y-auto space-y-2 pr-1">
+                      {albums.map((album) => {
+                        const thumb = album.cover_art || album.tracks[0]?.cover_art || '';
+                        return (
+                          <div
+                            key={album.id}
+                            onClick={() => setSelectedAlbumId(album.id)}
+                            className={`p-2.5 rounded-2xl border flex items-center gap-3 cursor-pointer transition-colors group ${
+                              isLight
+                                ? 'bg-slate-50 hover:bg-slate-100 border-slate-200'
+                                : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/10'
+                            }`}
                           >
-                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                            <div className="w-12 h-12 rounded-xl overflow-hidden bg-black/50 border border-white/10 shrink-0 flex items-center justify-center">
+                              {thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt={album.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Layers className="w-5 h-5 text-zinc-500" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold truncate">{album.title}</p>
+                              <p className="text-[10px] text-zinc-400 truncate mt-0.5">
+                                {album.tracks.length} {isVi ? 'bài hát' : 'tracks'}
+                              </p>
+                            </div>
+                            {isHostOnline && album.tracks.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onPlayAlbumTrack(album.tracks[0], album.tracks, album.title);
+                                }}
+                                style={{
+                                  backgroundColor: accentColor,
+                                  color: getContrastTextColor(accentColor),
+                                }}
+                                title={isVi ? 'Phát album lên PC' : 'Play album on PC'}
+                                className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer hover:scale-105 transition-transform shadow-md"
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
         </div>
 
         {/* Compact Now-Playing Bar when browsing Search / Albums tabs */}
-        {canShowTabs && activeTab !== 'player' && currentTrack && (
+        {canShowTabs && isHostOnline && activeTab !== 'player' && currentTrack && (
           <div
             className={`px-4 py-2.5 border-t flex items-center gap-2.5 shrink-0 ${
               isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-[#08090e]'
@@ -1055,6 +1212,18 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              {onAddToAlbum && (
+                <button
+                  type="button"
+                  onClick={() => onAddToAlbum(currentTrack)}
+                  title={isVi ? 'Thêm vào Album' : 'Add to Album'}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                    isLight ? 'hover:bg-slate-200 text-slate-700' : 'hover:bg-white/10 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <FolderPlus className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onTogglePlay}

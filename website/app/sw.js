@@ -10,8 +10,26 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  // Let network handle dynamic requests, fallback to cache if available
-  e.respondWith(
-    fetch(e.request).catch(() => caches.match(e.request))
-  );
+  try {
+    const req = e.request;
+    const url = new URL(req.url);
+    if (
+      req.method !== 'GET' ||
+      req.headers.has('range') ||
+      req.destination === 'audio' ||
+      req.destination === 'video' ||
+      url.origin !== self.location.origin ||
+      url.pathname.startsWith('/api/')
+    ) {
+      return;
+    }
+    e.respondWith(
+      fetch(req).catch(async () => {
+        const cached = await caches.match(req);
+        return cached || Response.error();
+      })
+    );
+  } catch {
+    return;
+  }
 });
