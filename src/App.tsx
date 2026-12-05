@@ -39,7 +39,7 @@ import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrac
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix } from './types';
 import { FolderPlus, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Phone, PhoneOff, MessageCircle } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpyJamBrandLogo, ModernHomeIcon } from './components/Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './components/Icons';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode } from './locales/i18n';
 import { getLanguageAiSeeds, getLanguageAiPopupLabel } from './services/smartDjLanguageSeeds';
 import { initRemoteConfigSync, RemoteBroadcastNotification } from './services/remoteConfigListener';
@@ -7126,11 +7126,11 @@ export default function App() {
       {showIosInstallBanner && (
         <div className="px-3 py-2 bg-[#12121e] border-b border-white/10 flex items-center justify-between gap-2 text-[11px] z-50 flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            {isWebSpyJamOnly ? (
-              <SpyJamBrandLogo className="w-7 h-7 rounded-lg shadow-sm" />
-            ) : (
-              <img src={spytifyLogo} alt="Spytify" className="w-6 h-6 rounded-lg flex-shrink-0" />
-            )}
+            <SpytifyBrandLogo
+              accentColor={activeAccentColor}
+              themeMode={themeMode}
+              className="w-7 h-7 rounded-lg"
+            />
             <p className="text-zinc-200 leading-tight truncate">
               {isWebSpyJamOnly ? (
                 isIpadDevice ? (
@@ -7320,12 +7320,11 @@ export default function App() {
                     animation: 'spytifyPopupPulse 1.2s ease-in-out infinite',
                     filter: `drop-shadow(0 4px 16px ${activeAccentColor}80)`,
                   }}
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center bg-[#151520] border border-[#2a2a3e] p-2"
                 >
-                  <img
-                    src={spytifyLogo}
-                    alt="Spytify"
-                    className="w-full h-full object-contain"
+                  <SpytifyBrandLogo
+                    accentColor={activeAccentColor}
+                    themeMode={themeMode}
+                    className="w-12 h-12 rounded-2xl"
                   />
                 </div>
                 <p className="mt-2 text-xs font-semibold text-white animate-pulse">

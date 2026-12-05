@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SpytifyBrandLogo, SpyJamBrandLogo } from './Icons';
+import { SpytifyBrandLogo } from './Icons';
 
 interface SplashScreenProps {
   onFinish: () => void;
@@ -60,15 +60,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         }}
         className="relative flex flex-col items-center justify-center"
       >
-        {isSpyJamOnly ? (
-          <SpyJamBrandLogo className="w-28 h-28 rounded-3xl shadow-2xl border border-slate-200/30" />
-        ) : (
-          <SpytifyBrandLogo
-            accentColor={effectiveAccent}
-            themeMode={effectiveTheme}
-            className="w-24 h-24 rounded-3xl"
-          />
-        )}
+        <SpytifyBrandLogo
+          accentColor={effectiveAccent}
+          themeMode={effectiveTheme}
+          className="w-24 h-24 rounded-3xl"
+        />
       </div>
 
       {/* Simple clean brand label below */}

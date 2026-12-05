@@ -22,7 +22,7 @@ import {
   Home
 } from 'lucide-react';
 import { User } from '../types';
-import { SpyJamBrandLogo, SpytifyBrandLogo } from './Icons';
+import { SpytifyBrandLogo } from './Icons';
 import { verifyTotp } from '../services/totp';
 import {
   isSupabaseConfigured,
@@ -1105,14 +1105,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Brand Header */}
         <div className="text-center mb-5">
-          {isSpyJamOnly ? (
-            <SpyJamBrandLogo className="w-16 h-16 rounded-2xl mx-auto mb-2.5 shadow-xl border border-white/15" />
-          ) : (
-            <SpytifyBrandLogo
-              accentColor={effectiveAccent}
-              className="w-12 h-12 rounded-2xl mx-auto mb-2.5"
-            />
-          )}
+          <SpytifyBrandLogo
+            accentColor={effectiveAccent}
+            className="w-12 h-12 rounded-2xl mx-auto mb-2.5"
+          />
           <h2 className="text-base font-black tracking-tight text-white uppercase flex items-center justify-center gap-1.5">
             {isSpyJamOnly ? 'SPY JAM ACCOUNT' : 'SPYTIFY ACCOUNT'}
           </h2>

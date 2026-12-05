@@ -57,7 +57,7 @@ import {
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, deduplicateTracks } from '../utils/trackUtils';
 import { resolveUnblockedAudioVideoId } from '../services/sevenCloudsResolver';
-import { SpyJamIcon, SpyJamBrandLogo } from './Icons';
+import { SpyJamIcon } from './Icons';
 import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
 
@@ -1813,6 +1813,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     typeof window !== 'undefined' &&
     Boolean((window as any).__TAURI_INTERNALS__) &&
     !Boolean((window as any).__TAURI_WEB_SHIM__);
+  const canDeviceShareScreen =
+    isDesktopDevice ||
+    (typeof navigator !== 'undefined' &&
+      Boolean(navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices));
   const voiceDeviceType: 'desktop' | 'web' = isDesktopDevice ? 'desktop' : 'web';
   const voiceSessionIdRef = useRef<string>(
     `${voiceDeviceType}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
@@ -12755,40 +12759,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               : 'bg-[#0c0c14]/95 border-[#1e1e2d] shadow-black/80'
           }`}
         >
-          {isStandaloneDiscordMode ? (
-            <div className="relative mb-4">
-              <SpyJamBrandLogo className="w-20 h-20 rounded-2xl shadow-xl border border-white/15" />
-              <div
-                className="w-6 h-6 rounded-full flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-[#0c0c14]"
-                style={{
-                  backgroundColor: accentColor,
-                  color: getContrastTextColor(accentColor),
-                }}
-              >
-                <Lock className="w-3 h-3" />
-              </div>
-            </div>
-          ) : (
+          <div
+            className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 border relative"
+            style={{
+              backgroundColor: `${accentColor}15`,
+              borderColor: `${accentColor}40`,
+              boxShadow: `0 0 24px ${accentColor}25`,
+            }}
+          >
+            <SpyJamIcon className="w-8 h-8" style={{ color: accentColor }} />
             <div
-              className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 border relative"
+              className="w-6 h-6 rounded-full flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-[#0c0c14]"
               style={{
-                backgroundColor: `${accentColor}15`,
-                borderColor: `${accentColor}40`,
-                boxShadow: `0 0 24px ${accentColor}25`,
+                backgroundColor: accentColor,
+                color: getContrastTextColor(accentColor),
               }}
             >
-              <SpyJamIcon className="w-8 h-8" style={{ color: accentColor }} />
-              <div
-                className="w-6 h-6 rounded-full flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-[#0c0c14]"
-                style={{
-                  backgroundColor: accentColor,
-                  color: getContrastTextColor(accentColor),
-                }}
-              >
-                <Lock className="w-3 h-3" />
-              </div>
+              <Lock className="w-3 h-3" />
             </div>
-          )}
+          </div>
 
           <span
             className="text-[10px] font-mono uppercase tracking-widest px-2.5 py-1 rounded-full border font-bold mb-3"
@@ -13061,13 +13050,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               }}
               title="Spy Jam - Bạn bè & Tin nhắn trực tiếp (Friends & DMs)"
             >
-              {isStandaloneDiscordMode ? (
-                <span className="w-full h-full rounded-[inherit] overflow-hidden flex items-center justify-center">
-                  <SpyJamBrandLogo className="w-full h-full group-hover:scale-105 transition-transform" />
-                </span>
-              ) : (
-                <SpyJamIcon className="w-6 h-6 group-hover:scale-110 transition-transform" />
-              )}
+              <SpyJamIcon className="w-6 h-6 group-hover:scale-110 transition-transform" />
               {totalFriendsBadge > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 border-[#09090b] shadow-md animate-bounce">
                   {totalFriendsBadge > 99 ? '99+' : totalFriendsBadge}
@@ -14887,9 +14870,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-start justify-items-center gap-4 sm:gap-8 w-full max-w-xl mx-auto py-1">
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-start justify-items-center gap-2 sm:gap-8 w-full max-w-xl mx-auto py-1">
                     {/* You */}
-                    <div className="w-44 sm:w-52 flex flex-col items-center text-center gap-2">
+                    <div className="w-full max-w-[132px] sm:w-52 sm:max-w-none min-w-0 flex flex-col items-center text-center gap-2">
                       <div
                         className={`w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center font-black text-xl text-white border-2 transition-all relative ${
                           isUserSpeaking && !isMuted
@@ -14928,7 +14911,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
 
                     {/* Friend */}
-                    <div className="w-44 sm:w-52 flex flex-col items-center text-center gap-2">
+                    <div className="w-full max-w-[132px] sm:w-52 sm:max-w-none min-w-0 flex flex-col items-center text-center gap-2">
                       <div
                         className="w-16 h-16 rounded-2xl overflow-hidden bg-[#161622] border-2 border-cyan-400/50 shadow-[0_0_20px_rgba(0,229,255,0.2)] flex items-center justify-center font-black text-xl text-white relative"
                       >
@@ -14950,52 +14933,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
 
                   {/* Call Controls */}
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 w-full">
                     <button
                       type="button"
                       onClick={handleToggleMute}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold font-mono flex items-center gap-1.5 cursor-pointer border transition-all ${
+                      className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
                         isMuted
                           ? 'bg-red-500/20 border-red-500/40 text-red-400'
                           : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
                       }`}
+                      title={isMuted ? 'Bật Mic' : 'Tắt Mic'}
                     >
                       {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-400" />}
-                      <span>{isMuted ? 'Bật Mic' : 'Tắt Mic'}</span>
+                      <span className="hidden sm:inline">{isMuted ? 'Bật Mic' : 'Tắt Mic'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleToggleDeafen}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold font-mono flex items-center gap-1.5 cursor-pointer border transition-all ${
+                      className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
                         isDeafened
                           ? 'bg-red-500/20 border-red-500/40 text-red-400'
                           : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
                       }`}
+                      title={isDeafened ? 'Bật Loa' : 'Tắt Loa'}
                     >
                       {isDeafened ? <VolumeX className="w-4 h-4" /> : <Headphones className="w-4 h-4 text-cyan-400" />}
-                      <span>{isDeafened ? 'Bật Loa' : 'Tắt Loa'}</span>
+                      <span className="hidden sm:inline">{isDeafened ? 'Bật Loa' : 'Tắt Loa'}</span>
                     </button>
 
                     {/* Nút Chia Sẻ Màn Hình trong cuộc gọi riêng 1-1 */}
-                    <button
-                      type="button"
-                      onClick={isScreenSharing ? handleStopScreenShare : handleStartScreenShare}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold font-mono flex items-center gap-1.5 cursor-pointer border transition-all ${
-                        isScreenSharing
-                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                          : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
-                      }`}
-                      title={isScreenSharing ? 'Dừng chia sẻ màn hình' : 'Chia sẻ màn hình'}
-                    >
-                      {isScreenSharing ? <MonitorOff className="w-4 h-4" /> : <Monitor className="w-4 h-4 text-cyan-400" />}
-                      <span>{isScreenSharing ? 'Dừng Share' : 'Share màn hình'}</span>
-                    </button>
+                    {(canDeviceShareScreen || isScreenSharing) && (
+                      <button
+                        type="button"
+                        onClick={isScreenSharing ? handleStopScreenShare : handleStartScreenShare}
+                        className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
+                          isScreenSharing
+                            ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
+                            : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
+                        }`}
+                        title={isScreenSharing ? 'Dừng chia sẻ màn hình' : 'Chia sẻ màn hình'}
+                      >
+                        {isScreenSharing ? <MonitorOff className="w-4 h-4" /> : <Monitor className="w-4 h-4 text-cyan-400" />}
+                        <span className="hidden sm:inline">{isScreenSharing ? 'Dừng Share' : 'Share màn hình'}</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
                       onClick={() => setIsAudioSettingsOpen(true)}
-                      className="p-2 rounded-xl bg-[#161624] hover:bg-[#1f1f32] border border-white/15 text-[#aaa] hover:text-white cursor-pointer"
+                      className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 rounded-full sm:rounded-xl bg-[#161624] hover:bg-[#1f1f32] border border-white/15 text-[#aaa] hover:text-white cursor-pointer flex items-center justify-center flex-shrink-0"
                       title="Cài đặt Mic & Loa"
                     >
                       <Sliders className="w-4 h-4" />
@@ -15004,10 +14991,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <button
                       type="button"
                       onClick={handleLeaveVoiceCall}
-                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold font-mono flex items-center gap-1.5 cursor-pointer shadow-lg shadow-red-600/30"
+                      className="w-10 h-10 sm:w-auto sm:h-auto sm:px-4 sm:py-2 rounded-full sm:rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-red-600/30 flex-shrink-0"
+                      title="Ngắt cuộc gọi"
                     >
                       <PhoneOff className="w-4 h-4" />
-                      <span>Ngắt cuộc gọi</span>
+                      <span className="hidden sm:inline">Ngắt cuộc gọi</span>
                     </button>
                   </div>
                 </div>
@@ -16226,7 +16214,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
         {/* ──────── 3A. DISCORD VOICE CALL ROOM VIEW ──────── */}
         {isVoice ? (
-          <div className={`flex-1 flex flex-col p-6 items-center justify-between overflow-y-auto ${
+          <div className={`flex-1 flex flex-col px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:p-6 items-center justify-between overflow-y-auto ${
             isLight ? 'bg-gradient-to-b from-[#f8fafc] to-[#f1f5f9]' : 'bg-gradient-to-b from-[#09090b] to-[#09090b]'
           }`}>
             {/* Discord-style Multi-Screen Share Stage View (Chia Tab chọn từng màn hình đang phát) */}
@@ -16698,9 +16686,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </div>
 
             {/* In-Call Controls Bottom Dock — Discord Signature Floating Dock */}
-            <div className="sticky bottom-4 z-50 self-center my-2">
+            <div className="sticky bottom-2 sm:bottom-4 z-40 self-center w-full max-w-[360px] sm:w-auto sm:max-w-none flex justify-center my-1.5 sm:my-2 px-1 sm:px-0">
               {!isConnectedToCurrentVoice ? (
-                <div className="p-3 px-6 rounded-2xl bg-[#111214]/90 border border-[#26282c] shadow-2xl flex flex-col items-center gap-2">
+                <div className="p-3 px-5 sm:px-6 rounded-2xl bg-[#111214]/90 border border-[#26282c] shadow-2xl flex flex-col items-center gap-2">
                   <button
                     onClick={() => handleJoinVoiceCall()}
                     className="py-2.5 px-6 rounded-xl font-bold text-xs uppercase tracking-wider text-black bg-emerald-400 hover:bg-emerald-300 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(0,255,102,0.4)] hover:scale-[1.02]"
@@ -16729,101 +16717,115 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   {isScreenSharing && <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />}
                 </button>
               ) : (
-                <div className="p-2 px-4 rounded-full bg-[#111214]/90 border border-[#26282c] shadow-[0_12px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl flex items-center gap-2.5">
-                  {/* Mic Toggle Button */}
-                  <button
-                    onClick={handleToggleMute}
-                    title={isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}
-                    className={`w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${
-                      isMuted 
-                        ? 'bg-red-600 hover:bg-red-500 text-white' 
-                        : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
-                    }`}
-                  >
-                    {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5 text-emerald-400" />}
-                  </button>
-
-                  {/* Deafen Toggle Button */}
-                  <button
-                    onClick={handleToggleDeafen}
-                    title={isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}
-                    className={`w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${
-                      isDeafened 
-                        ? 'bg-red-600 hover:bg-red-500 text-white' 
-                        : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-cyan-400'
-                    }`}
-                  >
-                    {isDeafened ? <VolumeX className="w-5 h-5" /> : <Headphones className="w-5 h-5 text-cyan-400" />}
-                  </button>
-
-                  {/* Camera Toggle Button */}
-                  <button
-                    type="button"
-                    onClick={handleToggleCamera}
-                    title={isCameraOn ? "Tắt Camera" : "Bật Camera"}
-                    className={`w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${
-                      isCameraOn
-                        ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-sm'
-                        : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
-                    }`}
-                  >
-                    {isCameraOn ? <Video className="w-5 h-5 text-black" /> : <VideoOff className="w-5 h-5 text-zinc-400" />}
-                  </button>
-
-                  {/* Screen Share Toggle Button (Discord style) */}
-                  <button
-                    onClick={isScreenSharing ? handleStopScreenShare : handleStartScreenShare}
-                    title={isScreenSharing ? "Dừng chia sẻ màn hình" : "Chia sẻ màn hình"}
-                    className={`w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${
-                      isScreenSharing
-                        ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-sm animate-pulse'
-                        : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
-                    }`}
-                  >
-                    {isScreenSharing ? <MonitorOff className="w-5 h-5 text-black" /> : <Monitor className="w-5 h-5" />}
-                  </button>
-
-                  {/* Audio Settings Button */}
-                  <button
-                    onClick={() => setIsAudioSettingsOpen(true)}
-                    className="w-11 h-11 rounded-full bg-[#2b2d31] hover:bg-[#35373c] text-zinc-300 hover:text-[#00E5FF] transition-all cursor-pointer flex items-center justify-center shadow-md"
-                    title={getTranslation(language, 'community.voiceSettings')}
-                  >
-                    <Sliders className="w-5 h-5 text-emerald-400" />
-                  </button>
-
-                  {/* Invite Members to Voice Room Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const curChannel = selectedServer.channels.find(c => c.id === connectedVoiceChannel) || selectedChannel;
-                      setVoiceInviteModalChannel(curChannel);
-                    }}
-                    className="w-11 h-11 rounded-full bg-[#2b2d31] hover:bg-[#35373c] text-zinc-300 hover:text-emerald-400 transition-all cursor-pointer flex items-center justify-center shadow-md"
-                    title={language === 'vi' ? 'Mời thành viên vào phòng đàm thoại' : 'Invite members to voice call'}
-                  >
-                    <UserPlus className="w-5 h-5 text-emerald-400" />
-                  </button>
-
-                  {/* Disconnect Red Button */}
-                  <button
-                    onClick={() => handleLeaveVoiceCall(false)}
-                    className="px-5 h-11 rounded-full bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95"
-                    title={getTranslation(language, 'community.leaveRoom')}
-                  >
-                    <PhoneOff className="w-4 h-4" />
-                    <span>{getTranslation(language, 'community.leaveRoom')}</span>
-                  </button>
-
-                  {/* Collapse Toggle Button */}
+                <div className="w-full sm:w-auto px-2.5 pt-1.5 pb-2 sm:p-2 sm:px-4 rounded-2xl sm:rounded-full bg-[#111214]/95 border border-[#26282c] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl flex flex-col items-center">
+                  {/* Mobile Collapse Grabber Handle */}
                   <button
                     type="button"
                     onClick={() => setIsVoiceControlsCollapsed(true)}
                     title="Ẩn thanh điều khiển"
-                    className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white transition-all cursor-pointer flex items-center justify-center ml-1"
+                    className="sm:hidden w-full py-1 mb-1 flex items-center justify-center cursor-pointer"
                   >
-                    <ChevronDown className="w-4 h-4" />
+                    <span className="w-8 h-1 rounded-full bg-white/25" />
                   </button>
+
+                  <div className="w-full sm:w-auto flex items-center justify-between sm:justify-center gap-1.5 sm:gap-2.5">
+                    {/* Mic Toggle Button */}
+                    <button
+                      onClick={handleToggleMute}
+                      title={isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}
+                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                        isMuted 
+                          ? 'bg-red-600 hover:bg-red-500 text-white' 
+                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
+                      }`}
+                    >
+                      {isMuted ? <MicOff className="w-[18px] h-[18px] sm:w-5 sm:h-5" /> : <Mic className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-emerald-400" />}
+                    </button>
+
+                    {/* Deafen Toggle Button */}
+                    <button
+                      onClick={handleToggleDeafen}
+                      title={isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}
+                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                        isDeafened 
+                          ? 'bg-red-600 hover:bg-red-500 text-white' 
+                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-cyan-400'
+                      }`}
+                    >
+                      {isDeafened ? <VolumeX className="w-[18px] h-[18px] sm:w-5 sm:h-5" /> : <Headphones className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-cyan-400" />}
+                    </button>
+
+                    {/* Camera Toggle Button */}
+                    <button
+                      type="button"
+                      onClick={handleToggleCamera}
+                      title={isCameraOn ? "Tắt Camera" : "Bật Camera"}
+                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                        isCameraOn
+                          ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-sm'
+                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
+                      }`}
+                    >
+                      {isCameraOn ? <Video className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-black" /> : <VideoOff className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-zinc-400" />}
+                    </button>
+
+                    {/* Screen Share Toggle Button (Discord style) */}
+                    {(canDeviceShareScreen || isScreenSharing) && (
+                      <button
+                        onClick={isScreenSharing ? handleStopScreenShare : handleStartScreenShare}
+                        title={isScreenSharing ? "Dừng chia sẻ màn hình" : "Chia sẻ màn hình"}
+                        className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                          isScreenSharing
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-sm animate-pulse'
+                            : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
+                        }`}
+                      >
+                        {isScreenSharing ? <MonitorOff className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-black" /> : <Monitor className="w-[18px] h-[18px] sm:w-5 sm:h-5" />}
+                      </button>
+                    )}
+
+                    {/* Audio Settings Button */}
+                    <button
+                      onClick={() => setIsAudioSettingsOpen(true)}
+                      className="w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full bg-[#2b2d31] hover:bg-[#35373c] text-zinc-300 hover:text-[#00E5FF] transition-all cursor-pointer flex items-center justify-center shadow-md flex-shrink-0"
+                      title={getTranslation(language, 'community.voiceSettings')}
+                    >
+                      <Sliders className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-emerald-400" />
+                    </button>
+
+                    {/* Invite Members to Voice Room Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const curChannel = selectedServer.channels.find(c => c.id === connectedVoiceChannel) || selectedChannel;
+                        setVoiceInviteModalChannel(curChannel);
+                      }}
+                      className="w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full bg-[#2b2d31] hover:bg-[#35373c] text-zinc-300 hover:text-emerald-400 transition-all cursor-pointer flex items-center justify-center shadow-md flex-shrink-0"
+                      title={language === 'vi' ? 'Mời thành viên vào phòng đàm thoại' : 'Invite members to voice call'}
+                    >
+                      <UserPlus className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-emerald-400" />
+                    </button>
+
+                    {/* Disconnect Red Button */}
+                    <button
+                      onClick={() => handleLeaveVoiceCall(false)}
+                      className="w-[38px] h-[38px] sm:w-auto sm:px-5 sm:h-11 rounded-full bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95 flex-shrink-0"
+                      title={getTranslation(language, 'community.leaveRoom')}
+                    >
+                      <PhoneOff className="w-4 h-4" />
+                      <span className="hidden sm:inline">{getTranslation(language, 'community.leaveRoom')}</span>
+                    </button>
+
+                    {/* Collapse Toggle Button (Desktop) */}
+                    <button
+                      type="button"
+                      onClick={() => setIsVoiceControlsCollapsed(true)}
+                      title="Ẩn thanh điều khiển"
+                      className="hidden sm:flex w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white transition-all cursor-pointer items-center justify-center ml-1 flex-shrink-0"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -19832,8 +19834,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* ──────────────── 6. MODAL CÀI ĐẶT ÂM LƯỢNG MIC & LOA (VOICE AUDIO SETTINGS) ──────────────── */}
       {isAudioSettingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className={`w-full max-w-3xl border rounded-2xl p-6 shadow-2xl relative max-h-[90vh] overflow-hidden flex flex-col ${
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className={`w-full max-w-3xl border rounded-2xl p-4 sm:p-6 shadow-2xl relative max-h-[88dvh] overflow-hidden flex flex-col ${
             isLight ? 'bg-[#ffffff] border-[#cbd5e1] text-[#0f172a]' : 'bg-[#0c0c14] border-[#222234] text-white'
           }`}>
             {/* Close Button */}
