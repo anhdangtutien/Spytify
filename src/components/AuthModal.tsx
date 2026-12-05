@@ -18,10 +18,11 @@ import {
   Eye,
   EyeOff,
   LogOut,
-  ChevronRight
+  ChevronRight,
+  Home
 } from 'lucide-react';
 import { User } from '../types';
-import { SpyJamIcon, SpytifyBrandLogo } from './Icons';
+import { SpyJamBrandLogo, SpytifyBrandLogo } from './Icons';
 import { verifyTotp } from '../services/totp';
 import {
   isSupabaseConfigured,
@@ -1105,16 +1106,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Brand Header */}
         <div className="text-center mb-5">
           {isSpyJamOnly ? (
-            <div
-              className="w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto mb-2.5 shadow-lg"
-              style={{
-                backgroundColor: `${effectiveAccent}18`,
-                borderColor: `${effectiveAccent}45`,
-                boxShadow: `0 0 18px ${effectiveAccent}30`,
-              }}
-            >
-              <SpyJamIcon className="w-7 h-7" style={{ color: effectiveAccent }} />
-            </div>
+            <SpyJamBrandLogo className="w-16 h-16 rounded-2xl mx-auto mb-2.5 shadow-xl border border-white/15" />
           ) : (
             <SpytifyBrandLogo
               accentColor={effectiveAccent}
@@ -1980,6 +1972,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {isSpyJamOnly && !pendingCredentialUser && !pendingLinkGoogleUser && (
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.location.href = '/';
+              }
+            }}
+            className="w-full mt-3 py-2 px-3 rounded-lg border border-white/10 bg-[#121218] hover:bg-[#1a1a24] text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>{language === 'vi' ? 'Quay lại trang chủ' : 'Back to Home'}</span>
+          </button>
         )}
 
         <p className="text-[10px] text-[#444] text-center mt-4">

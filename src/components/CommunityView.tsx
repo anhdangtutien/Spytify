@@ -11,7 +11,7 @@ import {
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
   Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
-  Sun, Moon, Globe, Laptop
+  Sun, Moon, Globe, Laptop, Home
 } from 'lucide-react';
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
@@ -57,7 +57,7 @@ import {
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, deduplicateTracks } from '../utils/trackUtils';
 import { resolveUnblockedAudioVideoId } from '../services/sevenCloudsResolver';
-import { SpyJamIcon } from './Icons';
+import { SpyJamIcon, SpyJamBrandLogo } from './Icons';
 import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
 
@@ -94,6 +94,18 @@ interface CommunityViewProps {
   onOpenProfileSettings?: () => void;
   onOpenRemote?: () => void;
   isDesktopHostOnline?: boolean;
+  onBackgroundActivityChange?: (active: boolean) => void;
+  onUnreadCountChange?: (count: number) => void;
+  externalAcceptedInvite?: any | null;
+  onConsumeExternalInvite?: () => void;
+  externalDismissInviteNonce?: number;
+  onBackgroundSocialAlert?: (alert: {
+    kind: 'voice_invite' | 'voice_cancel' | 'dm' | 'mention' | 'follow';
+    invite?: any;
+    title?: string;
+    body?: string;
+    avatar?: string | null;
+  }) => void;
 }
 
 // Default DJ stage track (Cyberpunk Synthwave Radio 24/7)
@@ -1083,7 +1095,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onOpenProfileSettings,
   onOpenRemote,
   isDesktopHostOnline = false,
+  onBackgroundActivityChange,
+  onUnreadCountChange,
+  externalAcceptedInvite,
+  onConsumeExternalInvite,
+  externalDismissInviteNonce,
+  onBackgroundSocialAlert,
 }) => {
+  const onBackgroundActivityChangeRef = useRef(onBackgroundActivityChange);
+  onBackgroundActivityChangeRef.current = onBackgroundActivityChange;
+  const onUnreadCountChangeRef = useRef(onUnreadCountChange);
+  onUnreadCountChangeRef.current = onUnreadCountChange;
+  const onConsumeExternalInviteRef = useRef(onConsumeExternalInvite);
+  onConsumeExternalInviteRef.current = onConsumeExternalInvite;
+  const onBackgroundSocialAlertRef = useRef(onBackgroundSocialAlert);
+  onBackgroundSocialAlertRef.current = onBackgroundSocialAlert;
   const isLight = themeMode === 'light';
 
   // Server Template Presets synchronized with language and app accentColor
@@ -1237,13 +1263,35 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
   }, [currentUser?.id]);
 
-  const [selectedServer, setSelectedServer] = useState<CommunityServer>(servers[0] || EMPTY_SERVER_FALLBACK);
+  const [selectedServer, setSelectedServer] = useState<CommunityServer>(() => {
+    try {
+      const savedSrvId = sessionStorage.getItem('spytify_last_community_server');
+      if (savedSrvId) {
+        const found = servers.find(s => s.id === savedSrvId);
+        if (found) return found;
+      }
+    } catch {}
+    return servers[0] || EMPTY_SERVER_FALLBACK;
+  });
   const [selectedChannel, setSelectedChannel] = useState<CommunityChannel>(() => {
-    const initialServer = servers[0] || EMPTY_SERVER_FALLBACK;
+    const initialServer = selectedServer || servers[0] || EMPTY_SERVER_FALLBACK;
+    try {
+      const savedChId = sessionStorage.getItem('spytify_last_community_channel');
+      if (savedChId) {
+        const foundCh = initialServer.channels.find(c => c.id === savedChId);
+        if (foundCh) return foundCh;
+      }
+    } catch {}
     return initialServer.channels.find(channel => channel.type === 'text') ||
       initialServer.channels.find(channel => channel.type !== 'voice') ||
       initialServer.channels[0];
   });
+  useEffect(() => {
+    try {
+      if (selectedServer?.id) sessionStorage.setItem('spytify_last_community_server', selectedServer.id);
+      if (selectedChannel?.id) sessionStorage.setItem('spytify_last_community_channel', selectedChannel.id);
+    } catch {}
+  }, [selectedServer?.id, selectedChannel?.id]);
   const [isTextChannelsCollapsed, setIsTextChannelsCollapsed] = useState(false);
   const [isVoiceChannelsCollapsed, setIsVoiceChannelsCollapsed] = useState(false);
   const [draggedChannelId, setDraggedChannelId] = useState<string | null>(null);
@@ -1758,13 +1806,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   // ──────── VOICE CALL STATE & SUPABASE SYNC ────────
+  const isDesktopDevice =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).__TAURI_INTERNALS__) &&
+    !Boolean((window as any).__TAURI_WEB_SHIM__);
+  const voiceDeviceType: 'desktop' | 'web' = isDesktopDevice ? 'desktop' : 'web';
+  const voiceSessionIdRef = useRef<string>(
+    `${voiceDeviceType}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  );
   const [connectedVoiceChannel, setConnectedVoiceChannel] = useState<string | null>(null);
   const [connectedVoiceServerId, setConnectedVoiceServerId] = useState<string | null>(null);
   const connectedVoiceChannelRef = useRef<string | null>(null);
   connectedVoiceChannelRef.current = connectedVoiceChannel;
   const connectedVoiceServerIdRef = useRef<string | null>(null);
   connectedVoiceServerIdRef.current = connectedVoiceServerId;
-  const handleLeaveVoiceCallRef = useRef<(preserveCamera?: boolean) => void>(() => {});
+  const handleLeaveVoiceCallRef = useRef<(preserveCamera?: boolean, silentTransfer?: boolean) => void>(() => {});
   const evictSelfFromKickedServerRef = useRef<(serverId: string, toastMsg?: string) => void>(() => {});
   const voluntaryServerLeaveRef = useRef(new Set<string>());
   const broadcastUserOfflineRef = useRef<() => void>(() => {});
@@ -2210,9 +2266,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const startPrivateCallRef = useRef<(friend: CommunityUserProfile, opts?: { isAnswering?: boolean }) => Promise<void>>(async () => {});
 
-  const handleAcceptVoiceInvite = async () => {
-    if (!incomingVoiceInvite) return;
-    const inv = incomingVoiceInvite;
+  const handleAcceptVoiceInvite = async (explicitInvite?: any) => {
+    const inv = explicitInvite || incomingVoiceInvite;
+    if (!inv) return;
     setIncomingVoiceInvite(null);
     if (inv.fromUserId) {
       delete receivedVoiceDeclineRef.current[inv.fromUserId];
@@ -2299,6 +2355,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
     }
   };
+
+  const handleAcceptVoiceInviteRef = useRef<(explicitInvite?: any) => Promise<void>>(async () => {});
+  handleAcceptVoiceInviteRef.current = handleAcceptVoiceInvite;
+
+  useEffect(() => {
+    if (!externalAcceptedInvite) return;
+    const inv = externalAcceptedInvite;
+    onConsumeExternalInviteRef.current?.();
+    const timer = setTimeout(() => {
+      handleAcceptVoiceInviteRef.current(inv).catch(() => {});
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [externalAcceptedInvite]);
+
+  useEffect(() => {
+    if (!externalDismissInviteNonce) return;
+    setIncomingVoiceInvite(null);
+  }, [externalDismissInviteNonce]);
 
   // Right-click context menu for online members
   const [memberMenu, setMemberMenu] = useState<{
@@ -2554,11 +2628,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const getEffectiveVoiceParticipants = (channel: CommunityChannel): VoiceParticipant[] => {
     const myId = currentUser?.id;
+    const isThisDeviceInChannel =
+      connectedVoiceServerId === selectedServer.id && connectedVoiceChannel === channel.id;
     const list = voiceParticipants.filter(
       p =>
-        p.id !== myParticipantIdRef.current &&
-        (!myId || p.id !== myId) &&
         p.id !== 'usr_me' &&
+        p.sessionId !== voiceSessionIdRef.current &&
+        !(isThisDeviceInChannel && (p.id === myParticipantIdRef.current || (Boolean(myId) && p.id === myId))) &&
         (!p.serverId || p.serverId === selectedServer.id) &&
         (!p.channelId || p.channelId === channel.id) &&
         !isVoiceBotKicked(selectedServer.id, channel.id, p.id)
@@ -4948,6 +5024,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const incomingFriendRequests: CloudFollowEdge[] = Object.values(followersOfMeMap).filter(
     edge => edge.followerId && edge.followerId !== currentUser?.id && !followingUserIds.has(edge.followerId)
   );
+
+  const totalCommunityUnreadCount = useMemo(() => {
+    const dmSum = Object.values(unreadDmCounts).reduce((acc, c) => acc + (c || 0), 0);
+    const chSum = Object.values(unreadChannelCounts).reduce((acc, c) => acc + (c || 0), 0);
+    return dmSum + chSum + incomingFriendRequests.length + incomingServerInvites.length;
+  }, [unreadDmCounts, unreadChannelCounts, incomingFriendRequests.length, incomingServerInvites.length]);
+
+  useEffect(() => {
+    onUnreadCountChangeRef.current?.(totalCommunityUnreadCount);
+  }, [totalCommunityUnreadCount]);
 
   // Follow / Unfollow logic (đồng bộ trực tiếp lên Supabase Cloud & phát thông báo real-time)
   const handleToggleFollow = (userId: string) => {
@@ -7950,12 +8036,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     ch.on('broadcast', { event: 'voice_heartbeat' }, ({ payload }) => {
-      if (!payload || !payload.id || payload.id === myId) return;
+      if (!payload || !payload.id) return;
+      if (payload.sessionId && payload.sessionId === voiceSessionIdRef.current) return;
+      if (!payload.sessionId && payload.id === myId) return;
       const now = Date.now();
       setVoiceParticipants(prev => {
         const exists = prev.some(p => p.id === payload.id);
         if (exists) {
-          return prev.map(p => (p.id === payload.id ? { ...p, lastSeen: now } : p));
+          return prev.map(p =>
+            p.id === payload.id
+              ? {
+                  ...p,
+                  sessionId: payload.sessionId || p.sessionId,
+                  deviceType: payload.deviceType || p.deviceType,
+                  channelId: payload.channelId || p.channelId,
+                  lastSeen: now,
+                }
+              : p
+          );
         }
         // Tự phục hồi: người này vẫn đang ở trong phòng nhưng đã bị rớt khỏi danh sách -> thêm lại
         if (payload.participant && payload.participant.id === payload.id) {
@@ -7963,6 +8061,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             ...prev,
             {
               ...payload.participant,
+              sessionId: payload.sessionId || payload.participant.sessionId,
+              deviceType: payload.deviceType || payload.participant.deviceType,
               serverId: payload.participant.serverId || voiceServerIdRef.current,
               lastSeen: now,
             } as VoiceParticipant,
@@ -7971,7 +8071,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         return prev;
       });
       // Còn heartbeat mà chưa có kết nối WebRTC -> kết nối lại để nghe được tiếng
-      if (myVoiceParticipantRef.current && !peersRef.current.has(payload.id)) {
+      if (payload.id !== myId && myVoiceParticipantRef.current && !peersRef.current.has(payload.id)) {
         scheduleReconnect(payload.id, 500);
       }
     });
@@ -7981,6 +8081,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       if (!payload) return;
       const now = Date.now();
       if ((payload.action === 'join' || payload.action === 'here') && payload.participant) {
+        if (payload.participant.sessionId && payload.participant.sessionId === voiceSessionIdRef.current) {
+          return;
+        }
+        if (
+          payload.action === 'join' &&
+          (payload.participant.id === myParticipantIdRef.current || (currentUser?.id && payload.participant.id === currentUser.id)) &&
+          payload.participant.sessionId &&
+          payload.participant.sessionId !== voiceSessionIdRef.current &&
+          connectedVoiceChannelRef.current
+        ) {
+          // Thiết bị khác dùng cùng tài khoản vừa tham gia phòng thoại -> chuyển phiên thoại sang thiết bị mới
+          handleLeaveVoiceCallRef.current(false, true);
+        }
         const incomingVp: VoiceParticipant = {
           ...payload.participant,
           serverId: payload.participant.serverId || voiceServerIdRef.current,
@@ -8013,12 +8126,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               : prev
           );
         }
-        if (payload.action === 'join' && myVoiceParticipantRef.current && payload.participant.id !== myParticipantIdRef.current) {
+        if (
+          payload.action === 'join' &&
+          myVoiceParticipantRef.current &&
+          payload.participant.sessionId !== voiceSessionIdRef.current &&
+          payload.participant.id !== myParticipantIdRef.current
+        ) {
           send('voice_presence', { action: 'here', participant: myVoiceParticipantRef.current });
         }
       } else if (payload.action === 'leave' && payload.userId) {
         setVoiceParticipants(prev =>
-          prev.filter(p => !(p.id === payload.userId && (!p.serverId || p.serverId === voiceServerIdRef.current)))
+          prev.filter(
+            p =>
+              !(
+                p.id === payload.userId &&
+                (!p.serverId || p.serverId === voiceServerIdRef.current) &&
+                (!payload.sessionId || !p.sessionId || p.sessionId === payload.sessionId)
+              )
+          )
         );
         closePeer(payload.userId);
         removeScreenShare(payload.userId);
@@ -8096,9 +8221,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       rtcSendRef.current = null;
       send('rtc_bye', { from: myId });
       Array.from(peersRef.current.keys()).forEach(closePeer);
-      ch.unsubscribe();
+      client.removeChannel(ch).catch(() => {
+        try { ch.unsubscribe(); } catch {}
+      });
     };
   }, [connectedVoiceChannel]);
+
+  useEffect(() => {
+    const isBusy = Boolean(connectedVoiceChannel || incomingVoiceInvite || isCameraOn || isScreenSharing);
+    onBackgroundActivityChangeRef.current?.(isBusy);
+  }, [connectedVoiceChannel, incomingVoiceInvite, isCameraOn, isScreenSharing]);
+
+  useEffect(() => {
+    return () => {
+      onBackgroundActivityChangeRef.current?.(false);
+    };
+  }, []);
 
   // ──────── NHẬN CAMERA / MÀN HÌNH QUA LIVEKIT SFU (XUYÊN NAT, KHÔNG PHỤ THUỘC P2P) ────────
   useEffect(() => {
@@ -8164,21 +8302,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           payload: { id: myId },
         });
       }
-      if (connectedVoiceChannel && myVoiceParticipantRef.current && rtcSendRef.current) {
-        rtcSendRef.current('voice_heartbeat', {
+      if (connectedVoiceChannel && myVoiceParticipantRef.current) {
+        const hbPayload = {
           id: myParticipantIdRef.current,
+          sessionId: voiceSessionIdRef.current,
+          deviceType: voiceDeviceType,
           channelId: connectedVoiceChannel,
           participant: myVoiceParticipantRef.current,
-        });
-        // Phát thêm trên kênh server để người đang xem server (chưa vào phòng) giữ đúng danh sách
+        };
+        rtcSendRef.current?.('voice_heartbeat', hbPayload);
+        // Phát thêm trên kênh server để người đang xem server (hoặc thiết bị khác cùng tài khoản) giữ đúng danh sách
         activeChannelRef.current?.send({
           type: 'broadcast',
           event: 'voice_heartbeat',
-          payload: {
-            id: myParticipantIdRef.current,
-            channelId: connectedVoiceChannel,
-            participant: myVoiceParticipantRef.current,
-          },
+          payload: hbPayload,
         });
       }
     }, 12000);
@@ -8192,16 +8329,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const now = Date.now();
       const STALE_TIMEOUT_MS = 60_000; // 60s không có heartbeat coi như đã shutdown máy
 
-      // 1. Dọn dẹp người trong phòng thoại — chỉ áp dụng cho phòng mình đang kết nối
-      //    (chỉ ở đó mới nhận được heartbeat đều đặn; phòng khác dựa vào tín hiệu 'leave').
+      // 1. Dọn dẹp người trong phòng thoại khi quá hạn heartbeat (bao gồm cả phiên từ thiết bị khác cùng tài khoản)
       const myVoiceChannelId = connectedVoiceChannelRef.current;
       setVoiceParticipants(prev => {
-        if (!myVoiceChannelId) return prev;
+        if (prev.length === 0) return prev;
         let changed = false;
         const filtered = prev.filter(p => {
-          if (p.id === myParticipantIdRef.current || p.id === currentUser?.id) return true;
           if (ACTIVE_BOT_IDS.has(p.id) || p.isBot) return true;
-          if (p.channelId && p.channelId !== myVoiceChannelId) return true;
+          if (
+            myVoiceChannelId &&
+            p.channelId === myVoiceChannelId &&
+            (p.sessionId === voiceSessionIdRef.current ||
+              (!p.sessionId && (p.id === myParticipantIdRef.current || p.id === currentUser?.id)))
+          ) {
+            return true;
+          }
           const ls = (p as any).lastSeen;
           if (ls && now - ls > STALE_TIMEOUT_MS) {
             changed = true;
@@ -8310,6 +8452,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     isChatAtBottomRef.current = atBottom;
     shouldAutoScrollMessagesRef.current = atBottom;
     setIsChatScrolledFromBottom(!atBottom);
+    if (
+      atBottom &&
+      !isFriendsTabActive &&
+      selectedChannel.type !== 'voice' &&
+      (unreadChannelCounts[selectedChannel.id] || 0) > 0
+    ) {
+      markChannelAsRead(selectedChannel.id);
+    }
   };
 
   const jumpToPresent = () => {
@@ -8334,6 +8484,38 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useEffect(() => {
     if (shouldAutoScrollMessagesRef.current) scrollToBottom('auto');
   }, [messages, selectedServer.id, selectedChannel.id]);
+
+  // Tự động xóa badge/thanh chưa đọc cho các kênh mà chính bạn đã nhắn phản hồi sau tin nhắn mới nhất của người khác
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const unreadChIds = Object.keys(unreadChannelCounts).filter(chId => (unreadChannelCounts[chId] || 0) > 0);
+    if (unreadChIds.length === 0) return;
+
+    unreadChIds.forEach(chId => {
+      const chMsgs = messages.filter(m => m.channel_id === chId);
+      if (chMsgs.length === 0) return;
+      let latestOwnTs = 0;
+      let latestOtherTs = 0;
+      let firstUnreadTs = 0;
+      const targetFirstId = firstUnreadMessageIds[chId];
+
+      chMsgs.forEach(m => {
+        const ts = parseMsgTimestamp(m.created_at, m.id);
+        if (targetFirstId && m.id === targetFirstId) {
+          firstUnreadTs = ts;
+        }
+        if (m.user_id === currentUser.id || m.user_id === 'usr_me') {
+          if (ts > latestOwnTs) latestOwnTs = ts;
+        } else if (ts > latestOtherTs) {
+          latestOtherTs = ts;
+        }
+      });
+
+      if (latestOwnTs > 0 && (latestOwnTs >= latestOtherTs || (firstUnreadTs > 0 && firstUnreadTs <= latestOwnTs))) {
+        markChannelAsRead(chId);
+      }
+    });
+  }, [messages, unreadChannelCounts, firstUnreadMessageIds, currentUser?.id]);
 
   useEffect(() => {
     if (
@@ -9160,6 +9342,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         payload.roomId || payload.message.channel_id,
         true
       );
+      if ((payload.senderId || payload.message.user_id) !== currentUser.id) {
+        onBackgroundSocialAlertRef.current?.({
+          kind: 'dm',
+          title: payload.message.display_name || payload.message.username || 'Tin nhắn riêng mới',
+          body: payload.message.content || 'Đã gửi tệp đính kèm',
+          avatar: resolveUserAvatar(payload.senderId || payload.message.user_id, payload.message.avatar) || null,
+        });
+      }
     });
 
     socialCh.on('broadcast', { event: 'voice_call_invite' }, ({ payload }) => {
@@ -9183,12 +9373,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         playAudioChime('join');
         setIncomingVoiceInvite(payload);
         onIncomingVoiceCall?.();
+        onBackgroundSocialAlertRef.current?.({ kind: 'voice_invite', invite: payload });
       }
     });
 
     socialCh.on('broadcast', { event: 'voice_call_cancel' }, ({ payload }) => {
       if (!payload || !currentUser) return;
       if (payload.targetUserId === currentUser.id || payload.targetUserId === myParticipantIdRef.current) {
+        onBackgroundSocialAlertRef.current?.({ kind: 'voice_cancel', invite: payload });
         const curInv = incomingVoiceInviteRef.current;
         if (curInv && (!payload.channelId || curInv.channelId === payload.channelId)) {
           setIncomingVoiceInvite(null);
@@ -9238,6 +9430,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         ) {
           setDmCallConnected(true);
         }
+      }
+    });
+
+    socialCh.on('broadcast', { event: 'voice_session_takeover' }, ({ payload }) => {
+      if (!payload || !currentUser) return;
+      const isSameUser =
+        payload.userId === currentUser.id || payload.userId === myParticipantIdRef.current;
+      if (!isSameUser) return;
+      if (payload.sessionId && payload.sessionId === voiceSessionIdRef.current) return;
+      if (connectedVoiceChannelRef.current) {
+        handleLeaveVoiceCallRef.current(false, true);
+        showVoiceToast(
+          payload.deviceType === 'desktop'
+            ? 'Phiên thoại đã chuyển sang Spytify Desktop.'
+            : 'Phiên thoại đã chuyển sang thiết bị Web.'
+        );
       }
     });
 
@@ -9295,6 +9503,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         seenMessageIdsRef.current.add(msg.id);
         persistSeenMessageIds();
         trackUnreadServerMessage(srvId, msg);
+        const rawText = String(msg.content || '').toLowerCase();
+        const myUser = (currentUser?.username || '').toLowerCase();
+        if (rawText.includes('@everyone') || (myUser && rawText.includes(`@${myUser}`))) {
+          onBackgroundSocialAlertRef.current?.({
+            kind: 'mention',
+            title: `${msg.display_name || msg.username || 'Operative'} đã nhắc đến bạn`,
+            body: msg.content || 'Có tin nhắn nhắc đến bạn trong Spy Jam',
+            avatar: resolveUserAvatar(msg.user_id, msg.avatar) || null,
+          });
+        }
       }
     });
 
@@ -9314,6 +9532,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             ...prev,
             [edge.followerId]: edge,
           }));
+          onBackgroundSocialAlertRef.current?.({
+            kind: 'follow',
+            title: edge.followerDisplayName || edge.followerUsername || 'Spy Jam',
+            body: 'Đã gửi lời mời kết bạn / theo dõi bạn',
+            avatar: resolveUserAvatar(edge.followerId, edge.followerAvatar) || null,
+          });
           setRegisteredUsers(prev =>
             prev.map(u =>
               u.id === edge.followerId
@@ -9561,7 +9785,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       isMounted = false;
       clearInterval(dmPollTimer);
       clearInterval(cloudSyncTimer);
-      socialCh.unsubscribe();
+      client.removeChannel(socialCh).catch(() => {
+        try { socialCh.unsubscribe(); } catch {}
+      });
       globalSocialChannelRef.current = null;
     };
   }, [currentUser?.id]);
@@ -9963,6 +10189,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       if (cloudRows && cloudRows.length > 0) {
         const locallyKnownIds = new Set(messagesRef.current.map(m => m.id));
+        const latestOwnByChannel = new Map<string, number>();
+        messagesRef.current.forEach(m => {
+          if (m.user_id === currentUser.id || m.user_id === 'usr_me') {
+            const ts = parseMsgTimestamp(m.created_at, m.id);
+            if (ts > (latestOwnByChannel.get(m.channel_id) || 0)) {
+              latestOwnByChannel.set(m.channel_id, ts);
+            }
+          }
+        });
+        cloudRows.forEach(row => {
+          if (row.sender_id === currentUser.id && row.receiver_id) {
+            const ts = parseMsgTimestamp(row.created_at, row.id);
+            if (ts > (latestOwnByChannel.get(row.receiver_id) || 0)) {
+              latestOwnByChannel.set(row.receiver_id, ts);
+            }
+          }
+        });
         const viewingChannelId =
           !viewStateRef.current.isFriendsTabActive && viewStateRef.current.selectedServerId === currentSrvId
             ? viewStateRef.current.selectedChannelId
@@ -9992,8 +10235,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             created_at: row.created_at || '',
           };
           seenMessageIdsRef.current.add(row.id);
-          // Tin nhắn đã có sẵn trên máy (đã nhận trước đó) hoặc thuộc kênh đang mở -> không tính là chưa đọc
-          if (locallyKnownIds.has(row.id) || (viewingChannelId && message.channel_id === viewingChannelId)) {
+          const ownCutoffTs = latestOwnByChannel.get(message.channel_id) || 0;
+          const msgTs = parseMsgTimestamp(message.created_at, message.id);
+          // Tin nhắn đã có sẵn trên máy, thuộc kênh đang mở, hoặc cũ hơn tin nhắn cuối cùng bạn đã trả lời -> không tính là chưa đọc
+          if (
+            locallyKnownIds.has(row.id) ||
+            (viewingChannelId && message.channel_id === viewingChannelId) ||
+            (ownCutoffTs > 0 && msgTs > 0 && msgTs <= ownCutoffTs)
+          ) {
             return;
           }
           trackUnreadServerMessage(currentSrvId, message);
@@ -10111,7 +10360,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const channel = client.channel(channelTopic, {
       config: {
         broadcast: { ack: false },
-        presence: { key: myParticipantIdRef.current },
+        presence: { key: `${myParticipantIdRef.current}_${voiceSessionIdRef.current}` },
       },
     });
 
@@ -10316,18 +10565,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     channel.on('broadcast', { event: 'voice_heartbeat' }, ({ payload }) => {
-      if (!payload || !payload.id || payload.id === myParticipantIdRef.current) return;
+      if (!payload || !payload.id) return;
+      if (payload.sessionId && payload.sessionId === voiceSessionIdRef.current) return;
+      if (!payload.sessionId && payload.id === myParticipantIdRef.current && connectedVoiceChannelRef.current) return;
       const now = Date.now();
       setVoiceParticipants(prev => {
         const exists = prev.some(p => p.id === payload.id);
         if (exists) {
-          return prev.map(p => (p.id === payload.id ? { ...p, lastSeen: now } : p));
+          return prev.map(p =>
+            p.id === payload.id
+              ? {
+                  ...p,
+                  sessionId: payload.sessionId || p.sessionId,
+                  deviceType: payload.deviceType || p.deviceType,
+                  channelId: payload.channelId || p.channelId,
+                  lastSeen: now,
+                }
+              : p
+          );
         }
         if (payload.participant && payload.participant.id === payload.id) {
           return [
             ...prev,
             {
               ...payload.participant,
+              sessionId: payload.sessionId || payload.participant.sessionId,
+              deviceType: payload.deviceType || payload.participant.deviceType,
               serverId: payload.participant.serverId || selectedServer.id,
               lastSeen: now,
             } as VoiceParticipant,
@@ -10339,10 +10602,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     channel.on('broadcast', { event: 'voice_presence' }, ({ payload }) => {
       if (!payload) return;
+      const now = Date.now();
       if ((payload.action === 'join' || payload.action === 'here') && payload.participant) {
+        if (payload.participant.sessionId && payload.participant.sessionId === voiceSessionIdRef.current) {
+          return;
+        }
+        if (
+          payload.action === 'join' &&
+          (payload.participant.id === myParticipantIdRef.current || (currentUser?.id && payload.participant.id === currentUser.id)) &&
+          payload.participant.sessionId &&
+          payload.participant.sessionId !== voiceSessionIdRef.current &&
+          connectedVoiceChannelRef.current
+        ) {
+          // Thiết bị khác dùng cùng tài khoản vừa tham gia phòng thoại -> chuyển phiên thoại sang thiết bị mới
+          handleLeaveVoiceCallRef.current(false, true);
+        }
         const incomingVp: VoiceParticipant = {
           ...payload.participant,
           serverId: payload.participant.serverId || selectedServer.id,
+          lastSeen: now,
         };
         setVoiceParticipants(prev => {
           const exists = prev.some(
@@ -10351,14 +10629,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           if (exists) {
             return prev.map(p =>
               p.id === incomingVp.id && (p.serverId || selectedServer.id) === incomingVp.serverId
-                ? { ...p, ...incomingVp }
+                ? { ...p, ...incomingVp, lastSeen: now }
                 : p
             );
           }
           return [...prev, incomingVp];
         });
         // Người đã ở trong phòng báo danh lại để người mới thấy đủ danh sách
-        if (payload.action === 'join' && myVoiceParticipantRef.current && payload.participant.id !== myParticipantIdRef.current) {
+        if (
+          payload.action === 'join' &&
+          myVoiceParticipantRef.current &&
+          payload.participant.sessionId !== voiceSessionIdRef.current &&
+          payload.participant.id !== myParticipantIdRef.current
+        ) {
           channel.send({
             type: 'broadcast',
             event: 'voice_presence',
@@ -10367,7 +10650,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }
       } else if (payload.action === 'leave' && payload.userId) {
         setVoiceParticipants(prev =>
-          prev.filter(p => !(p.id === payload.userId && (!p.serverId || p.serverId === selectedServer.id)))
+          prev.filter(
+            p =>
+              !(
+                p.id === payload.userId &&
+                (!p.serverId || p.serverId === selectedServer.id) &&
+                (!payload.sessionId || !p.sessionId || p.sessionId === payload.sessionId)
+              )
+          )
         );
         closePeer(payload.userId);
         removeScreenShare(payload.userId);
@@ -10420,6 +10710,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         playAudioChime('join');
         setIncomingVoiceInvite(payload);
         onIncomingVoiceCall?.();
+        onBackgroundSocialAlertRef.current?.({ kind: 'voice_invite', invite: payload });
       }
     });
 
@@ -10462,7 +10753,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           payload: { ...myPresencePayloadRef.current, status: 'offline' },
         });
       }
-      channel.unsubscribe();
+      client.removeChannel(channel).catch(() => {
+        try { channel.unsubscribe(); } catch {}
+      });
       activeChannelRef.current = null;
     };
   }, [selectedServer.id, currentUser?.id]);
@@ -10523,6 +10816,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       listeningTrack: null,
       serverId: targetServerId,
       channelId: channelIdToConnect,
+      sessionId: voiceSessionIdRef.current,
+      deviceType: voiceDeviceType,
     };
 
     try {
@@ -10612,7 +10907,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         { micEnabled: !isMuted, cameraEnabled: hasLiveCamera }
       ).catch(() => {});
 
-      // Phát sóng trạng thái tham gia cuộc gọi qua Supabase!
+      // Phát sóng trạng thái tham gia cuộc gọi qua Supabase & yêu cầu thiết bị cũ cùng tài khoản rời phòng thoại
+      setVoiceParticipants(prev =>
+        prev.filter(
+          p =>
+            !(
+              (p.id === myId || (currentUser?.id && p.id === currentUser.id)) &&
+              p.sessionId !== voiceSessionIdRef.current
+            )
+        )
+      );
       myVoiceParticipantRef.current = myParticipant;
       rtcSendRef.current?.('voice_presence', { action: 'join', participant: myParticipant });
       if (activeChannelRef.current) {
@@ -10622,6 +10926,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           payload: { action: 'join', participant: myParticipant },
         });
       }
+      globalSocialChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'voice_session_takeover',
+        payload: {
+          userId: currentUser?.id || myId,
+          sessionId: voiceSessionIdRef.current,
+          deviceType: voiceDeviceType,
+          serverId: targetServerId,
+          channelId: channelIdToConnect,
+        },
+      });
 
       // Giữ nguyên và phục hồi màn hình đang chia sẻ khi chuyển phòng thoại
       if (hasLiveScreen && screenStreamRef.current) {
@@ -10666,6 +10981,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           payload: { action: 'join', participant: { ...myParticipant, isMuted: true } },
         });
       }
+      globalSocialChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'voice_session_takeover',
+        payload: {
+          userId: currentUser?.id || myId,
+          sessionId: voiceSessionIdRef.current,
+          deviceType: voiceDeviceType,
+          serverId: targetServerId,
+          channelId: channelIdToConnect,
+        },
+      });
     }
   };
 
@@ -10886,7 +11212,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
   };
 
-  const handleLeaveVoiceCall = (preserveCameraOrEvent?: boolean | any) => {
+  const handleLeaveVoiceCall = (preserveCameraOrEvent?: boolean | any, silentTransfer = false) => {
     const preserveCamera = typeof preserveCameraOrEvent === 'boolean' ? preserveCameraOrEvent : false;
     const wasInCall = Boolean(connectedVoiceChannel || connectedVoiceChannelRef.current || myVoiceParticipantRef.current);
     // Nếu đang đổ chuông cuộc gọi riêng 1-1 mà người gọi tắt máy trước khi đối phương bắt máy -> gửi tín hiệu hủy chuông
@@ -10935,14 +11261,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // Giữ phát nhạc nền 24/7 liên tục khi chuyển phòng hoặc rời voice call
 
-    rtcSendRef.current?.('voice_presence', { action: 'leave', userId: myId });
-    rtcSendRef.current?.('rtc_bye', { from: myId });
+    if (!silentTransfer) {
+      rtcSendRef.current?.('voice_presence', { action: 'leave', userId: myId, sessionId: voiceSessionIdRef.current });
+      rtcSendRef.current?.('rtc_bye', { from: myId });
+    }
     rtcSendRef.current = null;
-    if (activeChannelRef.current) {
+    if (!silentTransfer && activeChannelRef.current) {
       activeChannelRef.current.send({
         type: 'broadcast',
         event: 'voice_presence',
-        payload: { action: 'leave', userId: myId },
+        payload: { action: 'leave', userId: myId, sessionId: voiceSessionIdRef.current },
       });
       activeChannelRef.current.send({
         type: 'broadcast',
@@ -11306,6 +11634,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
 
     await appendServerMessage(newMsg);
+    markChannelAsRead(targetChannelId);
     setInputText('');
     setAttachCurrentTrack(false);
     setPendingChatImage(null);
@@ -11671,7 +12000,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     dmChannel.subscribe();
 
     return () => {
-      dmChannel.unsubscribe();
+      client.removeChannel(dmChannel).catch(() => {
+        try { dmChannel.unsubscribe(); } catch {}
+      });
       activeDmChannelRef.current = null;
     };
   }, [currentUser?.id, activeDmFriend?.id, currentDmRoomId]);
@@ -11891,6 +12222,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       listeningTrack: null,
       serverId: 'dm_private',
       channelId: dmVoiceChId,
+      sessionId: voiceSessionIdRef.current,
+      deviceType: voiceDeviceType,
     };
 
     try {
@@ -11954,6 +12287,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setConnectedVoiceServerId('dm_private');
     setConnectedVoiceChannel(dmVoiceChId);
     playAudioChime('join');
+    globalSocialChannelRef.current?.send({
+      type: 'broadcast',
+      event: 'voice_session_takeover',
+      payload: {
+        userId: currentUser.id,
+        sessionId: voiceSessionIdRef.current,
+        deviceType: voiceDeviceType,
+        serverId: 'dm_private',
+        channelId: dmVoiceChId,
+      },
+    });
     syncDemandBotAudioNow({ overrideVoiceChannel: dmVoiceChId, overrideVoiceServerId: 'dm_private' });
     setTimeout(() => syncDemandBotAudioNow(), 200);
 
@@ -12127,6 +12471,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     connectedVoiceServerId === selectedServer.id && connectedVoiceChannel === selectedChannel.id;
 
   // ──────── YÊU CẦU ĐĂNG NHẬP ĐỂ SỬ DỤNG SPY JAM ────────
+  const handleReturnHome = () => {
+    if (typeof window !== 'undefined') {
+      window.location.href = '/';
+    }
+  };
+
   if (!currentUser) {
     return (
       <div
@@ -12147,25 +12497,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               : 'bg-[#0c0c14]/95 border-[#1e1e2d] shadow-black/80'
           }`}
         >
-          <div
-            className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 border relative"
-            style={{
-              backgroundColor: `${accentColor}15`,
-              borderColor: `${accentColor}40`,
-              boxShadow: `0 0 24px ${accentColor}25`,
-            }}
-          >
-            <SpyJamIcon className="w-8 h-8" style={{ color: accentColor }} />
+          {isStandaloneDiscordMode ? (
+            <div className="relative mb-4">
+              <SpyJamBrandLogo className="w-20 h-20 rounded-2xl shadow-xl border border-white/15" />
+              <div
+                className="w-6 h-6 rounded-full flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-[#0c0c14]"
+                style={{
+                  backgroundColor: accentColor,
+                  color: getContrastTextColor(accentColor),
+                }}
+              >
+                <Lock className="w-3 h-3" />
+              </div>
+            </div>
+          ) : (
             <div
-              className="w-6 h-6 rounded-full flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-[#0c0c14]"
+              className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 border relative"
               style={{
-                backgroundColor: accentColor,
-                color: getContrastTextColor(accentColor),
+                backgroundColor: `${accentColor}15`,
+                borderColor: `${accentColor}40`,
+                boxShadow: `0 0 24px ${accentColor}25`,
               }}
             >
-              <Lock className="w-3 h-3" />
+              <SpyJamIcon className="w-8 h-8" style={{ color: accentColor }} />
+              <div
+                className="w-6 h-6 rounded-full flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-[#0c0c14]"
+                style={{
+                  backgroundColor: accentColor,
+                  color: getContrastTextColor(accentColor),
+                }}
+              >
+                <Lock className="w-3 h-3" />
+              </div>
             </div>
-          </div>
+          )}
 
           <span
             className="text-[10px] font-mono uppercase tracking-widest px-2.5 py-1 rounded-full border font-bold mb-3"
@@ -12226,6 +12591,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             <LogIn className="w-4 h-4" />
             <span>{getTranslation(language, 'community.loginAction')}</span>
           </button>
+
+          {isStandaloneDiscordMode && (
+            <button
+              type="button"
+              onClick={handleReturnHome}
+              className={`w-full mt-2.5 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border cursor-pointer transition-all ${
+                isLight
+                  ? 'bg-[#f8fafc] hover:bg-[#e2e8f0] border-[#cbd5e1] text-[#334155]'
+                  : 'bg-[#12121d] hover:bg-[#1a1a28] border-white/10 text-zinc-300 hover:text-white'
+              }`}
+            >
+              <Home className="w-4 h-4" />
+              <span>{language === 'vi' ? 'Quay lại trang chủ' : 'Back to Home'}</span>
+            </button>
+          )}
         </div>
       </div>
     );
@@ -12423,7 +12803,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               }}
               title="Spy Jam - Bạn bè & Tin nhắn trực tiếp (Friends & DMs)"
             >
-              <SpyJamIcon className="w-6 h-6 group-hover:scale-110 transition-transform" />
+              {isStandaloneDiscordMode ? (
+                <span className="w-full h-full rounded-[inherit] overflow-hidden flex items-center justify-center">
+                  <SpyJamBrandLogo className="w-full h-full group-hover:scale-105 transition-transform" />
+                </span>
+              ) : (
+                <SpyJamIcon className="w-6 h-6 group-hover:scale-110 transition-transform" />
+              )}
               {totalFriendsBadge > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 border-[#09090b] shadow-md animate-bounce">
                   {totalFriendsBadge > 99 ? '99+' : totalFriendsBadge}
@@ -12692,12 +13078,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 <Settings className="w-5 h-5 group-hover:rotate-45 transition-transform duration-200" />
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileNavDrawerOpen(false);
+                handleReturnHome();
+              }}
+              title={language === 'vi' ? 'Quay lại trang chủ Spytify' : 'Back to Spytify Home'}
+              className={`w-11 h-11 rounded-3xl hover:rounded-xl border flex items-center justify-center transition-all cursor-pointer group ${
+                isLight
+                  ? 'bg-[#ffffff] border-[#cbd5e1] text-[#475569] hover:text-[#0f172a]'
+                  : 'bg-[#0e0e14] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Home className="w-5 h-5" />
+            </button>
           </div>
         )}
       </div>
 
       {/* ──────────────── 2. CHANNELS LIST OR FRIENDS NAVIGATION COLUMN ──────────────── */}
-      <div className={`w-56 flex flex-col flex-shrink-0 z-10 border-r ${isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090e] border-[rgba(255,255,255,0.08)]'}`}>
+      <div className={`w-52 lg:w-56 flex flex-col flex-shrink-0 z-10 border-r ${isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090e] border-[rgba(255,255,255,0.08)]'}`}>
         {isFriendsTabActive ? (
           <>
             {/* Friends Navigation Header */}
@@ -13531,6 +13933,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   </span>
                                 </div>
                                 <span className="truncate">{vp.name}</span>
+                                {vp.id === currentUser?.id && vp.sessionId && vp.sessionId !== voiceSessionIdRef.current && (
+                                  <span className="shrink-0 px-1 py-0.2 rounded text-[8px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                                    {vp.deviceType === 'web' ? 'Web' : 'PC'}
+                                  </span>
+                                )}
                                 {((vp.isHost && (ACTIVE_BOT_IDS.has(vp.id) || vp.isBot)) || channel.dj_bot_id === vp.id) && (
                                   <span className="text-[8px] font-mono font-bold text-amber-400 bg-amber-400/10 px-1 rounded border border-amber-400/30 flex-shrink-0">
                                     DJ
@@ -13906,6 +14313,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       </span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsStatusMenuOpen(false);
+                      handleReturnHome();
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
+                  >
+                    <Home className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{language === 'vi' ? 'Quay lại trang chủ' : 'Back to Home'}</span>
+                  </button>
 
                   {onLogout && (
                     <button
@@ -15358,7 +15777,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               {/* ──────── 3.2 CỘT "ĐANG HOẠT ĐỘNG" BÊN PHẢI (ACTIVE NOW THEO THIẾT KẾ DISCORD) ──────── */}
-              <div className={`hidden lg:flex w-80 border-l p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
+              <div className={`hidden xl:flex w-72 2xl:w-80 border-l p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
                 isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090b] border-[rgba(255,255,255,0.08)]'
               }`}>
                 <h3 className={`text-sm font-bold tracking-tight uppercase font-mono ${isLight ? 'text-slate-900' : 'text-white'}`}>
@@ -15910,6 +16329,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     {/* Discord Bottom-left Tag */}
                     <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/85 border border-white/10 max-w-[85%] truncate">
                       <span className="text-xs font-bold text-white tracking-wide truncate">{vp.name}</span>
+                      {vp.id === currentUser?.id && vp.sessionId && vp.sessionId !== voiceSessionIdRef.current && (
+                        <span className="shrink-0 px-1.5 py-0.2 rounded text-[8px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                          {vp.deviceType === 'web' ? 'Đang ở Web' : 'Đang ở PC'}
+                        </span>
+                      )}
                       {vp.isCameraOn && (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8px] font-mono font-bold bg-emerald-600 text-white flex-shrink-0">
                           <Video className="w-2.5 h-2.5" />
@@ -17077,13 +17501,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       </div>
 
       {/* ──────────────── 4. SERVER MEMBERS LIST (RIGHT RAIL - CHỈ HIỆN KHI ĐANG Ở TRONG MỘT SERVER) ──────────────── */}
+      {hasActiveServer && isMemberListVisible && (
+        <div
+          className="lg:hidden fixed inset-0 z-30 bg-black/45 backdrop-blur-[1px]"
+          onClick={toggleMemberList}
+        />
+      )}
       {hasActiveServer && (
         <div 
           className={`border-l flex flex-col overflow-y-auto no-scrollbar text-xs select-none transition-all duration-300 ease-in-out ${
             isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-zinc-950 border-white/5'
           } ${
             isMemberListVisible 
-              ? 'fixed inset-y-0 right-0 z-40 md:static w-56 md:w-52 p-3 opacity-100 flex-shrink-0 shadow-2xl md:shadow-none pt-[env(safe-area-inset-top,0px)] md:pt-3 pb-[env(safe-area-inset-bottom,0px)] md:pb-3' 
+              ? 'fixed inset-y-0 right-0 z-40 lg:static w-56 lg:w-52 p-3 opacity-100 flex-shrink-0 shadow-2xl lg:shadow-none pt-[env(safe-area-inset-top,0px)] lg:pt-3 pb-[env(safe-area-inset-bottom,0px)] lg:pb-3' 
               : 'w-0 p-0 border-l-0 opacity-0 overflow-hidden pointer-events-none'
           }`}
         >

@@ -146,6 +146,8 @@ export interface VoiceParticipant {
   serverId?: string;
   channelId?: string;
   role?: string;
+  sessionId?: string;
+  deviceType?: 'desktop' | 'web';
 }
 
 export interface CommunityServerTag {

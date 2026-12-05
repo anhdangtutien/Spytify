@@ -22,6 +22,7 @@ interface SidebarProps {
   language?: LanguageCode;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
+  communityUnreadCount?: number;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -38,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   language = 'vi',
   isCollapsed: controlledCollapsed,
   onToggleCollapse,
+  communityUnreadCount = 0,
 }) => {
   const [internalCollapsed, setInternalCollapsed] = useState<boolean>(() => {
     try {
@@ -68,6 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     label: string,
     icon: React.ReactNode,
     badge?: React.ReactNode,
+    collapsedBadgeCount?: number,
   ) => {
     const isActive = currentView === view;
 
@@ -88,6 +91,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <div className="relative flex items-center justify-center">
             <span style={{ color: isActive ? accentColor : '#777788' }}>{icon}</span>
+            {collapsedBadgeCount && collapsedBadgeCount > 0 ? (
+              <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center leading-none shadow-md">
+                {collapsedBadgeCount > 99 ? '99+' : collapsedBadgeCount}
+              </span>
+            ) : null}
           </div>
         </button>
       );
@@ -189,7 +197,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <AudioLines className="w-4 h-4" />
         )}
         {navItem('search', getTranslation(language, 'nav.search'), <Search className="w-4 h-4" />)}
-        {navItem('community', getTranslation(language, 'nav.community'), <SpyJamIcon className="w-4 h-4" />)}
+        {navItem(
+          'community',
+          getTranslation(language, 'nav.community'),
+          <SpyJamIcon className="w-4 h-4" />,
+          communityUnreadCount > 0 ? (
+            <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
+              {communityUnreadCount > 99 ? '99+' : communityUnreadCount}
+            </span>
+          ) : undefined,
+          communityUnreadCount
+        )}
         {navItem('albums', getTranslation(language, 'nav.myAlbums'), <Layers className="w-4 h-4" />,
           <span className="text-[10px] text-zinc-500 font-mono">{albumCount}</span>
         )}

@@ -1,5 +1,7 @@
 import React from 'react';
 import spyJamIconUrl from '../assets/spy-jam-icon.png';
+import spyJamBrandLogoUrl from '../assets/spy-jam-brand-logo.png';
+import spytifyBrandLogoUrl from '../assets/spytify-logo.png';
 
 export const YoutubeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
@@ -72,36 +74,24 @@ export const SpytifyBrandLogo: React.FC<{
   className?: string;
   iconClassName?: string;
 }> = ({
-  accentColor = '#ff2a55',
-  themeMode = 'dark',
   className = 'w-9 h-9 rounded-xl',
-  iconClassName = 'w-[74%] h-[74%]',
-}) => {
-  const isLight = themeMode === 'light';
-  const effectiveAccent = accentColor;
-  // Dùng nền xám nhạt có độ tương phản rõ rệt trên theme sáng, và nền xám than tối tinh tế cho theme tối
-  const bgColor = isLight ? '#e2e8f0' : '#14141e';
-  const isWhiteAccent = accentColor.toUpperCase() === '#FFFFFF' || accentColor.toLowerCase() === 'white';
-  const iconColor = isLight && isWhiteAccent ? '#0f172a' : effectiveAccent;
+}) => (
+  <img
+    src={spytifyBrandLogoUrl}
+    alt="Spytify"
+    draggable={false}
+    className={`object-cover select-none flex-shrink-0 ${className}`}
+  />
+);
 
-  return (
-    <div
-      className={`overflow-hidden flex items-center justify-center flex-shrink-0 transition-all border ${className}`}
-      style={{
-        backgroundColor: bgColor,
-        borderColor: isLight ? '#cbd5e1' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
-        boxShadow: isLight
-          ? '0 2px 8px rgba(15, 23, 42, 0.12)'
-          : `0 0 14px ${isWhiteAccent ? 'rgba(255, 255, 255, 0.25)' : `${accentColor}40`}`,
-      }}
-    >
-      <SpyJamIcon
-        className={iconClassName}
-        style={{
-          color: iconColor,
-          backgroundColor: iconColor,
-        }}
-      />
-    </div>
-  );
-};
+export const SpyJamBrandLogo: React.FC<{
+  className?: string;
+  alt?: string;
+}> = ({ className = 'w-11 h-11 rounded-2xl', alt = 'Spy Jam' }) => (
+  <img
+    src={spyJamBrandLogoUrl}
+    alt={alt}
+    draggable={false}
+    className={`object-cover select-none flex-shrink-0 ${className}`}
+  />
+);

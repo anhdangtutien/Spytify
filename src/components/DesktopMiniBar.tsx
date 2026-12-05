@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Maximize2, X, Music, Volume2, Volume1, VolumeX } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Maximize2, X, Music, Volume2, Volume1, VolumeX, Phone, PhoneOff, MessageCircle } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Track } from '../types';
 import { optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
@@ -104,6 +104,23 @@ interface DesktopMiniBarProps {
   accentColor?: string;
   volume?: number;
   onVolumeChange?: (v: number) => void;
+  unreadCount?: number;
+  incomingVoiceInvite?: {
+    fromUserName: string;
+    fromUserAvatar?: string | null;
+    channelName?: string;
+    serverName?: string;
+    isDmCall?: boolean;
+  } | null;
+  onAcceptVoiceInvite?: () => void;
+  onDeclineVoiceInvite?: () => void;
+  socialToast?: {
+    title: string;
+    body: string;
+    avatar?: string | null;
+  } | null;
+  onClickSocialToast?: () => void;
+  onDismissSocialToast?: () => void;
 }
 
 export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
@@ -120,6 +137,13 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
   accentColor = '#ff2a55',
   volume = 0.8,
   onVolumeChange,
+  unreadCount = 0,
+  incomingVoiceInvite,
+  onAcceptVoiceInvite,
+  onDeclineVoiceInvite,
+  socialToast,
+  onClickSocialToast,
+  onDismissSocialToast,
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(440);
@@ -205,6 +229,106 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
           style={{ width: `${progressPercent}%`, backgroundColor: accentColor }}
         />
       </div>
+
+      {/* Dynamic Island Notification Overlay (Voice Invite / Social Alert while pinned) */}
+      {incomingVoiceInvite ? (
+        <div
+          className="absolute inset-x-0 bottom-0 top-[3px] z-40 bg-[#071610]/95 backdrop-blur-md px-3 flex items-center justify-between gap-2.5 no-drag animate-in fade-in duration-150"
+          style={{ WebkitAppRegion: 'no-drag' } as any}
+        >
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-full bg-emerald-500/20 border-2 border-emerald-400/70 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_0_12px_rgba(16,185,129,0.45)] animate-pulse">
+              {incomingVoiceInvite.fromUserAvatar ? (
+                <img
+                  src={incomingVoiceInvite.fromUserAvatar}
+                  alt={incomingVoiceInvite.fromUserName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Phone className="w-4 h-4 text-emerald-400" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="text-xs font-bold text-white truncate">
+                {incomingVoiceInvite.fromUserName}
+              </div>
+              <div className="text-[10px] text-emerald-300 truncate font-medium mt-0.5">
+                {incomingVoiceInvite.isDmCall
+                  ? 'Đang gọi thoại riêng cho bạn...'
+                  : `Mời vào phòng ${incomingVoiceInvite.channelName || 'thoại'}`}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAcceptVoiceInvite?.();
+              }}
+              className="h-8 px-3 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-bold flex items-center gap-1 shadow-md cursor-pointer transition-colors"
+              title="Tham gia phòng thoại ngay"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>Vào</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeclineVoiceInvite?.();
+              }}
+              className="w-8 h-8 rounded-full bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/40 flex items-center justify-center cursor-pointer transition-colors"
+              title="Từ chối"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : socialToast ? (
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            onClickSocialToast?.();
+          }}
+          className="absolute inset-x-0 bottom-0 top-[3px] z-40 bg-[#0b0d17]/95 backdrop-blur-md px-3 flex items-center justify-between gap-2.5 no-drag cursor-pointer hover:bg-[#111424] transition-colors animate-in fade-in duration-150"
+          style={{ WebkitAppRegion: 'no-drag' } as any}
+          title="Bấm để mở Spy Jam"
+        >
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-full bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center shrink-0 overflow-hidden">
+              {socialToast.avatar ? (
+                <img
+                  src={socialToast.avatar}
+                  alt={socialToast.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <MessageCircle className="w-4 h-4 text-cyan-400" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="text-xs font-bold text-white truncate">{socialToast.title}</div>
+              <div className="text-[10px] text-zinc-300 truncate mt-0.5">{socialToast.body}</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismissSocialToast?.();
+            }}
+            className="w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+            title="Ẩn"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ) : null}
 
       {/* Main Bar Content Row */}
       <div 
@@ -369,10 +493,15 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
             <button
               type="button"
               onClick={onRestoreFull}
-              className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-              title="Mở rộng cửa sổ Spytify"
+              className="relative w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title={unreadCount > 0 ? `Mở rộng cửa sổ Spytify (${unreadCount} thông báo chưa đọc)` : 'Mở rộng cửa sổ Spytify'}
             >
               <Maximize2 className="w-3.5 h-3.5" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-500 text-white text-[8px] font-bold flex items-center justify-center leading-none shadow">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
             </button>
 
             {/* Close / Hide to Tray */}

@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <ShieldCheck className="w-5 h-5 text-cyan-400" />,
-      tag: isVi ? 'Tài khoản • Bảo mật' : 'Auth • Security',
-      title: isVi ? 'Đăng nhập 2 Tab & Đồng bộ Avatar Google' : 'Dual-Tab Sign In & Google Avatar Sync',
+      icon: <Sparkles className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Thương hiệu • Giao diện' : 'Brand • Icon',
+      title: isVi ? 'Logo Spytify & Spy Jam mới đồng bộ toàn hệ thống' : 'Refreshed Spytify & Spy Jam Brand Icons',
       desc: isVi
-        ? 'Chia 2 tab Tài khoản trên máy (bảo mật riêng tư bắt buộc nhập mật khẩu nếu chưa lưu) & Tài khoản khác (Google ở trên + Username/Mật khẩu). Bắt buộc tạo Username & Mật khẩu, hỗ trợ xem/đổi mật khẩu qua Google và tự lấy Avatar Google.'
-        : 'Two dedicated tabs for Saved Accounts (enforcing password entry unless saved) and Other Account (Google on top + Username/Password), mandatory credential setup, Google-verified password view/reset, and auto Google avatar sync.',
+        ? 'Cập nhật bộ nhận diện SPYTIFY bo góc bạc + biểu tượng điệp viên crimson mới cho icon app (.exe/.dmg), Taskbar, màn hình khởi động và hộp thoại đăng nhập.'
+        : 'Updated the crisp rounded silver & crimson SPYTIFY app icon across the Desktop installer (.exe/.dmg), Taskbar/Dock, Splash Screen, and Auth Modal.',
+    },
+    {
+      icon: <Radio className="w-5 h-5 text-cyan-400" />,
+      tag: isVi ? 'Spy Jam • Đa thiết bị' : 'Spy Jam • Voice Sync',
+      title: isVi ? 'Đồng bộ phòng thoại Web ↔ Desktop & Nhãn thiết bị' : 'Cross-Device Voice Presence (Web ↔ PC)',
+      desc: isVi
+        ? 'Dùng chung 1 tài khoản trên Web và Desktop vẫn nhìn thấy nhau đang ở trong phòng thoại kèm nhãn Web / PC rõ ràng và hỗ trợ chuyển cuộc gọi mượt.'
+        : 'See your active voice presence across Web and Desktop under the same account with clear Web / PC badges and seamless voice session handoff.',
     },
     {
       icon: <Volume2 className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Âm thanh • Smart DJ' : 'Audio • Smart DJ',
-      title: isVi ? 'Âm lượng 200 mức mượt & Chuyển bài Chéo thông minh' : '200-Step Volume Scaling & Seamless Crossfade',
+      tag: isVi ? 'Hiệu năng • Tối ưu RAM' : 'Performance • Memory',
+      title: isVi ? 'Tách code Lazy 30s & Tự giải phóng tiến trình ẩn' : 'Code-Splitting, 30s Idle Unmount & Lean RAM',
       desc: isVi
-        ? 'Tinh chỉnh âm lượng mịn ở mức nhỏ, tự kiểm tra ngầm bài bị chặn để đổi nguồn trước khi crossfade, thêm nút DJ: Mới / Mix / Tắt ngay trên thanh phát & bảng nhạc, và hỗ trợ tìm bài bằng link YouTube, SoundCloud, Audius.'
-        : 'Perceptual 200-step volume curve at low levels, silent pre-validation before crossfading blocked tracks, quick DJ mode pill on PlayerBar & TrackTable, and direct URL search for YouTube, SoundCloud & Audius.',
+        ? 'Tải riêng từng màn hình/modal theo nhu cầu, tự giải phóng Spy Jam sau 30 giây nếu không gọi thoại và tự hủy iframe YouTube nhàn rỗi để giữ mức RAM nhẹ hơn.'
+        : 'Lazy-loaded heavy views & modals, automatic 30s idle Community unmount when not in a voice call, and immediate teardown of unused YouTube iframes.',
     },
     {
-      icon: <Radio className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Spy Jam • Phòng thoại' : 'Spy Jam • Voice',
-      title: isVi ? 'Bot phát Album /pa, Mic từng người & Tắt hẳn Camera' : '/pa Album Bot, Per-User Voice & Webcam Release',
+      icon: <ShieldCheck className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Thông báo • Chế độ Ghim' : 'Alerts • Mini Bar',
+      title: isVi ? 'Popup góc, Badge đỏ & Dynamic Island trên thanh Ghim' : 'Corner Alerts, Red Badge & Dynamic Island Mini Bar',
       desc: isVi
-        ? 'Thêm lệnh /pa chọn & phát trọn Album cá nhân, đồng bộ hàng đợi khi nghe chung theo Album thành viên, chỉnh âm lượng/mute từng người trong phòng thoại, ngắt hẳn phần cứng webcam khi tắt cam và lọc sạch máy chủ trùng/lạ.'
-        : 'Added /pa command to pick and play personal albums, member-album synced listening queues, per-participant voice volume/mute, instant webcam hardware shutdown, and cleaner server list loading.',
-    },
-    {
-      icon: <Layout className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Giao diện • Remote' : 'UI • Remote',
-      title: isVi ? 'Sửa đè Ghim, Khóa kích thước & Chế độ Remote' : 'Mini Bar Fix, Window Guard & Remote Mode',
-      desc: isVi
-        ? 'Dàn lại thanh Ghim Mini Player (500x80px) không đè nút, khóa kích thước tối thiểu cửa sổ chính (1040x640px), và chuyển Connect sang chế độ Remote thuần (điện thoại nghe qua Bot Spy Jam).'
-        : 'Redesigned the floating Mini Bar (500x80px) into a collision-free layout, enforced a 1040x640px minimum window size, and streamlined Connect into dedicated Remote mode (mobile listens via Spy Jam Bot).',
+        ? 'Listener nền siêu nhẹ vẫn nhận lời mời thoại, DM, @tag, kết bạn ngay cả khi Spy Jam đang ngủ — hiện thông báo góc ở cửa sổ chính hoặc Dynamic Island ngay trên thanh Ghim 500×80px.'
+        : 'Lightweight background listener keeps delivering voice invites, DMs, mentions & friend requests even while Spy Jam sleeps — via corner popups, Sidebar badges, or Dynamic Island Mini Bar.',
     },
   ];
 

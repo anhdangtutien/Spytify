@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SpytifyBrandLogo, SpyJamIcon } from './Icons';
+import { SpytifyBrandLogo, SpyJamBrandLogo } from './Icons';
 
 interface SplashScreenProps {
   onFinish: () => void;
@@ -61,16 +61,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         className="relative flex flex-col items-center justify-center"
       >
         {isSpyJamOnly ? (
-          <div
-            className="w-24 h-24 rounded-3xl flex items-center justify-center border shadow-2xl"
-            style={{
-              backgroundColor: `${effectiveAccent}18`,
-              borderColor: `${effectiveAccent}45`,
-              boxShadow: `0 0 30px ${effectiveAccent}30`,
-            }}
-          >
-            <SpyJamIcon className="w-14 h-14" style={{ color: effectiveAccent }} />
-          </div>
+          <SpyJamBrandLogo className="w-28 h-28 rounded-3xl shadow-2xl border border-slate-200/30" />
         ) : (
           <SpytifyBrandLogo
             accentColor={effectiveAccent}
@@ -80,15 +71,26 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         )}
       </div>
 
-      {/* Simple clean brand name below */}
-      <h1
-        style={{
-          color: isLight ? '#0f172a' : '#ffffff',
-        }}
-        className="mt-3 text-lg font-extrabold tracking-widest uppercase"
-      >
-        {isSpyJamOnly ? 'Spy Jam' : 'Spytify'}
-      </h1>
+      {/* Simple clean brand label below */}
+      {isSpyJamOnly ? (
+        <p
+          style={{
+            color: isLight ? '#64748b' : '#94a3b8',
+          }}
+          className="mt-3.5 text-[11px] font-mono font-semibold tracking-widest uppercase"
+        >
+          Spytify Community
+        </p>
+      ) : (
+        <h1
+          style={{
+            color: isLight ? '#0f172a' : '#ffffff',
+          }}
+          className="mt-3 text-lg font-extrabold tracking-widest uppercase"
+        >
+          Spytify
+        </h1>
+      )}
     </div>
   );
 };

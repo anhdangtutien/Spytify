@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -10,18 +10,8 @@ import { TrackTable } from './components/TrackTable';
 import { SearchView } from './components/SearchView';
 import { AudioVisualizer } from './components/AudioVisualizer';
 import { AuthModal } from './components/AuthModal';
-import { ProfileView } from './components/ProfileView';
-import { AiMixView } from './components/AiMixView';
-import { CommunityView } from './components/CommunityView';
 import { HomeTrendingView } from './components/HomeTrendingView';
-import { AlbumsView } from './components/AlbumsView';
-import { AddToAlbumModal } from './components/AddToAlbumModal';
-import { CreateAlbumFromSelectionModal } from './components/CreateAlbumFromSelectionModal';
-import { EqualizerModal } from './components/EqualizerModal';
 import { ConnectModal } from './components/ConnectModal';
-import { SpytifyRemoteModal } from './components/SpytifyRemoteModal';
-import { KaraokeModal } from './components/KaraokeModal';
-import { QueueModal } from './components/QueueModal';
 import { MiniPlayerWidget } from './components/MiniPlayerWidget';
 import { StandaloneMiniPlayer } from './components/StandaloneMiniPlayer';
 import { DesktopMiniBar } from './components/DesktopMiniBar';
@@ -29,16 +19,27 @@ import { CustomTitleBar } from './components/CustomTitleBar';
 import { loadEqualizerState, attachAudioElementToEqualizer, ensureAudioContextRunning, applyEqualizerStateToGraph, getOrCreateMasterAudioStream, setVocalCutEnabled } from './services/equalizer';
 import { spytifyConnect, ConnectCommand, ConnectPlaybackState } from './services/spytifyConnect';
 import { SplashScreen } from './components/SplashScreen';
-import { UpdateModal } from './components/UpdateModal';
-import { WhatsNewModal } from './components/WhatsNewModal';
 import { checkGitHubUpdate, checkStartupUpdatePolicy, UpdateInfo, CURRENT_VERSION, compareSemver, resolveDirectInstallerUrl } from './services/updater';
+
+const CommunityView = lazy(() => import('./components/CommunityView').then(m => ({ default: m.CommunityView })));
+const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
+const AiMixView = lazy(() => import('./components/AiMixView').then(m => ({ default: m.AiMixView })));
+const AlbumsView = lazy(() => import('./components/AlbumsView').then(m => ({ default: m.AlbumsView })));
+const AddToAlbumModal = lazy(() => import('./components/AddToAlbumModal').then(m => ({ default: m.AddToAlbumModal })));
+const CreateAlbumFromSelectionModal = lazy(() => import('./components/CreateAlbumFromSelectionModal').then(m => ({ default: m.CreateAlbumFromSelectionModal })));
+const EqualizerModal = lazy(() => import('./components/EqualizerModal').then(m => ({ default: m.EqualizerModal })));
+const SpytifyRemoteModal = lazy(() => import('./components/SpytifyRemoteModal').then(m => ({ default: m.SpytifyRemoteModal })));
+const KaraokeModal = lazy(() => import('./components/KaraokeModal').then(m => ({ default: m.KaraokeModal })));
+const QueueModal = lazy(() => import('./components/QueueModal').then(m => ({ default: m.QueueModal })));
+const UpdateModal = lazy(() => import('./components/UpdateModal').then(m => ({ default: m.UpdateModal })));
+const WhatsNewModal = lazy(() => import('./components/WhatsNewModal').then(m => ({ default: m.WhatsNewModal })));
 import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser, getSupabaseClient, cloudLoginOrLinkGoogleUser, cloudGetAccountSecurityStatus, extractGoogleAvatarFromSessionUser, isRealPasswordHash } from './services/supabase';
 import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent } from './utils/trackUtils';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix } from './types';
-import { FolderPlus, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, ModernHomeIcon } from './components/Icons';
+import { FolderPlus, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Phone, PhoneOff, MessageCircle } from 'lucide-react';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpyJamBrandLogo, ModernHomeIcon } from './components/Icons';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode } from './locales/i18n';
 import { getLanguageAiSeeds, getLanguageAiPopupLabel } from './services/smartDjLanguageSeeds';
 import { initRemoteConfigSync, RemoteBroadcastNotification } from './services/remoteConfigListener';
@@ -130,6 +131,55 @@ export default function App() {
     );
 
   const [currentView, setCurrentView] = useState<ViewType>(isWebSpyJamOnly ? 'community' : 'library');
+  const [hasMountedCommunity, setHasMountedCommunity] = useState<boolean>(
+    () => isWebSpyJamOnly || false
+  );
+  const [isCommunityBackgroundBusy, setIsCommunityBackgroundBusy] = useState<boolean>(false);
+  const [communityUnreadCount, setCommunityUnreadCount] = useState<number>(0);
+  const [bgVoiceInvite, setBgVoiceInvite] = useState<{
+    callId?: string;
+    isDmCall?: boolean;
+    isTextRoom?: boolean;
+    roomId?: string;
+    fromUserId: string;
+    fromUserName: string;
+    fromUserAvatar?: string | null;
+    targetUserId: string;
+    targetUserName?: string;
+    serverId: string;
+    serverName: string;
+    channelId: string;
+    channelName: string;
+    timestamp: number;
+  } | null>(null);
+  const [pendingAcceptedVoiceInvite, setPendingAcceptedVoiceInvite] = useState<any | null>(null);
+  const [externalDismissInviteNonce, setExternalDismissInviteNonce] = useState<number>(0);
+  const [bgSocialToast, setBgSocialToast] = useState<{
+    title: string;
+    body: string;
+    avatar?: string | null;
+  } | null>(null);
+  const bgSocialChannelRef = useRef<any>(null);
+  const bgSocialToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleCommunityBackgroundActivityChange = useCallback((busy: boolean) => {
+    setIsCommunityBackgroundBusy(busy);
+  }, []);
+  useEffect(() => {
+    if (currentView === 'community' || isWebSpyJamOnly) {
+      if (!hasMountedCommunity) setHasMountedCommunity(true);
+      setBgSocialToast(null);
+      return;
+    }
+    if (hasMountedCommunity && !isCommunityBackgroundBusy) {
+      // Sau 30 giây rời khỏi Spy Jam và không có cuộc gọi thoại, tự động giải phóng RAM (listener nền vẫn giữ thông báo)
+      const unmountTimer = setTimeout(() => {
+        setHasMountedCommunity(false);
+        setCommunityServerColor(null);
+      }, 30_000);
+      return () => clearTimeout(unmountTimer);
+    }
+  }, [currentView, isWebSpyJamOnly, hasMountedCommunity, isCommunityBackgroundBusy]);
   const [viewHistory, setViewHistory] = useState<ViewType[]>([isWebSpyJamOnly ? 'community' : 'library']);
   const [viewHistoryIndex, setViewHistoryIndex] = useState<number>(0);
   const [topSearchQuery, setTopSearchQuery] = useState<string>('');
@@ -196,6 +246,11 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [isPlayerBarMinimized, setIsPlayerBarMinimized] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const isIpadDevice = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    return /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }, []);
   const [showIosInstallBanner, setShowIosInstallBanner] = useState<boolean>(() => {
     try {
       if (typeof window === 'undefined' || (window as any).__TAURI_INTERNALS__ && !(window as any).__TAURI_WEB_SHIM__) {
@@ -3553,6 +3608,238 @@ export default function App() {
     handleRestoreFromDesktopMiniBar();
   }, [isTauriApp, handleRestoreFromDesktopMiniBar]);
 
+  const playSoftNotifyChime = useCallback((kind: 'invite' | 'message') => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(kind === 'invite' ? 784 : 587.33, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(kind === 'invite' ? 1046.5 : 880, ctx.currentTime + 0.14);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.34);
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 450);
+    } catch {}
+  }, []);
+
+  const triggerBgSocialToast = useCallback((toast: { title: string; body: string; avatar?: string | null }) => {
+    if (bgSocialToastTimerRef.current) {
+      clearTimeout(bgSocialToastTimerRef.current);
+      bgSocialToastTimerRef.current = null;
+    }
+    setBgSocialToast(toast);
+    bgSocialToastTimerRef.current = setTimeout(() => {
+      setBgSocialToast(null);
+      bgSocialToastTimerRef.current = null;
+    }, 5500);
+  }, []);
+
+  // Tự động ẩn lời mời cuộc gọi nền nếu quá 30 giây chưa phản hồi
+  useEffect(() => {
+    if (!bgVoiceInvite) return;
+    const t = setTimeout(() => {
+      setBgVoiceInvite(null);
+    }, 30_000);
+    return () => clearTimeout(t);
+  }, [bgVoiceInvite]);
+
+  // Seed unread badge từ localStorage khi đăng nhập / khởi động (kể cả khi CommunityView chưa mount)
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setCommunityUnreadCount(0);
+      setBgVoiceInvite(null);
+      setBgSocialToast(null);
+      return;
+    }
+    try {
+      const rawDm = localStorage.getItem(`spytify_unread_dm_${currentUser.id}`);
+      const rawCh = localStorage.getItem(`spytify_unread_ch_${currentUser.id}`);
+      const dmMap = rawDm ? JSON.parse(rawDm) : {};
+      const chMap = rawCh ? JSON.parse(rawCh) : {};
+      const dmSum = Object.values(dmMap).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
+      const chSum = Object.values(chMap).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
+      setCommunityUnreadCount(dmSum + chSum);
+    } catch {}
+  }, [currentUser?.id]);
+
+  // Listener nền siêu nhẹ trên spytify_global_social khi CommunityView đang lazy / đã unmount
+  useEffect(() => {
+    if (hasMountedCommunity || !currentUser?.id) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const myUserId = currentUser.id;
+    const myUsernameLower = (currentUser.username || '').toLowerCase();
+    const socialCh = client.channel('spytify_global_social', {
+      config: { broadcast: { ack: false } },
+    });
+    bgSocialChannelRef.current = socialCh;
+
+    socialCh.on('broadcast', { event: 'voice_call_invite' }, ({ payload }) => {
+      if (!payload || payload.targetUserId !== myUserId) return;
+      setBgVoiceInvite(payload);
+      setCommunityUnreadCount(prev => prev + 1);
+      playSoftNotifyChime('invite');
+    });
+
+    socialCh.on('broadcast', { event: 'voice_call_cancel' }, ({ payload }) => {
+      if (!payload || payload.targetUserId !== myUserId) return;
+      setBgVoiceInvite(prev => {
+        if (!prev) return null;
+        if (!payload.channelId || prev.channelId === payload.channelId) return null;
+        return prev;
+      });
+    });
+
+    socialCh.on('broadcast', { event: 'dm_message_notify' }, ({ payload }) => {
+      if (!payload || payload.receiverId !== myUserId || !payload.message) return;
+      const senderId = payload.senderId || payload.message.user_id;
+      if (senderId === myUserId) return;
+      setCommunityUnreadCount(prev => prev + 1);
+      playSoftNotifyChime('message');
+      triggerBgSocialToast({
+        title: payload.message.display_name || payload.message.username || 'Tin nhắn riêng mới',
+        body: payload.message.content || 'Đã gửi tệp đính kèm',
+        avatar: payload.message.avatar || null,
+      });
+    });
+
+    socialCh.on('broadcast', { event: 'server_message_notify' }, ({ payload }) => {
+      if (!payload || !payload.message || payload.senderId === myUserId) return;
+      const srvId = payload.serverId || payload.message.server_id;
+      if (!srvId) return;
+      let isMemberServer = false;
+      try {
+        const rawSrvs = localStorage.getItem(`spytify_user_servers_${myUserId}`);
+        if (rawSrvs) {
+          const parsed = JSON.parse(rawSrvs);
+          if (Array.isArray(parsed)) {
+            isMemberServer = parsed.some((s: any) => s?.id === srvId);
+          }
+        }
+      } catch {}
+      if (!isMemberServer) return;
+
+      setCommunityUnreadCount(prev => prev + 1);
+      const rawText = String(payload.message.content || '').toLowerCase();
+      if (rawText.includes('@everyone') || (myUsernameLower && rawText.includes(`@${myUsernameLower}`))) {
+        playSoftNotifyChime('message');
+        triggerBgSocialToast({
+          title: `${payload.message.display_name || payload.message.username || 'Operative'} đã nhắc đến bạn`,
+          body: payload.message.content || 'Có tin nhắn mới trong Spy Jam',
+          avatar: payload.message.avatar || null,
+        });
+      }
+    });
+
+    socialCh.on('broadcast', { event: 'follow_update' }, ({ payload }) => {
+      if (!payload || payload.targetId !== myUserId) return;
+      if (payload.action === 'follow') {
+        setCommunityUnreadCount(prev => prev + 1);
+        triggerBgSocialToast({
+          title: payload.followerDisplayName || payload.followerUsername || 'Spy Jam',
+          body: 'Đã gửi lời mời kết bạn / theo dõi bạn',
+          avatar: payload.followerAvatar || null,
+        });
+      }
+    });
+
+    socialCh.subscribe();
+    return () => {
+      bgSocialChannelRef.current = null;
+      client.removeChannel(socialCh).catch(() => {
+        try { socialCh.unsubscribe(); } catch {}
+      });
+    };
+  }, [hasMountedCommunity, currentUser?.id, currentUser?.username, playSoftNotifyChime, triggerBgSocialToast]);
+
+  const handleAcceptBgVoiceInvite = useCallback(() => {
+    const inv = bgVoiceInvite;
+    if (!inv) return;
+    setBgVoiceInvite(null);
+    setBgSocialToast(null);
+    setPendingAcceptedVoiceInvite(inv);
+    if (effectiveIsMiniBar) {
+      handleRestoreFromDesktopMiniBar();
+    }
+    setHasMountedCommunity(true);
+    setCurrentView('community');
+  }, [bgVoiceInvite, effectiveIsMiniBar, handleRestoreFromDesktopMiniBar]);
+
+  const handleDeclineBgVoiceInvite = useCallback(() => {
+    const inv = bgVoiceInvite;
+    setBgVoiceInvite(null);
+    setExternalDismissInviteNonce(n => n + 1);
+    if (inv && currentUser && bgSocialChannelRef.current) {
+      try {
+        bgSocialChannelRef.current.send({
+          type: 'broadcast',
+          event: 'voice_call_declined',
+          payload: {
+            callId: inv.callId,
+            channelId: inv.channelId,
+            serverId: inv.serverId,
+            isDmCall: Boolean(inv.isDmCall || inv.serverId === 'dm_private'),
+            fromUserId: inv.fromUserId,
+            declinedByUserId: currentUser.id,
+            declinedByName: currentUser.display_name || currentUser.username || 'Người dùng',
+          },
+        });
+      } catch {}
+    }
+  }, [bgVoiceInvite, currentUser]);
+
+  const handleOpenCommunityFromToast = useCallback(() => {
+    setBgSocialToast(null);
+    if (effectiveIsMiniBar) {
+      handleRestoreFromDesktopMiniBar();
+    }
+    setHasMountedCommunity(true);
+    setCurrentView('community');
+  }, [effectiveIsMiniBar, handleRestoreFromDesktopMiniBar]);
+
+  const handleCommunityBackgroundSocialAlert = useCallback(
+    (alert: {
+      kind: 'voice_invite' | 'voice_cancel' | 'dm' | 'mention' | 'follow';
+      invite?: any;
+      title?: string;
+      body?: string;
+      avatar?: string | null;
+    }) => {
+      const isUserFocusedInSpyJam = currentView === 'community' && !effectiveIsMiniBar;
+      if (isUserFocusedInSpyJam) return;
+
+      if (alert.kind === 'voice_invite' && alert.invite) {
+        setBgVoiceInvite(alert.invite);
+        playSoftNotifyChime('invite');
+      } else if (alert.kind === 'voice_cancel') {
+        setBgVoiceInvite(prev => {
+          if (!prev) return null;
+          if (!alert.invite?.channelId || prev.channelId === alert.invite.channelId) return null;
+          return prev;
+        });
+      } else if (alert.title && alert.body) {
+        if (alert.kind === 'dm' || alert.kind === 'mention') {
+          playSoftNotifyChime('message');
+        }
+        triggerBgSocialToast({
+          title: alert.title,
+          body: alert.body,
+          avatar: alert.avatar || null,
+        });
+      }
+    },
+    [currentView, effectiveIsMiniBar, playSoftNotifyChime, triggerBgSocialToast]
+  );
+
   const handleToggleMiniWidget = useCallback(async () => {
     if (isTauriApp) {
       if (isDesktopMiniBar) {
@@ -3574,6 +3861,23 @@ export default function App() {
       popup.focus();
     }
   }, [isTauriApp, isDesktopMiniBar, handleRestoreFromDesktopMiniBar, handleEnterDesktopMiniBar]);
+
+  const unmountAllYtIframes = () => {
+    sendYtCmd('pauseVideo', [], 1);
+    sendYtCmd('stopVideo', [], 1);
+    sendYtCmd('pauseVideo', [], 2);
+    sendYtCmd('stopVideo', [], 2);
+    latestYtVideoId1Ref.current = null;
+    latestYtVideoId2Ref.current = null;
+    ytIframeSrc1Ref.current = null;
+    ytIframeSrc2Ref.current = null;
+    setYtVideoId1(null);
+    setYtVideoId2(null);
+    setYtIframeSrc1(null);
+    setYtIframeSrc2(null);
+    setYtProbeVideoId(null);
+    setShowYoutubeVideo(false);
+  };
 
   const loadOrMountYtChannel = (videoId: string, channel: 1 | 2, volPct: number, forceRemount = false) => {
     clearYtLoadTimers();
@@ -4756,15 +5060,7 @@ export default function App() {
       if (track.source === 'local') {
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
         clearYtLoadTimers();
-        sendYtCmd('pauseVideo', [], 1);
-        sendYtCmd('stopVideo', [], 1);
-        sendYtCmd('pauseVideo', [], 2);
-        sendYtCmd('stopVideo', [], 2);
-        latestYtVideoId1Ref.current = null;
-        latestYtVideoId2Ref.current = null;
-        setYtVideoId1(null);
-        setYtVideoId2(null);
-        setShowYoutubeVideo(false);
+        unmountAllYtIframes();
         sendScCmd('pause', undefined, 1);
         sendScCmd('pause', undefined, 2);
         setScTrackUrl1(null);
@@ -4848,15 +5144,7 @@ export default function App() {
         if (preloadedStream && onlineAudio1Ref.current) {
           activeAudioChannelRef.current = 1;
           onlineAudioRef.current = onlineAudio1Ref.current;
-          sendYtCmd('pauseVideo', [], 1);
-          sendYtCmd('pauseVideo', [], 2);
-          sendYtCmd('stopVideo', [], 1);
-          sendYtCmd('stopVideo', [], 2);
-          latestYtVideoId1Ref.current = null;
-          latestYtVideoId2Ref.current = null;
-          setYtVideoId1(null);
-          setYtVideoId2(null);
-          setShowYoutubeVideo(false);
+          unmountAllYtIframes();
           ytMusicFallbackActiveRef.current = true;
           ytMusicFallbackTriedRef.current = true;
           if (isWebShim) {
@@ -4959,15 +5247,7 @@ export default function App() {
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
         clearYtLoadTimers();
         try { invoke('stop_track').catch(() => {}); } catch {}
-        sendYtCmd('pauseVideo', [], 1);
-        sendYtCmd('stopVideo', [], 1);
-        sendYtCmd('pauseVideo', [], 2);
-        sendYtCmd('stopVideo', [], 2);
-        latestYtVideoId1Ref.current = null;
-        latestYtVideoId2Ref.current = null;
-        setYtVideoId1(null);
-        setYtVideoId2(null);
-        setShowYoutubeVideo(false);
+        unmountAllYtIframes();
         onlineAudio1Ref.current?.pause();
         if (onlineAudio1Ref.current) onlineAudio1Ref.current.src = '';
         onlineAudio2Ref.current?.pause();
@@ -5000,15 +5280,7 @@ export default function App() {
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
         clearYtLoadTimers();
         try { invoke('stop_track').catch(() => {}); } catch {}
-        sendYtCmd('pauseVideo', [], 1);
-        sendYtCmd('stopVideo', [], 1);
-        sendYtCmd('pauseVideo', [], 2);
-        sendYtCmd('stopVideo', [], 2);
-        latestYtVideoId1Ref.current = null;
-        latestYtVideoId2Ref.current = null;
-        setYtVideoId1(null);
-        setYtVideoId2(null);
-        setShowYoutubeVideo(false);
+        unmountAllYtIframes();
         sendScCmd('pause', undefined, 1);
         sendScCmd('pause', undefined, 2);
         setScTrackUrl1(null);
@@ -6667,18 +6939,24 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-[100dvh] w-screen bg-black text-[#a0a0a0] overflow-hidden select-none font-sans pt-[env(safe-area-inset-top,0px)]">
-      {/* iOS Safari Add-to-Home-Screen PWA Banner */}
+      {/* iOS Safari Add-to-Home-Screen PWA Banner (iPhone & iPad) */}
       {showIosInstallBanner && (
-        <div className="md:hidden px-3 py-2 bg-[#12121e] border-b border-white/10 flex items-center justify-between gap-2 text-[11px] z-50 flex-shrink-0">
+        <div className="px-3 py-2 bg-[#12121e] border-b border-white/10 flex items-center justify-between gap-2 text-[11px] z-50 flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {isWebSpyJamOnly ? (
-              <SpyJamIcon className="w-5 h-5 flex-shrink-0" style={{ color: activeAccentColor }} />
+              <SpyJamBrandLogo className="w-7 h-7 rounded-lg shadow-sm" />
             ) : (
               <img src={spytifyLogo} alt="Spytify" className="w-6 h-6 rounded-lg flex-shrink-0" />
             )}
             <p className="text-zinc-200 leading-tight truncate">
               {isWebSpyJamOnly ? (
-                <>Cài Spy Jam iPhone: bấm <strong>Chia sẻ (⬆️)</strong> ➔ <strong>Thêm vào MH chính</strong></>
+                isIpadDevice ? (
+                  <>Cài Spy Jam iPad: bấm <strong>Chia sẻ (⬆️)</strong> ở góc trên phải ➔ <strong>Thêm vào MH chính</strong></>
+                ) : (
+                  <>Cài Spy Jam iPhone: bấm <strong>Chia sẻ (⬆️)</strong> ➔ <strong>Thêm vào MH chính</strong></>
+                )
+              ) : isIpadDevice ? (
+                <>Cài App iPad: bấm <strong>Chia sẻ (⬆️)</strong> ở góc trên phải ➔ <strong>Thêm vào MH chính</strong></>
               ) : (
                 <>Cài App iPhone: bấm <strong>Chia sẻ (⬆️)</strong> ➔ <strong>Thêm vào MH chính</strong></>
               )}
@@ -6748,6 +7026,13 @@ export default function App() {
             accentColor={activeAccentColor}
             volume={volume}
             onVolumeChange={handleVolumeChange}
+            unreadCount={communityUnreadCount}
+            incomingVoiceInvite={bgVoiceInvite}
+            onAcceptVoiceInvite={handleAcceptBgVoiceInvite}
+            onDeclineVoiceInvite={handleDeclineBgVoiceInvite}
+            socialToast={bgSocialToast}
+            onClickSocialToast={handleOpenCommunityFromToast}
+            onDismissSocialToast={() => setBgSocialToast(null)}
           />
         </div>
       )}
@@ -7047,29 +7332,37 @@ export default function App() {
         <>
           {!isWebSpyJamOnly && (
             <>
-              <AddToAlbumModal
-                isOpen={isAddToAlbumModalOpen}
-                onClose={() => {
-                  setIsAddToAlbumModalOpen(false);
-                  setTrackToAddToAlbum(null);
-                }}
-                trackToAdd={trackToAddToAlbum}
-                albums={albums}
-                onAddTrackToAlbum={handleAddTrackToAlbum}
-                onCreateAlbum={handleCreateAlbum}
-                language={language}
-                accentColor={activeAccentColor}
-              />
+              {isAddToAlbumModalOpen && (
+                <Suspense fallback={null}>
+                  <AddToAlbumModal
+                    isOpen={isAddToAlbumModalOpen}
+                    onClose={() => {
+                      setIsAddToAlbumModalOpen(false);
+                      setTrackToAddToAlbum(null);
+                    }}
+                    trackToAdd={trackToAddToAlbum}
+                    albums={albums}
+                    onAddTrackToAlbum={handleAddTrackToAlbum}
+                    onCreateAlbum={handleCreateAlbum}
+                    language={language}
+                    accentColor={activeAccentColor}
+                  />
+                </Suspense>
+              )}
 
               {/* Create Custom Album from Selected Downloaded Tracks Modal */}
-              <CreateAlbumFromSelectionModal
-                isOpen={isCreateAlbumFromSelectionOpen}
-                onClose={() => setIsCreateAlbumFromSelectionOpen(false)}
-                availableTracks={tracks.filter(t => t.source === 'local')}
-                onCreateAlbum={handleCreateAlbumWithSelectedTracks}
-                language={language}
-                accentColor={activeAccentColor}
-              />
+              {isCreateAlbumFromSelectionOpen && (
+                <Suspense fallback={null}>
+                  <CreateAlbumFromSelectionModal
+                    isOpen={isCreateAlbumFromSelectionOpen}
+                    onClose={() => setIsCreateAlbumFromSelectionOpen(false)}
+                    availableTracks={tracks.filter(t => t.source === 'local')}
+                    onCreateAlbum={handleCreateAlbumWithSelectedTracks}
+                    language={language}
+                    accentColor={activeAccentColor}
+                  />
+                </Suspense>
+              )}
             </>
           )}
 
@@ -7099,56 +7392,64 @@ export default function App() {
           />
 
           {/* Software Update Modal (Desktop only — Web stays in sync via GitHub/Vercel) */}
-          {isTauriApp && updateInfo && (
-            <UpdateModal
-              isOpen={isUpdateModalOpen}
-              updateInfo={updateInfo}
-              accentColor={accentColor}
-              isMandatory={isMandatoryUpdate}
-              onClose={() => {
-                if (!isMandatoryUpdate) {
-                  setIsUpdateModalOpen(false);
-                }
-              }}
-            />
+          {isTauriApp && updateInfo && isUpdateModalOpen && (
+            <Suspense fallback={null}>
+              <UpdateModal
+                isOpen={isUpdateModalOpen}
+                updateInfo={updateInfo}
+                accentColor={accentColor}
+                isMandatory={isMandatoryUpdate}
+                onClose={() => {
+                  if (!isMandatoryUpdate) {
+                    setIsUpdateModalOpen(false);
+                  }
+                }}
+              />
+            </Suspense>
           )}
 
           {/* What's New Feature Announcement Modal (Desktop only) */}
-          {isTauriApp && (
-            <WhatsNewModal
-              isOpen={isWhatsNewOpen}
-              onClose={handleCloseWhatsNew}
-              version={CURRENT_VERSION}
-              language={language}
-              accentColor={activeAccentColor}
-            />
+          {isTauriApp && isWhatsNewOpen && (
+            <Suspense fallback={null}>
+              <WhatsNewModal
+                isOpen={isWhatsNewOpen}
+                onClose={handleCloseWhatsNew}
+                version={CURRENT_VERSION}
+                language={language}
+                accentColor={activeAccentColor}
+              />
+            </Suspense>
           )}
 
           {!isWebSpyJamOnly && (
             <>
               {/* Audio Equalizer (EQ) Modal */}
-              <EqualizerModal
-                isOpen={isEqualizerOpen}
-                onClose={() => {
-                  setIsEqualizerOpen(false);
-                  setIsEqualizerActive(loadEqualizerState().enabled);
-                }}
-                currentTrack={currentTrack}
-                accentColor={activeAccentColor}
-                themeMode={themeMode}
-                language={language}
-                crossfadeDuration={crossfadeDuration}
-                onUpdateCrossfadeDuration={setCrossfadeDuration}
-                showVisualizer={showVisualizer}
-                onToggleVisualizer={() => setShowVisualizer(p => !p)}
-                sleepTimerMinutes={sleepTimerMinutes}
-                sleepTimerRemainingSecs={sleepTimerRemainingSecs}
-                onSetSleepTimer={handleSetSleepTimer}
-                playbackRate={playbackRate}
-                onUpdatePlaybackRate={handleUpdatePlaybackRate}
-                audioFxPreset={audioFxPreset}
-                onUpdateAudioFxPreset={handleUpdateAudioFxPreset}
-              />
+              {isEqualizerOpen && (
+                <Suspense fallback={null}>
+                  <EqualizerModal
+                    isOpen={isEqualizerOpen}
+                    onClose={() => {
+                      setIsEqualizerOpen(false);
+                      setIsEqualizerActive(loadEqualizerState().enabled);
+                    }}
+                    currentTrack={currentTrack}
+                    accentColor={activeAccentColor}
+                    themeMode={themeMode}
+                    language={language}
+                    crossfadeDuration={crossfadeDuration}
+                    onUpdateCrossfadeDuration={setCrossfadeDuration}
+                    showVisualizer={showVisualizer}
+                    onToggleVisualizer={() => setShowVisualizer(p => !p)}
+                    sleepTimerMinutes={sleepTimerMinutes}
+                    sleepTimerRemainingSecs={sleepTimerRemainingSecs}
+                    onSetSleepTimer={handleSetSleepTimer}
+                    playbackRate={playbackRate}
+                    onUpdatePlaybackRate={handleUpdatePlaybackRate}
+                    audioFxPreset={audioFxPreset}
+                    onUpdateAudioFxPreset={handleUpdateAudioFxPreset}
+                  />
+                </Suspense>
+              )}
 
               {/* Spytify Connect Remote-Only Modal */}
               <ConnectModal
@@ -7213,46 +7514,49 @@ export default function App() {
               </div>
 
               <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6">
-                <ProfileView
-                  currentUser={currentUser}
-                  language={language}
-                  onUpdateLanguage={handleUpdateLanguage}
-                  accentColor={accentColor}
-                  themeMode={themeMode}
-                  onUpdateAccentColor={handleUpdateAccentColor}
-                  onToggleThemeMode={handleToggleThemeMode}
-                  onUpdateAvatar={handleUpdateAvatar}
-                  onUpdateBio={handleUpdateBio}
-                  onLogout={handleLogout}
-                  onOpenAuth={() => {
-                    setIsWebProfileSettingsOpen(false);
-                    setIsAuthModalOpen(true);
-                  }}
-                  onPlayTrack={handlePlayTrack}
-                  screenShareFps={screenShareFps}
-                  onScreenShareFpsChange={handleUpdateScreenShareFps}
-                  downloadFolder={downloadFolder}
-                  onChangeDownloadFolder={handleChangeDownloadFolder}
-                  onOpenDownloadFolder={handleOpenDownloadFolder}
-                  onUpdateAlbums={(updatedAlbums) => {
-                    persistAlbumsForUser(currentUser?.id, updatedAlbums);
-                    setAlbums(updatedAlbums);
-                  }}
-                  crossfadeDuration={crossfadeDuration}
-                  onUpdateCrossfadeDuration={setCrossfadeDuration}
-                  volume={volume}
-                  onVolumeChange={handleVolumeChange}
-                  isBackgroundPlayEnabled={isBackgroundPlayEnabled}
-                  onToggleBackgroundPlay={handleToggleBackgroundPlay}
-                  isStandaloneWebMode={true}
-                />
+                <Suspense fallback={null}>
+                  <ProfileView
+                    currentUser={currentUser}
+                    language={language}
+                    onUpdateLanguage={handleUpdateLanguage}
+                    accentColor={accentColor}
+                    themeMode={themeMode}
+                    onUpdateAccentColor={handleUpdateAccentColor}
+                    onToggleThemeMode={handleToggleThemeMode}
+                    onUpdateAvatar={handleUpdateAvatar}
+                    onUpdateBio={handleUpdateBio}
+                    onLogout={handleLogout}
+                    onOpenAuth={() => {
+                      setIsWebProfileSettingsOpen(false);
+                      setIsAuthModalOpen(true);
+                    }}
+                    onPlayTrack={handlePlayTrack}
+                    screenShareFps={screenShareFps}
+                    onScreenShareFpsChange={handleUpdateScreenShareFps}
+                    downloadFolder={downloadFolder}
+                    onChangeDownloadFolder={handleChangeDownloadFolder}
+                    onOpenDownloadFolder={handleOpenDownloadFolder}
+                    onUpdateAlbums={(updatedAlbums) => {
+                      persistAlbumsForUser(currentUser?.id, updatedAlbums);
+                      setAlbums(updatedAlbums);
+                    }}
+                    crossfadeDuration={crossfadeDuration}
+                    onUpdateCrossfadeDuration={setCrossfadeDuration}
+                    volume={volume}
+                    onVolumeChange={handleVolumeChange}
+                    isBackgroundPlayEnabled={isBackgroundPlayEnabled}
+                    onToggleBackgroundPlay={handleToggleBackgroundPlay}
+                    isStandaloneWebMode={true}
+                  />
+                </Suspense>
               </div>
             </div>
           )}
 
           {/* Dedicated Spytify Remote Modal (Phone/Web -> Control Desktop PC Playback) */}
-          {!isTauriApp && (
-            <SpytifyRemoteModal
+          {!isTauriApp && isWebRemoteOpen && (
+            <Suspense fallback={null}>
+              <SpytifyRemoteModal
               isOpen={isWebRemoteOpen}
               onClose={() => setIsWebRemoteOpen(false)}
               currentUser={currentUser}
@@ -7329,6 +7633,7 @@ export default function App() {
               themeMode={themeMode}
               language={language}
             />
+            </Suspense>
           )}
         </>
       )}
@@ -7617,6 +7922,7 @@ export default function App() {
               language={language}
               isCollapsed={isSidebarCollapsed}
               onToggleCollapse={toggleSidebarCollapse}
+              communityUnreadCount={communityUnreadCount}
             />
           </div>
         )}
@@ -7650,6 +7956,7 @@ export default function App() {
                 themeMode={themeMode}
                 language={language}
                 isCollapsed={false}
+                communityUnreadCount={communityUnreadCount}
               />
             </div>
           </div>
@@ -7698,41 +8005,57 @@ export default function App() {
             </div>
           )}
 
-          {/* ─── Persistent Spy Jam / Community View Container (Keep WebRTC Voice & Bot Radio alive in background) ─── */}
+          {/* ─── Persistent Spy Jam / Community View Container (Deferred mount until opened; keeps Voice & Bot alive once mounted) ─── */}
           <div className={`flex-1 p-0 overflow-hidden flex flex-col ${currentView === 'community' ? '' : 'hidden'}`}>
-            <CommunityView
-              currentUser={currentUser}
-              albums={albums}
-              currentTrack={currentTrack}
-              isPlaying={isPlaying}
-              onPlayTrack={handlePlayTrack}
-              onPauseTrack={handlePauseTrack}
-              onOpenAuth={() => setIsAuthModalOpen(true)}
-              onUpdateBio={handleUpdateBio}
-              onUpdateThought={handleUpdateThought}
-              onCloudProfileUpdate={handleCloudProfileUpdate}
-              screenShareFps={screenShareFps}
-              onScreenShareFpsChange={handleUpdateScreenShareFps}
-              accentColor={activeAccentColor}
-              language={language}
-              themeMode={themeMode}
-              onActiveServerChange={(server) => setCommunityServerColor(server ? server.accent_color : null)}
-              onIncomingVoiceCall={() => setCurrentView('community')}
-              isStandaloneDiscordMode={isWebSpyJamOnly}
-              onLogout={handleLogout}
-              onToggleTheme={handleToggleThemeMode}
-              onLanguageChange={handleUpdateLanguage}
-              onOpenProfileSettings={() => setIsWebProfileSettingsOpen(true)}
-              onOpenRemote={() => {
-                setIsWebRemoteOpen(true);
-                handleConnectAsClient(false)
-                  .then(() => {
-                    spytifyConnect.sendCommand({ type: 'REQUEST_STATE' });
-                  })
-                  .catch(() => {});
-              }}
-              isDesktopHostOnline={isHostOnline}
-            />
+            {hasMountedCommunity && (
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center text-xs text-zinc-400">
+                    Đang tải Spy Jam...
+                  </div>
+                }
+              >
+                <CommunityView
+                  currentUser={currentUser}
+                  albums={albums}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  onPlayTrack={handlePlayTrack}
+                  onPauseTrack={handlePauseTrack}
+                  onOpenAuth={() => setIsAuthModalOpen(true)}
+                  onUpdateBio={handleUpdateBio}
+                  onUpdateThought={handleUpdateThought}
+                  onCloudProfileUpdate={handleCloudProfileUpdate}
+                  screenShareFps={screenShareFps}
+                  onScreenShareFpsChange={handleUpdateScreenShareFps}
+                  accentColor={activeAccentColor}
+                  language={language}
+                  themeMode={themeMode}
+                  onActiveServerChange={(server) => setCommunityServerColor(server ? server.accent_color : null)}
+                  onIncomingVoiceCall={isWebSpyJamOnly ? () => setCurrentView('community') : undefined}
+                  isStandaloneDiscordMode={isWebSpyJamOnly}
+                  onLogout={handleLogout}
+                  onToggleTheme={handleToggleThemeMode}
+                  onLanguageChange={handleUpdateLanguage}
+                  onOpenProfileSettings={() => setIsWebProfileSettingsOpen(true)}
+                  onOpenRemote={() => {
+                    setIsWebRemoteOpen(true);
+                    handleConnectAsClient(false)
+                      .then(() => {
+                        spytifyConnect.sendCommand({ type: 'REQUEST_STATE' });
+                      })
+                      .catch(() => {});
+                  }}
+                  isDesktopHostOnline={isHostOnline}
+                  onBackgroundActivityChange={handleCommunityBackgroundActivityChange}
+                  onUnreadCountChange={setCommunityUnreadCount}
+                  externalAcceptedInvite={pendingAcceptedVoiceInvite}
+                  onConsumeExternalInvite={() => setPendingAcceptedVoiceInvite(null)}
+                  externalDismissInviteNonce={externalDismissInviteNonce}
+                  onBackgroundSocialAlert={handleCommunityBackgroundSocialAlert}
+                />
+              </Suspense>
+            )}
           </div>
 
           {/* ─── Main Standard Views Container ─── */}
@@ -7752,33 +8075,35 @@ export default function App() {
             )}
 
             {currentView === 'albums' ? (
-              <AlbumsView
-                albums={albums}
-                onCreateAlbum={handleCreateAlbum}
-                onDeleteAlbum={handleDeleteAlbum}
-                onUpdateAlbum={handleUpdateAlbum}
-                onRemoveTrackFromAlbum={handleRemoveTrackFromAlbum}
-                onPlayTrack={handlePlayTrack}
-                onPlayAlbum={handlePlayAlbum}
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                favorites={favorites}
-                onToggleFavorite={(id) => {
-                  const t = displayedTracks.find(x => x.id === id) || {
-                    id, title: 'Bài hát', artist: 'Nghệ sĩ', album: 'Spytify', duration_secs: 180, path_or_url: '', source: 'youtube'
-                  };
-                  handleToggleFavorite(t);
-                }}
-                onTogglePlay={handleTogglePlay}
-                accentColor={activeAccentColor}
-                language={language}
-                availableTracks={deduplicateTracks([...tracks, ...displayedTracks])}
-                onDownloadAlbum={handleDownloadAlbum}
-                onCancelDownloadAlbum={handleCancelDownloadAlbum}
-                downloadingAlbumId={downloadingAlbumId}
-                onDownloadTrack={handleDownloadTrack}
-                downloadingTrackIds={downloadingTrackIds}
-              />
+              <Suspense fallback={null}>
+                <AlbumsView
+                  albums={albums}
+                  onCreateAlbum={handleCreateAlbum}
+                  onDeleteAlbum={handleDeleteAlbum}
+                  onUpdateAlbum={handleUpdateAlbum}
+                  onRemoveTrackFromAlbum={handleRemoveTrackFromAlbum}
+                  onPlayTrack={handlePlayTrack}
+                  onPlayAlbum={handlePlayAlbum}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  favorites={favorites}
+                  onToggleFavorite={(id) => {
+                    const t = displayedTracks.find(x => x.id === id) || {
+                      id, title: 'Bài hát', artist: 'Nghệ sĩ', album: 'Spytify', duration_secs: 180, path_or_url: '', source: 'youtube'
+                    };
+                    handleToggleFavorite(t);
+                  }}
+                  onTogglePlay={handleTogglePlay}
+                  accentColor={activeAccentColor}
+                  language={language}
+                  availableTracks={deduplicateTracks([...tracks, ...displayedTracks])}
+                  onDownloadAlbum={handleDownloadAlbum}
+                  onCancelDownloadAlbum={handleCancelDownloadAlbum}
+                  downloadingAlbumId={downloadingAlbumId}
+                  onDownloadTrack={handleDownloadTrack}
+                  downloadingTrackIds={downloadingTrackIds}
+                />
+              </Suspense>
             ) : currentView === 'library' ? (
               <HomeTrendingView
                 currentUser={currentUser}
@@ -7804,60 +8129,64 @@ export default function App() {
                 }}
               />
             ) : currentView === 'ai_mix' ? (
-              <AiMixView
-                currentUser={currentUser}
-                allTracks={tracks}
-                onPlayTrack={handlePlayTrack}
-                onOpenAuth={() => setIsAuthModalOpen(true)}
-                smartDjEnabled={smartDjEnabled}
-                onToggleSmartDj={() => setSmartDjEnabled(p => !p)}
-                accentColor={activeAccentColor}
-                language={language}
-                onPlaySearchResult={handlePlaySearchResult}
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                favorites={favorites}
-                onToggleFavorite={(id) => {
-                  const t = displayedTracks.find(x => x.id === id) || {
-                    id, title: 'Bài hát', artist: 'Nghệ sĩ', album: 'Spytify', duration_secs: 180, path_or_url: '', source: 'youtube'
-                  };
-                  handleToggleFavorite(t);
-                }}
-              />
+              <Suspense fallback={null}>
+                <AiMixView
+                  currentUser={currentUser}
+                  allTracks={tracks}
+                  onPlayTrack={handlePlayTrack}
+                  onOpenAuth={() => setIsAuthModalOpen(true)}
+                  smartDjEnabled={smartDjEnabled}
+                  onToggleSmartDj={() => setSmartDjEnabled(p => !p)}
+                  accentColor={activeAccentColor}
+                  language={language}
+                  onPlaySearchResult={handlePlaySearchResult}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  favorites={favorites}
+                  onToggleFavorite={(id) => {
+                    const t = displayedTracks.find(x => x.id === id) || {
+                      id, title: 'Bài hát', artist: 'Nghệ sĩ', album: 'Spytify', duration_secs: 180, path_or_url: '', source: 'youtube'
+                    };
+                    handleToggleFavorite(t);
+                  }}
+                />
+              </Suspense>
             ) : currentView === 'profile' ? (
-              <ProfileView
-                currentUser={currentUser}
-                language={language}
-                onUpdateLanguage={handleUpdateLanguage}
-                accentColor={accentColor}
-                themeMode={themeMode}
-                onUpdateAccentColor={handleUpdateAccentColor}
-                onToggleThemeMode={handleToggleThemeMode}
-                onUpdateAvatar={handleUpdateAvatar}
-                onUpdateBio={handleUpdateBio}
-                onLogout={handleLogout}
-                onOpenAuth={() => setIsAuthModalOpen(true)}
-                onPlayTrack={handlePlayTrack}
-                screenShareFps={screenShareFps}
-                onScreenShareFpsChange={handleUpdateScreenShareFps}
-                downloadFolder={downloadFolder}
-                onChangeDownloadFolder={handleChangeDownloadFolder}
-                onOpenDownloadFolder={handleOpenDownloadFolder}
-                onOpenUpdateModal={isTauriApp ? (info) => {
-                  setUpdateInfo(info);
-                  setIsUpdateModalOpen(true);
-                } : undefined}
-                onUpdateAlbums={(updatedAlbums) => {
-                  persistAlbumsForUser(currentUser?.id, updatedAlbums);
-                  setAlbums(updatedAlbums);
-                }}
-                crossfadeDuration={crossfadeDuration}
-                onUpdateCrossfadeDuration={setCrossfadeDuration}
-                volume={volume}
-                onVolumeChange={handleVolumeChange}
-                isBackgroundPlayEnabled={isBackgroundPlayEnabled}
-                onToggleBackgroundPlay={handleToggleBackgroundPlay}
-              />
+              <Suspense fallback={null}>
+                <ProfileView
+                  currentUser={currentUser}
+                  language={language}
+                  onUpdateLanguage={handleUpdateLanguage}
+                  accentColor={accentColor}
+                  themeMode={themeMode}
+                  onUpdateAccentColor={handleUpdateAccentColor}
+                  onToggleThemeMode={handleToggleThemeMode}
+                  onUpdateAvatar={handleUpdateAvatar}
+                  onUpdateBio={handleUpdateBio}
+                  onLogout={handleLogout}
+                  onOpenAuth={() => setIsAuthModalOpen(true)}
+                  onPlayTrack={handlePlayTrack}
+                  screenShareFps={screenShareFps}
+                  onScreenShareFpsChange={handleUpdateScreenShareFps}
+                  downloadFolder={downloadFolder}
+                  onChangeDownloadFolder={handleChangeDownloadFolder}
+                  onOpenDownloadFolder={handleOpenDownloadFolder}
+                  onOpenUpdateModal={isTauriApp ? (info) => {
+                    setUpdateInfo(info);
+                    setIsUpdateModalOpen(true);
+                  } : undefined}
+                  onUpdateAlbums={(updatedAlbums) => {
+                    persistAlbumsForUser(currentUser?.id, updatedAlbums);
+                    setAlbums(updatedAlbums);
+                  }}
+                  crossfadeDuration={crossfadeDuration}
+                  onUpdateCrossfadeDuration={setCrossfadeDuration}
+                  volume={volume}
+                  onVolumeChange={handleVolumeChange}
+                  isBackgroundPlayEnabled={isBackgroundPlayEnabled}
+                  onToggleBackgroundPlay={handleToggleBackgroundPlay}
+                />
+              </Suspense>
             ) : currentView === 'search' ? (
               <SearchView
                 language={language}
@@ -8280,74 +8609,175 @@ export default function App() {
       {/* Karaoke & Synced Lyrics Mode Modal */}
       {!isWebSpyJamOnly && (
         <>
-          <KaraokeModal
-        isOpen={isKaraokeModalOpen && !isQueueModalOpen && !effectiveIsMiniBar}
-        onClose={() => setIsKaraokeModalOpen(false)}
-        currentTrack={currentTrack}
-        isPlaying={isPlaying}
-        currentTime={currentTime}
-        duration={duration}
-        onTogglePlay={handleTogglePlay}
-        onPrev={handleUserPrev}
-        onNext={handleUserNext}
-        onSeek={handleSeek}
-        onToggleVocalCut={(enabled) => {
-          setVocalCutEnabled(enabled);
-          if (enabled && currentTrack && currentTrack.source === 'youtube' && !ytMusicFallbackActiveRef.current) {
-            const curTime = currentTimeRef.current || 0;
-            fallbackToYoutubeMusicStream(currentTrack).then((ok) => {
-              if (ok && onlineAudioRef.current) {
-                onlineAudioRef.current.currentTime = curTime;
-              }
-            }).catch(() => {});
-          }
-        }}
-        accentColor={activeAccentColor}
-        language={language}
-      />
+          {isKaraokeModalOpen && !isQueueModalOpen && !effectiveIsMiniBar && (
+            <Suspense fallback={null}>
+              <KaraokeModal
+                isOpen={isKaraokeModalOpen && !isQueueModalOpen && !effectiveIsMiniBar}
+                onClose={() => setIsKaraokeModalOpen(false)}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
+                currentTime={currentTime}
+                duration={duration}
+                onTogglePlay={handleTogglePlay}
+                onPrev={handleUserPrev}
+                onNext={handleUserNext}
+                onSeek={handleSeek}
+                onToggleVocalCut={(enabled) => {
+                  setVocalCutEnabled(enabled);
+                  if (enabled && currentTrack && currentTrack.source === 'youtube' && !ytMusicFallbackActiveRef.current) {
+                    const curTime = currentTimeRef.current || 0;
+                    fallbackToYoutubeMusicStream(currentTrack).then((ok) => {
+                      if (ok && onlineAudioRef.current) {
+                        onlineAudioRef.current.currentTime = curTime;
+                      }
+                    }).catch(() => {});
+                  }
+                }}
+                accentColor={activeAccentColor}
+                language={language}
+              />
+            </Suspense>
+          )}
 
-      {/* Up Next & Queue Management Modal */}
-      <QueueModal
-        isOpen={isQueueModalOpen && !isKaraokeModalOpen && !effectiveIsMiniBar}
-        onClose={() => setIsQueueModalOpen(false)}
-        currentTrack={currentTrack}
-        isPlaying={isPlaying}
-        queue={connectPlaybackTarget === 'desktop' && !isTauriApp && remoteQueue.length > 0 ? remoteQueue : (activeQueue.length > 0 ? activeQueue : getEffectiveQueue())}
-        onPlayTrack={handlePlayQueueTrack}
-        onReorder={handleReorderQueue}
-        onRemove={handleRemoveFromQueue}
-        onClearQueue={() => {
-          setActiveQueue([]);
-          activeQueueRef.current = [];
-          showNotification(language === 'vi' ? 'Đã xoá hàng đợi' : 'Queue cleared');
-        }}
-        accentColor={activeAccentColor}
-        language={language}
-        isRemoteDesktop={connectPlaybackTarget === 'desktop' && !isTauriApp}
-        smartDjTrack={preloadedNextTrack}
-        smartDjAlternatives={preloadedAlternatives.length > 0 ? preloadedAlternatives : preloadedAlternativesRef.current}
-        onAddToQueue={(track) => {
-          setActiveQueue(prev => deduplicateTracks([...prev, track]));
-          showNotification(language === 'vi' ? `Đã thêm "${track.title}" vào hàng đợi` : `Added "${track.title}" to queue`);
-        }}
-        recommendMode={recommendMode}
-        onCycleRecommendMode={handleCycleRecommendMode}
-        isAiLoadingSmartDj={isAiLoadingNext}
-        onRefreshSmartDj={() => {
-          if (currentTrackRef.current) {
-            setIsAiLoadingNext(true);
-            fetchUpcomingForTrack(currentTrackRef.current);
-          } else {
-            const seeds = getLanguageAiSeeds(language);
-            preloadedNextTrackRef.current = seeds[0];
-            setPreloadedNextTrack(seeds[0]);
-            preloadedAlternativesRef.current = seeds.slice(1, 11);
-            setPreloadedAlternatives(seeds.slice(1, 11));
-          }
-        }}
-        activeContextTitle={customQueueTitle || getPlaylistModeLabel(activeQueueContext)}
-          />
+          {/* Up Next & Queue Management Modal */}
+          {isQueueModalOpen && !isKaraokeModalOpen && !effectiveIsMiniBar && (
+            <Suspense fallback={null}>
+              <QueueModal
+                isOpen={isQueueModalOpen && !isKaraokeModalOpen && !effectiveIsMiniBar}
+                onClose={() => setIsQueueModalOpen(false)}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
+                queue={connectPlaybackTarget === 'desktop' && !isTauriApp && remoteQueue.length > 0 ? remoteQueue : (activeQueue.length > 0 ? activeQueue : getEffectiveQueue())}
+                onPlayTrack={handlePlayQueueTrack}
+                onReorder={handleReorderQueue}
+                onRemove={handleRemoveFromQueue}
+                onClearQueue={() => {
+                  setActiveQueue([]);
+                  activeQueueRef.current = [];
+                  showNotification(language === 'vi' ? 'Đã xoá hàng đợi' : 'Queue cleared');
+                }}
+                accentColor={activeAccentColor}
+                language={language}
+                isRemoteDesktop={connectPlaybackTarget === 'desktop' && !isTauriApp}
+                smartDjTrack={preloadedNextTrack}
+                smartDjAlternatives={preloadedAlternatives.length > 0 ? preloadedAlternatives : preloadedAlternativesRef.current}
+                onAddToQueue={(track) => {
+                  setActiveQueue(prev => deduplicateTracks([...prev, track]));
+                  showNotification(language === 'vi' ? `Đã thêm "${track.title}" vào hàng đợi` : `Added "${track.title}" to queue`);
+                }}
+                recommendMode={recommendMode}
+                onCycleRecommendMode={handleCycleRecommendMode}
+                isAiLoadingSmartDj={isAiLoadingNext}
+                onRefreshSmartDj={() => {
+                  if (currentTrackRef.current) {
+                    setIsAiLoadingNext(true);
+                    fetchUpcomingForTrack(currentTrackRef.current);
+                  } else {
+                    const seeds = getLanguageAiSeeds(language);
+                    preloadedNextTrackRef.current = seeds[0];
+                    setPreloadedNextTrack(seeds[0]);
+                    preloadedAlternativesRef.current = seeds.slice(1, 11);
+                    setPreloadedAlternatives(seeds.slice(1, 11));
+                  }
+                }}
+                activeContextTitle={customQueueTitle || getPlaylistModeLabel(activeQueueContext)}
+              />
+            </Suspense>
+          )}
         </>
+      )}
+
+      {/* Corner Floating Invite & Message Popup (when viewing Home/Library/Search in full window) */}
+      {!isTrayMode && !effectiveIsMiniBar && currentView !== 'community' && (
+        bgVoiceInvite ? (
+          <div className="fixed top-14 right-4 z-[135] w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#09120e]/95 backdrop-blur-xl border border-emerald-500/40 shadow-[0_16px_45px_rgba(0,0,0,0.85)] p-3.5 text-white animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-emerald-500/20 border-2 border-emerald-400/70 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_0_12px_rgba(16,185,129,0.45)] animate-pulse">
+                {bgVoiceInvite.fromUserAvatar ? (
+                  <img
+                    src={bgVoiceInvite.fromUserAvatar}
+                    alt={bgVoiceInvite.fromUserName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Phone className="w-4 h-4 text-emerald-400" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
+                    {bgVoiceInvite.isDmCall ? 'Cuộc gọi thoại đến' : 'Lời mời phòng thoại'}
+                  </span>
+                </div>
+                <p className="text-xs font-bold text-white truncate mt-0.5">
+                  {bgVoiceInvite.fromUserName}
+                </p>
+                <p className="text-[11px] text-zinc-300 truncate">
+                  {bgVoiceInvite.isDmCall
+                    ? 'Đang gọi thoại riêng cho bạn...'
+                    : `Phòng "${bgVoiceInvite.channelName}" • ${bgVoiceInvite.serverName}`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 mt-3">
+              <button
+                type="button"
+                onClick={handleAcceptBgVoiceInvite}
+                className="flex-1 py-1.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{language === 'vi' ? 'Vào ngay' : 'Join Now'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDeclineBgVoiceInvite}
+                className="py-1.5 px-3 rounded-xl bg-white/10 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 border border-white/10 text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              >
+                <PhoneOff className="w-3.5 h-3.5" />
+                <span>{language === 'vi' ? 'Từ chối' : 'Decline'}</span>
+              </button>
+            </div>
+          </div>
+        ) : bgSocialToast ? (
+          <div
+            onClick={handleOpenCommunityFromToast}
+            className="fixed top-14 right-4 z-[132] w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#0c0e18]/95 backdrop-blur-xl border border-white/15 hover:border-cyan-400/50 shadow-[0_14px_40px_rgba(0,0,0,0.8)] p-3 text-white cursor-pointer transition-all animate-in fade-in slide-in-from-top-2 duration-200"
+            title="Bấm để mở Spy Jam"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center shrink-0 overflow-hidden">
+                {bgSocialToast.avatar ? (
+                  <img
+                    src={bgSocialToast.avatar}
+                    alt={bgSocialToast.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <MessageCircle className="w-4 h-4 text-cyan-400" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-white truncate">{bgSocialToast.title}</p>
+                <p className="text-[11px] text-zinc-300 truncate">{bgSocialToast.body}</p>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setBgSocialToast(null);
+                }}
+                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+                title="Đóng"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : null
       )}
     </div>
   );
