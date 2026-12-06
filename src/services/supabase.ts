@@ -1,6 +1,14 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { invoke } from '@tauri-apps/api/core';
 import { UserAlbum, Track, HistoryItem, User, CommunityFileAttachment } from '../types';
+import {
+  sanitizeUsernameInput,
+  validateUsername,
+  isValidUsername,
+  validateDisplayName,
+  isValidDisplayName,
+  hasValidEmail,
+} from '../utils/authValidation';
 
 const DEFAULT_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggfbbmdyughnhrmyrwea.supabase.co';
 const DEFAULT_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
@@ -165,6 +173,8 @@ ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS google_id TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS password_cipher TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS bio TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS thought TEXT;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS banner TEXT;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS banner_color TEXT;
 
 CREATE TABLE IF NOT EXISTS public.spytify_albums (
     id TEXT PRIMARY KEY,
@@ -406,6 +416,8 @@ export interface CloudUserData {
   displayName?: string;
   email?: string;
   avatar?: string;
+  banner?: string | null;
+  bannerColor?: string | null;
   bio?: string;
   thought?: string;
   accentColor?: string;
@@ -947,10 +959,15 @@ export async function cloudLoginOrLinkGoogleUser(params: {
         if (profile.bio) importedUser.bio = profile.bio;
         if (profile.thought) importedUser.thought = profile.thought;
         const hasRealPassword = isRealPasswordHash(profile.password_hash);
+        const needsCredentialSetup =
+          !hasRealPassword ||
+          !isValidUsername(importedUser.username) ||
+          !isValidDisplayName(importedUser.display_name) ||
+          !hasValidEmail(importedUser.email);
         return {
           user: importedUser,
           isNewUser: false,
-          needsCredentialSetup: !hasRealPassword,
+          needsCredentialSetup,
         };
       }
     } catch (err) {
@@ -981,9 +998,10 @@ export async function cloudLoginOrLinkGoogleUser(params: {
  * Updates username for a newly created Google OAuth2 user (checks uniqueness in Supabase + updates SQLite).
  */
 export async function cloudUpdateGoogleUsername(user: User, rawUsername: string): Promise<User> {
-  const cleanUsername = rawUsername.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
-  if (cleanUsername.length < 3 || cleanUsername.length > 24) {
-    throw new Error('Username phải từ 3–24 ký tự (chữ thường, số, ., -, _)');
+  const cleanUsername = sanitizeUsernameInput(rawUsername);
+  const usernameErr = validateUsername(cleanUsername);
+  if (usernameErr) {
+    throw new Error(usernameErr);
   }
 
   const client = getSupabaseClient();
@@ -1031,12 +1049,15 @@ export async function cloudSetupUsernameAndPassword(
   rawUsername: string,
   newPasswordHash: string,
   newSalt: string,
-  passwordCipher?: string | null
+  passwordCipher?: string | null,
+  displayName?: string | null
 ): Promise<User> {
-  const cleanUsername = rawUsername.trim().replace(/^@+/, '').toLowerCase();
-  if (cleanUsername.length < 3 || cleanUsername.length > 24 || !/^[a-z0-9_.-]+$/.test(cleanUsername)) {
-    throw new Error('Username phải từ 3–24 ký tự (chữ thường, số, ., -, _)');
+  const cleanUsername = sanitizeUsernameInput(rawUsername);
+  const usernameErr = validateUsername(cleanUsername);
+  if (usernameErr) {
+    throw new Error(usernameErr);
   }
+  const resolvedDisplayName = (displayName ?? user.display_name ?? cleanUsername).trim() || cleanUsername;
 
   const client = getSupabaseClient();
   if (client) {
@@ -1061,7 +1082,7 @@ export async function cloudSetupUsernameAndPassword(
     const basePayload: Record<string, any> = {
       id: user.id,
       username: cleanUsername,
-      display_name: user.display_name || cleanUsername,
+      display_name: resolvedDisplayName,
       email: user.email || null,
       password_hash: newPasswordHash,
       salt: newSalt,
@@ -1087,7 +1108,63 @@ export async function cloudSetupUsernameAndPassword(
     }
   }
 
-  return { ...user, username: cleanUsername };
+  return { ...user, username: cleanUsername, display_name: resolvedDisplayName };
+}
+
+/**
+ * Updates username and display_name on Supabase Cloud for existing accounts repairing invalid handles/names.
+ */
+export async function cloudUpdateProfileIdentity(
+  user: User,
+  rawUsername: string,
+  rawDisplayName: string
+): Promise<User> {
+  const cleanUsername = sanitizeUsernameInput(rawUsername);
+  const usernameErr = validateUsername(cleanUsername);
+  if (usernameErr) {
+    throw new Error(usernameErr);
+  }
+  const cleanDisplayName = rawDisplayName.trim();
+  const displayNameErr = validateDisplayName(cleanDisplayName);
+  if (displayNameErr) {
+    throw new Error(displayNameErr);
+  }
+
+  const client = getSupabaseClient();
+  if (client) {
+    const { data: existing } = await client
+      .from('spytify_profiles')
+      .select('id, password_hash')
+      .ilike('username', cleanUsername)
+      .neq('id', user.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (existing) {
+      if (!isRealPasswordHash(existing.password_hash)) {
+        try {
+          await client.from('spytify_profiles').delete().eq('id', existing.id);
+        } catch {}
+      } else {
+        throw new Error('Username này đã có người sử dụng. Vui lòng chọn tên khác.');
+      }
+    }
+
+    const { error } = await client
+      .from('spytify_profiles')
+      .update({
+        username: cleanUsername,
+        display_name: cleanDisplayName,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.id);
+
+    if (error) {
+      throw new Error(error.message || 'Không thể cập nhật thông tin hồ sơ lên Cloud.');
+    }
+  }
+
+  return { ...user, username: cleanUsername, display_name: cleanDisplayName };
 }
 
 /**
@@ -1154,6 +1231,7 @@ export async function cloudGetAccountSecurityStatus(userId: string): Promise<{
   hasPassword: boolean;
   hasGoogle: boolean;
   username?: string;
+  displayName?: string | null;
   email?: string | null;
   passwordHash?: string | null;
   salt?: string | null;
@@ -1179,6 +1257,7 @@ export async function cloudGetAccountSecurityStatus(userId: string): Promise<{
       hasPassword,
       hasGoogle,
       username: data.username || undefined,
+      displayName: data.display_name || null,
       email: data.email || null,
       passwordHash: data.password_hash || null,
       salt: data.salt || null,
@@ -1207,6 +1286,8 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
     if (data.displayName) profilePayload.display_name = data.displayName;
     if (data.email) profilePayload.email = data.email;
     if (data.avatar !== undefined) profilePayload.avatar = data.avatar;
+    if (data.banner !== undefined) profilePayload.banner = data.banner;
+    if (data.bannerColor !== undefined) profilePayload.banner_color = data.bannerColor;
     if (data.bio !== undefined) profilePayload.bio = data.bio;
     if (data.thought !== undefined) profilePayload.thought = data.thought;
     if (data.accentColor) profilePayload.accent_color = data.accentColor;
@@ -1214,21 +1295,44 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
 
     if (Object.keys(profilePayload).length > 2) {
       let upsertError = null;
-      const { error } = await client.from('spytify_profiles').upsert(profilePayload, { onConflict: 'id' });
+      let { error } = await client.from('spytify_profiles').upsert(profilePayload, { onConflict: 'id' });
+      if (error && isMissingBannerColumnError(error)) {
+        const fallbackPayload = { ...profilePayload };
+        delete fallbackPayload.banner;
+        delete fallbackPayload.banner_color;
+        if (Object.keys(fallbackPayload).length > 2) {
+          ({ error } = await client.from('spytify_profiles').upsert(fallbackPayload, { onConflict: 'id' }));
+        } else {
+          error = null;
+        }
+      }
       if (error) {
         upsertError = error;
         if (data.username) {
-          const { error: updateErr } = await client
+          const updatePayload = { ...profilePayload };
+          let { error: updateErr } = await client
             .from('spytify_profiles')
-            .update(profilePayload)
+            .update(updatePayload)
             .ilike('username', data.username);
+          if (updateErr && isMissingBannerColumnError(updateErr)) {
+            delete updatePayload.banner;
+            delete updatePayload.banner_color;
+            if (Object.keys(updatePayload).length > 2) {
+              ({ error: updateErr } = await client
+                .from('spytify_profiles')
+                .update(updatePayload)
+                .ilike('username', data.username));
+            } else {
+              updateErr = null;
+            }
+          }
           if (!updateErr) upsertError = null;
         }
       }
       if (upsertError) throw upsertError;
 
-      // Phát broadcast cập nhật profile/avatar ngay lập tức đến toàn bộ mạng lưới đang online
-      if (data.avatar !== undefined || data.displayName || data.bio !== undefined || data.thought !== undefined) {
+      // Phát broadcast cập nhật profile/avatar/banner ngay lập tức đến toàn bộ mạng lưới đang online
+      if (data.avatar !== undefined || data.banner !== undefined || data.bannerColor !== undefined || data.displayName || data.bio !== undefined || data.thought !== undefined) {
         try {
           const socialCh = client.channel('spytify_global_social');
           socialCh.send({
@@ -1239,6 +1343,8 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
               username: data.username,
               display_name: data.displayName,
               avatar: data.avatar,
+              banner: data.banner,
+              banner_color: data.bannerColor,
               bio: data.bio,
               thought: data.thought,
             },
@@ -1342,7 +1448,10 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
     };
 
     if (profileRes.data) {
+      result.displayName = profileRes.data.display_name || undefined;
       result.avatar = profileRes.data.avatar || undefined;
+      result.banner = profileRes.data.banner ?? undefined;
+      result.bannerColor = profileRes.data.banner_color ?? undefined;
       result.bio = profileRes.data.bio ?? undefined;
       result.thought = profileRes.data.thought ?? undefined;
       result.accentColor = profileRes.data.accent_color || undefined;
@@ -1753,11 +1862,19 @@ export async function pushCloudDirectMessage(msg: CloudDirectMessageRow): Promis
 
 // ──────────────── CLOUD PROFILES & FOLLOW / FRIEND REQUEST SYNC ────────────────
 
+function isMissingBannerColumnError(err: any): boolean {
+  const msg = String(err?.message || err?.details || err?.hint || '').toLowerCase();
+  const code = String(err?.code || '');
+  return (code === '42703' || code === 'PGRST204' || msg.includes('column')) && msg.includes('banner');
+}
+
 export interface CloudPublicProfile {
   id: string;
   username: string;
   display_name: string;
   avatar: string | null;
+  banner?: string | null;
+  banner_color?: string | null;
   bio: string | null;
   thought?: string | null;
 }
@@ -1773,16 +1890,28 @@ export async function fetchAllCloudProfiles(): Promise<CloudPublicProfile[]> {
   const client = getSupabaseClient();
   if (!client) return [];
   try {
-    const { data, error } = await client
+    const primaryRes = await client
       .from('spytify_profiles')
-      .select('id, username, display_name, avatar, bio, thought')
+      .select('id, username, display_name, avatar, banner, banner_color, bio, thought')
       .limit(500);
+    let data: any[] | null = primaryRes.data;
+    let error: any = primaryRes.error;
+    if (error && isMissingBannerColumnError(error)) {
+      const fallbackRes = await client
+        .from('spytify_profiles')
+        .select('id, username, display_name, avatar, bio, thought')
+        .limit(500);
+      data = fallbackRes.data;
+      error = fallbackRes.error;
+    }
     if (error || !data) return [];
     return data.map((row: any) => ({
       id: row.id,
       username: row.username || 'operative',
       display_name: row.display_name || row.username || 'Operative',
       avatar: row.avatar || null,
+      banner: row.banner ?? null,
+      banner_color: row.banner_color ?? null,
       bio: row.bio || null,
       thought: row.thought || null,
     }));
@@ -1796,16 +1925,28 @@ export async function fetchCloudProfilesByIds(userIds: string[]): Promise<CloudP
   const ids = Array.from(new Set(userIds.filter(id => id && !id.startsWith('usr_custom_') && id !== 'usr_me')));
   if (!client || ids.length === 0) return [];
 
-  const { data, error } = await client
+  const primaryRes = await client
     .from('spytify_profiles')
-    .select('id, username, display_name, avatar, bio, thought')
+    .select('id, username, display_name, avatar, banner, banner_color, bio, thought')
     .in('id', ids);
+  let data: any[] | null = primaryRes.data;
+  let error: any = primaryRes.error;
+  if (error && isMissingBannerColumnError(error)) {
+    const fallbackRes = await client
+      .from('spytify_profiles')
+      .select('id, username, display_name, avatar, bio, thought')
+      .in('id', ids);
+    data = fallbackRes.data;
+    error = fallbackRes.error;
+  }
   if (error) throw new Error(`Không thể tải hồ sơ thành viên: ${error.message}`);
   return (data || []).map((row: any) => ({
     id: row.id,
     username: row.username || 'operative',
     display_name: row.display_name || row.username || 'Operative',
     avatar: row.avatar || null,
+    banner: row.banner ?? null,
+    banner_color: row.banner_color ?? null,
     bio: row.bio ?? null,
     thought: row.thought ?? null,
   }));
@@ -1814,18 +1955,32 @@ export async function fetchCloudProfilesByIds(userIds: string[]): Promise<CloudP
 export async function fetchCloudProfileUpdatesSince(since: string): Promise<CloudProfileUpdate[]> {
   const client = getSupabaseClient();
   if (!client) return [];
-  const { data, error } = await client
+  const primaryRes = await client
     .from('spytify_profiles')
-    .select('id, username, display_name, avatar, bio, thought, updated_at')
+    .select('id, username, display_name, avatar, banner, banner_color, bio, thought, updated_at')
     .gt('updated_at', since)
     .order('updated_at', { ascending: true })
     .limit(1000);
+  let data: any[] | null = primaryRes.data;
+  let error: any = primaryRes.error;
+  if (error && isMissingBannerColumnError(error)) {
+    const fallbackRes = await client
+      .from('spytify_profiles')
+      .select('id, username, display_name, avatar, bio, thought, updated_at')
+      .gt('updated_at', since)
+      .order('updated_at', { ascending: true })
+      .limit(1000);
+    data = fallbackRes.data;
+    error = fallbackRes.error;
+  }
   if (error) throw new Error(`Không thể đồng bộ cập nhật hồ sơ: ${error.message}`);
   return (data || []).map((row: any) => ({
     id: row.id,
     username: row.username || 'operative',
     display_name: row.display_name || row.username || 'Operative',
     avatar: row.avatar || null,
+    banner: row.banner ?? null,
+    banner_color: row.banner_color ?? null,
     bio: row.bio ?? null,
     thought: row.thought ?? null,
     updated_at: row.updated_at,
@@ -2536,6 +2691,19 @@ export async function editCloudDirectMessage(messageId: string, content: string)
     await client.from('spytify_direct_messages').update({ content }).eq('id', messageId);
   } catch (err) {
     console.warn('Could not edit cloud direct message:', err);
+  }
+}
+
+export async function editCloudServerMessage(messageId: string, content: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client || !messageId) return;
+  try {
+    await Promise.all([
+      client.from('spytify_community_messages').update({ content }).eq('id', messageId),
+      client.from('spytify_direct_messages').update({ content }).eq('id', messageId),
+    ]);
+  } catch (err) {
+    console.warn('Could not edit cloud server message:', err);
   }
 }
 

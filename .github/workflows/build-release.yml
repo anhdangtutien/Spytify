@@ -64,7 +64,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.2: Đồng bộ Spy Jam Cloud-First (hết tin nhắn zombie & giữ vĩnh viễn lịch sử DM), chuyển sự kiện Voice & đồng bộ giây bot sang LiveKit Data Channels để giảm tải Supabase, đồng nhất giao diện & phân quyền Bot Rythm cho mọi thành viên kèm nghe bot trên Spy Jam Web, và khắc phục triệt để lỗi đứng nhạc giây cuối / khựng 10s khi chuyển bài.'
+          releaseBody: 'Spytify v1.2.3: Ra mắt YouTube Watch Party đồng bộ qua LiveKit & chia sẻ màn hình mở thẳng bộ chọn nguồn kèm thu gọn khung avatar + thanh điều khiển 1 hàng; thiết kế lại toàn bộ Settings Spytify và Cài đặt Thoại & Video Spy Jam dạng cuộn scroll-spy kiểu Discord; đại tu giao diện Pro UI Max (Đăng nhập, Top 10 Thịnh hành, Artist Album Mix, menu thành viên); hỗ trợ nhạc dài 10+ giờ, đồng bộ video YT STREAM khi đổi nguồn thay thế và bổ sung kiểm tra độ mạnh mật khẩu.'
           releaseDraft: false
           prerelease: false
 
@@ -128,7 +128,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.2: Đồng bộ Spy Jam Cloud-First (hết tin nhắn zombie & giữ vĩnh viễn lịch sử DM), chuyển sự kiện Voice & đồng bộ giây bot sang LiveKit Data Channels để giảm tải Supabase, đồng nhất giao diện & phân quyền Bot Rythm cho mọi thành viên kèm nghe bot trên Spy Jam Web, và khắc phục triệt để lỗi đứng nhạc giây cuối / khựng 10s khi chuyển bài. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.3: Ra mắt YouTube Watch Party đồng bộ qua LiveKit & chia sẻ màn hình mở thẳng bộ chọn nguồn kèm thu gọn khung avatar + thanh điều khiển 1 hàng; thiết kế lại toàn bộ Settings Spytify và Cài đặt Thoại & Video Spy Jam dạng cuộn scroll-spy kiểu Discord; đại tu giao diện Pro UI Max (Đăng nhập, Top 10 Thịnh hành, Artist Album Mix, menu thành viên); hỗ trợ nhạc dài 10+ giờ, đồng bộ video YT STREAM khi đổi nguồn thay thế và bổ sung kiểm tra độ mạnh mật khẩu. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

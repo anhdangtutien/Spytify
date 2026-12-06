@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { 
-  Radio, MessageSquare, Headphones, Users, Disc, Play, Send, Clock, 
+  Radio, MessageSquare, Headphones, Users, Disc, Play, Pause, Send, Clock, 
   Music, Plus, Hash, Volume2, Flame, Activity, Share2,
   Mic, MicOff, PhoneCall, PhoneOff, VolumeX, Signal, Shield,
   X, Sparkles, Palette, Check, Settings, Sliders, Volume1, RotateCcw, CheckCircle2,
@@ -11,7 +12,7 @@ import {
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
   Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
-  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv
+  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv, Upload, User as UserIcon
 } from 'lucide-react';
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
@@ -52,6 +53,7 @@ import {
   deleteCloudDirectMessage,
   deleteCloudServerMessage,
   editCloudDirectMessage,
+  editCloudServerMessage,
   clearCloudDirectMessages,
   isSupabaseConfigured,
   CloudServerInvite,
@@ -69,6 +71,28 @@ const isTauriRuntime = () =>
   ('__TAURI__' in window || '__TAURI_INTERNALS__' in window) &&
   !Boolean((window as any).__TAURI_WEB_SHIM__);
 
+export interface MiniSpyJamSession {
+  connected: boolean;
+  serverId: string | null;
+  serverName: string;
+  channelId: string | null;
+  channelName: string;
+  isDmCall: boolean;
+  isMuted: boolean;
+  isDeafened: boolean;
+  watchPartyOpen: boolean;
+  watchPartyTitle: string | null;
+  watchPartyIsPlaying: boolean;
+}
+
+export interface MiniSpyJamActions {
+  toggleMute: () => void;
+  toggleDeafen: () => void;
+  toggleWatchPartyPlayPause: () => void;
+  returnToVoiceRoom: () => void;
+  leaveVoice: () => void;
+}
+
 interface CommunityViewProps {
   currentUser: User | null;
   albums?: UserAlbum[];
@@ -79,18 +103,24 @@ interface CommunityViewProps {
   onOpenAuth?: () => void;
   onUpdateBio?: (bio: string) => void;
   onUpdateThought?: (thought: string) => void;
+  onUpdateDisplayName?: (displayName: string) => void;
+  onUpdateAvatar?: (avatar: string) => void;
+  onUpdateBanner?: (banner: string | null, bannerColor?: string | null) => void;
   onCloudProfileUpdate?: (profile: {
     avatar?: string | null;
     bio?: string | null;
     thought?: string | null;
+    display_name?: string | null;
+    banner?: string | null;
+    banner_color?: string | null;
   }) => void;
   accentColor?: string;
   language?: LanguageCode;
   themeMode?: 'dark' | 'light';
   onActiveServerChange?: (server: CommunityServer | null) => void;
   onIncomingVoiceCall?: () => void;
-  screenShareFps: 30 | 60 | 90;
-  onScreenShareFpsChange: (fps: 30 | 60 | 90) => void;
+  screenShareFps: 30 | 60;
+  onScreenShareFpsChange: (fps: 30 | 60) => void;
   isStandaloneDiscordMode?: boolean;
   onLogout?: () => void;
   onToggleTheme?: () => void;
@@ -104,6 +134,9 @@ interface CommunityViewProps {
   externalAcceptedInvite?: any | null;
   onConsumeExternalInvite?: () => void;
   externalDismissInviteNonce?: number;
+  isCommunityVisible?: boolean;
+  onVoiceSessionChange?: (session: MiniSpyJamSession | null) => void;
+  voiceActionsRef?: React.MutableRefObject<MiniSpyJamActions | null>;
   onBackgroundSocialAlert?: (alert: {
     kind: 'voice_invite' | 'voice_cancel' | 'dm' | 'mention' | 'follow';
     invite?: any;
@@ -1075,6 +1108,51 @@ const saveAvatarToPersistentCache = (key?: string | null, avatar?: string | null
   } catch {}
 };
 
+const PROFILE_BANNER_COLORS = [
+  '#27252a',
+  '#1f2937',
+  '#312e81',
+  '#4c1d95',
+  '#831843',
+  '#7f1d1d',
+  '#14532d',
+  '#0f172a',
+];
+
+async function compressProfileImage(
+  file: File,
+  maxWidth: number,
+  maxHeight: number,
+  quality = 0.82
+): Promise<string> {
+  const rawUrl: string = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const ratio = Math.min(maxWidth / Math.max(1, img.width), maxHeight / Math.max(1, img.height), 1);
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(rawUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = reject;
+    img.src = rawUrl;
+  });
+}
+
 export const CommunityView: React.FC<CommunityViewProps> = ({
   currentUser,
   albums = [],
@@ -1085,6 +1163,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onOpenAuth,
   onUpdateBio,
   onUpdateThought,
+  onUpdateDisplayName,
+  onUpdateAvatar,
+  onUpdateBanner,
   onCloudProfileUpdate,
   accentColor = '#FF2A55',
   language = 'vi',
@@ -1106,6 +1187,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   externalAcceptedInvite,
   onConsumeExternalInvite,
   externalDismissInviteNonce,
+  isCommunityVisible = true,
+  onVoiceSessionChange,
+  voiceActionsRef,
   onBackgroundSocialAlert,
 }) => {
   const onBackgroundActivityChangeRef = useRef(onBackgroundActivityChange);
@@ -1114,6 +1198,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onUnreadCountChangeRef.current = onUnreadCountChange;
   const onConsumeExternalInviteRef = useRef(onConsumeExternalInvite);
   onConsumeExternalInviteRef.current = onConsumeExternalInvite;
+  const onVoiceSessionChangeRef = useRef(onVoiceSessionChange);
+  onVoiceSessionChangeRef.current = onVoiceSessionChange;
   const onBackgroundSocialAlertRef = useRef(onBackgroundSocialAlert);
   onBackgroundSocialAlertRef.current = onBackgroundSocialAlert;
   const isLight = themeMode === 'light';
@@ -1561,6 +1647,66 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       payload: { messageId: msgId, serverId: selectedServer.id },
     });
   };
+  const [editingServerMessageId, setEditingServerMessageId] = useState<string | null>(null);
+  const [editingServerMessageText, setEditingServerMessageText] = useState<string>('');
+  const [activeServerMsgMenuId, setActiveServerMsgMenuId] = useState<string | null>(null);
+  const msgMenuAnchorRectRef = useRef<DOMRect | null>(null);
+  const getMsgMenuStyle = (
+    rect: DOMRect | null,
+    menuWidth = 176,
+    menuHeight = 132
+  ): React.CSSProperties => {
+    if (typeof window === 'undefined') {
+      return { position: 'fixed', zIndex: 9999, width: `${menuWidth}px` };
+    }
+    const topSafeMargin = 108;
+    const left = Math.max(
+      12,
+      Math.min(
+        Math.round((rect?.right ?? window.innerWidth - 24) - menuWidth),
+        window.innerWidth - menuWidth - 12
+      )
+    );
+    const openAbove =
+      Boolean(rect) &&
+      rect!.bottom + menuHeight + 16 > window.innerHeight &&
+      rect!.top - menuHeight - 16 > topSafeMargin;
+    if (openAbove && rect) {
+      return {
+        position: 'fixed',
+        zIndex: 9999,
+        width: `${menuWidth}px`,
+        left: `${left}px`,
+        bottom: `${Math.max(12, Math.round(window.innerHeight - rect.top + 6))}px`,
+      };
+    }
+    return {
+      position: 'fixed',
+      zIndex: 9999,
+      width: `${menuWidth}px`,
+      left: `${left}px`,
+      top: `${Math.max(topSafeMargin, Math.min(Math.round((rect?.bottom ?? 120) + 6), window.innerHeight - menuHeight - 12))}px`,
+    };
+  };
+  const handleEditServerMessage = (msgId: string, newContent: string) => {
+    const clean = newContent.trim();
+    if (!clean) return;
+    editCloudServerMessage(msgId, clean).catch(() => {});
+    setMessages(prev => {
+      const next = sortMessagesChronologically(
+        prev.map(m => (m.id === msgId ? { ...m, content: clean, edited: true } : m))
+      );
+      persistServerMessagesCache(currentUser?.id, next);
+      return next;
+    });
+    activeChannelRef.current?.send({
+      type: 'broadcast',
+      event: 'edit_message',
+      payload: { messageId: msgId, serverId: selectedServer.id, content: clean },
+    });
+    setEditingServerMessageId(null);
+    setEditingServerMessageText('');
+  };
   const [inputText, setInputText] = useState('');
   const [attachCurrentTrack, setAttachCurrentTrack] = useState(false);
 
@@ -1603,6 +1749,35 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     stream: MediaStream;
   };
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [screenShareResolution, setScreenShareResolution] = useState<'720p' | '1080p'>(() => {
+    try {
+      return localStorage.getItem('spytify_screenshare_res') === '720p' ? '720p' : '1080p';
+    } catch {
+      return '1080p';
+    }
+  });
+  const [screenShareSurface, setScreenShareSurface] = useState<'monitor' | 'window'>(() => {
+    try {
+      return localStorage.getItem('spytify_screenshare_surface') === 'window' ? 'window' : 'monitor';
+    } catch {
+      return 'monitor';
+    }
+  });
+  const [screenShareWithAudio, setScreenShareWithAudio] = useState(() => {
+    try {
+      const saved = localStorage.getItem('spytify_screenshare_audio');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('spytify_screenshare_res', screenShareResolution);
+      localStorage.setItem('spytify_screenshare_surface', screenShareSurface);
+      localStorage.setItem('spytify_screenshare_audio', String(screenShareWithAudio));
+    } catch {}
+  }, [screenShareResolution, screenShareSurface, screenShareWithAudio]);
   const [screenShares, setScreenShares] = useState<Record<string, ScreenShareSession>>({});
   const [remoteCameraStreams, setRemoteCameraStreams] = useState<Record<string, MediaStream>>({});
   const [selectedScreenShareUserId, setSelectedScreenShareUserId] = useState<string | null>(null);
@@ -1649,6 +1824,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const watchPartyStateRef = useRef<WatchPartyState | null>(null);
   watchPartyStateRef.current = watchPartyState;
   const [watchPartyTick, setWatchPartyTick] = useState<WatchPartyTickPayload | null>(null);
+  const communityRootRef = useRef<HTMLDivElement | null>(null);
+  const [watchPartySlotEl, setWatchPartySlotEl] = useState<HTMLDivElement | null>(null);
+  const [watchPartySlotRect, setWatchPartySlotRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+    clipPath?: string;
+  } | null>(null);
 
   const broadcastWatchPartyState = (next: WatchPartyState) => {
     watchPartyStateRef.current = next;
@@ -1661,6 +1845,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         payload: next,
       });
     }
+  };
+
+  const handleToggleWatchPartyPlayPause = () => {
+    const cur = watchPartyStateRef.current;
+    if (!cur?.isOpen || !cur.currentVideo) return;
+    const now = Date.now();
+    const elapsed = cur.isPlaying
+      ? Math.max(0, (now - (cur.updatedAt || now)) / 1000) * (cur.playbackRate || 1)
+      : 0;
+    const nextTime = Math.max(0, (cur.playbackTime || 0) + elapsed);
+    broadcastWatchPartyState({
+      ...cur,
+      isPlaying: !cur.isPlaying,
+      playbackTime: nextTime,
+      updatedAt: now,
+      revision: Math.max((cur.revision || 0) + 1, now),
+      updatedBy: {
+        id: currentUser?.id || myParticipantIdRef.current,
+        name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
+      },
+    });
   };
 
   const handleToggleWatchParty = () => {
@@ -1743,7 +1948,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
   }, []);
 
-  // Helper hiển thị hộp thoại suy nghĩ có đuôi (lệch sang phải Avatar)
+  // Helper hiển thị hộp thoại ghi chú trạng thái có đuôi (Pro UI monochrome, không dùng emoji đám mây / viền neon)
   const renderThoughtSpeechBubble = ({
     text,
     placement = 'right-side',
@@ -1759,29 +1964,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     title?: string;
     onClick?: (e: React.MouseEvent) => void;
   }) => {
-    const fillHex = isLight ? '#ffffff' : '#131420';
-    const borderHex = isLight ? '#0891b2' : '#22d3ee';
+    const fillHex = isLight ? '#ffffff' : '#18181f';
+    const borderHex = isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)';
     const posClasses =
       placement === 'top-right'
-        ? 'bottom-full left-4 mb-2.5 max-w-[280px] sm:max-w-[340px] min-w-[130px]'
+        ? 'bottom-full left-3 mb-1.5 max-w-[230px] sm:max-w-[260px] min-w-[84px]'
         : compact
-        ? '-top-3 left-[calc(100%+12px)] max-w-[240px] min-w-[120px]'
-        : '-top-4 left-[calc(100%+14px)] max-w-[300px] min-w-[140px]';
+        ? '-top-1 left-[calc(100%+3px)] max-w-[205px] min-w-[72px]'
+        : '-top-1.5 left-[calc(100%+4px)] max-w-[240px] min-w-[84px]';
 
     return (
       <div
         onClick={onClick}
         title={title}
-        className={`absolute ${posClasses} px-3 py-1.5 rounded-2xl border shadow-xl z-30 transition-all ${
-          placement === 'top-right' ? 'rounded-bl-[5px]' : 'rounded-tl-[5px]'
+        className={`absolute ${posClasses} px-2.5 py-1 rounded-xl border z-30 transition-colors ${
+          placement === 'top-right' ? 'rounded-bl-[4px]' : 'rounded-tl-[4px]'
         } ${
           isLight
-            ? 'bg-white/95 border-cyan-600/80 text-slate-800 shadow-slate-300/60'
-            : 'bg-[#131420]/95 border-cyan-400/75 text-cyan-100 shadow-black/80'
-        } ${editable ? 'cursor-pointer hover:scale-[1.03] hover:border-cyan-300' : ''}`}
+            ? 'bg-white/95 border-slate-200 text-slate-700 shadow-lg'
+            : 'bg-[#18181f]/95 border-white/[0.12] text-zinc-200 shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md'
+        } ${editable ? 'cursor-pointer hover:border-white/25 hover:text-white' : ''}`}
       >
-        <div className={`flex items-center gap-1.5 font-mono leading-snug overflow-hidden max-w-full ${compact ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
-          <span className="shrink-0 opacity-90 text-[11px]">💭</span>
+        <div className={`flex items-center leading-snug overflow-hidden max-w-full ${compact ? 'text-[10px]' : 'text-[11px]'}`}>
           <div className="flex-1 min-w-0 overflow-hidden">
             <HoverMarquee text={text} className="font-medium whitespace-nowrap" />
           </div>
@@ -1789,25 +1993,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
         {placement === 'top-right' ? (
           <svg
-            width="13"
-            height="9"
-            viewBox="0 0 13 9"
-            className="absolute -bottom-[8px] left-2.5 pointer-events-none"
+            width="11"
+            height="7"
+            viewBox="0 0 11 7"
+            className="absolute -bottom-[6px] left-2.5 pointer-events-none"
             aria-hidden="true"
           >
-            <path d="M 1 0 L 12 0 L 2.5 8 Z" fill={fillHex} />
-            <path d="M 1 0 L 2.5 8 L 12 0" fill="none" stroke={borderHex} strokeOpacity="0.75" strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M 1 0 L 10 0 L 2.2 6.5 Z" fill={fillHex} />
+            <path d="M 1 0 L 2.2 6.5 L 10 0" fill="none" stroke={borderHex} strokeWidth="1.1" strokeLinejoin="round" />
           </svg>
         ) : (
           <svg
-            width="9"
-            height="13"
-            viewBox="0 0 9 13"
-            className="absolute -left-[8px] top-2.5 pointer-events-none"
+            width="6"
+            height="10"
+            viewBox="0 0 7 11"
+            className="absolute -left-[5px] top-2.5 pointer-events-none"
             aria-hidden="true"
           >
-            <path d="M 9 1 L 9 12 L 1 2.5 Z" fill={fillHex} />
-            <path d="M 9 1 L 1 2.5 L 9 12" fill="none" stroke={borderHex} strokeOpacity="0.75" strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M 7 1 L 7 10 L 0.5 2.2 Z" fill={fillHex} />
+            <path d="M 7 1 L 0.5 2.2 L 7 10" fill="none" stroke={borderHex} strokeWidth="1.1" strokeLinejoin="round" />
           </svg>
         )}
       </div>
@@ -2052,7 +2256,57 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // ──────── AUDIO & VOICE SETTINGS (MIC & SPEAKER) ────────
   const [isAudioSettingsOpen, setIsAudioSettingsOpen] = useState(false);
-  const [audioSettingsTab, setAudioSettingsTab] = useState<'mic' | 'speaker' | 'processing' | 'video'>('mic');
+  const [audioSettingsTab, setAudioSettingsTab] = useState<'mic' | 'speaker' | 'processing' | 'screenshare'>('mic');
+  const audioSettingsScrollRef = useRef<HTMLDivElement>(null);
+  const audioSectionRefs = useRef<Record<'mic' | 'speaker' | 'processing' | 'screenshare', HTMLElement | null>>({
+    mic: null,
+    speaker: null,
+    processing: null,
+    screenshare: null,
+  });
+  const audioScrollLockUntilRef = useRef<number>(0);
+
+  const scrollToAudioSection = (sec: 'mic' | 'speaker' | 'processing' | 'screenshare') => {
+    setAudioSettingsTab(sec);
+    audioScrollLockUntilRef.current = Date.now() + 450;
+    const container = audioSettingsScrollRef.current;
+    const target = audioSectionRefs.current[sec];
+    if (container && target) {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const nextTop = container.scrollTop + (targetRect.top - containerRect.top);
+      container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+    }
+  };
+
+  const handleAudioSettingsScroll = () => {
+    if (Date.now() < audioScrollLockUntilRef.current) return;
+    const container = audioSettingsScrollRef.current;
+    if (!container) return;
+    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 16) {
+      setAudioSettingsTab(prev => (prev === 'screenshare' ? prev : 'screenshare'));
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const order: Array<'mic' | 'speaker' | 'processing' | 'screenshare'> = ['mic', 'speaker', 'processing', 'screenshare'];
+    let active: 'mic' | 'speaker' | 'processing' | 'screenshare' = 'mic';
+    for (const key of order) {
+      const el = audioSectionRefs.current[key];
+      if (!el) continue;
+      const relTop = el.getBoundingClientRect().top - containerRect.top;
+      if (relTop <= 56) {
+        active = key;
+      }
+    }
+    setAudioSettingsTab(prev => (prev === active ? prev : active));
+  };
+
+  useEffect(() => {
+    if (isAudioSettingsOpen) {
+      setAudioSettingsTab('mic');
+      audioSettingsScrollRef.current?.scrollTo({ top: 0 });
+    }
+  }, [isAudioSettingsOpen]);
   const [availableAudioInputs, setAvailableAudioInputs] = useState<MediaDeviceInfo[]>([]);
   const [availableAudioOutputs, setAvailableAudioOutputs] = useState<MediaDeviceInfo[]>([]);
   const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>(() => {
@@ -2557,6 +2811,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
     fromVoice?: boolean;
   } | null>(null);
+  const memberMenuRef = useRef<HTMLDivElement>(null);
+  const [memberMenuPos, setMemberMenuPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!memberMenu) {
+      setMemberMenuPos(null);
+      return;
+    }
+    const el = memberMenuRef.current;
+    const w = el?.offsetWidth || 240;
+    const h = el?.offsetHeight || 360;
+    const left = Math.max(12, Math.min(memberMenu.x, window.innerWidth - w - 12));
+    const top = Math.max(48, Math.min(memberMenu.y, window.innerHeight - h - 56));
+    setMemberMenuPos({ left, top });
+  }, [memberMenu]);
 
   // Right-click context menu for channels (Text & Voice)
   const [channelContextMenu, setChannelContextMenu] = useState<{
@@ -3116,6 +3385,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setIsEditingThoughtModal(false);
   };
 
+  const handleOpenDisplayNameModal = () => {
+    setDisplayNameDraft(currentUser?.display_name || '');
+    setIsStatusMenuOpen(false);
+    setIsEditingDisplayNameModal(true);
+  };
+
+  const handleSaveDisplayName = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmed = displayNameDraft.trim().slice(0, 32);
+    if (!trimmed || !currentUser) return;
+    onUpdateDisplayName?.(trimmed);
+    setRegisteredUsers(prev =>
+      prev.map(u => (u.id === currentUser.id ? { ...u, display_name: trimmed } : u))
+    );
+    if (activeChannelRef.current) {
+      activeChannelRef.current.send({
+        type: 'broadcast',
+        event: 'user_presence',
+        payload: {
+          ...myPresencePayloadRef.current,
+          display_name: trimmed,
+        },
+      });
+    }
+    showVoiceToast(language === 'vi' ? 'Đã đổi tên hiển thị Spy Jam!' : 'Updated Spy Jam display name!');
+    setIsEditingDisplayNameModal(false);
+  };
+
   // Helper truy xuất toàn diện tag của thành viên (xử lý cả 'usr_me' và ID thật)
   const resolveMemberTags = (userId: string, server: CommunityServer = selectedServer, userNameOrDisplay?: string): CommunityServerTag[] => {
     return getMemberTags(userId, server, currentUser?.id, myParticipantIdRef.current, userNameOrDisplay, realtimeUserPresences);
@@ -3352,11 +3649,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         ? 'w-5 h-5 -bottom-0.5 -right-0.5 border-2'
         : size === 'md'
         ? 'w-3.5 h-3.5 -bottom-0.5 -right-0.5 border-2'
-        : 'w-2.5 h-2.5 -bottom-0.5 -right-0.5 border';
+        : 'w-2.5 h-2.5 -bottom-0.5 -right-0.5 border-[1.5px]';
+    const borderColorClass = isLight ? 'border-white' : 'border-[#0b0b0f]';
     if (status === 'dnd') {
       return (
         <span
-          className={`absolute ${sizeClasses} rounded-full bg-red-500 border-black flex items-center justify-center`}
+          className={`absolute ${sizeClasses} rounded-full bg-red-500 ${borderColorClass} flex items-center justify-center`}
           title="Bận / Không làm phiền (Do Not Disturb)"
         >
           <span className={`${size === 'lg' ? 'w-2.5 h-0.5' : 'w-1.5 h-[1.5px]'} bg-white rounded-full`} />
@@ -3365,8 +3663,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
     return (
       <span
-        className={`absolute ${sizeClasses} rounded-full border-black`}
-        style={{ backgroundColor: accentColor, boxShadow: `0 0 6px ${accentColor}` }}
+        className={`absolute ${sizeClasses} rounded-full bg-emerald-500 ${borderColorClass}`}
         title="Trực tuyến (Online)"
       />
     );
@@ -3621,6 +3918,177 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   }, [currentUser?.id, currentUser?.thought, currentUser?.custom_status]);
   const [isEditingThoughtModal, setIsEditingThoughtModal] = useState(false);
   const [thoughtDraft, setThoughtDraft] = useState('');
+  const [isEditingDisplayNameModal, setIsEditingDisplayNameModal] = useState(false);
+  const [displayNameDraft, setDisplayNameDraft] = useState('');
+  const [isUserPanelHovered, setIsUserPanelHovered] = useState(false);
+  const [isStatusSubmenuOpen, setIsStatusSubmenuOpen] = useState(false);
+  const statusTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const statusSubmenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openStatusSubmenu = () => {
+    if (statusSubmenuTimerRef.current) {
+      clearTimeout(statusSubmenuTimerRef.current);
+      statusSubmenuTimerRef.current = null;
+    }
+    setIsStatusSubmenuOpen(true);
+  };
+  const scheduleCloseStatusSubmenu = () => {
+    if (statusSubmenuTimerRef.current) clearTimeout(statusSubmenuTimerRef.current);
+    statusSubmenuTimerRef.current = setTimeout(() => {
+      setIsStatusSubmenuOpen(false);
+    }, 160);
+  };
+  const userBarRef = useRef<HTMLDivElement | null>(null);
+  const [, setPopoverRepositionTick] = useState(0);
+  useEffect(() => {
+    if (!isStatusMenuOpen) {
+      if (statusSubmenuTimerRef.current) {
+        clearTimeout(statusSubmenuTimerRef.current);
+        statusSubmenuTimerRef.current = null;
+      }
+      return;
+    }
+    const handleReposition = () => setPopoverRepositionTick(t => t + 1);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, { capture: true });
+      if (statusSubmenuTimerRef.current) {
+        clearTimeout(statusSubmenuTimerRef.current);
+        statusSubmenuTimerRef.current = null;
+      }
+    };
+  }, [isStatusMenuOpen]);
+  const [myBanner, setMyBanner] = useState<string | null>(() => {
+    try {
+      if (currentUser?.banner) return currentUser.banner;
+      if (currentUser?.id) return localStorage.getItem(`spytify_user_banner_${currentUser.id}`);
+      return null;
+    } catch {
+      return currentUser?.banner || null;
+    }
+  });
+  const [myBannerColor, setMyBannerColor] = useState<string>(() => {
+    try {
+      if (currentUser?.banner_color) return currentUser.banner_color;
+      if (currentUser?.id) return localStorage.getItem(`spytify_user_banner_color_${currentUser.id}`) || '#27252a';
+      return '#27252a';
+    } catch {
+      return currentUser?.banner_color || '#27252a';
+    }
+  });
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setMyBanner(null);
+      setMyBannerColor('#27252a');
+      return;
+    }
+    try {
+      const savedBanner = localStorage.getItem(`spytify_user_banner_${currentUser.id}`);
+      const savedColor = localStorage.getItem(`spytify_user_banner_color_${currentUser.id}`);
+      setMyBanner(currentUser.banner !== undefined ? (currentUser.banner || null) : savedBanner);
+      setMyBannerColor(currentUser.banner_color || savedColor || '#27252a');
+    } catch {
+      setMyBanner(currentUser.banner || null);
+      setMyBannerColor(currentUser.banner_color || '#27252a');
+    }
+  }, [currentUser?.id, currentUser?.banner, currentUser?.banner_color]);
+
+  const stripDataUriForBroadcast = (val?: string | null): string | null =>
+    val && !val.startsWith('data:') ? val : null;
+
+  const [isProfileEditorOpen, setIsProfileEditorOpen] = useState(false);
+  const profileEditorAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const profileEditorBannerInputRef = useRef<HTMLInputElement | null>(null);
+  const [profileDraftName, setProfileDraftName] = useState('');
+  const [profileDraftAvatar, setProfileDraftAvatar] = useState<string | null>(null);
+  const [profileDraftBanner, setProfileDraftBanner] = useState<string | null>(null);
+  const [profileDraftBannerColor, setProfileDraftBannerColor] = useState<string>('#27252a');
+  const [profileDraftThought, setProfileDraftThought] = useState('');
+  const [profileDraftBio, setProfileDraftBio] = useState('');
+
+  const handleOpenProfileEditor = () => {
+    setProfileDraftName(currentUser?.display_name || '');
+    setProfileDraftAvatar(currentUser?.avatar || null);
+    setProfileDraftBanner(myBanner || null);
+    setProfileDraftBannerColor(myBannerColor || '#27252a');
+    setProfileDraftThought(myUserThought || '');
+    setProfileDraftBio(myBio || '');
+    setIsStatusMenuOpen(false);
+    setIsStatusSubmenuOpen(false);
+    setIsProfileEditorOpen(true);
+  };
+
+  const handleSaveProfileEditor = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!currentUser) return;
+    const trimmedName = (profileDraftName.trim() || currentUser.display_name || currentUser.username).slice(0, 32);
+    const trimmedThought = profileDraftThought.trim().slice(0, 80);
+    const trimmedBio = profileDraftBio.trim().slice(0, 200);
+    const nextBanner = profileDraftBanner || null;
+    const nextBannerColor = profileDraftBannerColor || '#27252a';
+
+    if (trimmedName !== currentUser.display_name) {
+      onUpdateDisplayName?.(trimmedName);
+    }
+    if ((profileDraftAvatar || '') !== (currentUser.avatar || '')) {
+      onUpdateAvatar?.(profileDraftAvatar || '');
+    }
+    setMyBanner(nextBanner);
+    setMyBannerColor(nextBannerColor);
+    onUpdateBanner?.(nextBanner, nextBannerColor);
+
+    setMyUserThought(trimmedThought);
+    try {
+      localStorage.setItem(`spytify_user_thought_${currentUser.id}`, trimmedThought);
+      localStorage.setItem('spytify_user_thought', trimmedThought);
+    } catch {}
+    onUpdateThought?.(trimmedThought);
+
+    setMyBio(trimmedBio);
+    try {
+      localStorage.setItem(`spytify_user_bio_${currentUser.id}`, trimmedBio);
+      localStorage.setItem('spytify_user_bio', trimmedBio);
+    } catch {}
+    onUpdateBio?.(trimmedBio);
+
+    setRegisteredUsers(prev =>
+      prev.map(u =>
+        u.id === currentUser.id
+          ? {
+              ...u,
+              display_name: trimmedName,
+              avatar: profileDraftAvatar ?? null,
+              banner: nextBanner,
+              banner_color: nextBannerColor,
+              thought: trimmedThought,
+              custom_status: trimmedThought,
+              bio: trimmedBio,
+            }
+          : u
+      )
+    );
+
+    if (activeChannelRef.current) {
+      activeChannelRef.current.send({
+        type: 'broadcast',
+        event: 'user_presence',
+        payload: {
+          ...myPresencePayloadRef.current,
+          display_name: trimmedName,
+          avatar: stripDataUriForBroadcast(profileDraftAvatar) ?? '',
+          banner: stripDataUriForBroadcast(nextBanner) ?? '',
+          banner_color: nextBannerColor,
+          thought: trimmedThought,
+          custom_status: trimmedThought,
+          bio: trimmedBio,
+        },
+      });
+    }
+
+    showVoiceToast(language === 'vi' ? 'Đã lưu hồ sơ cá nhân!' : 'Profile updated!');
+    setIsProfileEditorOpen(false);
+  };
   const [openMemberActionsMenuId, setOpenMemberActionsMenuId] = useState<string | null>(null);
   const [newChannelCustomBackupUrls, setNewChannelCustomBackupUrls] = useState<string>('');
   const [editStationBackupStreamsDraft, setEditStationBackupStreamsDraft] = useState<string>('');
@@ -4997,13 +5465,83 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
   }, [userVolumes, locallyMutedUsers, kickedVoiceBotKeys, isDeafened, speakerVolume, serverRythmBots, connectedVoiceChannel, connectedVoiceServerId]);
 
-  const [isFriendsTabActive, setIsFriendsTabActive] = useState(() => servers.length === 0);
+  const [isFriendsTabActive, setIsFriendsTabActive] = useState(true);
   const [friendsTab, setFriendsTab] = useState<'online' | 'all' | 'pending' | 'add'>('online');
   const [friendSearchQuery, setFriendSearchQuery] = useState('');
   const [addFriendInput, setAddFriendInput] = useState('');
   const [addFriendMessage, setAddFriendMessage] = useState<string | null>(null);
   const [addFriendError, setAddFriendError] = useState<string | null>(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState<CommunityUserProfile | null>(null);
+
+  const openUserProfileById = (
+    userId: string,
+    fallbackName?: string,
+    fallbackUsername?: string,
+    fallbackAvatar?: string | null,
+    fallbackRole?: string
+  ) => {
+    if (!userId) return;
+    const isMe =
+      userId === 'usr_me' ||
+      (currentUser && userId === currentUser.id) ||
+      (myParticipantIdRef.current && userId === myParticipantIdRef.current);
+
+    if (isMe && currentUser) {
+      setSelectedProfileUser({
+        id: currentUser.id,
+        username: currentUser.username || 'me',
+        display_name: currentUser.display_name || currentUser.username || 'Tôi',
+        avatar: resolveUserAvatar(currentUser.id, currentUser.avatar) || currentUser.avatar || null,
+        banner: myBanner || currentUser.banner || null,
+        banner_color: myBannerColor || currentUser.banner_color || null,
+        thought: myUserThought ?? currentUser.thought ?? null,
+        custom_status: myUserThought ?? currentUser.custom_status ?? undefined,
+        role: 'CHỦ TÀI KHOẢN',
+        status: myEffectivePublicStatus,
+        bio: myBio || currentUser.bio || 'Thành viên cộng đồng Spytify.',
+        listening: currentTrack ? `${currentTrack.title} - ${currentTrack.artist}` : null,
+        listeningTrack: currentTrack || null,
+        followsCurrentUser: false,
+        joinedAt: currentUser.created_at,
+      });
+      return;
+    }
+
+    const found =
+      registeredUsers.find(u => u.id === userId) ||
+      INITIAL_USERS.find(u => u.id === userId);
+    const rt = realtimeUserPresences[userId];
+    if (found) {
+      setSelectedProfileUser({
+        ...found,
+        avatar: resolveUserAvatar(found.id, found.avatar || fallbackAvatar) || found.avatar || null,
+        bio: rt?.bio || found.bio || 'Thành viên cộng đồng Spytify.',
+        thought: rt?.thought ?? rt?.custom_status ?? found.thought ?? found.custom_status ?? null,
+        custom_status: rt?.custom_status ?? rt?.thought ?? found.custom_status ?? found.thought ?? undefined,
+        listening: rt?.listening ?? found.listening ?? null,
+        listeningTrack: rt?.listeningTrack ?? found.listeningTrack ?? null,
+      });
+      return;
+    }
+
+    const displayName = fallbackName || fallbackUsername || 'Người dùng Spytify';
+    const cleanUsername =
+      fallbackUsername || displayName.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'member';
+    setSelectedProfileUser({
+      id: userId,
+      username: cleanUsername,
+      display_name: displayName,
+      avatar: resolveUserAvatar(userId, fallbackAvatar) || fallbackAvatar || null,
+      role: fallbackRole || 'THÀNH VIÊN',
+      status: (rt?.status as CommunityUserProfile['status']) || 'online',
+      bio: rt?.bio || 'Thành viên cộng đồng Spytify.',
+      thought: rt?.thought ?? rt?.custom_status ?? null,
+      custom_status: rt?.custom_status ?? rt?.thought ?? undefined,
+      listening: rt?.listening ?? null,
+      listeningTrack: rt?.listeningTrack ?? null,
+      followsCurrentUser: false,
+    });
+  };
 
   // ──────── CHAT RIÊNG (DIRECT MESSAGE 1-1) & CALL RIÊNG VỚI BẠN BÈ ────────
   const [activeDmFriend, setActiveDmFriend] = useState<CommunityUserProfile | null>(null);
@@ -7948,7 +8486,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           }}
           className={`rounded px-1 font-semibold ${
             isLight ? 'bg-violet-100 text-violet-800' : 'bg-violet-500/20 text-violet-300'
-          } ${mentionedProfile ? 'cursor-pointer hover:underline' : 'cursor-default'}`}
+          } ${mentionedProfile ? 'cursor-pointer hover:brightness-110 transition-all' : 'cursor-default'}`}
         >
           {mentionText}
         </button>
@@ -8639,9 +9177,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const hasActiveDemandBot = Object.values(serverRythmBots).some(st => Boolean(st?.currentTrack && st.isPlaying));
 
   useEffect(() => {
-    const isBusy = Boolean(connectedVoiceChannel || incomingVoiceInvite || isCameraOn || isScreenSharing || hasActiveDemandBot);
+    const isBusy = Boolean(connectedVoiceChannel || incomingVoiceInvite || isCameraOn || isScreenSharing || hasActiveDemandBot || watchPartyState?.isOpen);
     onBackgroundActivityChangeRef.current?.(isBusy);
-  }, [connectedVoiceChannel, incomingVoiceInvite, isCameraOn, isScreenSharing, hasActiveDemandBot]);
+  }, [connectedVoiceChannel, incomingVoiceInvite, isCameraOn, isScreenSharing, hasActiveDemandBot, watchPartyState?.isOpen]);
 
   useEffect(() => {
     return () => {
@@ -9071,12 +9609,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (!sentViaLk) {
           rtcSendRef.current?.('voice_heartbeat', hbPayload);
         }
-        // Giảm tải Supabase Broadcast: chỉ phát heartbeat phòng voice toàn server mỗi ~30s
+        // Giảm tải Supabase Broadcast: chỉ phát heartbeat phòng voice toàn server mỗi ~30s, bỏ base64 data URI
         if (shouldSendSupabaseHeartbeat) {
           activeChannelRef.current?.send({
             type: 'broadcast',
             event: 'voice_heartbeat',
-            payload: hbPayload,
+            payload: {
+              ...hbPayload,
+              participant: {
+                ...hbPayload.participant,
+                avatar: stripDataUriForBroadcast(hbPayload.participant?.avatar),
+              },
+            },
           });
         }
       }
@@ -9426,8 +9970,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       setSelectedServer(userServers[0]);
       const preferredChannel = getPreferredServerChannel(userServers[0], currentUser.id);
       setSelectedChannel(preferredChannel);
-      setIsFriendsTabActive(false);
-      onActiveServerChange?.(userServers[0]);
+      setIsFriendsTabActive(true);
+      onActiveServerChange?.(null);
     } else {
       setSelectedServer(EMPTY_SERVER_FALLBACK);
       setSelectedChannel(EMPTY_SERVER_FALLBACK.channels[0]);
@@ -9700,16 +10244,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           const thought = ownProfileUpdate.thought ?? '';
           setMyBio(bio);
           setMyUserThought(thought);
+          if (ownProfileUpdate.banner !== undefined) {
+            setMyBanner(ownProfileUpdate.banner || null);
+          }
+          if (ownProfileUpdate.banner_color) {
+            setMyBannerColor(ownProfileUpdate.banner_color);
+          }
           try {
             localStorage.setItem(`spytify_user_bio_${currentUser.id}`, bio);
             localStorage.setItem('spytify_user_bio', bio);
             localStorage.setItem(`spytify_user_thought_${currentUser.id}`, thought);
             localStorage.setItem('spytify_user_thought', thought);
+            if (ownProfileUpdate.banner !== undefined) {
+              if (ownProfileUpdate.banner) localStorage.setItem(`spytify_user_banner_${currentUser.id}`, ownProfileUpdate.banner);
+              else localStorage.removeItem(`spytify_user_banner_${currentUser.id}`);
+            }
+            if (ownProfileUpdate.banner_color) {
+              localStorage.setItem(`spytify_user_banner_color_${currentUser.id}`, ownProfileUpdate.banner_color);
+            }
           } catch {}
           onCloudProfileUpdate?.({
             avatar: (ownProfileUpdate.avatar && ownProfileUpdate.avatar.trim()) ? ownProfileUpdate.avatar : currentUser.avatar,
             bio: ownProfileUpdate.bio,
             thought: ownProfileUpdate.thought,
+            display_name: ownProfileUpdate.display_name,
+            banner: ownProfileUpdate.banner,
+            banner_color: ownProfileUpdate.banner_color,
           });
         }
 
@@ -10029,7 +10589,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }, 60_000);
     const cloudSyncTimer = setInterval(() => {
       syncCloudProfilesAndFollows(true);
-    }, 3 * 60_000);
+    }, 10 * 60_000);
 
     const client = getSupabaseClient();
     if (!client) {
@@ -10079,6 +10639,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             username: payload.username || updated[idx].username,
             display_name: payload.display_name || updated[idx].display_name,
             avatar: (payload.avatar && payload.avatar.trim()) ? payload.avatar : (updated[idx].avatar || null),
+            banner: payload.banner !== undefined ? (payload.banner || null) : updated[idx].banner,
+            banner_color: payload.banner_color || updated[idx].banner_color,
             bio: payload.bio ?? updated[idx].bio,
             thought: payload.thought ?? updated[idx].thought,
             custom_status: payload.custom_status ?? payload.thought ?? updated[idx].custom_status,
@@ -10779,10 +11341,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
   }, [registeredUsers, followersOfMeMap]);
 
-  // Handle server switch (mỗi server hoạt động hoàn toàn độc lập)
+  // Handle server switch (mỗi server hoạt động hoàn toàn độc lập; nếu đang nối Voice trong server này -> tự mở lại phòng Voice + Watch Party ngay)
   const handleSelectServer = (server: CommunityServer) => {
     setSelectedServer(server);
-    const channel = getPreferredServerChannel(server, currentUser?.id);
+    const connectedVoiceInServer =
+      connectedVoiceServerIdRef.current === server.id && connectedVoiceChannelRef.current
+        ? server.channels.find(c => c.id === connectedVoiceChannelRef.current)
+        : undefined;
+    const channel = connectedVoiceInServer || getPreferredServerChannel(server, currentUser?.id);
     setSelectedChannel(channel);
     const unreadCount = unreadChannelCounts[channel.id] || 0;
     const firstUnreadId = firstUnreadMessageIds[channel.id] || null;
@@ -11296,6 +11862,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           trackUnreadServerMessage(payload.server_id || selectedServer.id, payload);
         }
       }
+    });
+
+    channel.on('broadcast', { event: 'delete_message' }, ({ payload }) => {
+      if (!payload?.messageId) return;
+      setMessages(prev => {
+        const next = sortMessagesChronologically(prev.filter(m => m.id !== payload.messageId));
+        persistServerMessagesCache(currentUser?.id, next);
+        return next;
+      });
+    });
+
+    channel.on('broadcast', { event: 'edit_message' }, ({ payload }) => {
+      if (!payload?.messageId || typeof payload?.content !== 'string') return;
+      setMessages(prev => {
+        const next = sortMessagesChronologically(
+          prev.map(m => (m.id === payload.messageId ? { ...m, content: payload.content, edited: true } : m))
+        );
+        persistServerMessagesCache(currentUser?.id, next);
+        return next;
+      });
     });
 
     // 2. Nhận tín hiệu Sân khấu Live Stage DJ
@@ -11898,19 +12484,42 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
   };
 
-  const handleStartScreenShare = async () => {
+  const handleStartScreenShare = async (opts?: {
+    resolution?: '720p' | '1080p';
+    fps?: 30 | 60;
+    audio?: boolean;
+    surface?: 'monitor' | 'window';
+  }) => {
     if (!connectedVoiceChannel) return;
+    const targetRes = opts?.resolution ?? screenShareResolution;
+    const targetFps = Math.min(60, opts?.fps ?? screenShareFps) as 30 | 60;
+    const targetAudio = opts?.audio ?? screenShareWithAudio;
+    const targetSurface = opts?.surface ?? screenShareSurface;
+    const videoConstraint: MediaTrackConstraints = {
+      frameRate: { ideal: targetFps, max: targetFps },
+      displaySurface: targetSurface,
+      ...(targetRes === '720p'
+        ? { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 } }
+        : { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }),
+    };
+    const displayOpts: any = {
+      video: videoConstraint,
+      audio: targetAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
+      systemAudio: targetAudio ? 'include' : 'exclude',
+      surfaceSwitching: 'include',
+      selfBrowserSurface: 'exclude',
+    };
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          frameRate: { ideal: screenShareFps, max: screenShareFps },
-        },
-        audio: true,
-      }).catch(() => {
-        return navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: true,
-        });
+      const stream = await navigator.mediaDevices.getDisplayMedia(displayOpts).catch((err: any) => {
+        const errName = String(err?.name || '');
+        // Only retry with relaxed constraints when the browser rejects specific constraints; never re-open on Cancel/NotAllowedError
+        if (errName === 'OverconstrainedError' || errName === 'TypeError') {
+          return navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: targetAudio,
+          });
+        }
+        throw err;
       });
       // Tự động ẩn thanh thông báo Chromium / WebView2 "tauri.localhost is sharing a window"
       invoke('hide_screen_share_notification').catch(() => {});
@@ -13107,6 +13716,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // Nếu đang ở phòng voice khác -> gửi rời phòng cũ sạch sẽ trước khi vào DM call
     if (connectedVoiceChannelRef.current && connectedVoiceChannelRef.current !== dmVoiceChId) {
+      setWatchPartyState(null);
+      watchPartyStateRef.current = null;
+      setWatchPartyTick(null);
       const oldId = myParticipantIdRef.current;
       rtcSendRef.current?.('voice_presence', { action: 'leave', userId: oldId });
       rtcSendRef.current?.('rtc_bye', { from: oldId });
@@ -13410,6 +14022,179 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const isConnectedToCurrentVoice =
     connectedVoiceServerId === selectedServer.id && connectedVoiceChannel === selectedChannel.id;
 
+  // Persistent Watch Party: giữ nguyên 1 instance YT.Player duy nhất suốt khi đang ở trong phòng thoại,
+  // chỉ đóng khi rời phòng, chuyển sang phòng thoại khác, hoặc bấm tắt thủ công.
+  const isWatchPartyAlive = Boolean(
+    connectedVoiceChannel && watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
+  );
+  const isWatchPartyInActiveDm = Boolean(
+    isWatchPartyAlive &&
+    isFriendsTabActive &&
+    isConnectedToCurrentDmVoice &&
+    watchPartyState?.serverId === 'dm_private'
+  );
+  const isWatchPartyInActiveServerVoice = Boolean(
+    isWatchPartyAlive &&
+    !isFriendsTabActive &&
+    isVoice &&
+    isConnectedToCurrentVoice &&
+    watchPartyState?.channelId === selectedChannel.id
+  );
+  const isViewingWatchPartyStage = Boolean(
+    isCommunityVisible && (isWatchPartyInActiveDm || isWatchPartyInActiveServerVoice)
+  );
+
+  useEffect(() => {
+    if (!isViewingWatchPartyStage || !watchPartySlotEl) {
+      setWatchPartySlotRect(null);
+      return;
+    }
+
+    let rafId = 0;
+    const measureSlot = () => {
+      rafId = 0;
+      const rootEl = communityRootRef.current;
+      if (!rootEl || !watchPartySlotEl) return;
+      const rootRect = rootEl.getBoundingClientRect();
+      const slotRect = watchPartySlotEl.getBoundingClientRect();
+      if (slotRect.width <= 0 || slotRect.height <= 0) {
+        setWatchPartySlotRect(null);
+        return;
+      }
+
+      let clipPath: string | undefined;
+      const scrollParent = watchPartySlotEl.parentElement;
+      if (scrollParent) {
+        const parentRect = scrollParent.getBoundingClientRect();
+        const clipTop = Math.max(0, Math.round(parentRect.top - slotRect.top));
+        const clipRight = Math.max(0, Math.round(slotRect.right - parentRect.right));
+        const clipBottom = Math.max(0, Math.round(slotRect.bottom - parentRect.bottom));
+        const clipLeft = Math.max(0, Math.round(parentRect.left - slotRect.left));
+        if (clipTop > 0 || clipRight > 0 || clipBottom > 0 || clipLeft > 0) {
+          clipPath = `inset(${clipTop}px ${clipRight}px ${clipBottom}px ${clipLeft}px)`;
+        }
+      }
+
+      setWatchPartySlotRect(prev => {
+        const nextTop = Math.round(slotRect.top - rootRect.top);
+        const nextLeft = Math.round(slotRect.left - rootRect.left);
+        const nextWidth = Math.round(slotRect.width);
+        const nextHeight = Math.round(slotRect.height);
+        if (
+          prev &&
+          prev.top === nextTop &&
+          prev.left === nextLeft &&
+          prev.width === nextWidth &&
+          prev.height === nextHeight &&
+          prev.clipPath === clipPath
+        ) {
+          return prev;
+        }
+        return {
+          top: nextTop,
+          left: nextLeft,
+          width: nextWidth,
+          height: nextHeight,
+          clipPath,
+        };
+      });
+    };
+
+    const scheduleMeasure = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(measureSlot);
+    };
+
+    measureSlot();
+    const ro = new ResizeObserver(scheduleMeasure);
+    ro.observe(watchPartySlotEl);
+    if (communityRootRef.current) ro.observe(communityRootRef.current);
+    const rootNode = communityRootRef.current;
+    rootNode?.addEventListener('scroll', scheduleMeasure, { capture: true, passive: true });
+    window.addEventListener('resize', scheduleMeasure);
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+      rootNode?.removeEventListener('scroll', scheduleMeasure, true);
+      window.removeEventListener('resize', scheduleMeasure);
+    };
+  }, [isViewingWatchPartyStage, watchPartySlotEl]);
+
+  const handleReturnToConnectedVoiceRoom = () => {
+    if (!connectedVoiceChannelRef.current) return;
+    setMobileNavDrawerOpen(false);
+    if (connectedVoiceServerIdRef.current === 'dm_private') {
+      setIsFriendsTabActive(true);
+      return;
+    }
+    setIsFriendsTabActive(false);
+    if (connectedVoiceServer && connectedVoiceServer.id !== selectedServer.id) {
+      setSelectedServer(connectedVoiceServer);
+    }
+    if (connectedVoiceChannelObj) {
+      setSelectedChannel(connectedVoiceChannelObj);
+    }
+  };
+
+  if (voiceActionsRef) {
+    voiceActionsRef.current = {
+      toggleMute: handleToggleMute,
+      toggleDeafen: handleToggleDeafen,
+      toggleWatchPartyPlayPause: handleToggleWatchPartyPlayPause,
+      returnToVoiceRoom: handleReturnToConnectedVoiceRoom,
+      leaveVoice: () => handleLeaveVoiceCall(),
+    };
+  }
+
+  useEffect(() => {
+    if (!connectedVoiceChannel) {
+      onVoiceSessionChangeRef.current?.(null);
+      return;
+    }
+    const isDmCall = connectedVoiceServerId === 'dm_private';
+    const resolvedServerName = isDmCall
+      ? (language === 'vi' ? 'Tin nhắn riêng' : 'Direct Call')
+      : (connectedVoiceServer?.name || 'Spy Jam');
+    const resolvedChannelName = isDmCall
+      ? (activeDmFriend?.display_name || activeDmFriend?.username || (language === 'vi' ? 'Cuộc gọi riêng' : 'Private Call'))
+      : (connectedVoiceChannelObj ? getChannelName(connectedVoiceChannelObj) : getTranslation(language, 'community.voiceChannelFallback'));
+    const wpOpen = Boolean(watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel);
+    onVoiceSessionChangeRef.current?.({
+      connected: true,
+      serverId: connectedVoiceServerId,
+      serverName: resolvedServerName,
+      channelId: connectedVoiceChannel,
+      channelName: resolvedChannelName,
+      isDmCall,
+      isMuted,
+      isDeafened,
+      watchPartyOpen: wpOpen,
+      watchPartyTitle: wpOpen ? (watchPartyState?.currentVideo?.title || null) : null,
+      watchPartyIsPlaying: wpOpen ? Boolean(watchPartyState?.isPlaying) : false,
+    });
+  }, [
+    connectedVoiceChannel,
+    connectedVoiceServerId,
+    connectedVoiceServer?.name,
+    connectedVoiceChannelObj,
+    activeDmFriend?.display_name,
+    activeDmFriend?.username,
+    isMuted,
+    isDeafened,
+    watchPartyState?.isOpen,
+    watchPartyState?.channelId,
+    watchPartyState?.currentVideo?.title,
+    watchPartyState?.isPlaying,
+    language,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onVoiceSessionChangeRef.current?.(null);
+    };
+  }, []);
+
   // ──────── YÊU CẦU ĐĂNG NHẬP ĐỂ SỬ DỤNG SPY JAM ────────
   const handleReturnHome = () => {
     if (typeof window !== 'undefined') {
@@ -13536,67 +14321,72 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     );
   }
 
-  const renderScreenShareStage = () => {
+  const renderScreenShareStage = (isStageFill = false) => {
     if (!activeScreenShare) return null;
+    const isMineActive = activeScreenShare.userId === myParticipantIdRef.current;
     return (
       <div
-        className={`w-full flex flex-col items-center ${
-          isScreenFullscreen ? 'screen-share-stage-fullscreen' : 'max-w-5xl mb-4'
+        className={`flex flex-col items-center ${
+          isScreenFullscreen
+            ? 'w-full screen-share-stage-fullscreen'
+            : isStageFill
+            ? 'w-full max-w-6xl flex-1 min-h-[200px] sm:min-h-0'
+            : 'w-full max-w-5xl mb-2'
         }`}
       >
-        {/* Thanh Tab chọn màn hình của từng người trong cuộc gọi */}
-        <div
-          className={`w-full flex items-center justify-between gap-2 mb-2 px-1 ${
-            isScreenFullscreen ? 'absolute top-3 left-4 right-4 z-30 pointer-events-auto' : ''
-          }`}
-        >
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {screenSharesList.map(ss => {
-              const isActiveTab = activeScreenShare.userId === ss.userId;
-              const isMine = ss.userId === myParticipantIdRef.current;
-              return (
-                <button
-                  key={ss.userId}
-                  type="button"
-                  onClick={() => setSelectedScreenShareUserId(ss.userId)}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all cursor-pointer flex-shrink-0 ${
-                    isActiveTab
-                      ? 'shadow-lg'
-                      : isLight && !isScreenFullscreen
-                      ? 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
-                      : 'bg-[#14151e]/90 hover:bg-[#1c1e2b] border-white/10 text-zinc-300'
-                  }`}
-                  style={
-                    isActiveTab
-                      ? {
-                          backgroundColor: `${accentColor}22`,
-                          borderColor: accentColor,
-                          color: isLight && !isScreenFullscreen ? '#0f172a' : '#ffffff',
-                        }
-                      : undefined
-                  }
-                >
-                  <div className="w-4 h-4 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold flex-shrink-0">
-                    {renderAvatarContent(ss.userName, resolveUserAvatar(ss.userId, ss.avatar))}
-                  </div>
-                  <Monitor className="w-3.5 h-3.5 flex-shrink-0" style={{ color: isActiveTab ? accentColor : '#10b981' }} />
-                  <span className="truncate max-w-[140px]">
-                    {ss.userName}
-                    {isMine ? ` (${getTranslation(language, 'community.you')})` : ''}
-                  </span>
-                  <span className="px-1 py-0.2 rounded text-[8px] font-mono font-bold bg-red-600 text-white">
-                    LIVE
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {screenSharesList.length > 1 && (
-            <span className="text-[10px] font-mono text-zinc-400 flex-shrink-0 px-2 py-1 rounded-lg bg-black/60 border border-white/10 backdrop-blur-sm">
-              {screenSharesList.length} màn hình đang chia sẻ
+        {/* Thanh Tab chọn màn hình khi có nhiều người cùng chia sẻ */}
+        {screenSharesList.length > 1 && (
+          <div
+            className={`w-full flex items-center justify-between gap-2 mb-1.5 px-1 flex-shrink-0 ${
+              isScreenFullscreen ? 'absolute top-3 left-4 right-4 z-30 pointer-events-auto' : ''
+            }`}
+          >
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {screenSharesList.map(ss => {
+                const isActiveTab = activeScreenShare.userId === ss.userId;
+                const isMine = ss.userId === myParticipantIdRef.current;
+                return (
+                  <button
+                    key={ss.userId}
+                    type="button"
+                    onClick={() => setSelectedScreenShareUserId(ss.userId)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer flex-shrink-0 ${
+                      isActiveTab
+                        ? 'shadow-sm'
+                        : isLight && !isScreenFullscreen
+                        ? 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+                        : 'bg-[#14151e]/90 hover:bg-[#1c1e2b] border-white/10 text-zinc-300'
+                    }`}
+                    style={
+                      isActiveTab
+                        ? {
+                            backgroundColor: `${accentColor}22`,
+                            borderColor: accentColor,
+                            color: isLight && !isScreenFullscreen ? '#0f172a' : '#ffffff',
+                          }
+                        : undefined
+                    }
+                  >
+                    <div className="w-4 h-4 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold flex-shrink-0">
+                      {renderAvatarContent(ss.userName, resolveUserAvatar(ss.userId, ss.avatar))}
+                    </div>
+                    <Monitor className="w-3.5 h-3.5 flex-shrink-0" style={{ color: isActiveTab ? accentColor : '#10b981' }} />
+                    <span className="truncate max-w-[120px]">
+                      {ss.userName}
+                      {isMine ? ` (${getTranslation(language, 'community.you')})` : ''}
+                    </span>
+                    <span className="px-1 py-0.2 rounded text-[8px] font-sans font-bold bg-red-600 text-white">
+                      LIVE
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[10px] font-sans font-medium text-zinc-400 flex-shrink-0 px-2 py-0.5 rounded-lg bg-black/60 border border-white/10 backdrop-blur-sm hidden sm:inline">
+              {screenSharesList.length} màn hình
             </span>
-          )}
-        </div>
+          </div>
+        )}
 
         <div
           ref={screenShareStageRef}
@@ -13604,50 +14394,53 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           className={`w-full bg-black/95 overflow-hidden relative group flex items-center justify-center ${
             isScreenFullscreen
               ? 'h-full max-h-none rounded-none border-none'
-              : 'rounded-2xl border border-white/15 shadow-2xl'
+              : isStageFill
+              ? 'flex-1 min-h-0 rounded-2xl border border-white/10 shadow-2xl'
+              : 'rounded-2xl border border-white/10 shadow-2xl'
           }`}
         >
           {/* Top Screen Share Header Bar */}
           <div
-            className={`absolute left-0 right-0 p-3 bg-gradient-to-b from-black/85 to-transparent flex items-center justify-between z-20 transition-opacity ${
+            className={`absolute left-0 right-0 p-2 sm:p-2.5 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex items-center justify-between gap-2 z-20 transition-opacity ${
               isScreenFullscreen ? 'top-12 opacity-0 group-hover:opacity-100' : 'top-0 opacity-95 group-hover:opacity-100'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-400">
-                <Monitor className="w-4 h-4" />
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="p-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 shrink-0">
+                <Monitor className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-white tracking-wide">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-semibold text-white tracking-wide truncate">
                     {activeScreenShare.userName}
-                    {activeScreenShare.userId === myParticipantIdRef.current
+                    {isMineActive
                       ? ` (${getTranslation(language, 'community.you')})`
                       : ''}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-red-600 text-white animate-pulse">
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-sans font-bold bg-red-600 text-white shrink-0">
                     LIVE
                   </span>
                 </div>
-                <p className="text-[10px] text-zinc-400 font-mono">Đang chia sẻ màn hình trực tiếp</p>
+                <p className="hidden sm:block text-[10px] text-zinc-400 font-sans truncate">Đang chia sẻ màn hình trực tiếp</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {activeScreenShare.userId === myParticipantIdRef.current && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isMineActive && (
                 <button
                   type="button"
                   onClick={handleStopScreenShare}
-                  className="px-3 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all flex items-center gap-1 cursor-pointer shadow-md"
+                  title="Dừng chia sẻ"
+                  className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-md"
                 >
                   <MonitorOff className="w-3.5 h-3.5" />
-                  <span>Dừng chia sẻ</span>
+                  <span className="hidden sm:inline">Dừng chia sẻ</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleToggleScreenFullscreen}
-                className="p-1.5 rounded-lg bg-black/60 hover:bg-white/20 text-white transition-all cursor-pointer shadow-md"
+                className="p-1.5 rounded-lg bg-black/60 hover:bg-white/20 text-white transition-colors cursor-pointer shadow-md"
                 title={isScreenFullscreen ? 'Thu nhỏ màn hình (Esc)' : 'Toàn màn hình'}
               >
                 {isScreenFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -13678,7 +14471,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             muted
             style={{ width: '100%', height: '100%', objectFit: 'contain' }}
             className={`w-full object-contain bg-black cursor-pointer ${
-              isScreenFullscreen ? 'h-full max-h-none' : 'max-h-[62vh]'
+              isScreenFullscreen
+                ? 'h-full max-h-none'
+                : isStageFill
+                ? 'h-full'
+                : 'max-h-[48vh]'
             }`}
           />
         </div>
@@ -13687,7 +14484,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   return (
-    <div className={`flex-1 flex h-full select-none overflow-hidden font-sans relative ${isLight ? 'bg-[#f8fafc] text-[#0f172a]' : 'bg-[#07070a] text-white'}`}>
+    <div
+      ref={communityRootRef}
+      className={`flex-1 flex h-full select-none overflow-hidden spyjam-font relative ${isLight ? 'bg-[#f8fafc] text-[#0f172a]' : 'bg-[#07070a] text-white'}`}
+    >
       {/* Mobile Backdrop when Server/Channel Drawer is open */}
       {mobileNavDrawerOpen && (
         <div
@@ -14022,32 +14822,31 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         {isFriendsTabActive ? (
           <>
             {/* Friends Navigation Header */}
-            <div className={`p-3.5 border-b flex items-center justify-between ${isLight ? 'border-[#e2e8f0]' : 'border-[rgba(255,255,255,0.08)]'}`}>
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4" style={{ color: accentColor }} />
-                <span className={`text-xs font-black uppercase tracking-wider ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>
-                  Bạn Bè
-                </span>
-              </div>
+            <div className={`px-3.5 py-3 border-b flex items-center justify-between ${isLight ? 'border-[#e2e8f0]' : 'border-white/[0.07]'}`}>
+              <span className={`text-xs font-semibold tracking-tight ${isLight ? 'text-[#0f172a]' : 'text-zinc-100'}`}>
+                {language === 'vi' ? 'Bạn bè' : 'Friends'}
+              </span>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-2 space-y-1">
+            <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
               <button
                 onClick={() => {
                   setActiveDmFriend(null);
                   setFriendsTab('online');
                 }}
-                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
                   !activeDmFriend && friendsTab === 'online'
-                    ? isLight ? 'bg-slate-200 text-slate-900' : 'bg-white/10 text-white'
-                    : isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-[#888] hover:bg-white/5 hover:text-white'
+                    ? isLight ? 'bg-slate-200 text-slate-900 font-semibold' : 'bg-white/[0.09] text-white font-semibold'
+                    : isLight ? 'text-slate-600 hover:bg-slate-100 font-medium' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100 font-medium'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span>Trực tuyến</span>
+                <div className="flex items-center gap-2.5">
+                  <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  </span>
+                  <span>{language === 'vi' ? 'Trực tuyến' : 'Online'}</span>
                 </div>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/20">
+                <span className="text-[11px] tabular-nums text-zinc-500">
                   {registeredUsers.filter(u => isMutualFriend(u) && (getEffectiveStatus(u) === 'online' || getEffectiveStatus(u) === 'dnd')).length}
                 </span>
               </button>
@@ -14057,17 +14856,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   setActiveDmFriend(null);
                   setFriendsTab('all');
                 }}
-                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
                   !activeDmFriend && friendsTab === 'all'
-                    ? isLight ? 'bg-slate-200 text-slate-900' : 'bg-white/10 text-white'
-                    : isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-[#888] hover:bg-white/5 hover:text-white'
+                    ? isLight ? 'bg-slate-200 text-slate-900 font-semibold' : 'bg-white/[0.09] text-white font-semibold'
+                    : isLight ? 'text-slate-600 hover:bg-slate-100 font-medium' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100 font-medium'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Tất cả bạn bè</span>
+                <div className="flex items-center gap-2.5">
+                  <Users className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  <span>{language === 'vi' ? 'Tất cả bạn bè' : 'All Friends'}</span>
                 </div>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/20">
+                <span className="text-[11px] tabular-nums text-zinc-500">
                   {registeredUsers.filter(u => isMutualFriend(u)).length}
                 </span>
               </button>
@@ -14077,26 +14876,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   setActiveDmFriend(null);
                   setFriendsTab('pending');
                 }}
-                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
                   !activeDmFriend && friendsTab === 'pending'
-                    ? isLight ? 'bg-slate-200 text-slate-900' : 'bg-white/10 text-white'
-                    : isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-[#888] hover:bg-white/5 hover:text-white'
+                    ? isLight ? 'bg-slate-200 text-slate-900 font-semibold' : 'bg-white/[0.09] text-white font-semibold'
+                    : isLight ? 'text-slate-600 hover:bg-slate-100 font-medium' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100 font-medium'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <Heart className="w-3.5 h-3.5 text-pink-400" />
-                  <span>Đang theo dõi</span>
+                <div className="flex items-center gap-2.5">
+                  <UserCheck className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  <span>{language === 'vi' ? 'Đang theo dõi' : 'Following'}</span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {(incomingFriendRequests.length + incomingServerInvites.length) > 0 && (
                     <span
-                      className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full bg-red-500 text-white"
+                      className="text-[10px] font-semibold tabular-nums px-1.5 py-0.2 rounded-full bg-red-500 text-white"
                       title={`${incomingFriendRequests.length + incomingServerInvites.length} lời mời đang chờ đồng ý`}
                     >
                       +{incomingFriendRequests.length + incomingServerInvites.length}
                     </span>
                   )}
-                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/20">
+                  <span className="text-[11px] tabular-nums text-zinc-500">
                     {followingUserIds.size}
                   </span>
                 </div>
@@ -14107,24 +14906,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   setActiveDmFriend(null);
                   setFriendsTab('add');
                 }}
-                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
                   !activeDmFriend && friendsTab === 'add'
-                    ? 'bg-white/10 text-white font-medium border border-white/15'
-                    : 'text-emerald-500 hover:bg-emerald-500/10'
+                    ? isLight ? 'bg-slate-900 text-white font-semibold' : 'bg-white text-zinc-950 font-semibold'
+                    : isLight ? 'text-slate-700 hover:bg-slate-100 font-medium' : 'text-zinc-200 hover:bg-white/[0.06] hover:text-white font-medium'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Thêm bạn mới</span>
+                <div className="flex items-center gap-2.5">
+                  <UserPlus className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  <span>{language === 'vi' ? 'Thêm bạn mới' : 'Add Friend'}</span>
                 </div>
               </button>
 
               <div className="pt-3 pb-1 px-1 flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#666]">
-                  TIN NHẮN TRỰC TIẾP
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  {language === 'vi' ? 'Tin nhắn trực tiếp' : 'Direct Messages'}
                 </span>
                 {Object.values(unreadDmCounts).reduce((a, b) => a + (b || 0), 0) > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center shadow-sm">
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold tabular-nums flex items-center justify-center">
                     {Object.values(unreadDmCounts).reduce((a, b) => a + (b || 0), 0)}
                   </span>
                 )}
@@ -14260,46 +15059,46 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         ) : (
           <>
             {/* Server Header */}
-            <div className={`p-3.5 border-b flex items-center justify-between gap-2 ${isLight ? 'border-[#e2e8f0]' : 'border-[rgba(255,255,255,0.08)]'}`}>
+            <div className={`px-3.5 py-3 border-b flex items-center justify-between gap-2 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
               <div className="min-w-0 flex-1 overflow-hidden pr-1">
                 <MarqueeText
                   text={selectedServer.name}
-                  className={`text-xs font-black tracking-tight ${isLight ? 'text-[#0f172a]' : 'text-white'}`}
+                  className={`text-[13px] font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
                 />
                 {selectedServer.description && (
                   <MarqueeText
                     text={selectedServer.description}
-                    className={`text-[10px] font-mono mt-0.5 ${isLight ? 'text-[#64748b]' : 'text-[#777]'}`}
+                    className={`text-[11px] font-sans mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}
                   />
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                {/* Nút Mời thành viên vào server (Logo bên trái bánh răng) */}
+              <div className="flex items-center gap-0.5 flex-shrink-0">
+                {/* Nút Mời thành viên vào server */}
                 <button
                   type="button"
                   onClick={() => handleOpenServerSettings(selectedServer, 'invites')}
                   title={language === 'vi' ? 'Mời vào server' : 'Invite to server'}
-                  className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                  className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                     isLight
-                      ? 'bg-white hover:bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900'
-                      : 'bg-[#12121a] hover:bg-[#1a1a26] border-[#222230] text-cyan-300 hover:text-white'
+                      ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                   }`}
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                 </button>
 
-                {/* Server Settings Cog Button (Hiển thị cho tất cả thành viên) */}
+                {/* Server Settings Cog Button */}
                 <button
                   onClick={() => handleOpenServerSettings(selectedServer)}
                   title={canManageServer ? 'Cài đặt máy chủ & Quản lý thành viên' : 'Xem thông tin & Tùy chọn máy chủ'}
-                  className={`p-1.5 rounded-lg border transition-all cursor-pointer flex-shrink-0 ${
-                    isLight 
-                      ? 'bg-white hover:bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900' 
-                      : 'bg-[#12121a] hover:bg-[#1a1a26] border-[#222230] text-[#888] hover:text-white'
+                  className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
+                    isLight
+                      ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                   }`}
                 >
-                  <Settings className="w-3.5 h-3.5 hover:rotate-90 transition-transform" />
+                  <Settings className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -14514,34 +15313,45 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </div>
 
             {!isVoiceChannelsCollapsed && canManageServer && creatingChannelType === 'voice' && (
-              <form onSubmit={handleCreateChannel} className="mb-2 p-2 rounded-xl border space-y-2 bg-black/30 border-white/10">
+              <form
+                onSubmit={handleCreateChannel}
+                className={`mb-2.5 p-2.5 rounded-xl border space-y-2.5 ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
+                }`}
+              >
                 <input
                   type="text"
                   autoFocus
                   maxLength={28}
                   value={newChannelName}
                   onChange={e => setNewChannelName(e.target.value)}
-                  placeholder={newChannelIsRadio ? "Đặt tên phòng Radio 24/24..." : "Đặt tên phòng thoại..."}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] border outline-none ${
+                  placeholder={newChannelIsRadio ? 'Tên trạm Radio 24/24...' : 'Tên phòng thoại...'}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-sans border outline-none transition-colors ${
                     isLight
-                      ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
-                      : 'bg-[#111115] border-[#262638] text-white focus:border-white/50'
+                      ? 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-slate-500'
+                      : 'bg-white/[0.04] border-white/[0.09] text-white placeholder-zinc-500 focus:border-white/25'
                   }`}
                 />
 
                 {/* Tùy chọn Phòng Thoại thường vs Phòng Radio 24/24 */}
-                <div className="flex items-center gap-1 text-[10px] font-mono">
+                <div className={`grid grid-cols-2 gap-1 p-0.5 rounded-lg text-[11px] font-medium ${
+                  isLight ? 'bg-slate-200/70' : 'bg-white/[0.04]'
+                }`}>
                   <button
                     type="button"
                     onClick={() => setNewChannelIsRadio(false)}
-                    className={`flex-1 py-1 rounded-md border flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                    className={`py-1.5 rounded-md flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                       !newChannelIsRadio
-                        ? 'bg-white/15 border-white/30 text-white font-bold'
-                        : 'bg-transparent border-transparent text-[#777] hover:text-white'
+                        ? isLight
+                          ? 'bg-slate-900 text-white font-semibold'
+                          : 'bg-white text-zinc-950 font-semibold'
+                        : isLight
+                        ? 'text-slate-600 hover:text-slate-900'
+                        : 'text-zinc-400 hover:text-zinc-100'
                     }`}
                   >
-                    <Mic className="w-3 h-3 text-emerald-400" />
-                    Thoại
+                    <Mic className="w-3.5 h-3.5 shrink-0" />
+                    <span>Thoại</span>
                   </button>
                   <button
                     type="button"
@@ -14549,82 +15359,107 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       setNewChannelIsRadio(true);
                       if (!newChannelName.trim()) setNewChannelName('Trạm Radio 24/7');
                     }}
-                    className={`flex-1 py-1 rounded-md border flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                    className={`py-1.5 rounded-md flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                       newChannelIsRadio
-                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-300 font-bold'
-                        : 'bg-transparent border-transparent text-[#777] hover:text-amber-300'
+                        ? isLight
+                          ? 'bg-slate-900 text-white font-semibold'
+                          : 'bg-white text-zinc-950 font-semibold'
+                        : isLight
+                        ? 'text-slate-600 hover:text-slate-900'
+                        : 'text-zinc-400 hover:text-zinc-100'
                     }`}
                   >
-                    <Radio className="w-3 h-3 text-amber-400 animate-pulse" />
-                    Radio 24/24
+                    <Radio className="w-3.5 h-3.5 shrink-0" />
+                    <span>Radio 24/24</span>
                   </button>
                 </div>
 
                 {/* Chọn DJ bot chính cho phòng Radio 24/24 */}
                 {newChannelIsRadio && (
-                  <div className="space-y-1">
-                    <label className="text-[9px] font-mono text-amber-300 uppercase tracking-wider flex items-center gap-1">
-                      <Sparkles className="w-2.5 h-2.5" />
-                      DJ Chính phát nhạc:
+                  <div className="space-y-1.5">
+                    <label className={`text-[11px] font-medium block ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                      Trạm phát nhạc
                     </label>
-                    <div className="grid grid-cols-1 gap-1">
-                      {DJ_BOT_OPTIONS.map(dj => (
-                        <button
-                          key={dj.id}
-                          type="button"
-                          onClick={() => setNewChannelDjBot(dj.id)}
-                          className={`px-2 py-1 rounded-md border text-left flex items-center justify-between cursor-pointer transition-all text-[10px] ${
-                            newChannelDjBot === dj.id
-                              ? 'bg-amber-400/15 border-amber-400/60 text-white'
-                              : 'bg-black/20 border-white/5 text-[#888] hover:text-white'
-                          }`}
-                        >
-                          <div className="truncate flex-1">
-                            <span className="font-bold text-amber-300 mr-1">{dj.name}</span>
-                            <span className="text-[9px] text-[#777] font-mono truncate">({dj.trackName})</span>
-                          </div>
-                          {newChannelDjBot === dj.id && <Check className="w-3 h-3 text-amber-400 ml-1 shrink-0" />}
-                        </button>
-                      ))}
+                    <div className="space-y-1">
+                      {DJ_BOT_OPTIONS.map(dj => {
+                        const isPicked = newChannelDjBot === dj.id;
+                        const cleanStationTitle = dj.trackName.replace(/^🔴\s*/u, '');
+                        return (
+                          <button
+                            key={dj.id}
+                            type="button"
+                            onClick={() => setNewChannelDjBot(dj.id)}
+                            className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              isPicked
+                                ? isLight
+                                  ? 'bg-slate-200/80 text-slate-900'
+                                  : 'bg-white/[0.1] text-white'
+                                : isLight
+                                ? 'bg-white/70 hover:bg-slate-200/50 text-slate-700'
+                                : 'bg-white/[0.02] hover:bg-white/[0.06] text-zinc-300'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1 truncate">
+                              <span className="text-xs font-medium">{dj.name}</span>
+                              <span className="text-[11px] text-zinc-500 ml-1.5">· {cleanStationTitle}</span>
+                            </div>
+                            {isPicked && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {/* Trường nhập link YouTube & chế độ cho Trạm tùy biến */}
                     {newChannelDjBot === 'custom' && (
-                      <div className="space-y-1.5 p-2 rounded-lg bg-black/40 border border-amber-400/30 mt-1.5">
+                      <div className={`space-y-2 p-2.5 rounded-lg border mt-1.5 ${
+                        isLight ? 'bg-white border-slate-200' : 'bg-white/[0.025] border-white/[0.07]'
+                      }`}>
                         <div>
-                          <label className="text-[9px] font-mono text-zinc-400 uppercase tracking-wider block mb-0.5">
-                            Link YouTube hoặc ID video:
+                          <label className={`text-[11px] font-medium block mb-1 ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                            Link YouTube hoặc ID video
                           </label>
                           <input
                             type="text"
                             value={newChannelCustomUrl}
                             onChange={e => setNewChannelCustomUrl(e.target.value)}
                             placeholder="https://www.youtube.com/watch?v=... hoặc video ID"
-                            className="w-full px-2 py-1 rounded bg-[#10101a] border border-white/10 text-white text-[10px] font-mono outline-none focus:border-amber-400"
+                            className={`w-full px-2.5 py-1.5 rounded-md border text-[11px] font-sans outline-none transition-colors ${
+                              isLight
+                                ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                                : 'bg-white/[0.04] border-white/[0.08] text-white placeholder-zinc-500 focus:border-white/25'
+                            }`}
                           />
                         </div>
                         <div>
-                          <label className="text-[9px] font-mono text-zinc-400 uppercase tracking-wider block mb-0.5">
-                            Tên hiển thị trạm (Tùy chọn):
+                          <label className={`text-[11px] font-medium block mb-1 ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                            Tên hiển thị trạm (tùy chọn)
                           </label>
                           <input
                             type="text"
                             value={newChannelCustomTitle}
                             onChange={e => setNewChannelCustomTitle(e.target.value)}
                             placeholder="VD: Nhạc Lofi Anime Chữa Lành..."
-                            className="w-full px-2 py-1 rounded bg-[#10101a] border border-white/10 text-white text-[10px] outline-none focus:border-amber-400"
+                            className={`w-full px-2.5 py-1.5 rounded-md border text-[11px] font-sans outline-none transition-colors ${
+                              isLight
+                                ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                                : 'bg-white/[0.04] border-white/[0.08] text-white placeholder-zinc-500 focus:border-white/25'
+                            }`}
                           />
                         </div>
                         <div>
-                          <label className="text-[9px] font-mono text-zinc-400 uppercase tracking-wider block mb-0.5">
-                            Luồng dự phòng 24/7 (Mỗi dòng 1 URL YouTube):
+                          <label className={`text-[11px] font-medium block mb-1 ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                            Luồng dự phòng 24/7 (mỗi dòng 1 URL)
                           </label>
                           <textarea
                             rows={2}
                             value={newChannelCustomBackupUrls}
                             onChange={e => setNewChannelCustomBackupUrls(e.target.value)}
                             placeholder="https://www.youtube.com/watch?v=...&#10;https://www.youtube.com/watch?v=..."
-                            className="w-full px-2 py-1 rounded bg-[#10101a] border border-white/10 text-white text-[10px] font-mono outline-none resize-none focus:border-amber-400"
+                            className={`w-full px-2.5 py-1.5 rounded-md border text-[11px] font-sans outline-none resize-none transition-colors ${
+                              isLight
+                                ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                                : 'bg-white/[0.04] border-white/[0.08] text-white placeholder-zinc-500 focus:border-white/25'
+                            }`}
                           />
                         </div>
                       </div>
@@ -14632,7 +15467,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-1 pt-0.5">
+                <div className="flex items-center justify-end gap-1.5 pt-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -14643,20 +15478,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       setNewChannelCustomTitle('');
                       setNewChannelCustomBackupUrls('');
                     }}
-                    className="px-2 py-0.5 rounded text-[10px] font-mono text-[#888] hover:text-white cursor-pointer"
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                      isLight ? 'text-slate-600 hover:bg-slate-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                    }`}
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
                     disabled={!newChannelName.trim()}
-                    style={{
-                      backgroundColor: newChannelIsRadio ? '#f59e0b' : accentColor,
-                      color: '#000000',
-                    }}
-                    className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold disabled:opacity-40 cursor-pointer shadow-md"
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-35 cursor-pointer transition-colors ${
+                      isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                    }`}
                   >
-                    {newChannelIsRadio ? 'Tạo Trạm Radio' : 'Tạo phòng'}
+                    {newChannelIsRadio ? 'Tạo trạm Radio' : 'Tạo phòng'}
                   </button>
                 </div>
               </form>
@@ -14715,27 +15550,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         }}
                         className={`group/vch w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left cursor-pointer transition-colors ${
                           isCur
-                            ? isLight ? 'bg-[#e2e8f0] text-[#0f172a] font-semibold' : 'bg-[#161624] text-white font-semibold'
-                            : isLight ? 'text-[#64748b] hover:text-[#0f172a] hover:bg-[#edf2f7]' : 'text-[#888899] hover:text-white hover:bg-[#0e0e14]'
+                            ? isLight ? 'bg-slate-200/80 text-slate-900 font-semibold' : 'bg-white/[0.08] text-white font-semibold'
+                            : isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1 mr-2 overflow-hidden">
                           {channel.is_radio ? (
-                            <Radio className="w-3.5 h-3.5 flex-shrink-0 text-amber-400 animate-pulse" />
+                            <Radio
+                              className={`w-3.5 h-3.5 flex-shrink-0 ${
+                                isCur ? (isLight ? 'text-slate-900' : 'text-zinc-100') : 'text-zinc-400'
+                              }`}
+                            />
                           ) : (
-                            <Volume2 className="w-3.5 h-3.5 flex-shrink-0" style={{ color: isVoiceActive ? '#00FF66' : accentColor }} />
+                            <Volume2 className={`w-3.5 h-3.5 flex-shrink-0 ${isVoiceActive ? 'text-emerald-400' : 'text-zinc-400'}`} />
                           )}
-                          <HoverMarquee text={getChannelName(channel)} className="flex-1 min-w-0 text-[11px]" />
+                          <HoverMarquee text={getChannelName(channel)} className="flex-1 min-w-0 text-[13px]" />
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
                           {isVoiceActive ? (
-                            <span 
-                              className="w-2 h-2 rounded-full animate-ping"
-                              style={{ backgroundColor: accentColor }}
+                            <span
+                              className="w-2 h-2 rounded-full bg-emerald-400"
                               title="Đang kết nối"
                             />
                           ) : totalVoiceCount > 0 && !channel.is_radio ? (
-                            <span className={`shrink-0 whitespace-nowrap text-[9px] font-mono px-1.5 py-0.2 rounded border ${isLight ? 'bg-[#ffffff] text-[#64748b] border-[#cbd5e1]' : 'bg-[#121218] text-[#666] border-[#202028]'}`}>
+                            <span className={`shrink-0 whitespace-nowrap text-[10px] px-1.5 py-0.2 rounded border tabular-nums ${isLight ? 'bg-white text-slate-500 border-slate-200' : 'bg-white/[0.04] text-zinc-400 border-white/[0.08]'}`}>
                               {totalVoiceCount} {getTranslation(language, 'community.members')}
                             </span>
                           ) : null}
@@ -14842,23 +15680,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               >
                                 <div className="relative flex-shrink-0">
                                   <span 
-                                    className={`w-4 h-4 rounded-full overflow-hidden border text-[9px] font-bold flex items-center justify-center transition-all ${isLight ? 'bg-[#e2e8f0] text-[#0f172a]' : 'bg-[#161622] text-white'}`}
-                                    style={{
-                                      borderColor: vp.isSpeaking ? accentColor : (isLight ? '#cbd5e1' : 'rgba(255,255,255,0.2)'),
-                                      boxShadow: vp.isSpeaking ? `0 0 6px ${accentColor}` : undefined,
-                                    }}
+                                    className={`w-4 h-4 rounded-full overflow-hidden border text-[9px] font-bold flex items-center justify-center transition-all ${
+                                      isLight ? 'bg-[#e2e8f0] text-[#0f172a]' : 'bg-[#161622] text-white'
+                                    } ${vp.isSpeaking ? 'ring-1 ring-emerald-400/80 border-emerald-400/80' : isLight ? 'border-slate-300' : 'border-white/20'}`}
                                   >
                                     {renderAvatarContent(vp.name, resolveUserAvatar(vp.id, vp.avatar))}
                                   </span>
                                 </div>
                                 <span className="truncate">{vp.name}</span>
                                 {vp.id === currentUser?.id && vp.sessionId && vp.sessionId !== voiceSessionIdRef.current && (
-                                  <span className="shrink-0 px-1 py-0.2 rounded text-[8px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                                  <span className={`shrink-0 px-1.5 py-0.2 rounded text-[9px] font-medium ${
+                                    isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/[0.08] text-zinc-300'
+                                  }`}>
                                     {vp.deviceType === 'web' ? 'Web' : 'PC'}
                                   </span>
                                 )}
                                 {((vp.isHost && (ACTIVE_BOT_IDS.has(vp.id) || vp.isBot)) || channel.dj_bot_id === vp.id) && (
-                                  <span className="text-[8px] font-mono font-bold text-amber-400 bg-amber-400/10 px-1 rounded border border-amber-400/30 flex-shrink-0">
+                                  <span className={`text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.2 rounded flex-shrink-0 ${
+                                    isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/[0.08] text-zinc-300'
+                                  }`}>
                                     DJ
                                   </span>
                                 )}
@@ -14915,11 +15755,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               >
                 <Signal className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
                 <div className="min-w-0 truncate">
-                  <p className="text-[10px] font-bold text-emerald-400 font-mono flex items-center gap-1">
-                    {getTranslation(language, 'community.callConnected')}
-                    <span className="text-[8px] text-[#666]">18ms</span>
+                  <p className={`text-xs font-semibold flex items-center gap-1.5 ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                    <span>{getTranslation(language, 'community.callConnected')}</span>
+                    <span className="text-[10px] font-normal text-zinc-500 tabular-nums">18ms</span>
                   </p>
-                  <p className={`text-[9px] font-mono truncate max-w-[130px] ${isLight ? 'text-[#64748b]' : 'text-[#888]'}`}>
+                  <p className={`text-[11px] truncate max-w-[130px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                     {connectedVoiceServer && connectedVoiceServer.id !== selectedServer.id ? `${connectedVoiceServer.name} / ` : ''}
                     {connectedVoiceChannelObj ? getChannelName(connectedVoiceChannelObj) : getTranslation(language, 'community.voiceChannelFallback')}
                   </p>
@@ -14927,76 +15767,126 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               <button
-                onClick={handleLeaveVoiceCall}
-                className="p-1.5 rounded-lg bg-red-950/50 hover:bg-red-900 border border-red-500/30 text-red-300 hover:text-white transition-colors cursor-pointer flex-shrink-0"
+                onClick={() => handleLeaveVoiceCall()}
+                className={`p-1.5 rounded-lg border transition-colors cursor-pointer flex-shrink-0 ${
+                  isLight
+                    ? 'bg-red-50 hover:bg-red-100 border-red-200 text-red-600'
+                    : 'bg-red-500/15 hover:bg-red-500/25 border-red-500/25 text-red-400 hover:text-red-300'
+                }`}
                 title={getTranslation(language, 'community.disconnect')}
               >
                 <PhoneOff className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-1 pt-0.5">
+            {isWatchPartyAlive && !isViewingWatchPartyStage && (
+              <div
+                onClick={handleReturnToConnectedVoiceRoom}
+                className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border cursor-pointer transition-colors ${
+                  isLight
+                    ? 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'
+                    : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+                }`}
+                title={language === 'vi' ? 'Watch Party đang phát nền — Bấm để quay về phòng' : 'Watch Party playing in background — Click to return'}
+              >
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <Tv className="w-3.5 h-3.5 text-red-400 flex-shrink-0" />
+                  <span className="text-[11px] font-medium truncate">
+                    {watchPartyState?.currentVideo?.title || 'Watch Party'}
+                  </span>
+                </div>
+                {watchPartyState?.currentVideo && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleWatchPartyPlayPause();
+                    }}
+                    className={`w-6 h-6 rounded-md border flex items-center justify-center flex-shrink-0 cursor-pointer transition-colors ${
+                      isLight
+                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                        : 'bg-[#16161c] hover:bg-[#22222b] border-white/[0.08] text-zinc-200'
+                    }`}
+                    title={watchPartyState.isPlaying ? (language === 'vi' ? 'Tạm dừng' : 'Pause') : (language === 'vi' ? 'Phát tiếp' : 'Play')}
+                  >
+                    {watchPartyState.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
               <button
+                type="button"
                 onClick={handleToggleMute}
-                className={`flex-1 py-1 px-2 rounded-md border text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  isMuted 
-                    ? 'bg-red-950/40 border-red-500/40 text-red-300' 
-                    : isLight 
-                    ? 'bg-[#ffffff] border-[#cbd5e1] text-[#334155] hover:text-[#0f172a]'
-                    : 'bg-[#151522] border-[#262638] text-zinc-300 hover:text-white'
+                title={isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}
+                aria-label={isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}
+                className={`h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                  isMuted
+                    ? 'bg-red-500/15 border-red-500/30 text-red-400 hover:bg-red-500/20'
+                    : isLight
+                    ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    : 'bg-[#16161c] border-white/[0.08] text-zinc-300 hover:bg-[#22222b] hover:text-white'
                 }`}
               >
-                {isMuted ? <MicOff className="w-3 h-3 text-red-400" /> : <Mic className="w-3 h-3 text-emerald-400" />}
-                <span>{isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}</span>
+                {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
               </button>
 
               <button
+                type="button"
                 onClick={handleToggleDeafen}
-                className={`flex-1 py-1 px-2 rounded-md border text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  isDeafened 
-                    ? 'bg-red-950/40 border-red-500/40 text-red-300' 
-                    : isLight 
-                    ? 'bg-[#ffffff] border-[#cbd5e1] text-[#334155] hover:text-[#0f172a]'
-                    : 'bg-[#151522] border-[#262638] text-zinc-300 hover:text-white'
+                title={isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}
+                aria-label={isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}
+                className={`h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                  isDeafened
+                    ? 'bg-red-500/15 border-red-500/30 text-red-400 hover:bg-red-500/20'
+                    : isLight
+                    ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    : 'bg-[#16161c] border-white/[0.08] text-zinc-300 hover:bg-[#22222b] hover:text-white'
                 }`}
               >
-                {isDeafened ? <VolumeX className="w-3 h-3 text-red-400" /> : <Headphones className="w-3 h-3 text-cyan-400" />}
-                <span>{isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}</span>
+                {isDeafened ? <VolumeX className="w-4 h-4" /> : <Headphones className="w-4 h-4" />}
               </button>
 
               <button
+                type="button"
                 onClick={() => setIsAudioSettingsOpen(true)}
                 title={getTranslation(language, 'community.audioSettingsTitle')}
-                className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
-                  isLight 
-                    ? 'bg-[#ffffff] hover:bg-[#edf2f7] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]' 
-                    : 'bg-[#151522] hover:bg-[#202030] border-[#262638] text-[#888899] hover:text-[#00E5FF]'
+                aria-label={getTranslation(language, 'community.audioSettingsTitle')}
+                className={`h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                  isLight
+                    ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-600 hover:text-slate-900'
+                    : 'bg-[#16161c] hover:bg-[#22222b] border-white/[0.08] text-zinc-400 hover:text-white'
                 }`}
               >
-                <Settings className="w-3 h-3" />
+                <Settings className="w-4 h-4" />
               </button>
             </div>
           </div>
         )}
 
         {/* ──────── DISCORD-STYLE USER STATUS & SERVER NICKNAME BAR ──────── */}
-        <div className={`relative p-2 border-t flex items-center justify-between gap-2 select-none ${
+        <div ref={userBarRef} className={`relative p-2 border-t flex items-center justify-between gap-2 select-none ${
           isLight ? 'bg-[#f1f5f9] border-[#e2e8f0]' : 'bg-[#08080e] border-[#151520]'
         }`}>
           <button
             type="button"
-            onClick={() => setIsStatusMenuOpen(p => !p)}
-            className={`flex items-center gap-2 p-1 rounded-lg flex-1 min-w-0 text-left transition-colors cursor-pointer ${
-              isLight ? 'hover:bg-[#e2e8f0]' : 'hover:bg-[#111115]'
+            onClick={() => {
+              setIsStatusMenuOpen(p => !p);
+              setIsStatusSubmenuOpen(false);
+            }}
+            onMouseEnter={() => setIsUserPanelHovered(true)}
+            onMouseLeave={() => setIsUserPanelHovered(false)}
+            className={`flex items-center gap-2.5 p-1.5 rounded-lg flex-1 min-w-0 text-left transition-colors cursor-pointer ${
+              isLight ? 'hover:bg-[#e2e8f0]' : 'hover:bg-white/[0.06]'
             }`}
-            title="Bấm để đổi trạng thái (Trực tuyến / Bận / Vô hình) hoặc tên hiển thị trên Server"
+            title={language === 'vi' ? 'Bấm để mở thẻ hồ sơ & điều chỉnh trạng thái' : 'Click to open profile card & status'}
           >
-            <div className="relative flex-shrink-0 group/avt">
+            <div className="relative flex-shrink-0">
               <div
-                className="w-7 h-7 rounded-lg border flex items-center justify-center font-bold text-xs overflow-hidden"
+                className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center font-semibold text-xs overflow-hidden"
                 style={{
                   backgroundColor: `${accentColor}20`,
-                  borderColor: `${accentColor}40`,
                   color: accentColor,
                 }}
               >
@@ -15007,42 +15897,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 )}
               </div>
               {renderStatusDot(myEffectivePublicStatus, 'sm')}
-
-              {/* Hộp thoại suy nghĩ / Note trên Avatar (Lệch sang phải với đuôi hộp thoại) */}
-              {myUserThought ? (
-                renderThoughtSpeechBubble({
-                  text: myUserThought,
-                  placement: 'top-right',
-                  editable: true,
-                  title: `Suy nghĩ: "${myUserThought}" - Bấm để chỉnh sửa`,
-                  onClick: e => {
-                    e.stopPropagation();
-                    handleOpenThoughtModal();
-                  },
-                })
-              ) : (
-                <div
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleOpenThoughtModal();
-                  }}
-                  title="Đặt suy nghĩ / Note mới"
-                  className="absolute bottom-full left-4 mb-2 opacity-0 group-hover/avt:opacity-100 px-2 py-0.5 rounded-xl rounded-bl-[4px] bg-zinc-900/95 border border-cyan-500/60 text-[8px] font-mono text-cyan-300 hover:text-white z-30 transition-all cursor-pointer whitespace-nowrap shadow"
-                >
-                  + Note
-                </div>
-              )}
             </div>
 
-            <div className="truncate flex-1 min-w-0">
-              <p className={`text-[11px] font-bold truncate leading-tight ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>
+            <div className="flex-1 min-w-0">
+              <p className={`text-[13px] font-semibold truncate leading-tight ${isLight ? 'text-[#0f172a]' : 'text-zinc-100'}`}>
                 {myServerDisplayName}
               </p>
-              <p className="text-[9px] font-mono truncate flex items-center gap-1 text-[#888]">
-                {myStatus === 'online' && <span style={{ color: accentColor }}>● {getStatusLabel('online')}</span>}
-                {myStatus === 'dnd' && <span className="text-red-400">⛔ {getStatusLabel('dnd')}</span>}
-                {myStatus === 'invisible' && <span className="text-zinc-400">👻 {getStatusLabel('invisible')}</span>}
-              </p>
+              {/* Discord-style hover slide swap: nghỉ hiện Suy nghĩ/Trạng thái -> hover trượt lên hiện Username ID -> bỏ hover trượt xuống */}
+              <div className="h-[16px] overflow-hidden relative mt-0.5">
+                <div
+                  className="flex flex-col"
+                  style={{
+                    transform: isUserPanelHovered ? 'translateY(-16px)' : 'translateY(0px)',
+                    transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                >
+                  <span className={`h-[16px] leading-[16px] shrink-0 text-[11px] truncate block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {myUserThought ? myUserThought : getStatusLabel(myStatus)}
+                  </span>
+                  <span className={`h-[16px] leading-[16px] shrink-0 text-[11px] truncate block ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
+                    {currentUser?.username || 'user'}
+                  </span>
+                </div>
+              </div>
             </div>
           </button>
 
@@ -15072,196 +15949,390 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </button>
           )}
 
-          {/* Status & Server Nickname Popover Menu */}
-          {isStatusMenuOpen && (
-            <div
-              className={`absolute bottom-full left-2 right-2 mb-2 rounded-xl border shadow-2xl p-1.5 z-50 text-xs animate-in fade-in duration-150 ${
-                isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0e0e18] border-[#26263a] text-white'
-              }`}
-            >
-              <p className="px-2 py-1 text-[9px] font-mono font-bold uppercase tracking-wider text-[#777]">
-                {getTranslation(language, 'community.statusMenuTitle')}
-              </p>
-              <button
-                type="button"
-                onClick={() => handleChangeMyStatus('online')}
-                className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
-                  myStatus === 'online' ? 'bg-white/10 font-bold' : 'hover:bg-white/5'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: accentColor, boxShadow: `0 0 6px ${accentColor}` }} />
-                  <span>{getStatusLabel('online')}</span>
-                </span>
-                {myStatus === 'online' && <Check className="w-3.5 h-3.5" style={{ color: accentColor }} />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleChangeMyStatus('dnd')}
-                className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
-                  myStatus === 'dnd' ? 'bg-white/10 font-bold' : 'hover:bg-white/5'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 flex items-center justify-center">
-                    <span className="w-1.5 h-[1.5px] bg-white rounded-full" />
+          {/* Discord-style User Profile Popover Card (portaled to document.body with inline fixed geometry) */}
+          {isStatusMenuOpen && typeof document !== 'undefined' && (() => {
+            const rect = userBarRef.current?.getBoundingClientRect();
+            const popLeft = rect && rect.width > 0
+              ? Math.max(12, Math.min(Math.round(rect.left), window.innerWidth - 316))
+              : 140;
+            const popBottom = rect && rect.height > 0
+              ? Math.max(12, Math.min(Math.round(window.innerHeight - rect.top + 8), window.innerHeight - 120))
+              : 80;
+            const canFlyoutRight = popLeft + 304 + 240 <= window.innerWidth - 12;
+            const renderStatusOptions = () => (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChangeMyStatus('online');
+                    setIsStatusSubmenuOpen(false);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                    myStatus === 'online'
+                      ? isLight ? 'bg-slate-200/80 font-semibold text-slate-900' : 'bg-white/[0.09] font-semibold text-white'
+                      : isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/[0.06] text-zinc-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    <span>{getStatusLabel('online')}</span>
                   </span>
-                  <span>{getStatusLabel('dnd')}</span>
-                </span>
-                {myStatus === 'dnd' && <Check className="w-3.5 h-3.5 text-red-400" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleChangeMyStatus('invisible')}
-                className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
-                  myStatus === 'invisible' ? 'bg-white/10 font-bold' : 'hover:bg-white/5'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <EyeOff className="w-3 h-3 text-zinc-400" />
-                  <span>{getTranslation(language, 'community.statusInvisibleHint')}</span>
-                </span>
-                {myStatus === 'invisible' && <Check className="w-3.5 h-3.5 text-zinc-400" />}
-              </button>
-
-              <div className="my-1 border-t border-white/10" />
-
-              <button
-                type="button"
-                onClick={handleOpenThoughtModal}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors text-emerald-400"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="font-semibold">
-                  {getTranslation(language, myUserThought ? 'community.editThought' : 'community.setThought')}
-                </span>
-              </button>
-
-              {isStandaloneDiscordMode && (
-                <>
-                  <div className="my-1 border-t border-white/10" />
-
-                  {onOpenProfileSettings && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsStatusMenuOpen(false);
-                        setMobileNavDrawerOpen(false);
-                        onOpenProfileSettings();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
-                    >
-                      <Palette className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                      <span className="font-semibold">
-                        {language === 'vi' ? 'Cài đặt Hồ sơ, Màu sắc & Avatar' : 'Profile, Colors & Avatar'}
-                      </span>
-                    </button>
-                  )}
-
-                  {onOpenRemote && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsStatusMenuOpen(false);
-                        setMobileNavDrawerOpen(false);
-                        onOpenRemote();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-white/5 cursor-pointer transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Laptop className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>{language === 'vi' ? 'Spytify Remote (Điều khiển PC)' : 'Spytify Remote (Control PC)'}</span>
-                      </span>
-                      {isDesktopHostOnline && (
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      )}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsStatusMenuOpen(false);
-                      setIsAudioSettingsOpen(true);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
+                  {myStatus === 'online' && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChangeMyStatus('dnd');
+                    setIsStatusSubmenuOpen(false);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                    myStatus === 'dnd'
+                      ? isLight ? 'bg-slate-200/80 font-semibold text-slate-900' : 'bg-white/[0.09] font-semibold text-white'
+                      : isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/[0.06] text-zinc-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 flex items-center justify-center">
+                      <span className="w-1.5 h-[1.5px] bg-white rounded-full" />
+                    </span>
+                    <span>{getStatusLabel('dnd')}</span>
+                  </span>
+                  {myStatus === 'dnd' && <Check className="w-3.5 h-3.5 text-red-400" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChangeMyStatus('invisible');
+                    setIsStatusSubmenuOpen(false);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                    myStatus === 'invisible'
+                      ? isLight ? 'bg-slate-200/80 font-semibold text-slate-900' : 'bg-white/[0.09] font-semibold text-white'
+                      : isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/[0.06] text-zinc-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <EyeOff className="w-3 h-3 text-zinc-400" />
+                    <span>{getTranslation(language, 'community.statusInvisibleHint')}</span>
+                  </span>
+                  {myStatus === 'invisible' && <Check className="w-3.5 h-3.5 text-zinc-400" />}
+                </button>
+              </>
+            );
+            return createPortal(
+              <>
+                <div
+                  style={{ position: 'fixed', inset: 0, zIndex: 9990 }}
+                  onClick={() => {
+                    setIsStatusMenuOpen(false);
+                    setIsStatusSubmenuOpen(false);
+                  }}
+                />
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'fixed',
+                    zIndex: 9995,
+                    left: `${popLeft}px`,
+                    bottom: `${popBottom}px`,
+                    width: '304px',
+                    maxWidth: 'calc(100vw - 24px)',
+                    maxHeight: 'calc(100vh - 32px)',
+                  }}
+                  className={`spyjam-font overflow-y-auto rounded-2xl border shadow-2xl ${
+                    isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+                  }`}
+                >
+                  {/* Top Profile Banner with Discord-style Hover Pencil */}
+                  <div
+                    onClick={handleOpenProfileEditor}
+                    title={language === 'vi' ? 'Bấm để đổi ảnh nền' : 'Change banner'}
+                    className="h-[84px] w-full relative overflow-hidden rounded-t-2xl group/popbanner cursor-pointer"
+                    style={{ backgroundColor: myBannerColor || '#27252a' }}
                   >
-                    <Sliders className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>{language === 'vi' ? 'Cài đặt Mic & Loa' : 'Voice & Audio Settings'}</span>
-                  </button>
+                    {myBanner ? (
+                      <img src={myBanner} alt="" className="w-full h-full object-cover" />
+                    ) : null}
+                    <div className="absolute inset-0 bg-black/45 opacity-0 group-hover/popbanner:opacity-100 transition-opacity pointer-events-none" />
+                    <span className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-black/75 border border-white/15 text-white flex items-center justify-center opacity-0 group-hover/popbanner:opacity-100 transition-opacity shadow-md pointer-events-none">
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
 
-                  {onToggleTheme && (
+                  {/* Body */}
+                  <div className="px-4 pb-3.5 relative">
+                    {/* Avatar + Thought Pill Row */}
+                    <div className="flex items-end gap-3 -mt-9 mb-3">
+                      <div
+                        onClick={handleOpenProfileEditor}
+                        title={language === 'vi' ? 'Bấm để đổi ảnh đại diện' : 'Change avatar'}
+                        className="relative shrink-0 group/popavatar cursor-pointer"
+                      >
+                        <div
+                          className={`w-[68px] h-[68px] rounded-full border-4 overflow-hidden flex items-center justify-center font-bold text-xl shadow-lg relative ${
+                            isLight ? 'bg-slate-200 border-white text-slate-800' : 'bg-zinc-800 border-[#111115] text-white'
+                          }`}
+                        >
+                          {currentUser?.avatar ? (
+                            <img src={currentUser.avatar} alt={myServerDisplayName} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                          ) : (
+                            <span>{myServerDisplayName.charAt(0).toUpperCase()}</span>
+                          )}
+                          <div className="absolute inset-0 bg-black/60 opacity-0 group-hover/popavatar:opacity-100 transition-opacity flex items-center justify-center">
+                            <Edit3 className="w-4 h-4 text-white" />
+                          </div>
+                        </div>
+                        {renderStatusDot(myEffectivePublicStatus, 'md')}
+                      </div>
+
+                    {/* Inline Thought Pill beside avatar with hover Edit & Delete controls */}
+                    <div className="flex-1 min-w-0 mb-1 flex items-center gap-1.5">
+                      <div className={`relative group/thoughtpill inline-flex items-center max-w-full overflow-hidden rounded-full border px-3 py-1 text-xs transition-colors ${
+                        isLight
+                          ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200/80'
+                          : 'bg-[#1c1c23] border-white/[0.08] text-zinc-200 hover:bg-[#23232c]'
+                      }`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsStatusMenuOpen(false);
+                            handleOpenThoughtModal();
+                          }}
+                          className="flex-1 min-w-0 truncate text-left cursor-pointer font-medium"
+                          title={language === 'vi' ? 'Bấm để chỉnh sửa suy nghĩ' : 'Edit status note'}
+                        >
+                          {myUserThought || (language === 'vi' ? '+ Thêm suy nghĩ' : '+ Add note')}
+                        </button>
+                        {myUserThought && (
+                          <div className={`ml-1.5 pl-1.5 border-l hidden group-hover/thoughtpill:flex items-center gap-1 shrink-0 ${
+                            isLight ? 'border-slate-300' : 'border-white/10'
+                          }`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsStatusMenuOpen(false);
+                                handleOpenThoughtModal();
+                              }}
+                              className="p-0.5 hover:text-white text-zinc-400 cursor-pointer"
+                              title={language === 'vi' ? 'Chỉnh sửa' : 'Edit'}
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMyUserThought('');
+                                setThoughtDraft('');
+                                try {
+                                  if (currentUser?.id) localStorage.removeItem(`spytify_user_thought_${currentUser.id}`);
+                                  localStorage.removeItem('spytify_user_thought');
+                                } catch {}
+                                onUpdateThought?.('');
+                                if (activeChannelRef.current) {
+                                  activeChannelRef.current.send({
+                                    type: 'broadcast',
+                                    event: 'user_presence',
+                                    payload: { ...myPresencePayloadRef.current, thought: '', custom_status: '' },
+                                  });
+                                }
+                              }}
+                              className="p-0.5 hover:text-red-400 text-zinc-400 cursor-pointer"
+                              title={language === 'vi' ? 'Xóa suy nghĩ' : 'Clear note'}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Display Name & Username */}
+                  <div className="mb-3">
+                    <h4 className={`text-base font-bold leading-tight truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {myServerDisplayName}
+                    </h4>
+                    <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {currentUser?.username || 'user'}
+                    </p>
+                  </div>
+
+                  {/* Card 1: Edit Profile + Expandable Status Picker */}
+                  <div className={`rounded-xl border p-1.5 mb-2 space-y-0.5 ${
+                    isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#18181e] border-white/[0.06]'
+                  }`}>
+                    <button
+                      type="button"
+                      onClick={handleOpenProfileEditor}
+                      className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-xs font-medium cursor-pointer transition-colors ${
+                        isLight ? 'hover:bg-slate-200/70 text-slate-800' : 'hover:bg-white/[0.07] text-zinc-200 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>{language === 'vi' ? 'Sửa Hồ Sơ' : 'Edit Profile'}</span>
+                      </span>
+                    </button>
+
+                    <div className={`my-0.5 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`} />
+
+                    <button
+                      ref={statusTriggerRef}
+                      type="button"
+                      onMouseEnter={openStatusSubmenu}
+                      onMouseLeave={scheduleCloseStatusSubmenu}
+                      onClick={() => setIsStatusSubmenuOpen(prev => !prev)}
+                      className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-xs font-medium cursor-pointer transition-colors ${
+                        isLight ? 'hover:bg-slate-200/70 text-slate-800' : 'hover:bg-white/[0.07] text-zinc-200 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {myStatus === 'online' ? (
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 ml-0.5" />
+                        ) : myStatus === 'dnd' ? (
+                          <span className="w-2.5 h-2.5 rounded-full bg-red-500 flex items-center justify-center ml-0.5">
+                            <span className="w-1.5 h-[1.5px] bg-white rounded-full" />
+                          </span>
+                        ) : (
+                          <span className="w-2.5 h-2.5 rounded-full bg-zinc-500 ml-0.5" />
+                        )}
+                        <span>{getStatusLabel(myStatus)}</span>
+                      </span>
+                      <ChevronRight
+                        className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${
+                          isStatusSubmenuOpen
+                            ? canFlyoutRight
+                              ? 'translate-x-0.5 text-zinc-200'
+                              : 'rotate-90'
+                            : ''
+                        }`}
+                      />
+                    </button>
+
+                    {isStatusSubmenuOpen && !canFlyoutRight && (
+                      <div className={`mt-1 pt-1 border-t space-y-0.5 ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+                        {renderStatusOptions()}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card 2: Quick Copy User ID (+ Web Standalone Options) */}
+                  <div className={`rounded-xl border p-1.5 space-y-0.5 ${
+                    isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#18181e] border-white/[0.06]'
+                  }`}>
                     <button
                       type="button"
                       onClick={() => {
-                        onToggleTheme();
+                        const copyVal = currentUser?.username || currentUser?.id || '';
+                        if (copyVal) {
+                          try { navigator.clipboard.writeText(copyVal); } catch {}
+                        }
+                        showVoiceToast(language === 'vi' ? `Đã sao chép ID: ${copyVal}` : `Copied ID: ${copyVal}`);
                         setIsStatusMenuOpen(false);
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
+                      className={`w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-xs font-medium cursor-pointer transition-colors ${
+                        isLight ? 'hover:bg-slate-200/70 text-slate-800' : 'hover:bg-white/[0.07] text-zinc-200 hover:text-white'
+                      }`}
                     >
-                      {isLight ? (
-                        <Moon className="w-3.5 h-3.5 text-indigo-400" />
-                      ) : (
-                        <Sun className="w-3.5 h-3.5 text-amber-400" />
-                      )}
-                      <span>
-                        {isLight
-                          ? (language === 'vi' ? 'Chuyển sang Giao diện Tối' : 'Switch to Dark Mode')
-                          : (language === 'vi' ? 'Chuyển sang Giao diện Sáng' : 'Switch to Light Mode')}
-                      </span>
+                      <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>{language === 'vi' ? 'Sao chép ID Người Dùng' : 'Copy User ID'}</span>
                     </button>
-                  )}
 
-                  {onLanguageChange && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onLanguageChange(language === 'vi' ? 'en-US' : 'vi');
-                        setIsStatusMenuOpen(false);
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-white/5 cursor-pointer transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Globe className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>{language === 'vi' ? 'Ngôn ngữ: Tiếng Việt' : 'Language: English'}</span>
-                      </span>
-                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-zinc-300 uppercase">
-                        {language === 'vi' ? 'VI → EN' : 'EN → VI'}
-                      </span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsStatusMenuOpen(false);
-                      handleReturnHome();
+                    {isStandaloneDiscordMode && (
+                      <>
+                        {onOpenRemote && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsStatusMenuOpen(false);
+                              setMobileNavDrawerOpen(false);
+                              onOpenRemote();
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-white/[0.06] text-xs cursor-pointer transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Laptop className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>{language === 'vi' ? 'Spytify Remote' : 'Spytify Remote'}</span>
+                            </span>
+                            {isDesktopHostOnline && <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsStatusMenuOpen(false);
+                            setIsAudioSettingsOpen(true);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-white/[0.06] text-xs cursor-pointer transition-colors"
+                        >
+                          <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>{language === 'vi' ? 'Cài đặt Mic & Loa' : 'Voice & Audio Settings'}</span>
+                        </button>
+                        {onToggleTheme && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onToggleTheme();
+                              setIsStatusMenuOpen(false);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-white/[0.06] text-xs cursor-pointer transition-colors"
+                          >
+                            {isLight ? <Moon className="w-3.5 h-3.5 text-indigo-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+                            <span>{isLight ? (language === 'vi' ? 'Giao diện Tối' : 'Dark Mode') : (language === 'vi' ? 'Giao diện Sáng' : 'Light Mode')}</span>
+                          </button>
+                        )}
+                        {onLogout && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsStatusMenuOpen(false);
+                              onLogout();
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-red-500/15 text-red-400 text-xs font-medium cursor-pointer transition-colors"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>{language === 'vi' ? 'Đăng xuất' : 'Log Out'}</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              {isStatusSubmenuOpen && canFlyoutRight && (() => {
+                const sRect = statusTriggerRef.current?.getBoundingClientRect();
+                const flyTop = Math.max(
+                  12,
+                  Math.min(
+                    Math.round((sRect?.top ?? (window.innerHeight - popBottom - 110)) - 6),
+                    window.innerHeight - 148
+                  )
+                );
+                return (
+                  <div
+                    onMouseEnter={openStatusSubmenu}
+                    onMouseLeave={scheduleCloseStatusSubmenu}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      position: 'fixed',
+                      zIndex: 9998,
+                      left: `${popLeft + 304 + 6}px`,
+                      top: `${flyTop}px`,
+                      width: '236px',
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/5 cursor-pointer transition-colors"
+                    className={`spyjam-font rounded-xl border p-1.5 shadow-2xl space-y-0.5 animate-in fade-in slide-in-from-left-1 duration-150 ${
+                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/[0.08] text-white'
+                    }`}
                   >
-                    <Home className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{language === 'vi' ? 'Quay lại trang chủ' : 'Back to Home'}</span>
-                  </button>
-
-                  {onLogout && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsStatusMenuOpen(false);
-                        onLogout();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 hover:bg-rose-500/15 text-rose-400 cursor-pointer transition-colors font-semibold"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Đăng xuất' : 'Log Out'}</span>
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          )}
+                    <div className="absolute top-0 bottom-0 -left-3 w-3" />
+                    {renderStatusOptions()}
+                  </div>
+                );
+              })()}
+            </>,
+            document.body
+            );
+          })()}
         </div>
       </div>
       </div>
@@ -15273,13 +16344,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             /* ──────── 3.0 GIAO DIỆN CHAT RIÊNG (DM 1-1) & CALL RIÊNG VỚI BẠN BÈ ──────── */
             <div className="flex-1 flex flex-col h-full overflow-hidden">
               {/* DM Header Bar */}
-              <div className={`h-14 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 relative z-30 ${isLight ? 'bg-white/90 backdrop-blur border-[#e2e8f0]' : 'bg-black/60 backdrop-blur border-[#151520]'}`}>
+              <div className={`h-13 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 relative z-30 ${
+                isLight ? 'bg-white/95 backdrop-blur border-slate-200' : 'bg-[#0a0a0e]/90 backdrop-blur border-white/[0.07]'
+              }`}>
                 <div className="flex items-center gap-2 sm:gap-3 truncate">
                   <button
                     type="button"
                     onClick={() => setMobileNavDrawerOpen(true)}
                     className={`md:hidden p-1.5 rounded-lg border cursor-pointer flex-shrink-0 ${
-                      isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111115] border-[#262638] text-[#ccc]'
+                      isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
                     }`}
                     aria-label="Mở danh sách Server / Bạn bè"
                   >
@@ -15288,17 +16361,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveDmFriend(null)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-mono border cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
                       isLight
-                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
-                        : 'bg-[#111115] hover:bg-[#1e1e30] border-[#262638] text-[#aaa] hover:text-white'
+                        ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
                   >
                     ← Bạn bè
                   </button>
 
-                  <div className="relative flex-shrink-0">
-                    <div className="w-9 h-9 rounded-xl bg-zinc-800 overflow-hidden border border-white/10 flex items-center justify-center font-bold text-sm text-white">
+                  <div
+                    onClick={() => setSelectedProfileUser(activeDmFriend)}
+                    title={language === 'vi' ? 'Xem hồ sơ' : 'View Profile'}
+                    className="relative flex-shrink-0 cursor-pointer hover:opacity-80 transition-opacity"
+                  >
+                    <div className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs ${
+                      isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
+                    }`}>
                       {renderAvatarContent(
                         activeDmFriend.display_name,
                         resolveUserAvatar(activeDmFriend.id, activeDmFriend.avatar)
@@ -15308,17 +16387,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
 
                   <div className="truncate">
-                    <div className="flex items-center gap-2">
-                      <span className={`text-sm font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        onClick={() => setSelectedProfileUser(activeDmFriend)}
+                        className={`text-[13px] font-semibold truncate cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
+                      >
                         {activeDmFriend.display_name}
                       </span>
-                      <span className="text-[11px] font-mono text-cyan-400">@{activeDmFriend.username}</span>
+                      <span className="text-xs text-zinc-500 font-sans truncate">@{activeDmFriend.username}</span>
                       {currentDmAutoDeleteHours !== 0 && (
                         <span
-                          className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold flex items-center gap-1 ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-medium tabular-nums ${
                             currentDmAutoDeleteHours === -1
-                              ? 'bg-amber-950/60 border border-amber-500/40 text-amber-300'
-                              : 'bg-cyan-950/60 border border-cyan-500/30 text-cyan-400'
+                              ? isLight
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-amber-500/15 text-amber-300'
+                              : isLight
+                              ? 'bg-slate-200/80 text-slate-700'
+                              : 'bg-white/[0.07] text-zinc-300'
                           }`}
                           title={
                             currentDmAutoDeleteHours === -1
@@ -15326,37 +16412,46 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               : `Tin nhắn riêng tự động hủy sau ${currentDmAutoDeleteHours} tiếng`
                           }
                         >
-                          {currentDmAutoDeleteHours === -1 ? (
-                            <Flame className="w-2.5 h-2.5 text-amber-400" />
-                          ) : (
-                            <Clock className="w-2.5 h-2.5" />
-                          )}
-                          <span>{currentDmAutoDeleteHours === -1 ? 'Tự hủy: Tức thì (30s)' : `Tự hủy: ${currentDmAutoDeleteHours}h`}</span>
+                          {currentDmAutoDeleteHours === -1 ? 'Tự hủy 30s' : `Tự hủy ${currentDmAutoDeleteHours}h`}
                         </span>
                       )}
                     </div>
-                    <p className="text-[10px] font-mono text-[#777] truncate">
-                      {activeDmFriend.listening
-                        ? `🎵 Đang nghe: ${activeDmFriend.listening}`
-                        : getEffectiveStatus(activeDmFriend) === 'online'
-                        ? '🟢 Đang trực tuyến'
-                        : getEffectiveStatus(activeDmFriend) === 'dnd'
-                        ? '⛔ Bận (Không làm phiền)'
-                        : '⚫ Ngoại tuyến'}
+                    <p className="text-[11px] font-sans text-zinc-500 flex items-center gap-1.5 truncate mt-0.5">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          activeDmFriend.listening || getEffectiveStatus(activeDmFriend) === 'online'
+                            ? 'bg-emerald-400'
+                            : getEffectiveStatus(activeDmFriend) === 'dnd'
+                            ? 'bg-red-400'
+                            : 'bg-zinc-500'
+                        }`}
+                      />
+                      <span className="truncate">
+                        {activeDmFriend.listening
+                          ? `Đang nghe · ${activeDmFriend.listening}`
+                          : getEffectiveStatus(activeDmFriend) === 'online'
+                          ? 'Đang trực tuyến'
+                          : getEffectiveStatus(activeDmFriend) === 'dnd'
+                          ? 'Bận (Không làm phiền)'
+                          : 'Ngoại tuyến'}
+                      </span>
                     </p>
                   </div>
                 </div>
 
                 {/* DM Right Action Buttons */}
-                <div className="flex items-center gap-2 flex-shrink-0">
+                <div className="flex items-center gap-1.5 flex-shrink-0">
                   {activeDmFriend.listening && (
                     <button
                       type="button"
                       onClick={() => handlePlayMemberTrack(activeDmFriend)}
-                      className="px-3 py-1.5 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/60 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                          : 'bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100'
+                      }`}
                     >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span className="hidden md:inline">Nghe cùng</span>
+                      Nghe cùng
                     </button>
                   )}
 
@@ -15364,36 +16459,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <button
                       type="button"
                       onClick={handleLeaveVoiceCall}
-                      className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-lg shadow-red-600/30 transition-all"
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <PhoneOff className="w-3.5 h-3.5" />
-                      <span>Kết thúc gọi riêng</span>
+                      <span>Kết thúc gọi</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleStartPrivateCall(activeDmFriend)}
-                      className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-500/25 transition-all"
+                      className={`px-3 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isLight
+                          ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                          : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                      }`}
                     >
                       <PhoneCall className="w-3.5 h-3.5" />
-                      <span>Gọi thoại riêng</span>
+                      <span>Gọi thoại</span>
                     </button>
                   )}
 
                   <button
                     type="button"
                     onClick={() => setSelectedProfileUser(activeDmFriend)}
-                    className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                       isLight
-                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
-                        : 'bg-[#111115] hover:bg-[#1e1e30] border-[#262638] text-[#aaa] hover:text-white'
+                        ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
                     title="Xem hồ sơ"
                   >
                     <Users className="w-4 h-4" />
                   </button>
 
-                  {/* Cài đặt đoạn chat (Tự động hủy tin nhắn & Xóa toàn bộ tin nhắn) */}
+                  {/* Cài đặt đoạn chat */}
                   <div className="relative">
                     <button
                       type="button"
@@ -15401,27 +16500,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         e.stopPropagation();
                         setShowDmSettingsMenu(prev => !prev);
                       }}
-                      className={`p-2 rounded-xl border transition-all cursor-pointer relative flex items-center justify-center ${
+                      className={`w-8 h-8 rounded-lg transition-colors cursor-pointer relative flex items-center justify-center ${
                         showDmSettingsMenu
-                          ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
-                          : currentDmAutoDeleteHours === -1
-                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                          : currentDmAutoDeleteHours > 0
-                          ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-400'
+                          ? isLight
+                            ? 'bg-slate-200 text-slate-900'
+                            : 'bg-white/[0.12] text-white'
                           : isLight
-                          ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
-                          : 'bg-[#111115] hover:bg-[#1e1e30] border-[#262638] text-[#aaa] hover:text-white'
+                          ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                          : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                       }`}
                       title={language === 'vi' ? 'Cài đặt đoạn chat' : 'Chat settings'}
                     >
-                      <Settings className={`w-4 h-4 transition-transform ${showDmSettingsMenu ? 'rotate-45 text-cyan-300' : ''}`} />
+                      <Settings className="w-4 h-4" />
                       {currentDmAutoDeleteHours !== 0 && (
-                        <span className={`absolute -top-1 -right-1 px-1 min-w-[15px] h-3.5 rounded-full font-mono font-bold text-[9px] flex items-center justify-center shadow-md ${
+                        <span className={`absolute -top-1 -right-1 px-1 min-w-[15px] h-3.5 rounded-full font-semibold tabular-nums text-[9px] flex items-center justify-center ${
                           currentDmAutoDeleteHours === -1
-                            ? 'bg-amber-400 text-black  animate-pulse'
-                            : 'bg-cyan-500 text-black '
+                            ? 'bg-amber-400 text-zinc-950'
+                            : isLight
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-zinc-200 text-zinc-950'
                         }`}>
-                          {currentDmAutoDeleteHours === -1 ? '⚡' : `${currentDmAutoDeleteHours}h`}
+                          {currentDmAutoDeleteHours === -1 ? '30s' : `${currentDmAutoDeleteHours}h`}
                         </span>
                       )}
                     </button>
@@ -15434,39 +16533,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         />
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className={`absolute right-0 top-full mt-2 w-64 rounded-2xl border shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl ${
+                          className={`absolute right-0 top-full mt-2 w-64 rounded-xl border shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150 ${
                             isLight
-                              ? 'bg-white/95 border-slate-200 text-slate-800'
-                              : 'bg-[#111115]/95 border-[#28283c] text-white'
+                              ? 'bg-white border-slate-200 text-slate-900'
+                              : 'bg-[#141419] border-white/[0.08] text-zinc-100'
                           }`}
                         >
                           {/* Menu Header */}
-                          <div className="px-1 pb-2 mb-2 border-b border-white/5 flex items-center justify-between">
-                            <span className="text-xs font-bold flex items-center gap-1.5">
-                              <Settings className="w-3.5 h-3.5 text-cyan-400" />
+                          <div className={`px-2 pb-2 mb-1.5 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+                            <span className="text-xs font-semibold">
                               {language === 'vi' ? 'Cài đặt đoạn chat' : 'Chat Settings'}
                             </span>
                             {currentDmAutoDeleteHours !== 0 && (
-                              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold border ${
+                              <span className={`text-[10px] font-medium tabular-nums px-1.5 py-0.5 rounded ${
                                 currentDmAutoDeleteHours === -1
-                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                                  : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
+                                  ? 'bg-amber-500/15 text-amber-300'
+                                  : isLight
+                                  ? 'bg-slate-100 text-slate-700'
+                                  : 'bg-white/[0.07] text-zinc-300'
                               }`}>
-                                {currentDmAutoDeleteHours === -1 ? '⚡ 30s' : `${currentDmAutoDeleteHours}h`}
+                                {currentDmAutoDeleteHours === -1 ? '30s' : `${currentDmAutoDeleteHours}h`}
                               </span>
                             )}
                           </div>
 
                           {/* Section: Tự động hủy tin nhắn */}
-                          <div className="space-y-1">
-                            <div className="px-1 py-1 text-[11px] font-semibold text-[#888] flex items-center gap-1.5">
-                              <Clock className="w-3 h-3 text-cyan-400" />
-                              <span>{language === 'vi' ? 'Tự động hủy tin nhắn' : 'Disappearing Messages'}</span>
+                          <div className="space-y-0.5">
+                            <div className="px-2 py-1 text-[11px] font-medium text-zinc-500">
+                              {language === 'vi' ? 'Tự động hủy tin nhắn' : 'Disappearing Messages'}
                             </div>
 
                             {([
                               { hours: 0, labelVi: 'Tắt (Giữ vĩnh viễn)', labelEn: 'Off (Keep forever)' },
-                              { hours: -1, labelVi: '⚡ Tự hủy tức thì (sau 30 giây)', labelEn: '⚡ Instant (after 30 seconds)' },
+                              { hours: -1, labelVi: 'Tự hủy tức thì (30 giây)', labelEn: 'Instant (30 seconds)' },
                               { hours: 6, labelVi: 'Tự hủy sau 6 tiếng', labelEn: 'Disappear after 6 hours' },
                               { hours: 12, labelVi: 'Tự hủy sau 12 tiếng', labelEn: 'Disappear after 12 hours' },
                               { hours: 24, labelVi: 'Tự hủy sau 24 tiếng (1 ngày)', labelEn: 'Disappear after 24 hours' },
@@ -15477,54 +16576,44 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   key={opt.hours}
                                   type="button"
                                   onClick={() => handleChangeDmAutoDelete(opt.hours)}
-                                  className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
                                     isSelected
-                                      ? opt.hours === -1
-                                        ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40'
-                                        : 'bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/40'
+                                      ? isLight
+                                        ? 'bg-slate-200/80 text-slate-900 font-semibold'
+                                        : 'bg-white/[0.09] text-white font-semibold'
                                       : isLight
                                       ? 'hover:bg-slate-100 text-slate-700'
-                                      : 'hover:bg-white/5 text-[#bbb] hover:text-white'
+                                      : 'hover:bg-white/[0.05] text-zinc-300 hover:text-white'
                                   }`}
                                 >
-                                  <span className="flex items-center gap-1.5">
-                                    {opt.hours === -1 && <Flame className="w-3 h-3 text-amber-400 shrink-0" />}
-                                    <span>{language === 'vi' ? opt.labelVi : opt.labelEn}</span>
-                                  </span>
-                                  {isSelected && (
-                                    <span className={`w-2 h-2 rounded-full ${opt.hours === -1 ? 'bg-amber-400 shadow-[0_0_8px_#f59e0b]' : 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]'}`} />
-                                  )}
+                                  <span>{language === 'vi' ? opt.labelVi : opt.labelEn}</span>
+                                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                                 </button>
                               );
                             })}
 
-                            <p className="px-1 pt-1.5 text-[10px] text-[#777] leading-relaxed">
+                            <p className="px-2 pt-1.5 text-[11px] text-zinc-500 leading-relaxed">
                               {language === 'vi'
-                                ? 'Tin nhắn cũ hơn thời gian đã chọn sẽ tự động biến mất cho cả 2 bên.'
+                                ? 'Tin nhắn cũ hơn thời gian đã chọn sẽ tự biến mất ở cả 2 bên.'
                                 : 'Messages older than selected time disappear for both parties.'}
                             </p>
                           </div>
 
                           {/* Divider */}
-                          <div className="my-2.5 border-t border-white/10" />
+                          <div className={`my-2 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`} />
 
-                          {/* Section: Quản lý đoạn chat (Xóa toàn bộ tin nhắn) */}
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowDmSettingsMenu(false);
-                                setShowClearDmModal(true);
-                              }}
-                              className="w-full px-2.5 py-2 rounded-xl text-xs font-medium text-left flex items-center gap-2 text-red-400 hover:text-red-300 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-all cursor-pointer group"
-                            >
-                              <Trash2 className="w-4 h-4 text-red-400 group-hover:scale-110 transition-transform shrink-0" />
-                              <div className="flex flex-col">
-                                <span className="font-semibold">{language === 'vi' ? 'Xóa toàn bộ tin nhắn' : 'Clear Chat History'}</span>
-                                <span className="text-[10px] text-red-400/70">{language === 'vi' ? 'Dọn sạch lịch sử trò chuyện' : 'Delete all conversation messages'}</span>
-                              </div>
-                            </button>
-                          </div>
+                          {/* Section: Quản lý đoạn chat */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowDmSettingsMenu(false);
+                              setShowClearDmModal(true);
+                            }}
+                            className="w-full px-2.5 py-2 rounded-lg text-xs font-medium text-left flex items-center gap-2 text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{language === 'vi' ? 'Xóa toàn bộ tin nhắn' : 'Clear Chat History'}</span>
+                          </button>
                         </div>
                       </>
                     )}
@@ -15541,29 +16630,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       : 'bg-zinc-900/60 border-white/10'
                   }`}
                 >
-                  {/* Watch Party YouTube Stage trong cuộc gọi riêng 1-1 */}
+                  {/* Watch Party YouTube Stage slot trong cuộc gọi riêng 1-1 */}
                   {watchPartyState?.isOpen && watchPartyState.serverId === 'dm_private' && watchPartyState.channelId === connectedVoiceChannel && (
-                    <div className="w-full h-[420px] sm:h-[460px] flex-shrink-0">
-                      <WatchPartyStage
-                        state={watchPartyState}
-                        syncTick={watchPartyTick}
-                        currentUser={{
-                          id: currentUser?.id || myParticipantIdRef.current,
-                          name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
-                        }}
-                        isRoomLeader={(() => {
-                          const myId = myParticipantIdRef.current;
-                          const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
-                          return peers.length === 0 || peers[0] === myId;
-                        })()}
-                        isDeafened={isDeafened}
-                        isLight={isLight}
-                        accentColor={accentColor}
-                        language={language}
-                        onBroadcastState={broadcastWatchPartyState}
-                        onClose={handleToggleWatchParty}
-                      />
-                    </div>
+                    <div ref={setWatchPartySlotEl} className="w-full h-[420px] sm:h-[460px] flex-shrink-0" />
                   )}
 
                   {/* Discord-style Screen Share Stage trong cuộc gọi riêng 1-1 */}
@@ -15573,6 +16642,43 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
                   )}
 
+                  {activeScreenShare || (watchPartyState?.isOpen && watchPartyState.serverId === 'dm_private' && watchPartyState.channelId === connectedVoiceChannel) ? (
+                    <div className="w-full flex items-center justify-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                      <div
+                        className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 ${
+                          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/10 text-zinc-100'
+                        }`}
+                        style={isUserSpeaking && !isMuted ? { borderColor: accentColor } : undefined}
+                      >
+                        <div className="w-6 h-6 rounded-full overflow-hidden bg-[#161622] flex items-center justify-center text-[10px] font-bold shrink-0">
+                          {renderAvatarContent(currentUser?.display_name || 'Bạn', currentUser?.avatar)}
+                        </div>
+                        <span className="font-medium max-w-[110px] truncate">{currentUser?.display_name || 'Bạn'}</span>
+                        {isMuted && <MicOff className="w-3 h-3 text-red-400 shrink-0" />}
+                      </div>
+
+                      <div
+                        className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 ${
+                          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/10 text-zinc-100'
+                        }`}
+                      >
+                        <div className="w-6 h-6 rounded-full overflow-hidden bg-[#161622] flex items-center justify-center text-[10px] font-bold shrink-0">
+                          {renderAvatarContent(
+                            activeDmFriend.display_name,
+                            resolveUserAvatar(activeDmFriend.id, activeDmFriend.avatar)
+                          )}
+                        </div>
+                        <span className="font-medium max-w-[110px] truncate">{activeDmFriend.display_name}</span>
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            dmCallConnected || peersRef.current.size > 0 || ACTIVE_BOT_IDS.has(activeDmFriend.id)
+                              ? 'bg-emerald-400'
+                              : 'bg-cyan-400 animate-pulse'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-[1fr_auto_1fr] items-start justify-items-center gap-2 sm:gap-8 w-full max-w-xl mx-auto py-1">
                     {/* You */}
                     <div className="w-full max-w-[132px] sm:w-52 sm:max-w-none min-w-0 flex flex-col items-center text-center gap-2">
@@ -15634,34 +16740,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       </span>
                     </div>
                   </div>
+                  )}
 
                   {/* Call Controls */}
-                  <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 w-full">
+                  <div className="flex flex-wrap items-center justify-center gap-2 w-full">
                     <button
                       type="button"
                       onClick={handleToggleMute}
-                      className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
+                      className={`w-10 h-10 sm:w-auto sm:h-9 sm:px-3.5 rounded-full sm:rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border transition-colors flex-shrink-0 ${
                         isMuted
-                          ? 'bg-red-500/20 border-red-500/40 text-red-400'
-                          : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
+                          ? 'bg-[#dc2626] hover:bg-[#ef4444] border-transparent text-white'
+                          : isLight
+                          ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-800'
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border-white/[0.08] text-zinc-100'
                       }`}
                       title={isMuted ? 'Bật Mic' : 'Tắt Mic'}
                     >
-                      {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-400" />}
+                      {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                       <span className="hidden sm:inline">{isMuted ? 'Bật Mic' : 'Tắt Mic'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleToggleDeafen}
-                      className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
+                      className={`w-10 h-10 sm:w-auto sm:h-9 sm:px-3.5 rounded-full sm:rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border transition-colors flex-shrink-0 ${
                         isDeafened
-                          ? 'bg-red-500/20 border-red-500/40 text-red-400'
-                          : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
+                          ? 'bg-[#dc2626] hover:bg-[#ef4444] border-transparent text-white'
+                          : isLight
+                          ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-800'
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border-white/[0.08] text-zinc-100'
                       }`}
                       title={isDeafened ? 'Bật Loa' : 'Tắt Loa'}
                     >
-                      {isDeafened ? <VolumeX className="w-4 h-4" /> : <Headphones className="w-4 h-4 text-cyan-400" />}
+                      {isDeafened ? <VolumeX className="w-4 h-4" /> : <Headphones className="w-4 h-4" />}
                       <span className="hidden sm:inline">{isDeafened ? 'Bật Loa' : 'Tắt Loa'}</span>
                     </button>
 
@@ -15669,15 +16780,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     {(canDeviceShareScreen || isScreenSharing) && (
                       <button
                         type="button"
-                        onClick={isScreenSharing ? handleStopScreenShare : handleStartScreenShare}
-                        className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
+                        onClick={() => (isScreenSharing ? handleStopScreenShare() : handleStartScreenShare())}
+                        className={`w-10 h-10 sm:w-auto sm:h-9 sm:px-3.5 rounded-full sm:rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border transition-colors flex-shrink-0 ${
                           isScreenSharing
-                            ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                            : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
+                            ? 'bg-white hover:bg-zinc-200 border-transparent text-black'
+                            : isLight
+                            ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-800'
+                            : 'bg-[#1d1e24] hover:bg-[#292a32] border-white/[0.08] text-zinc-100'
                         }`}
                         title={isScreenSharing ? 'Dừng chia sẻ màn hình' : 'Chia sẻ màn hình'}
                       >
-                        {isScreenSharing ? <MonitorOff className="w-4 h-4" /> : <Monitor className="w-4 h-4 text-cyan-400" />}
+                        {isScreenSharing ? <MonitorOff className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
                         <span className="hidden sm:inline">{isScreenSharing ? 'Dừng Share' : 'Share màn hình'}</span>
                       </button>
                     )}
@@ -15686,10 +16799,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <button
                       type="button"
                       onClick={handleToggleWatchParty}
-                      className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
+                      className={`w-10 h-10 sm:w-auto sm:h-9 sm:px-3.5 rounded-full sm:rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border transition-colors flex-shrink-0 ${
                         watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
-                          ? 'bg-rose-500/20 border-rose-500/40 text-rose-400'
-                          : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
+                          ? 'bg-white hover:bg-zinc-200 border-transparent text-black'
+                          : isLight
+                          ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-800'
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border-white/[0.08] text-zinc-100'
                       }`}
                       title={
                         watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
@@ -15697,14 +16812,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : (language === 'vi' ? 'Xem YouTube chung (Watch Party)' : 'Watch YouTube Together')
                       }
                     >
-                      <Tv className="w-4 h-4 text-rose-400" />
+                      <Tv className="w-4 h-4" />
                       <span className="hidden sm:inline">Watch Party</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setIsAudioSettingsOpen(true)}
-                      className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 rounded-full sm:rounded-xl bg-[#161624] hover:bg-[#1f1f32] border border-white/15 text-[#aaa] hover:text-white cursor-pointer flex items-center justify-center flex-shrink-0"
+                      className={`w-10 h-10 sm:w-9 sm:h-9 rounded-full sm:rounded-lg border cursor-pointer flex items-center justify-center flex-shrink-0 transition-colors ${
+                        isLight
+                          ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700'
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border-white/[0.08] text-zinc-300 hover:text-white'
+                      }`}
                       title="Cài đặt Mic & Loa"
                     >
                       <Sliders className="w-4 h-4" />
@@ -15712,8 +16831,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={handleLeaveVoiceCall}
-                      className="w-10 h-10 sm:w-auto sm:h-auto sm:px-4 sm:py-2 rounded-full sm:rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-red-600/30 flex-shrink-0"
+                      onClick={() => handleLeaveVoiceCall()}
+                      className="w-10 h-10 sm:w-auto sm:h-9 sm:px-4 rounded-full sm:rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors flex-shrink-0"
                       title="Ngắt cuộc gọi"
                     >
                       <PhoneOff className="w-4 h-4" />
@@ -15723,52 +16842,43 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 </div>
               )}
 
-              {/* Direct Messages History (Discord-style left-aligned without speech bubbles) */}
-              <div className="flex-1 overflow-y-auto p-4 pb-20 space-y-3.5 custom-scrollbar relative z-10">
+              {/* Direct Messages History */}
+              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 pb-20 space-y-2.5 custom-scrollbar relative z-10">
                 {(currentDmAutoDeleteHours > 0 || currentDmAutoDeleteHours === -1) && (
-                  <div className={`flex items-center justify-center gap-2 py-1.5 px-3 rounded-full text-[11px] my-1 mx-auto max-w-sm text-center shadow-sm ${
+                  <div className={`flex items-center justify-center gap-2 py-1.5 px-3 rounded-full text-[11px] my-1 mx-auto max-w-sm text-center border ${
                     currentDmAutoDeleteHours === -1
-                      ? 'bg-amber-950/40 border border-amber-500/30 text-amber-300'
-                      : 'bg-cyan-950/40 border border-cyan-500/30 text-cyan-300'
+                      ? isLight
+                        ? 'bg-amber-50 border-amber-200 text-amber-800'
+                        : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
+                      : isLight
+                      ? 'bg-slate-100 border-slate-200 text-slate-600'
+                      : 'bg-white/[0.04] border-white/[0.07] text-zinc-400'
                   }`}>
-                    {currentDmAutoDeleteHours === -1 ? (
-                      <>
-                        <Flame className="w-3.5 h-3.5 text-amber-400 flex-shrink-0 animate-pulse" />
-                        <span>
-                          {language === 'vi'
-                            ? 'Chế độ tự hủy tức thì: Tin nhắn tự biến mất sau 30 giây'
-                            : 'Instant self-destruct active: Messages disappear after 30s'}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <Clock className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0 animate-pulse" />
-                        <span>
-                          {language === 'vi'
-                            ? `Tin nhắn sẽ tự động biến mất sau ${currentDmAutoDeleteHours} tiếng`
-                            : `Messages disappear after ${currentDmAutoDeleteHours} hours`}
-                        </span>
-                      </>
-                    )}
+                    <Clock className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>
+                      {currentDmAutoDeleteHours === -1
+                        ? language === 'vi'
+                          ? 'Chế độ tự hủy tức thì: tin nhắn biến mất sau 30 giây'
+                          : 'Instant self-destruct: messages disappear after 30s'
+                        : language === 'vi'
+                        ? `Tin nhắn sẽ tự động biến mất sau ${currentDmAutoDeleteHours} tiếng`
+                        : `Messages disappear after ${currentDmAutoDeleteHours} hours`}
+                    </span>
                   </div>
                 )}
 
                 {dmMessages.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center py-12 opacity-80">
-                    <div
-                      className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3 border"
-                      style={{
-                        backgroundColor: `${accentColor}15`,
-                        borderColor: `${accentColor}35`,
-                      }}
-                    >
-                      <MessageSquare className="w-7 h-7" style={{ color: accentColor }} />
+                  <div className="h-full flex flex-col items-center justify-center text-center py-12">
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 border ${
+                      isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
+                    }`}>
+                      <MessageSquare className="w-5 h-5" />
                     </div>
-                    <h4 className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      Bắt đầu cuộc trò chuyện riêng với {activeDmFriend.display_name}
+                    <h4 className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                      Bắt đầu cuộc trò chuyện với {activeDmFriend.display_name}
                     </h4>
-                    <p className="text-xs text-[#777] max-w-md mt-1 leading-relaxed">
-                      Hãy gửi lời chào hoặc chia sẻ giai điệu bạn đang thưởng thức cho @{activeDmFriend.username}.
+                    <p className="text-xs text-zinc-500 max-w-md mt-1 leading-relaxed">
+                      Gửi lời chào hoặc chia sẻ bài hát bạn đang nghe cho @{activeDmFriend.username}.
                     </p>
                   </div>
                 ) : (
@@ -15799,35 +16909,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     return (
                       <div
                         key={msg.id}
-                        className={`group relative flex items-start gap-3 -mx-2 px-2.5 py-1.5 rounded-xl transition-all ${
-                          isLight ? 'hover:bg-[#f1f5f9]' : 'hover:bg-[#12121a]'
+                        className={`group relative flex items-start gap-3 -mx-2 px-2.5 py-1.5 rounded-xl transition-colors ${
+                          isLight ? 'hover:bg-slate-100/80' : 'hover:bg-white/[0.03]'
                         }`}
                       >
                         <div
-                          className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5"
-                          style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
+                          onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                          className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs flex-shrink-0 mt-0.5 cursor-pointer hover:opacity-80 transition-opacity ${
+                            isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
+                          }`}
                         >
                           {renderAvatarContent(msg.display_name, resolveUserAvatar(msg.user_id, msg.avatar))}
                         </div>
 
                         <div className="flex-1 overflow-hidden min-w-0">
                           <div className="flex items-center gap-2 mb-0.5">
-                            <span className={`text-xs font-bold ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>
+                            <span
+                              onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                              className={`text-xs font-semibold cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
+                            >
                               {msg.display_name}
                             </span>
-                            <span className={`text-[10px] font-mono ${isLight ? 'text-[#64748b]' : 'text-[#555]'}`}>
+                            <span className="text-[11px] font-sans text-zinc-500">
                               @{msg.username}
                             </span>
-                            <span className={`text-[10px] font-mono ${isLight ? 'text-[#94a3b8]' : 'text-[#444]'}`}>
+                            <span className="text-[11px] font-sans tabular-nums text-zinc-500">
                               {formatMessageTimestamp(msg.created_at)}
                             </span>
                             {msg.edited && (
-                              <span className="text-[9px] font-mono italic text-[#777]">(đã sửa)</span>
+                              <span className="text-[10px] text-zinc-500">(đã sửa)</span>
                             )}
                             {currentDmAutoDeleteHours === -1 && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold flex items-center gap-1 animate-pulse">
-                                <Flame className="w-2.5 h-2.5 text-amber-400" />
-                                <span>{Math.max(0, Math.ceil((30 * 1000 - (Date.now() - parseMsgTimestamp(msg.created_at, msg.id))) / 1000))}s</span>
+                              <span className="text-[10px] tabular-nums px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-medium">
+                                {Math.max(0, Math.ceil((30 * 1000 - (Date.now() - parseMsgTimestamp(msg.created_at, msg.id))) / 1000))}s
                               </span>
                             )}
                           </div>
@@ -15986,6 +17100,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              msgMenuAnchorRectRef.current = e.currentTarget.getBoundingClientRect();
                               setActiveMessageMenuId(activeMessageMenuId === msg.id ? null : msg.id);
                             }}
                             className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
@@ -16000,65 +17115,76 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             <MoreVertical className="w-3.5 h-3.5" />
                           </button>
 
-                          {activeMessageMenuId === msg.id && (
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className={`absolute right-0 ${
-                                msgIndex >= Math.max(0, msgArr.length - 2)
-                                  ? 'bottom-full mb-1'
-                                  : 'top-full mt-1'
-                              } w-44 rounded-xl border shadow-2xl p-1 z-40 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 ${
-                                isLight
-                                  ? 'bg-white/98 border-slate-200 text-slate-800'
-                                  : 'bg-[#181828]/98 border-[#28283c] text-white'
-                              }`}
-                            >
-                              {canEdit ? (
+                          {activeMessageMenuId === msg.id && typeof document !== 'undefined' && createPortal(
+                            <>
+                              <div
+                                style={{ position: 'fixed', inset: 0, zIndex: 9990 }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveMessageMenuId(null);
+                                }}
+                              />
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                style={getMsgMenuStyle(msgMenuAnchorRectRef.current)}
+                                className={`spyjam-font rounded-xl border shadow-2xl p-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 ${
+                                  isLight
+                                    ? 'bg-white border-slate-200 text-slate-800'
+                                    : 'bg-[#141419] border-white/[0.08] text-zinc-200'
+                                }`}
+                              >
+                                {canEdit ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveMessageMenuId(null);
+                                      setEditingMessageId(msg.id);
+                                      setEditingMessageText(msg.content);
+                                    }}
+                                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 cursor-pointer transition-colors ${
+                                      isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                    }`}
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+                                    <span>Chỉnh sửa tin nhắn</span>
+                                  </button>
+                                ) : (
+                                  msg.user_id === currentUser?.id && (
+                                    <div className="px-2.5 py-1 text-[10px] text-zinc-500 italic">
+                                      Đã quá 1 tiếng (không thể sửa)
+                                    </div>
+                                  )
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setActiveMessageMenuId(null);
-                                    setEditingMessageId(msg.id);
-                                    setEditingMessageText(msg.content);
+                                    navigator.clipboard.writeText(msg.content);
+                                    showVoiceToast('Đã sao chép nội dung tin nhắn');
                                   }}
-                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 hover:bg-white/5 cursor-pointer text-[#ddd]"
+                                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 cursor-pointer transition-colors ${
+                                    isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                  }`}
                                 >
-                                  <Edit3 className="w-3.5 h-3.5 text-cyan-400" />
-                                  <span>Chỉnh sửa tin nhắn</span>
+                                  <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                                  <span>Sao chép nội dung</span>
                                 </button>
-                              ) : (
-                                msg.user_id === currentUser?.id && (
-                                  <div className="px-2.5 py-1 text-[10px] text-[#777] italic">
-                                    Đã quá 1 tiếng (không thể sửa)
-                                  </div>
-                                )
-                              )}
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveMessageMenuId(null);
-                                  navigator.clipboard.writeText(msg.content);
-                                  showVoiceToast('Đã sao chép nội dung tin nhắn');
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 hover:bg-white/5 cursor-pointer text-[#ddd]"
-                              >
-                                <Copy className="w-3.5 h-3.5 text-[#aaa]" />
-                                <span>Sao chép nội dung</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveMessageMenuId(null);
-                                  handleDeleteDmMessage(msg.id);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 hover:bg-red-500/10 text-red-400 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                                <span>Xóa tin nhắn</span>
-                              </button>
-                            </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveMessageMenuId(null);
+                                    handleDeleteDmMessage(msg.id);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 hover:bg-red-500/10 text-red-400 cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                                  <span>Xóa tin nhắn</span>
+                                </button>
+                              </div>
+                            </>,
+                            document.body
                           )}
                         </div>
                       </div>
@@ -16069,14 +17195,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               {/* DM Input Box */}
-              <div className={`p-3.5 border-t ${isLight ? 'bg-white border-[#e2e8f0]' : 'bg-[#07070c] border-[#151520]'}`}>
+              <div className={`px-4 py-3 border-t ${isLight ? 'bg-white border-slate-200' : 'bg-[#0a0a0e] border-white/[0.07]'}`}>
                 {pendingDmImage && (
-                  <div className="relative inline-block mb-2 rounded-xl overflow-hidden border border-white/20 shadow-lg group">
+                  <div className="relative inline-block mb-2 rounded-xl overflow-hidden border border-white/15 shadow-lg group">
                     <img src={pendingDmImage} alt="Ảnh chuẩn bị gửi" className="max-h-28 rounded-xl object-cover" />
                     <button
                       type="button"
                       onClick={() => setPendingDmImage(null)}
-                      className="absolute top-1 right-1 p-1 rounded-full bg-black/80 hover:bg-red-600 text-white transition-all cursor-pointer shadow"
+                      className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/80 hover:bg-red-600 text-white transition-colors cursor-pointer"
                       title="Xóa ảnh đính kèm"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -16085,21 +17211,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 )}
 
                 {dmAttachTrack && currentTrack && (
-                  <div className="mb-2 px-3 py-1.5 rounded-xl bg-cyan-950/30 border border-cyan-500/30 flex items-center justify-between text-xs">
-                    <span className="text-cyan-300 font-mono truncate">
-                      🎵 Đính kèm: <b>{currentTrack.title}</b> — {currentTrack.artist}
+                  <div className={`mb-2 px-3 py-1.5 rounded-lg border flex items-center justify-between text-xs ${
+                    isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.04] border-white/[0.08] text-zinc-200'
+                  }`}>
+                    <span className="truncate">
+                      Đính kèm: <span className="font-semibold">{currentTrack.title}</span> — {currentTrack.artist}
                     </span>
                     <button
                       type="button"
                       onClick={() => setDmAttachTrack(false)}
-                      className="text-[#888] hover:text-white ml-2 cursor-pointer"
+                      className="text-zinc-400 hover:text-white ml-2 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
 
-                <form onSubmit={handleSendDmMessage} className="flex items-center gap-2">
+                <form onSubmit={handleSendDmMessage} className="flex items-center gap-1.5">
                   <input
                     ref={dmImageInputRef}
                     type="file"
@@ -16110,14 +17238,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   <button
                     type="button"
                     onClick={() => dmImageInputRef.current?.click()}
-                    className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                       pendingDmImage
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                        ? isLight
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white/[0.14] text-white'
                         : isLight
-                        ? 'bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900'
-                        : 'bg-[#111115] border-[#222232] text-[#888] hover:text-white'
+                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
-                    title="Gửi file ảnh trong cuộc trò chuyện này"
+                    title="Gửi ảnh"
                   >
                     <ImageIcon className="w-4 h-4" />
                   </button>
@@ -16127,35 +17257,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     onClick={() => currentTrack && setDmAttachTrack(p => !p)}
                     disabled={!currentTrack}
                     title={currentTrack ? 'Đính kèm bài hát đang phát' : 'Chưa có bài hát nào đang phát'}
-                    className={`p-2.5 rounded-xl border transition-all cursor-pointer disabled:opacity-40 ${
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 shrink-0 ${
                       dmAttachTrack
-                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                        ? isLight
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white/[0.14] text-white'
                         : isLight
-                        ? 'bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900'
-                        : 'bg-[#111115] border-[#222232] text-[#888] hover:text-white'
+                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
                   >
                     <Share2 className="w-4 h-4" />
                   </button>
 
-                  {/* Nút bật/tắt Tự hủy tức thì (30 giây) ngay tại thanh chat */}
                   <button
                     type="button"
                     onClick={() => handleChangeDmAutoDelete(currentDmAutoDeleteHours === -1 ? 0 : -1)}
-                    className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-center ${
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                       currentDmAutoDeleteHours === -1
-                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.35)] animate-pulse'
+                        ? 'bg-amber-500/15 text-amber-300'
                         : isLight
-                        ? 'bg-slate-100 border-slate-300 text-slate-600 hover:text-amber-600'
-                        : 'bg-[#111115] border-[#222232] text-[#888] hover:text-amber-400'
+                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
                     title={
                       currentDmAutoDeleteHours === -1
-                        ? 'Đang BẬT tự hủy tức thì sau 30 giây (Bấm để tắt)'
+                        ? 'Đang bật tự hủy sau 30 giây (Bấm để tắt)'
                         : 'Bật chế độ tự hủy tức thì (30 giây)'
                     }
                   >
-                    <Flame className={`w-4 h-4 ${currentDmAutoDeleteHours === -1 ? 'text-amber-400' : ''}`} />
+                    <Flame className="w-4 h-4" />
                   </button>
 
                   <input
@@ -16164,26 +17295,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     onChange={e => setDmInputText(e.target.value)}
                     placeholder={
                       currentDmAutoDeleteHours === -1
-                        ? `🔥 Nhắn tin tự hủy sau 30s cho @${activeDmFriend.username}...`
+                        ? `Nhắn tin tự hủy 30s cho @${activeDmFriend.username}...`
                         : `Nhắn tin riêng cho @${activeDmFriend.username}...`
                     }
-                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-all font-sans ${
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans ${
                       currentDmAutoDeleteHours === -1
-                        ? 'border-amber-500/50 bg-[#16120e] text-white placeholder-amber-400/60 focus:border-amber-400'
+                        ? 'border-amber-500/40 bg-amber-500/[0.05] text-white placeholder-amber-300/60 focus:border-amber-400'
                         : isLight
-                        ? 'bg-[#f8fafc] text-[#0f172a] border-[#cbd5e1] placeholder-[#94a3b8] focus:border-[#64748b]'
-                        : 'bg-[#111115] text-white border-[#222232] placeholder-[#666] focus:border-white/50'
+                        ? 'bg-slate-100/80 text-slate-900 border-slate-200 placeholder-slate-400 focus:border-slate-400'
+                        : 'bg-white/[0.04] text-white border-white/[0.08] placeholder-zinc-500 focus:border-white/25'
                     }`}
                   />
 
                   <button
                     type="submit"
                     disabled={!dmInputText.trim() && !dmAttachTrack && !pendingDmImage}
-                    className="p-2.5 rounded-xl font-bold flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
-                    style={{
-                      backgroundColor: accentColor,
-                      color: getContrastTextColor(accentColor),
-                    }}
+                    className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 shrink-0 ${
+                      isLight
+                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                        : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                    }`}
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -16193,110 +17324,106 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           ) : (
             <>
               {/* Friends Hub Header */}
-              <div className={`h-12 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 gap-2 ${isLight ? 'bg-white/80 backdrop-blur border-[#e2e8f0]' : 'bg-black/50 backdrop-blur border-[#151520]'}`}>
+              <div className={`h-12 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 gap-2 ${isLight ? 'bg-white/90 backdrop-blur border-[#e2e8f0]' : 'bg-[#09090d]/90 backdrop-blur border-white/[0.07]'}`}>
                 <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar w-full">
                   <button
                     type="button"
                     onClick={() => setMobileNavDrawerOpen(true)}
                     className={`md:hidden p-1.5 rounded-lg border cursor-pointer flex-shrink-0 ${
-                      isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111115] border-[#262638] text-[#ccc]'
+                      isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111115] border-white/[0.08] text-zinc-300'
                     }`}
                     aria-label="Mở danh sách Server / Bạn bè"
                   >
                     <Menu className="w-4 h-4" />
                   </button>
-                  <div className="flex items-center gap-2 font-bold text-xs flex-shrink-0">
-                    <Users className="w-4 h-4" style={{ color: accentColor }} />
-                    <span className={isLight ? 'text-slate-900' : 'text-white'}>Bạn Bè</span>
-                  </div>
-                  <div className="h-4 w-[1px] bg-zinc-700/40 flex-shrink-0" />
-                  <div className="flex items-center gap-1.5 text-xs flex-shrink-0">
+                  <span className={`text-xs font-semibold flex-shrink-0 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    {language === 'vi' ? 'Bạn bè' : 'Friends'}
+                  </span>
+                  <div className={`h-4 w-[1px] flex-shrink-0 ${isLight ? 'bg-slate-200' : 'bg-white/[0.1]'}`} />
+                  <div className="flex items-center gap-1 text-xs flex-shrink-0">
                     <button
                       onClick={() => setFriendsTab('online')}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                         friendsTab === 'online'
-                          ? isLight ? 'bg-slate-200 text-slate-900 font-bold' : 'bg-white/10 text-white font-bold'
-                          : 'text-[#888] hover:text-white'
+                          ? isLight ? 'bg-slate-200 text-slate-900 font-semibold' : 'bg-white/[0.1] text-white font-semibold'
+                          : isLight ? 'text-slate-500 hover:text-slate-900 font-medium' : 'text-zinc-400 hover:text-white font-medium'
                       }`}
                     >
-                      Trực tuyến
+                      {language === 'vi' ? 'Trực tuyến' : 'Online'}
                     </button>
                     <button
                       onClick={() => setFriendsTab('all')}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                         friendsTab === 'all'
-                          ? isLight ? 'bg-slate-200 text-slate-900 font-bold' : 'bg-white/10 text-white font-bold'
-                          : 'text-[#888] hover:text-white'
+                          ? isLight ? 'bg-slate-200 text-slate-900 font-semibold' : 'bg-white/[0.1] text-white font-semibold'
+                          : isLight ? 'text-slate-500 hover:text-slate-900 font-medium' : 'text-zinc-400 hover:text-white font-medium'
                       }`}
                     >
-                      Tất cả
+                      {language === 'vi' ? 'Tất cả' : 'All'}
                     </button>
                     <button
                       onClick={() => setFriendsTab('pending')}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
                         friendsTab === 'pending'
-                          ? isLight ? 'bg-slate-200 text-slate-900 font-bold' : 'bg-white/10 text-white font-bold'
-                          : 'text-[#888] hover:text-white'
+                          ? isLight ? 'bg-slate-200 text-slate-900 font-semibold' : 'bg-white/[0.1] text-white font-semibold'
+                          : isLight ? 'text-slate-500 hover:text-slate-900 font-medium' : 'text-zinc-400 hover:text-white font-medium'
                       }`}
                     >
-                      <span>Đang theo dõi & Lời mời</span>
+                      <span>{language === 'vi' ? 'Đang theo dõi & Lời mời' : 'Following & Invites'}</span>
                       {(incomingFriendRequests.length + incomingServerInvites.length) > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-mono font-bold">
+                        <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-semibold tabular-nums">
                           {incomingFriendRequests.length + incomingServerInvites.length}
                         </span>
                       )}
                     </button>
                     <button
                       onClick={() => setFriendsTab('add')}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
                         friendsTab === 'add'
-                          ? 'bg-emerald-500 text-black'
-                          : 'text-emerald-400 hover:bg-emerald-500/10'
+                          ? isLight ? 'bg-slate-900 text-white' : 'bg-white text-zinc-950'
+                          : isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-800' : 'bg-white/[0.07] hover:bg-white/[0.13] text-zinc-100'
                       }`}
                     >
-                      + Thêm bạn
+                      {language === 'vi' ? 'Thêm bạn' : 'Add Friend'}
                     </button>
                   </div>
                 </div>
 
                 {/* Quick Friend Search Bar */}
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[#666]" />
+                <div className="relative shrink-0">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-zinc-500 pointer-events-none" />
                   <input
                     type="text"
                     value={friendSearchQuery}
                     onChange={e => setFriendSearchQuery(e.target.value)}
-                    placeholder="Tìm bạn bè..."
+                    placeholder={language === 'vi' ? 'Tìm bạn bè...' : 'Search friends...'}
                     className={`pl-8 pr-3 py-1.5 rounded-lg text-xs outline-none border transition-colors ${
                       isLight 
                         ? 'bg-slate-100 text-slate-900 border-slate-200 placeholder-slate-400 focus:border-slate-400' 
-                        : 'bg-[#12121a] text-white border-[#222230] placeholder-[#666] focus:border-white/40'
+                        : 'bg-white/[0.04] text-white border-white/[0.08] placeholder-zinc-500 focus:border-white/25'
                     }`}
                   />
                 </div>
               </div>
 
               {/* Friends Hub Body Content */}
-              <div className="flex-1 flex overflow-hidden">
-                <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                {/* ──────── THÔNG BÁO LỜI MỜI THAM GIA MÁY CHỦ (HIỆN ĐỂ ĐỒNG Ý MỚI VÀO SERVER) ──────── */}
+              <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+                <div className="flex-1 min-w-0 overflow-y-auto p-5 sm:p-6 space-y-4">
+                {/* ──────── THÔNG BÁO LỜI MỜI THAM GIA MÁY CHỦ ──────── */}
                 {incomingServerInvites.length > 0 && (
                   <div
-                    className={`max-w-4xl p-4 rounded-2xl border space-y-3 animate-in fade-in duration-200 ${
+                    className={`max-w-3xl p-4 rounded-xl border space-y-3 ${
                       isLight
-                        ? 'bg-cyan-50/90 border-cyan-300'
-                        : 'bg-zinc-900/60 border-white/10'
+                        ? 'bg-slate-50 border-slate-200'
+                        : 'bg-white/[0.03] border-white/[0.08]'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
-                        <span className="text-xs font-mono font-black uppercase tracking-wider text-cyan-400">
-                          📩 LỜI MỜI THAM GIA MÁY CHỦ ({incomingServerInvites.length})
-                        </span>
-                      </div>
-                      <span className="text-[10px] font-mono text-[#888]">
-                        Nhấn "Đồng ý vào Server" để chính thức gia nhập máy chủ
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                        Lời mời tham gia máy chủ · {incomingServerInvites.length}
+                      </span>
+                      <span className="text-[11px] text-zinc-500">
+                        Chấp nhận để gia nhập máy chủ
                       </span>
                     </div>
 
@@ -16306,56 +17433,60 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         return (
                           <div
                             key={inv.id}
-                            className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                            className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${
                               isInvExpired
                                 ? isLight
-                                  ? 'bg-slate-100 border-slate-300 opacity-60'
-                                  : 'bg-[#111115] border-white/10 opacity-60'
-                                : isLight ? 'bg-white border-cyan-200' : 'bg-[#0b0e18]/90 border-cyan-500/30'
+                                  ? 'bg-slate-100 border-slate-200 opacity-60'
+                                  : 'bg-white/[0.02] border-white/[0.06] opacity-60'
+                                : isLight
+                                ? 'bg-white border-slate-200'
+                                : 'bg-white/[0.02] border-white/[0.06]'
                             }`}
                           >
                             <div className="flex items-center gap-3 truncate">
                               <div
-                                className="w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center font-bold text-base shrink-0 border"
+                                className="w-9 h-9 rounded-lg overflow-hidden flex items-center justify-center font-semibold text-sm shrink-0 border"
                                 style={{
-                                  backgroundColor: isInvExpired ? '#333' : `${inv.serverColor || '#00E5FF'}20`,
-                                  borderColor: isInvExpired ? '#444' : `${inv.serverColor || '#00E5FF'}50`,
-                                  color: isInvExpired ? '#888' : (inv.serverColor || '#00E5FF'),
+                                  backgroundColor: isInvExpired ? '#27272a' : `${inv.serverColor || '#52525b'}18`,
+                                  borderColor: isInvExpired ? '#3f3f46' : `${inv.serverColor || '#52525b'}35`,
+                                  color: isInvExpired ? '#a1a1aa' : (inv.serverColor || '#e4e4e7'),
                                 }}
                               >
-                                {renderServerIconContent(inv.serverIcon || '🎧', inv.serverName, inv.serverColor || '#00E5FF', 'w-5 h-5')}
+                                {renderServerIconContent(inv.serverIcon || '🎧', inv.serverName, inv.serverColor || '#e4e4e7', 'w-4 h-4')}
                               </div>
                               <div className="truncate">
                                 <div className="flex items-center gap-2">
-                                  <span className={`text-xs font-bold ${isInvExpired ? 'text-zinc-500 line-through' : isLight ? 'text-slate-900' : 'text-white'}`}>
+                                  <span className={`text-[13px] font-medium ${isInvExpired ? 'text-zinc-500 line-through' : isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
                                     {inv.serverName}
                                   </span>
                                   <span
-                                    className={`text-[9px] font-mono font-bold px-1.5 py-0.2 rounded border ${
+                                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
                                       isInvExpired
-                                        ? 'text-zinc-500 bg-zinc-800 border-zinc-700'
-                                        : 'text-cyan-300 bg-cyan-500/15 border-cyan-500/30'
+                                        ? 'text-zinc-500 bg-zinc-800'
+                                        : isLight
+                                        ? 'text-slate-600 bg-slate-200/80'
+                                        : 'text-zinc-300 bg-white/[0.07]'
                                     }`}
                                   >
-                                    {isInvExpired ? 'LỜI MỜI ĐÃ HẾT HẠN (QUÁ 24H)' : 'LỜI MỜI VÀO SERVER'}
+                                    {isInvExpired ? 'Hết hạn (24h)' : 'Lời mời'}
                                   </span>
                                 </div>
-                                <p className="text-[11px] font-mono text-[#888] mt-0.5 truncate">
-                                  Mời bởi <b className="text-cyan-400">{inv.inviterDisplayName}</b> (@{inv.inviterUsername}) • {inv.createdAt}
+                                <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                                  Mời bởi <span className={isLight ? 'text-slate-700 font-medium' : 'text-zinc-300 font-medium'}>{inv.inviterDisplayName}</span> (@{inv.inviterUsername}) • {inv.createdAt}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               {isInvExpired ? (
                                 <>
-                                  <span className="text-[10px] font-mono text-zinc-500 font-bold px-2.5 py-1 bg-zinc-800 rounded-lg border border-white/5">
+                                  <span className="text-[11px] text-zinc-500 font-medium px-2 py-1">
                                     Đã hết hạn
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => handleDeclineServerInvite(inv)}
-                                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[#888] hover:text-white text-xs font-mono transition-colors cursor-pointer"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer"
                                   >
                                     Gỡ bỏ
                                   </button>
@@ -16365,18 +17496,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleAcceptServerInvite(inv)}
-                                    className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs font-mono flex items-center gap-1.5 cursor-pointer shadow-md transition-transform hover:scale-105 active:scale-95"
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                      isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                                    }`}
                                   >
-                                    <Check className="w-3.5 h-3.5" />
-                                    <span>Đồng ý vào Server</span>
+                                    Tham gia
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDeclineServerInvite(inv)}
-                                    className="px-3 py-1.5 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-300 text-xs font-mono flex items-center gap-1 cursor-pointer transition-colors"
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                      isLight ? 'text-slate-500 hover:text-red-600 hover:bg-red-50' : 'text-zinc-400 hover:text-red-300 hover:bg-red-500/10'
+                                    }`}
                                   >
-                                    <X className="w-3.5 h-3.5" />
-                                    <span>Từ chối</span>
+                                    Từ chối
                                   </button>
                                 </>
                               )}
@@ -16388,24 +17521,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 )}
 
-                {/* ──────── THÔNG BÁO LỜI MỜI KẾT BẠN ĐẾN (HIỆN ĐỂ ĐỒNG Ý HOẶC TỪ CHỐI) ──────── */}
+                {/* ──────── THÔNG BÁO LỜI MỜI KẾT BẠN ĐẾN ──────── */}
                 {incomingFriendRequests.length > 0 && (
                   <div
-                    className={`max-w-4xl p-4 rounded-2xl border space-y-3 animate-in fade-in duration-200 ${
+                    className={`max-w-3xl p-4 rounded-xl border space-y-3 ${
                       isLight
-                        ? 'bg-emerald-50/80 border-emerald-300'
-                        : 'bg-zinc-900/60 border-white/10'
+                        ? 'bg-slate-50 border-slate-200'
+                        : 'bg-white/[0.03] border-white/[0.08]'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                        <span className="text-xs font-mono font-black uppercase tracking-wider text-emerald-400">
-                          🔔 THÔNG BÁO LỜI MỜI KẾT BẠN ĐẾN ({incomingFriendRequests.length})
-                        </span>
-                      </div>
-                      <span className="text-[10px] font-mono text-[#888]">
-                        Nhấn "Đồng ý kết bạn" để trở thành Bạn bè ngay lập tức
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                        Lời mời kết bạn · {incomingFriendRequests.length}
+                      </span>
+                      <span className="text-[11px] text-zinc-500">
+                        Đồng ý để trở thành bạn bè
                       </span>
                     </div>
 
@@ -16415,50 +17545,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         return (
                           <div
                             key={req.followerId}
-                            className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                            className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${
                               isLight
-                                ? 'bg-white border-emerald-200'
-                                : 'bg-[#0b0e16]/90 border-emerald-500/30'
+                                ? 'bg-white border-slate-200'
+                                : 'bg-white/[0.02] border-white/[0.06]'
                             }`}
                           >
                             <div className="flex items-center gap-3 truncate">
-                              <div className="w-10 h-10 rounded-xl bg-zinc-800 overflow-hidden border border-emerald-500/40 flex items-center justify-center font-bold text-sm text-white shrink-0">
+                              <div className={`w-9 h-9 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs shrink-0 ${
+                                isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
+                              }`}>
                                 {renderAvatarContent(req.followerDisplayName, reqAvatar)}
                               </div>
                               <div className="truncate">
-                                <div className="flex items-center gap-2">
-                                  <span className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`text-[13px] font-medium ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
                                     {req.followerDisplayName}
                                   </span>
-                                  <span className="text-[10px] font-mono text-cyan-400">
+                                  <span className="text-xs text-zinc-500">
                                     @{req.followerUsername}
                                   </span>
-                                  <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-400/10 border border-amber-500/30 px-1.5 py-0.2 rounded">
-                                    ĐÃ GỬI LỜI MỜI KẾT BẠN
+                                  <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                                    isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/[0.07] text-zinc-300'
+                                  }`}>
+                                    Đã gửi lời mời
                                   </span>
                                 </div>
-                                <p className="text-[11px] font-mono text-[#888] mt-0.5 truncate">
-                                  Người dùng này đang theo dõi bạn và muốn kết bạn trên Spy Jam.
+                                <p className="text-xs text-zinc-500 mt-0.5 truncate">
+                                  Đang theo dõi bạn trên Spy Jam.
                                 </p>
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => handleAcceptFriendRequest(req)}
-                                className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs font-mono flex items-center gap-1.5 cursor-pointer shadow-md transition-transform hover:scale-105 active:scale-95"
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                  isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                                }`}
                               >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Đồng ý kết bạn</span>
+                                Đồng ý
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeclineFriendRequest(req)}
-                                className="px-3 py-1.5 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-300 text-xs font-mono flex items-center gap-1 cursor-pointer transition-colors"
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                  isLight ? 'text-slate-500 hover:text-red-600 hover:bg-red-50' : 'text-zinc-400 hover:text-red-300 hover:bg-red-500/10'
+                                }`}
                               >
-                                <X className="w-3.5 h-3.5" />
-                                <span>Từ chối</span>
+                                Từ chối
                               </button>
                             </div>
                           </div>
@@ -16469,131 +17605,151 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 )}
 
                 {friendsTab === 'add' ? (
-                  <div className="max-w-xl mx-auto space-y-6 pt-4">
+                  <div className="max-w-2xl mx-auto space-y-6 pt-2">
                     <div>
-                      <h3 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                        THÊM BẠN BÈ
+                      <h3 className={`text-[15px] font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                        {language === 'vi' ? 'Thêm bạn bè' : 'Add Friend'}
                       </h3>
-                      <p className="text-xs text-[#888] mt-1">
-                        Nhập tên người dùng hoặc handle (ví dụ: <code className="text-cyan-400 font-mono">@cyberhawk</code>). Quy tắc kết bạn: <b>Nếu bạn follow người kia và người kia follow lại thì là bạn bè</b>!
+                      <p className={`text-xs leading-relaxed mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        Nhập tên người dùng hoặc handle (ví dụ:{' '}
+                        <span className={`px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-slate-200 text-slate-800' : 'bg-white/[0.07] text-zinc-200'}`}>
+                          @cyberhawk
+                        </span>
+                        ). Khi cả hai theo dõi lẫn nhau, hai bạn sẽ trở thành bạn bè.
                       </p>
                     </div>
 
-                    <form onSubmit={handleAddFriend} className="flex gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute left-3.5 top-3 text-[#666] font-mono text-sm">@</span>
-                        <input
-                          type="text"
-                          value={addFriendInput}
-                          onChange={e => setAddFriendInput(e.target.value)}
-                          placeholder="Nhập tên người dùng hoặc @handle..."
-                          className={`w-full pl-8 pr-4 py-2.5 rounded-xl text-xs font-sans border outline-none ${
-                            isLight 
-                              ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500' 
-                              : 'bg-[#12121a] border-[#242436] text-white focus:border-cyan-400'
-                          }`}
-                        />
-                      </div>
+                    <form
+                      onSubmit={handleAddFriend}
+                      className={`flex items-center gap-2 p-1.5 rounded-xl border transition-colors ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-200 focus-within:border-slate-400'
+                          : 'bg-white/[0.03] border-white/[0.09] focus-within:border-white/25'
+                      }`}
+                    >
+                      <span className="pl-2.5 text-xs font-medium text-zinc-500 select-none">@</span>
+                      <input
+                        type="text"
+                        value={addFriendInput}
+                        onChange={e => setAddFriendInput(e.target.value)}
+                        placeholder="Nhập tên người dùng hoặc @handle..."
+                        className={`flex-1 bg-transparent py-1.5 text-xs font-sans outline-none ${
+                          isLight ? 'text-slate-900 placeholder-slate-400' : 'text-white placeholder-zinc-500'
+                        }`}
+                      />
                       <button
                         type="submit"
                         disabled={!addFriendInput.trim()}
-                        className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs transition-transform hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer flex items-center gap-1.5 shadow-lg"
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-35 cursor-pointer shrink-0 ${
+                          isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                        }`}
                       >
-                        <UserPlus className="w-4 h-4" />
-                        <span>Kết bạn</span>
+                        Kết bạn
                       </button>
                     </form>
 
                     {addFriendMessage && (
-                      <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-emerald-400 text-xs font-mono flex items-center gap-2 animate-in fade-in">
-                        <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                      <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-sans flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
                         <span>{addFriendMessage}</span>
                       </div>
                     )}
 
                     {addFriendError && (
-                      <div className="p-3 rounded-xl bg-red-950/40 border border-red-500/40 text-red-400 text-xs font-mono flex items-center gap-2 animate-in fade-in">
-                        <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                      <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-300 text-xs font-sans flex items-center gap-2">
+                        <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
                         <span>{addFriendError}</span>
                       </div>
                     )}
 
                     {/* Suggested Operatives */}
-                    <div className="pt-4 border-t border-[#1a1a24]">
-                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#777] block mb-3">
-                        GỢI Ý KẾT BẠN TRONG SPY JAM
+                    <div className={`pt-4 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-2">
+                        {language === 'vi' ? 'Gợi ý trong Spy Jam' : 'Suggested'}
                       </span>
-                      <div className="space-y-2">
+                      <div className={`divide-y ${isLight ? 'divide-slate-200/80' : 'divide-white/[0.06]'}`}>
                         {registeredUsers.map(u => {
                           const isFriend = isMutualFriend(u);
                           const isFollowing = followingUserIds.has(u.id);
                           const followsMe = isUserFollowingMe(u.id);
                           return (
-                            <div 
+                            <div
                               key={u.id}
-                              className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
-                                isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'
+                              className={`py-2.5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-3 transition-colors ${
+                                isLight ? 'hover:bg-slate-100/70' : 'hover:bg-white/[0.035]'
                               }`}
                             >
                               <div className="flex items-center gap-3 truncate">
-                                <div className="w-10 h-10 rounded-xl bg-zinc-800 overflow-hidden border border-white/10 flex items-center justify-center font-bold text-sm text-white shrink-0">
+                                <div
+                                  onClick={() => setSelectedProfileUser(u)}
+                                  className={`w-9 h-9 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs shrink-0 cursor-pointer hover:opacity-80 transition-opacity ${
+                                    isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
+                                  }`}
+                                >
                                   {renderAvatarContent(u.display_name, resolveUserAvatar(u.id, u.avatar))}
                                 </div>
                                 <div className="truncate">
                                   <div className="flex items-center gap-1.5">
-                                    <span className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>{u.display_name}</span>
-                                    <span className="text-[10px] text-cyan-400 font-mono">@{u.username}</span>
+                                    <span
+                                      onClick={() => setSelectedProfileUser(u)}
+                                      className={`text-[13px] font-medium truncate cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
+                                    >
+                                      {u.display_name}
+                                    </span>
+                                    <span className="text-xs text-zinc-500 font-sans truncate">@{u.username}</span>
                                     {isFriend ? (
-                                      <span className="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-400/10 border border-emerald-500/20 px-1.5 py-0.2 rounded">
-                                        BẠN BÈ
+                                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 ${
+                                        isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/[0.07] text-zinc-300'
+                                      }`}>
+                                        Bạn bè
                                       </span>
                                     ) : followsMe ? (
-                                      <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-400/10 border border-amber-500/25 px-1.5 py-0.2 rounded">
-                                        ĐÃ GỬI KB CHO BẠN
+                                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 ${
+                                        isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/12 text-amber-300/90'
+                                      }`}>
+                                        Chờ xác nhận
                                       </span>
                                     ) : null}
                                   </div>
-                                  <p className="text-[11px] text-[#888] font-mono truncate mt-0.5">{u.bio}</p>
+                                  <p className="text-xs text-zinc-500 font-sans truncate mt-0.5">{u.bio}</p>
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-2 flex-shrink-0">
+                              <div className="flex items-center gap-1 flex-shrink-0">
                                 <button
                                   onClick={() => handleOpenDirectMessage(u)}
-                                  className="px-3 py-1.5 rounded-lg border border-[#2a2a3a] text-xs font-mono text-cyan-400 hover:bg-cyan-500/10 cursor-pointer flex items-center gap-1"
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                    isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                                  }`}
                                 >
-                                  <MessageSquare className="w-3.5 h-3.5" />
-                                  <span>Nhắn tin</span>
+                                  Nhắn tin
                                 </button>
                                 <button
                                   onClick={() => setSelectedProfileUser(u)}
-                                  className="px-3 py-1.5 rounded-lg border border-[#2a2a3a] text-xs font-mono text-[#aaa] hover:text-white hover:bg-white/5 cursor-pointer"
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                    isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                                  }`}
                                 >
                                   Hồ sơ
                                 </button>
                                 <button
                                   onClick={() => handleToggleFollow(u.id)}
-                                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold font-mono transition-all cursor-pointer flex items-center gap-1.5 ${
+                                  className={`ml-1 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                                     isFollowing
-                                      ? 'bg-zinc-800 hover:bg-red-950/40 text-zinc-300 hover:text-red-400 border border-zinc-700 hover:border-red-500/40'
-                                      : 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-md'
+                                      ? isLight
+                                        ? 'font-medium bg-slate-100 border border-slate-200 text-slate-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
+                                        : 'font-medium bg-white/[0.05] border border-white/[0.08] text-zinc-300 hover:bg-red-500/10 hover:text-red-300 hover:border-red-500/25'
+                                      : isLight
+                                      ? 'font-semibold bg-slate-900 hover:bg-slate-800 text-white'
+                                      : 'font-semibold bg-white hover:bg-zinc-200 text-zinc-950'
                                   }`}
                                 >
                                   {isFollowing ? (
-                                    <>
-                                      <UserCheck className="w-3.5 h-3.5" />
-                                      <span>{isFriend ? 'Bạn bè' : 'Đã gửi KB / Đang theo dõi'}</span>
-                                    </>
+                                    <span>{isFriend ? 'Bạn bè' : 'Đang theo dõi'}</span>
                                   ) : followsMe ? (
-                                    <>
-                                      <Check className="w-3.5 h-3.5" />
-                                      <span>Đồng ý kết bạn</span>
-                                    </>
+                                    <span>Đồng ý</span>
                                   ) : (
-                                    <>
-                                      <UserPlus className="w-3.5 h-3.5" />
-                                      <span>Kết bạn</span>
-                                    </>
+                                    <span>Kết bạn</span>
                                   )}
                                 </button>
                               </div>
@@ -16605,17 +17761,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 ) : (
                   // Online, All, or Pending lists
-                  <div className="space-y-2 max-w-4xl">
-                    <div className="pb-2 flex items-center justify-between text-xs text-[#777] font-mono">
+                  <div className="max-w-3xl">
+                    <div className="pb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-500 tabular-nums">
                       <span>
                         {friendsTab === 'online' 
-                          ? `BẠN BÈ TRỰC TUYẾN — ${registeredUsers.filter(u => isMutualFriend(u) && (getEffectiveStatus(u) === 'online' || getEffectiveStatus(u) === 'dnd')).length}`
+                          ? `${language === 'vi' ? 'Bạn bè trực tuyến' : 'Online'} · ${registeredUsers.filter(u => isMutualFriend(u) && (getEffectiveStatus(u) === 'online' || getEffectiveStatus(u) === 'dnd')).length}`
                           : friendsTab === 'all'
-                          ? `TẤT CẢ BẠN BÈ — ${registeredUsers.filter(u => isMutualFriend(u)).length}`
-                          : `DANH SÁCH ĐANG THEO DÕI — ${followingUserIds.size}`}
+                          ? `${language === 'vi' ? 'Tất cả bạn bè' : 'All friends'} · ${registeredUsers.filter(u => isMutualFriend(u)).length}`
+                          : `${language === 'vi' ? 'Đang theo dõi' : 'Following'} · ${followingUserIds.size}`}
                       </span>
                     </div>
 
+                    <div className={`divide-y ${isLight ? 'divide-slate-200/80' : 'divide-white/[0.06]'}`}>
                     {registeredUsers
                       .filter(u => {
                         if (friendSearchQuery) {
@@ -16634,85 +17791,91 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         return (
                           <div
                             key={fr.id}
-                            className={`p-3 rounded-2xl border flex items-center justify-between gap-4 transition-all ${
-                              isLight 
-                                ? 'bg-white hover:bg-slate-50 border-slate-200 shadow-sm' 
-                                : 'bg-[#0d0d14] hover:bg-[#12121e] border-[rgba(255,255,255,0.08)]'
+                            className={`py-3 px-2.5 -mx-2.5 rounded-xl flex items-center justify-between gap-4 transition-colors ${
+                              isLight
+                                ? 'hover:bg-slate-100/70'
+                                : 'hover:bg-white/[0.035]'
                             }`}
                           >
                             <div className="flex items-center gap-3.5 truncate">
-                              <div className="relative flex-shrink-0 cursor-pointer" onClick={() => handleOpenDirectMessage(fr)}>
-                                <div className="w-11 h-11 rounded-2xl bg-zinc-800 overflow-hidden border border-white/10 flex items-center justify-center font-bold text-base text-white shadow-md">
+                              <div className="relative flex-shrink-0 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => setSelectedProfileUser(fr)}>
+                                <div className={`w-10 h-10 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-sm ${
+                                  isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
+                                }`}>
                                   {renderAvatarContent(fr.display_name, resolveUserAvatar(fr.id, fr.avatar))}
                                 </div>
                                 {renderStatusDot(effSt, 'md')}
                                 {(unreadDmCounts[fr.id] || 0) > 0 && (
-                                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 border-[#0d0d14] shadow-md animate-bounce">
+                                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold tabular-nums flex items-center justify-center border-2 border-[#0a0a0c]">
                                     {unreadDmCounts[fr.id] > 99 ? '99+' : unreadDmCounts[fr.id]}
                                   </span>
                                 )}
                               </div>
 
                               <div className="truncate">
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1.5">
                                   <span 
-                                    onClick={() => handleOpenDirectMessage(fr)}
-                                    className={`text-sm font-bold truncate cursor-pointer hover:underline ${isLight ? 'text-slate-900' : 'text-white'}`}
+                                    onClick={() => setSelectedProfileUser(fr)}
+                                    className={`text-[13px] font-semibold truncate cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
                                   >
                                     {fr.display_name}
                                   </span>
-                                  <span className="text-xs text-[#777] font-mono">@{fr.username}</span>
+                                  <span className="text-xs text-zinc-500 font-sans truncate">@{fr.username}</span>
                                   {isFriend ? (
-                                    <span className="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-400/10 border border-emerald-500/20 px-1.5 py-0.2 rounded flex items-center gap-1">
-                                      <Sparkles className="w-2.5 h-2.5" />
-                                      BẠN BÈ
+                                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
+                                      isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/[0.07] text-zinc-300'
+                                    }`}>
+                                      Bạn bè
                                     </span>
                                   ) : (
-                                    <span className="text-[9px] font-mono text-cyan-400 bg-cyan-400/10 px-1.5 py-0.2 rounded">
+                                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
+                                      isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/[0.04] text-zinc-400'
+                                    }`}>
                                       Đang theo dõi
                                     </span>
                                   )}
                                 </div>
 
                                 {fr.listening ? (
-                                  <p className="text-xs text-cyan-400 font-mono flex items-center gap-1.5 mt-0.5 truncate">
-                                    <Activity className="w-3 h-3 animate-pulse text-cyan-400 flex-shrink-0" />
-                                    <span className="truncate">Đang nghe: <b>{fr.listening}</b></span>
+                                  <p className={`text-xs flex items-center gap-1.5 mt-0.5 truncate ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" />
+                                    <span className="truncate">Đang nghe · <span className="font-medium">{fr.listening}</span></span>
                                   </p>
                                 ) : (
-                                  <p className="text-[11px] text-[#777] font-mono truncate mt-0.5">{fr.bio}</p>
+                                  <p className="text-xs text-zinc-500 font-sans truncate mt-0.5">{fr.bio}</p>
                                 )}
                               </div>
                             </div>
 
                             {/* Friend Action Buttons */}
-                            <div className="flex items-center gap-2 flex-shrink-0">
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
                               {fr.listening && (
                                 <button
                                   onClick={() => handlePlayMemberTrack(fr)}
-                                  className="px-3 py-1.5 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/60 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm hover:scale-105 active:scale-95 transition-all"
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    isLight ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-white text-zinc-950 hover:bg-zinc-200'
+                                  }`}
                                   title={`Nghe bài này cùng ${fr.display_name}`}
                                 >
-                                  <Play className="w-3.5 h-3.5 fill-current" />
-                                  <span>Nghe cùng</span>
+                                  Nghe cùng
                                 </button>
                               )}
 
                               <button
                                 onClick={() => handleOpenDirectMessage(fr)}
-                                className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer relative ${
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer relative ${
                                   (unreadDmCounts[fr.id] || 0) > 0
-                                    ? 'bg-red-500/15 hover:bg-red-500/25 border-red-500/40 text-white'
+                                    ? 'bg-red-500/15 hover:bg-red-500/25 text-red-200'
                                     : isLight
-                                    ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
-                                    : 'bg-[rgba(255,255,255,0.08)] hover:bg-[#222234] border-[#2c2c3e] text-zinc-200 hover:text-white'
+                                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                                    : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 hover:text-white'
                                 }`}
                                 title={`Nhắn tin riêng với ${fr.display_name}`}
                               >
-                                <MessageSquare className="w-3.5 h-3.5 text-cyan-400" />
+                                <MessageSquare className="w-3.5 h-3.5" />
                                 <span>Nhắn tin</span>
                                 {(unreadDmCounts[fr.id] || 0) > 0 && (
-                                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center shadow-sm">
+                                  <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold tabular-nums flex items-center justify-center">
                                     {unreadDmCounts[fr.id] > 99 ? '99+' : unreadDmCounts[fr.id]}
                                   </span>
                                 )}
@@ -16720,142 +17883,179 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                               <button
                                 onClick={() => handleStartPrivateCall(fr)}
-                                className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-[rgba(255,255,255,0.08)] hover:bg-[#222234] border-[#2c2c3e] text-zinc-300 hover:text-white'
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900' : 'bg-white/[0.05] hover:bg-white/[0.11] text-zinc-400 hover:text-white'
                                 }`}
                                 title={`Gọi thoại riêng với ${fr.display_name}`}
                               >
-                                <PhoneCall className="w-4 h-4 text-emerald-400" />
+                                <PhoneCall className="w-3.5 h-3.5" />
                               </button>
 
                               <button
                                 onClick={() => setSelectedProfileUser(fr)}
-                                className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold transition-colors cursor-pointer ${
-                                  isLight ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800' : 'bg-[rgba(255,255,255,0.08)] hover:bg-[#222234] border-[#2c2c3e] text-zinc-300 hover:text-white'
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                  isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                                 }`}
                               >
-                                Xem hồ sơ
+                                Hồ sơ
                               </button>
                             </div>
                           </div>
                         );
                       })}
+                    </div>
                   </div>
                 )}
               </div>
 
-              {/* ──────── 3.2 CỘT "ĐANG HOẠT ĐỘNG" BÊN PHẢI (ACTIVE NOW THEO THIẾT KẾ DISCORD) ──────── */}
-              <div className={`hidden xl:flex w-72 2xl:w-80 border-l p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
-                isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090b] border-[rgba(255,255,255,0.08)]'
+              {/* ──────── 3.2 CỘT "ĐANG HOẠT ĐỘNG" BÊN PHẢI (ACTIVE NOW - PRO UI) ──────── */}
+              <div className={`flex w-full lg:w-64 xl:w-72 2xl:w-80 border-t lg:border-t-0 lg:border-l max-h-[38%] lg:max-h-none p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
+                isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090b] border-white/[0.07]'
               }`}>
-                <h3 className={`text-sm font-bold tracking-tight uppercase font-mono ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                  Đang hoạt động
+                <h3 className={`text-xs font-bold uppercase tracking-wider ${isLight ? 'text-slate-900' : 'text-zinc-200'}`}>
+                  {language === 'vi' ? 'Đang hoạt động' : 'Active Now'}
                 </h3>
 
                 {(() => {
-                  const activeFriends = registeredUsers.filter(u => {
-                    if (!isMutualFriend(u) && !followingUserIds.has(u.id)) return false;
-                    const eff = getEffectiveStatus(u);
-                    const isOnline = eff === 'online' || eff === 'dnd';
-                    if (!isOnline) return false;
-                    const inVoice = voiceParticipants.some(p => p.id === u.id);
-                    return Boolean(u.listening || inVoice);
-                  });
+                  const activeFriends = registeredUsers
+                    .map(u => {
+                      if (!isMutualFriend(u) && !followingUserIds.has(u.id)) return null;
+                      const eff = getEffectiveStatus(u);
+                      if (eff !== 'online' && eff !== 'dnd') return null;
+                      const rt = realtimeUserPresences[u.id];
+                      const effectiveListening = rt?.listening || u.listening || null;
+                      const effectiveThought =
+                        rt?.thought ||
+                        rt?.custom_status ||
+                        (u as any).thought ||
+                        (u as any).custom_status ||
+                        null;
+                      const inVoice = voiceParticipants.find(p => p.id === u.id) || null;
+                      if (!effectiveListening && !inVoice && !effectiveThought) return null;
+                      return {
+                        user: u,
+                        effStatus: eff,
+                        effectiveListening,
+                        listeningTrack: rt?.listeningTrack || u.listeningTrack || null,
+                        effectiveThought,
+                        inVoice,
+                      };
+                    })
+                    .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
                   if (activeFriends.length === 0) {
                     return (
-                      <div className={`p-4 rounded-2xl border text-center space-y-2 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-500' : 'bg-[#111115] border-[rgba(255,255,255,0.08)] text-[#777]'
+                      <div className={`p-4 rounded-2xl border text-center space-y-1.5 ${
+                        isLight ? 'bg-white border-slate-200 text-slate-500' : 'bg-[#111115] border-white/[0.08] text-zinc-400'
                       }`}>
-                        <Radio className="w-8 h-8 mx-auto text-[#555]" />
-                        <p className="text-xs font-semibold">Chưa có ai đang hoạt động</p>
-                        <p className="text-[11px] leading-relaxed">
-                          Khi bạn bè của bạn nghe nhạc hoặc vào phòng thoại, hoạt động của họ sẽ hiển thị tại đây!
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
+                          {language === 'vi' ? 'Chưa có ai đang hoạt động' : 'Quiet for now'}
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-zinc-500">
+                          {language === 'vi'
+                            ? 'Khi bạn bè nghe nhạc, cập nhật suy nghĩ hoặc vào phòng thoại, hoạt động của họ sẽ hiển thị tại đây.'
+                            : 'When friends listen to music, set a note, or join voice, it will appear here.'}
                         </p>
                       </div>
                     );
                   }
 
                   return (
-                    <div className="space-y-3">
-                      {activeFriends.map(af => {
-                        const effStatus = getEffectiveStatus(af);
-                        const inVoice = voiceParticipants.find(p => p.id === af.id);
+                    <div className="space-y-2.5">
+                      {activeFriends.map(({ user: af, effStatus, effectiveListening, listeningTrack, effectiveThought, inVoice }) => {
+                        const voiceChannelName = inVoice
+                          ? servers.flatMap(s => s.channels).find(c => c.id === inVoice.channelId)?.name || 'Phòng Thoại'
+                          : null;
                         return (
                           <div
                             key={af.id}
-                            className={`p-3.5 rounded-2xl border space-y-2.5 transition-all shadow-sm ${
+                            className={`p-3.5 rounded-2xl border space-y-2.5 transition-colors ${
                               isLight
                                 ? 'bg-white border-slate-200 hover:border-slate-300'
-                                : 'bg-[#11111c] border-[#222232] hover:border-white/20'
+                                : 'bg-[#111115] border-white/[0.08] hover:border-white/[0.14]'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
                               <div className="relative flex-shrink-0">
-                                <div className="w-9 h-9 rounded-xl bg-zinc-800 overflow-hidden flex items-center justify-center font-bold text-xs text-white">
+                                <div className="w-9 h-9 rounded-full bg-zinc-800 overflow-hidden flex items-center justify-center font-bold text-xs text-white border border-white/10">
                                   {renderAvatarContent(af.display_name, resolveUserAvatar(af.id, af.avatar))}
                                 </div>
                                 {renderStatusDot(effStatus, 'sm')}
                               </div>
                               <div className="truncate flex-1 min-w-0">
-                                <p className={`text-xs font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                   {af.display_name}
                                 </p>
-                                <p className="text-[10px] text-cyan-400 font-mono truncate">
+                                <p className="text-[11px] text-zinc-400 truncate">
                                   @{getCleanMemberUsername(af, registeredUsers, currentUser)}
                                 </p>
                               </div>
                             </div>
 
-                            {/* Thought / Custom Status */}
-                            {(af as any).custom_status && (
-                              <p className="text-[11px] font-mono text-zinc-300 italic bg-white/5 p-1.5 rounded-lg border border-white/5 truncate">
-                                💬 "{(af as any).custom_status}"
+                            {effectiveThought && (
+                              <p className={`text-[11px] px-2.5 py-1.5 rounded-xl border truncate ${
+                                isLight
+                                  ? 'bg-slate-50 border-slate-200 text-slate-700'
+                                  : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
+                              }`}>
+                                {effectiveThought}
                               </p>
                             )}
 
                             {/* Activity 1: Listening on Spytify */}
-                            {af.listening && (
-                              <div className="p-2.5 rounded-xl bg-zinc-900/50 border border-white/10 space-y-1.5">
-                                <div className="flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider text-cyan-400">
-                                  <Activity className="w-3 h-3 animate-pulse" />
-                                  <span>Đang nghe trên Spytify</span>
+                            {effectiveListening && (
+                              <div className={`p-2.5 rounded-xl border space-y-2 ${
+                                isLight
+                                  ? 'bg-slate-50 border-slate-200'
+                                  : 'bg-white/[0.03] border-white/[0.07]'
+                              }`}>
+                                <div className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-400">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                                  <span>{language === 'vi' ? 'Đang nghe trên Spytify' : 'Listening on Spytify'}</span>
                                 </div>
-                                <p className="text-xs font-bold text-white truncate">{af.listening}</p>
+                                <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                  {effectiveListening}
+                                </p>
                                 <button
-                                  onClick={() => handlePlayMemberTrack(af)}
-                                  className="w-full py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-black font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer shadow-md transition-transform hover:scale-[1.02] active:scale-95"
+                                  type="button"
+                                  onClick={() => handlePlayMemberTrack({ ...af, listening: effectiveListening, listeningTrack })}
+                                  className={`w-full py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    isLight
+                                      ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                                      : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                                  }`}
                                 >
-                                  <Play className="w-3 h-3 fill-current" />
-                                  <span>Nghe cùng</span>
+                                  {language === 'vi' ? 'Nghe cùng' : 'Listen along'}
                                 </button>
                               </div>
                             )}
 
                             {/* Activity 2: In Voice Channel */}
                             {inVoice && (
-                              <div className="p-2.5 rounded-xl bg-zinc-900/50 border border-white/10 space-y-1.5">
-                                <div className="flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-wider text-emerald-400">
-                                  <Mic className="w-3 h-3 animate-bounce" />
-                                  <span>Đang trong phòng thoại</span>
+                              <div className={`p-2.5 rounded-xl border space-y-2 ${
+                                isLight
+                                  ? 'bg-slate-50 border-slate-200'
+                                  : 'bg-white/[0.03] border-white/[0.07]'
+                              }`}>
+                                <div className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-400">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                                  <span>{language === 'vi' ? 'Đang trong phòng thoại' : 'In voice channel'}</span>
                                 </div>
-                                <p className="text-xs font-bold text-white truncate">
-                                  {selectedServer.channels.find(c => c.id === inVoice.channelId)?.name || 'Phòng Thoại'}
+                                <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                  {voiceChannelName}
                                 </p>
                                 <button
+                                  type="button"
                                   onClick={() => handleJoinVoiceCall(inVoice.channelId)}
-                                  className="w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer shadow-md transition-transform hover:scale-[1.02] active:scale-95"
+                                  className={`w-full py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                                    isLight
+                                      ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+                                      : 'bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.08] text-white'
+                                  }`}
                                 >
-                                  <Volume2 className="w-3 h-3" />
-                                  <span>Tham gia phòng</span>
+                                  {language === 'vi' ? 'Tham gia phòng' : 'Join voice'}
                                 </button>
                               </div>
-                            )}
-
-                            {!af.listening && !inVoice && !(af as any).custom_status && (
-                              <p className="text-[10px] text-zinc-500 font-mono">
-                                {effStatus === 'dnd' ? '⛔ Không làm phiền' : '● Trực tuyến trên Spytify'}
-                              </p>
                             )}
                           </div>
                         );
@@ -16883,16 +18083,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <Menu className="w-4 h-4" />
             </button>
             {isVoice ? (
-              <Mic className="w-4 h-4 text-emerald-400" />
+              <Volume2 className="w-4 h-4 text-zinc-400" />
             ) : isStage ? (
-              <Volume2 className="w-4 h-4 text-cyan-400" />
+              <Radio className="w-4 h-4 text-zinc-400" />
             ) : (
-              <Hash className="w-4 h-4 text-[#777]" />
+              <Hash className="w-4 h-4 text-zinc-400" />
             )}
-            <h3 className={`text-xs font-bold tracking-wide truncate ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>{getChannelName(selectedChannel)}</h3>
+            <h3 className={`text-sm font-semibold tracking-tight truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>{getChannelName(selectedChannel)}</h3>
             {selectedServer.auto_delete_hours && selectedServer.auto_delete_hours > 0 && !isVoice && (
               <span
-                className="ml-1 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-cyan-950/60 border border-cyan-500/30 text-cyan-400 flex items-center gap-1"
+                className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-white/[0.06] border border-white/10 text-zinc-300 flex items-center gap-1"
                 title={`Kênh chat tự động xóa sạch tin nhắn sau ${selectedServer.auto_delete_hours} tiếng`}
               >
                 <Clock className="w-2.5 h-2.5" />
@@ -16903,30 +18103,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleOpenEditStationModal(selectedChannel)}
-                className="ml-1.5 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10px] font-mono flex items-center gap-1 cursor-pointer transition-colors"
+                className="ml-1.5 px-2.5 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors"
                 title="Sửa link YouTube hoặc chế độ phát sóng của trạm này"
               >
-                <Edit3 className="w-3 h-3 text-amber-400" />
+                <Edit3 className="w-3 h-3 text-zinc-400" />
                 <span>Sửa link phát</span>
               </button>
             )}
             {selectedChannel.topic && (
               <>
-                <span className={isLight ? 'text-[#cbd5e1]' : 'text-[#333]'}>|</span>
-                <p className={`text-[11px] font-mono truncate hidden sm:block ${isLight ? 'text-[#64748b]' : 'text-[#777]'}`}>{getChannelTopic(selectedChannel)}</p>
+                <span className={isLight ? 'text-slate-300' : 'text-zinc-700'}>|</span>
+                <p className={`text-xs truncate hidden sm:block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>{getChannelTopic(selectedChannel)}</p>
               </>
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-mono text-[#777]">
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
             {/* Member List Toggle Button — Minimal & Modern */}
             <button
               onClick={toggleMemberList}
               title={getTranslation(language, 'community.toggleMemberList')}
-              className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${
+              className={`p-2 rounded-lg border transition-colors cursor-pointer flex items-center justify-center ${
                 isMemberListVisible
-                  ? 'bg-white/15 border-white/30 text-white'
-                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-zinc-400 hover:text-white'
+                  ? isLight ? 'bg-slate-200 border-slate-300 text-slate-900' : 'bg-white/[0.12] border-white/20 text-white'
+                  : isLight ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100' : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-400 hover:text-white'
               }`}
             >
               <Users className="w-4 h-4" />
@@ -16939,45 +18139,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           const isWatchPartyOpenInCurrentRoom = Boolean(
             isConnectedToCurrentVoice && watchPartyState?.isOpen && watchPartyState.channelId === selectedChannel.id
           );
+          const isScreenShareOpenInCurrentRoom = Boolean(isConnectedToCurrentVoice && activeScreenShare);
+          const hasCompactStage = isWatchPartyOpenInCurrentRoom || isScreenShareOpenInCurrentRoom;
           return (
-          <div className={`flex-1 flex flex-col ${
-            isWatchPartyOpenInCurrentRoom
-              ? 'px-2.5 pt-2.5 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] sm:px-4 sm:pt-3 sm:pb-3 items-center gap-2.5 overflow-y-auto lg:overflow-hidden'
+          <div className={`@container flex-1 flex flex-col ${
+            hasCompactStage
+              ? 'px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] sm:px-4 sm:pt-3 sm:pb-3 items-center gap-2 overflow-y-auto lg:overflow-hidden'
               : 'px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:p-6 items-center justify-between overflow-y-auto'
           } ${
             isLight ? 'bg-gradient-to-b from-[#f8fafc] to-[#f1f5f9]' : 'bg-gradient-to-b from-[#09090b] to-[#09090b]'
           }`}>
             {/* Discord-style Multi-Screen Share Stage View (Chia Tab chọn từng màn hình đang phát) */}
-            {renderScreenShareStage()}
+            {isScreenShareOpenInCurrentRoom && renderScreenShareStage(true)}
 
-            {/* Discord-style YouTube Watch Party Stage */}
+            {/* Discord-style YouTube Watch Party Stage slot */}
             {isWatchPartyOpenInCurrentRoom && watchPartyState && (
-              <div className="w-full flex-1 min-h-[400px] lg:min-h-0 flex flex-col">
-                <WatchPartyStage
-                  state={watchPartyState}
-                  syncTick={watchPartyTick}
-                  currentUser={{
-                    id: currentUser?.id || myParticipantIdRef.current,
-                    name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
-                  }}
-                  isRoomLeader={(() => {
-                    const myId = myParticipantIdRef.current;
-                    const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
-                    return peers.length === 0 || peers[0] === myId;
-                  })()}
-                  isDeafened={isDeafened}
-                  isLight={isLight}
-                  accentColor={accentColor}
-                  language={language}
-                  onBroadcastState={broadcastWatchPartyState}
-                  onClose={handleToggleWatchParty}
-                />
-              </div>
+              <div ref={setWatchPartySlotEl} className="w-full flex-1 min-h-[220px] sm:min-h-0 flex flex-col" />
             )}
 
-            {/* Participants Grid (gọn thành dải chip ngang khi Watch Party đang mở) */}
+            {/* Participants Grid (gọn thành dải chip ngang khi Watch Party hoặc Share Màn Hình đang mở) */}
             <div className={`w-full flex flex-col items-center ${
-              isWatchPartyOpenInCurrentRoom ? 'flex-shrink-0 max-w-none pt-0 pb-1' : 'max-w-5xl pt-2 pb-6'
+              hasCompactStage ? 'flex-shrink-0 max-w-none pt-0 pb-0.5' : 'max-w-5xl pt-2 pb-6'
             }`}>
               {!isDesktopDevice && isWebBotAudioBlocked && isConnectedToCurrentVoice && (
                 <button
@@ -17017,54 +18199,94 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   <span>Kéo thả thành viên vào đây để Kick khỏi phòng thoại</span>
                 </div>
               )}
-              {isWatchPartyOpenInCurrentRoom ? (
-                <div className="w-full flex items-center justify-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+              {hasCompactStage ? (
+                <div className="w-full flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                   <div
-                    className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 ${
+                    className={`px-2 py-1 rounded-full border flex items-center gap-1.5 text-xs shrink-0 ${
                       isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/10 text-zinc-100'
                     }`}
                     style={isUserSpeaking ? { borderColor: accentColor } : undefined}
                   >
-                    <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold">
+                    <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold shrink-0">
                       {renderAvatarContent(myServerDisplayName, currentUser?.avatar)}
                     </div>
-                    <span className="font-medium max-w-[110px] truncate">{myServerDisplayName}</span>
+                    <span className="font-medium max-w-[100px] truncate">{myServerDisplayName}</span>
+                    {isScreenSharing && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedScreenShareUserId(myParticipantIdRef.current);
+                        }}
+                        title="Bạn đang chia sẻ màn hình — bấm để xem"
+                        className="inline-flex items-center px-1 py-0.5 rounded bg-red-600 text-white cursor-pointer shrink-0"
+                      >
+                        <Monitor className="w-2.5 h-2.5" />
+                      </button>
+                    )}
                     {isMuted && <MicOff className="w-3 h-3 text-red-400 shrink-0" />}
                   </div>
-                  {getEffectiveVoiceParticipants(selectedChannel).map(vp => (
-                    <div
-                      key={vp.id}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setMemberMenu({
-                          x: Math.min(e.clientX, window.innerWidth - 240),
-                          y: Math.min(e.clientY, window.innerHeight - 300),
-                          member: {
-                            id: vp.id,
-                            name: vp.name,
-                            avatar: resolveUserAvatar(vp.id, vp.avatar),
-                            role: (ACTIVE_BOT_IDS.has(vp.id) || vp.isBot) ? 'DJ' : (vp.isHost ? 'HOST' : 'MEMBER'),
-                            isHost: vp.isHost,
-                            status: 'online',
-                            listening: vp.listeningTrack ? `${vp.listeningTrack.title} - ${vp.listeningTrack.artist}` : (vp.listening || null),
-                            listeningTrack: vp.listeningTrack || null,
-                            listeningAlbumId: vp.listeningAlbumId ?? null,
-                          },
-                          fromVoice: true,
-                        });
-                      }}
-                      className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 cursor-pointer transition-colors ${
-                        isLight ? 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50' : 'bg-[#15151b] border-white/10 text-zinc-200 hover:bg-white/[0.06]'
-                      }`}
-                      style={vp.isSpeaking ? { borderColor: accentColor } : undefined}
-                    >
-                      <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold">
-                        {renderAvatarContent(vp.name, resolveUserAvatar(vp.id, vp.avatar))}
+                  {getEffectiveVoiceParticipants(selectedChannel).map(vp => {
+                    const vpIsBot = ACTIVE_BOT_IDS.has(vp.id) || vp.isBot;
+                    const vpSharing = Boolean(vp.isScreenSharing || screenShares[vp.id]);
+                    return (
+                      <div
+                        key={vp.id}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setMemberMenu({
+                            x: Math.min(e.clientX, window.innerWidth - 240),
+                            y: Math.min(e.clientY, window.innerHeight - 300),
+                            member: {
+                              id: vp.id,
+                              name: vp.name,
+                              avatar: resolveUserAvatar(vp.id, vp.avatar),
+                              role: vpIsBot ? 'DJ' : (vp.isHost ? 'HOST' : 'MEMBER'),
+                              isHost: vp.isHost,
+                              status: 'online',
+                              listening: vp.listeningTrack ? `${vp.listeningTrack.title} - ${vp.listeningTrack.artist}` : (vp.listening || null),
+                              listeningTrack: vp.listeningTrack || null,
+                              listeningAlbumId: vp.listeningAlbumId ?? null,
+                            },
+                            fromVoice: true,
+                          });
+                        }}
+                        className={`px-2 py-1 rounded-full border flex items-center gap-1.5 text-xs shrink-0 cursor-pointer transition-colors ${
+                          isLight ? 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50' : 'bg-[#15151b] border-white/10 text-zinc-200 hover:bg-white/[0.06]'
+                        }`}
+                        style={vp.isSpeaking ? { borderColor: accentColor } : undefined}
+                      >
+                        <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold shrink-0">
+                          {renderAvatarContent(vp.name, resolveUserAvatar(vp.id, vp.avatar))}
+                        </div>
+                        <span className="font-medium max-w-[100px] truncate">{vp.name}</span>
+                        {vpIsBot && (
+                          <span
+                            className="text-[8px] font-semibold px-1 py-0.2 rounded border shrink-0"
+                            style={{ color: accentColor, backgroundColor: `${accentColor}1f`, borderColor: `${accentColor}4d` }}
+                          >
+                            DJ
+                          </span>
+                        )}
+                        {vpSharing && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (screenShares[vp.id]) {
+                                setSelectedScreenShareUserId(vp.id);
+                              }
+                            }}
+                            title={`${vp.name} đang chia sẻ màn hình — bấm để xem`}
+                            className="inline-flex items-center px-1 py-0.5 rounded bg-red-600 hover:bg-red-500 text-white cursor-pointer shrink-0"
+                          >
+                            <Monitor className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                        {vp.isMuted && <MicOff className="w-3 h-3 text-red-400 shrink-0" />}
                       </div>
-                      <span className="font-medium max-w-[110px] truncate">{vp.name}</span>
-                      {vp.isMuted && <MicOff className="w-3 h-3 text-red-400 shrink-0" />}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
               <div className="w-full flex flex-wrap items-center justify-center gap-4">
@@ -17493,12 +18715,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </div>
 
             {/* In-Call Controls Bottom Dock — Discord Signature Floating Dock */}
-            <div className="sticky bottom-2 sm:bottom-4 z-40 self-center w-full max-w-[360px] sm:w-auto sm:max-w-none flex justify-center my-1.5 sm:my-2 px-1 sm:px-0">
+            <div className={
+              hasCompactStage
+                ? 'flex-shrink-0 z-40 self-center w-full max-w-full flex justify-center pt-0.5 pb-1 px-1'
+                : 'sticky bottom-2 sm:bottom-4 z-40 self-center w-full max-w-full flex justify-center my-1.5 sm:my-2 px-2'
+            }>
               {!isConnectedToCurrentVoice ? (
-                <div className="p-3 px-5 sm:px-6 rounded-2xl bg-[#111214]/90 border border-[#26282c] shadow-2xl flex flex-col items-center gap-2">
+                <div className="p-3.5 px-5 sm:px-6 rounded-2xl bg-[#121216]/95 border border-white/[0.08] shadow-2xl flex flex-col items-center gap-2">
                   <button
                     onClick={() => handleJoinVoiceCall()}
-                    className="py-2.5 px-6 rounded-xl font-bold text-xs uppercase tracking-wider text-black bg-emerald-400 hover:bg-emerald-300 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(0,255,102,0.4)] hover:scale-[1.02]"
+                    className="py-2.5 px-6 rounded-xl font-semibold text-xs text-black bg-white hover:bg-zinc-200 transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <PhoneCall className="w-4 h-4" />
                     <span>{getTranslation(language, 'community.reconnect')}</span>
@@ -17506,9 +18732,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                   <button
                     onClick={() => setIsAudioSettingsOpen(true)}
-                    className="text-[11px] font-mono text-[#888] hover:text-[#00E5FF] flex items-center gap-1.5 transition-colors cursor-pointer py-1"
+                    className="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer py-1"
                   >
-                    <Sliders className="w-3.5 h-3.5 text-emerald-400" />
+                    <Sliders className="w-3.5 h-3.5" />
                     <span>{getTranslation(language, 'community.callAudioSettings')}</span>
                   </button>
                 </div>
@@ -17516,15 +18742,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsVoiceControlsCollapsed(false)}
-                  className="px-4 py-2 rounded-full bg-[#111214]/90 border border-[#26282c] shadow-[0_12px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl flex items-center gap-2 text-xs font-mono text-zinc-300 hover:text-white hover:border-emerald-500/50 transition-all cursor-pointer hover:scale-105"
+                  className="px-4 py-2 rounded-full bg-[#121216]/95 border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl flex items-center gap-2 text-xs font-medium text-zinc-200 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
                   title="Mở rộng bảng điều khiển cuộc gọi"
                 >
-                  <ChevronUp className="w-4 h-4 text-emerald-400" />
+                  <ChevronUp className="w-4 h-4 text-zinc-400" />
                   <span>Hiện điều khiển</span>
-                  {isScreenSharing && <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />}
+                  {isScreenSharing && <span className="w-2 h-2 rounded-full bg-red-500" />}
                 </button>
               ) : (
-                <div className="w-full sm:w-auto px-2.5 pt-1.5 pb-2 sm:p-2 sm:px-4 rounded-2xl sm:rounded-full bg-[#111214]/95 border border-[#26282c] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl flex flex-col items-center">
+                <div className="max-w-full px-1.5 py-1.5 @[400px]:px-2 @[500px]:px-2.5 @[500px]:py-2 rounded-2xl bg-[#121216]/95 border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl flex flex-col items-center">
                   {/* Mobile Collapse Grabber Handle */}
                   <button
                     type="button"
@@ -17532,34 +18758,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     title="Ẩn thanh điều khiển"
                     className="sm:hidden w-full py-1 mb-1 flex items-center justify-center cursor-pointer"
                   >
-                    <span className="w-8 h-1 rounded-full bg-white/25" />
+                    <span className="w-8 h-1 rounded-full bg-white/20" />
                   </button>
 
-                  <div className="w-full sm:w-auto flex items-center justify-between sm:justify-center gap-1.5 sm:gap-2.5">
+                  <div className="flex flex-nowrap overflow-x-auto no-scrollbar items-center justify-center gap-1 @[400px]:gap-1.5 @[640px]:gap-2 max-w-full">
                     {/* Mic Toggle Button */}
                     <button
                       onClick={handleToggleMute}
                       title={isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}
-                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                      className={`w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-10 @[640px]:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
                         isMuted 
-                          ? 'bg-red-600 hover:bg-red-500 text-white' 
-                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
+                          ? 'bg-[#dc2626] hover:bg-[#ef4444] text-white' 
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border border-white/[0.06] text-zinc-200 hover:text-white'
                       }`}
                     >
-                      {isMuted ? <MicOff className="w-[18px] h-[18px] sm:w-5 sm:h-5" /> : <Mic className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-emerald-400" />}
+                      {isMuted ? <MicOff className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" /> : <Mic className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" />}
                     </button>
 
                     {/* Deafen Toggle Button */}
                     <button
                       onClick={handleToggleDeafen}
                       title={isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}
-                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                      className={`w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-10 @[640px]:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
                         isDeafened 
-                          ? 'bg-red-600 hover:bg-red-500 text-white' 
-                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-cyan-400'
+                          ? 'bg-[#dc2626] hover:bg-[#ef4444] text-white' 
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border border-white/[0.06] text-zinc-200 hover:text-white'
                       }`}
                     >
-                      {isDeafened ? <VolumeX className="w-[18px] h-[18px] sm:w-5 sm:h-5" /> : <Headphones className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-cyan-400" />}
+                      {isDeafened ? <VolumeX className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" /> : <Headphones className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" />}
                     </button>
 
                     {/* Camera Toggle Button */}
@@ -17567,27 +18793,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       type="button"
                       onClick={handleToggleCamera}
                       title={isCameraOn ? "Tắt Camera" : "Bật Camera"}
-                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                      className={`w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-10 @[640px]:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
                         isCameraOn
-                          ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-sm'
-                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
+                          ? 'bg-white hover:bg-zinc-200 text-black'
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border border-white/[0.06] text-zinc-200 hover:text-white'
                       }`}
                     >
-                      {isCameraOn ? <Video className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-black" /> : <VideoOff className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-zinc-400" />}
+                      {isCameraOn ? <Video className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" /> : <VideoOff className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" />}
                     </button>
 
-                    {/* Screen Share Toggle Button (Discord style) */}
+                    {/* Screen Share Toggle Button */}
                     {(canDeviceShareScreen || isScreenSharing) && (
                       <button
-                        onClick={isScreenSharing ? handleStopScreenShare : handleStartScreenShare}
+                        onClick={() => (isScreenSharing ? handleStopScreenShare() : handleStartScreenShare())}
                         title={isScreenSharing ? "Dừng chia sẻ màn hình" : "Chia sẻ màn hình"}
-                        className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                        className={`w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-10 @[640px]:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
                           isScreenSharing
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-sm animate-pulse'
-                            : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-emerald-400'
+                            ? 'bg-white hover:bg-zinc-200 text-black'
+                            : 'bg-[#1d1e24] hover:bg-[#292a32] border border-white/[0.06] text-zinc-200 hover:text-white'
                         }`}
                       >
-                        {isScreenSharing ? <MonitorOff className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-black" /> : <Monitor className="w-[18px] h-[18px] sm:w-5 sm:h-5" />}
+                        {isScreenSharing ? <MonitorOff className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" /> : <Monitor className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" />}
                       </button>
                     )}
 
@@ -17600,22 +18826,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           ? (language === 'vi' ? 'Đóng Watch Party' : 'Close Watch Party')
                           : (language === 'vi' ? 'Xem YouTube chung (Watch Party)' : 'Watch YouTube Together')
                       }
-                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                      className={`w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-10 @[640px]:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
                         watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
-                          ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-sm'
-                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-rose-400'
+                          ? 'bg-white hover:bg-zinc-200 text-black'
+                          : 'bg-[#1d1e24] hover:bg-[#292a32] border border-white/[0.06] text-zinc-200 hover:text-white'
                       }`}
                     >
-                      <Tv className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
+                      <Tv className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" />
                     </button>
 
                     {/* Audio Settings Button */}
                     <button
                       onClick={() => setIsAudioSettingsOpen(true)}
-                      className="w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full bg-[#2b2d31] hover:bg-[#35373c] text-zinc-300 hover:text-[#00E5FF] transition-all cursor-pointer flex items-center justify-center shadow-md flex-shrink-0"
+                      className="w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-10 @[640px]:h-10 rounded-full bg-[#1d1e24] hover:bg-[#292a32] border border-white/[0.06] text-zinc-200 hover:text-white transition-colors cursor-pointer flex items-center justify-center flex-shrink-0"
                       title={getTranslation(language, 'community.voiceSettings')}
                     >
-                      <Sliders className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-emerald-400" />
+                      <Sliders className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" />
                     </button>
 
                     {/* Invite Members to Voice Room Button */}
@@ -17625,31 +18851,33 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         const curChannel = selectedServer.channels.find(c => c.id === connectedVoiceChannel) || selectedChannel;
                         setVoiceInviteModalChannel(curChannel);
                       }}
-                      className="w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full bg-[#2b2d31] hover:bg-[#35373c] text-zinc-300 hover:text-emerald-400 transition-all cursor-pointer flex items-center justify-center shadow-md flex-shrink-0"
+                      className="w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-10 @[640px]:h-10 rounded-full bg-[#1d1e24] hover:bg-[#292a32] border border-white/[0.06] text-zinc-200 hover:text-white transition-colors cursor-pointer flex items-center justify-center flex-shrink-0"
                       title={language === 'vi' ? 'Mời thành viên vào phòng đàm thoại' : 'Invite members to voice call'}
                     >
-                      <UserPlus className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-emerald-400" />
+                      <UserPlus className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4 @[640px]:w-[19px] @[640px]:h-[19px]" />
                     </button>
 
-                    {/* Disconnect Red Button */}
-                    <button
-                      onClick={() => handleLeaveVoiceCall(false)}
-                      className="w-[38px] h-[38px] sm:w-auto sm:px-5 sm:h-11 rounded-full bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95 flex-shrink-0"
-                      title={getTranslation(language, 'community.leaveRoom')}
-                    >
-                      <PhoneOff className="w-4 h-4" />
-                      <span className="hidden sm:inline">{getTranslation(language, 'community.leaveRoom')}</span>
-                    </button>
+                    {/* Disconnect + Collapse Kept Together */}
+                    <div className="flex items-center gap-1 @[400px]:gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleLeaveVoiceCall(false)}
+                        className="w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 @[640px]:w-auto @[640px]:px-4 @[640px]:h-10 rounded-full bg-[#dc2626] hover:bg-[#ef4444] text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer flex-shrink-0"
+                        title={getTranslation(language, 'community.leaveRoom')}
+                      >
+                        <PhoneOff className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4" />
+                        <span className="hidden @[640px]:inline">{getTranslation(language, 'community.leaveRoom')}</span>
+                      </button>
 
-                    {/* Collapse Toggle Button (Desktop) */}
-                    <button
-                      type="button"
-                      onClick={() => setIsVoiceControlsCollapsed(true)}
-                      title="Ẩn thanh điều khiển"
-                      className="hidden sm:flex w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white transition-all cursor-pointer items-center justify-center ml-1 flex-shrink-0"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
+                      {/* Collapse Toggle Button (Desktop) */}
+                      <button
+                        type="button"
+                        onClick={() => setIsVoiceControlsCollapsed(true)}
+                        title="Ẩn thanh điều khiển"
+                        className="hidden sm:flex w-7 h-7 @[400px]:w-8 @[400px]:h-8 @[500px]:w-9 @[500px]:h-9 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-zinc-400 hover:text-white transition-colors cursor-pointer items-center justify-center flex-shrink-0"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5 @[400px]:w-4 @[400px]:h-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -17759,7 +18987,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         selectedServer.auto_delete_hours * 3600 * 1000)
                 )
                 .sort((a, b) => parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id))
-                .map(msg => {
+                .map((msg, srvMsgIdx, srvMsgArr) => {
                   const isWelcomeMsg = msg.id.startsWith('msg_welcome_');
                   const isEveryoneMention = messageMentionsEveryone(msg.content);
                   const isMentioned = messageMentionsCurrentUser(msg.content);
@@ -17787,7 +19015,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       )}
                       <div
                         id={`server-chat-message-${msg.id}`}
-                        className={`flex items-start gap-3 -mx-2 px-2.5 py-1.5 rounded-xl transition-colors ${
+                        className={`group/srvmsg flex items-start gap-3 -mx-2 px-2.5 py-1.5 rounded-xl transition-colors ${
                         isWelcomeMsg
                           ? isLight
                             ? 'bg-emerald-50/90 border border-emerald-200'
@@ -17806,50 +19034,192 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       }`}
                     >
                       <div
-                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5"
+                        onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5 cursor-pointer hover:opacity-80 transition-opacity"
                         style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
                       >
                         {renderAvatarContent(msg.display_name, resolveUserAvatar(msg.user_id, msg.avatar))}
                       </div>
 
-                      <div className="flex-1 overflow-hidden">
+                      <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-0.5">
-                          <span className={`text-xs font-bold hover:underline cursor-pointer ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>
+                          <span
+                            onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                            className={`text-xs font-semibold cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-[#0f172a]' : 'text-white'}`}
+                          >
                             {msg.display_name}
                           </span>
-                          <span className={`text-[10px] font-mono ${isLight ? 'text-[#64748b]' : 'text-[#555]'}`}>@{msg.username}</span>
+                          <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>@{msg.username}</span>
                           {isWelcomeMsg && (
-                            <span className="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 rounded">
-                              🎉 THÀNH VIÊN MỚI
+                            <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded-md">
+                              Thành viên mới
                             </span>
                           )}
-                          <span className={`text-[10px] font-mono ${isLight ? 'text-[#94a3b8]' : 'text-[#444]'}`}>{formatMessageTimestamp(msg.created_at)}</span>
-                          {(msg.user_id === currentUser?.id || isServerOwner || isServerMod) && !isWelcomeMsg && (
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); handleDeleteServerMessage(msg.id); }}
-                              className={`ml-auto opacity-0 group-hover:opacity-100 p-0.5 rounded transition-all cursor-pointer flex-shrink-0 ${isLight ? 'text-[#94a3b8] hover:text-red-500' : 'text-[#555] hover:text-red-400'}`}
-                              title={language === 'vi' ? 'Xóa tin nhắn' : 'Delete message'}
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
+                          <span className={`text-[11px] tabular-nums ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>{formatMessageTimestamp(msg.created_at)}</span>
+                          {msg.edited && (
+                            <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                              {language === 'vi' ? '(đã sửa)' : '(edited)'}
+                            </span>
                           )}
+                          {(msg.user_id === currentUser?.id || isServerOwner || isServerMod || Boolean(msg.content)) && !isWelcomeMsg && (() => {
+                            const canEditSrvMsg = msg.user_id === currentUser?.id && !isPureInviteLink;
+                            const canDeleteSrvMsg = msg.user_id === currentUser?.id || isServerOwner || isServerMod;
+                            const isSrvMenuOpen = activeServerMsgMenuId === msg.id;
+                            return (
+                              <div className={`ml-auto relative shrink-0 transition-opacity ${isSrvMenuOpen ? 'opacity-100' : 'opacity-0 group-hover/srvmsg:opacity-100'}`}>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    msgMenuAnchorRectRef.current = e.currentTarget.getBoundingClientRect();
+                                    setActiveServerMsgMenuId(isSrvMenuOpen ? null : msg.id);
+                                  }}
+                                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                    isSrvMenuOpen
+                                      ? isLight
+                                        ? 'bg-slate-200 text-slate-900'
+                                        : 'bg-white/15 text-white'
+                                      : isLight
+                                      ? 'hover:bg-slate-200 text-slate-500 hover:text-slate-900'
+                                      : 'hover:bg-white/10 text-zinc-400 hover:text-white'
+                                  }`}
+                                  title={language === 'vi' ? 'Tùy chọn tin nhắn' : 'Message actions'}
+                                >
+                                  <MoreVertical className="w-3.5 h-3.5" />
+                                </button>
+
+                                {isSrvMenuOpen && typeof document !== 'undefined' && createPortal(
+                                  <>
+                                    <div
+                                      style={{ position: 'fixed', inset: 0, zIndex: 9990 }}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActiveServerMsgMenuId(null);
+                                      }}
+                                    />
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      style={getMsgMenuStyle(msgMenuAnchorRectRef.current)}
+                                      className={`spyjam-font rounded-xl border shadow-2xl p-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 ${
+                                        isLight
+                                          ? 'bg-white border-slate-200 text-slate-800'
+                                          : 'bg-[#141419] border-white/[0.08] text-zinc-200'
+                                      }`}
+                                    >
+                                      {canEditSrvMsg && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveServerMsgMenuId(null);
+                                            setEditingServerMessageId(msg.id);
+                                            setEditingServerMessageText(msg.content || '');
+                                          }}
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                                            isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                          }`}
+                                        >
+                                          {language === 'vi' ? 'Chỉnh sửa tin nhắn' : 'Edit message'}
+                                        </button>
+                                      )}
+                                      {msg.content && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveServerMsgMenuId(null);
+                                            try { navigator.clipboard.writeText(msg.content); } catch {}
+                                            showVoiceToast(language === 'vi' ? 'Đã sao chép nội dung tin nhắn' : 'Copied message text');
+                                          }}
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                                            isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                          }`}
+                                        >
+                                          {language === 'vi' ? 'Sao chép nội dung' : 'Copy text'}
+                                        </button>
+                                      )}
+                                      {canDeleteSrvMsg && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveServerMsgMenuId(null);
+                                            handleDeleteServerMessage(msg.id);
+                                          }}
+                                          className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-red-500/10 text-red-400 cursor-pointer transition-colors"
+                                        >
+                                          {language === 'vi' ? 'Xóa tin nhắn' : 'Delete message'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </>,
+                                  document.body
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
 
-                        {msg.content && !isPureInviteLink && (
-                          <p
-                            className={`text-xs leading-relaxed break-words font-sans ${
-                              isWelcomeMsg
-                                ? isLight
-                                  ? 'text-emerald-900 font-semibold'
-                                  : 'text-emerald-300 font-medium'
-                                : isLight
-                                ? 'text-[#334155]'
-                                : 'text-[#ddd]'
-                            }`}
-                          >
-                            {renderChatMessageContent(msg.content)}
-                          </p>
+                        {editingServerMessageId === msg.id ? (
+                          <div className="mt-1 space-y-1.5">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingServerMessageText}
+                              onChange={(e) => setEditingServerMessageText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  handleEditServerMessage(msg.id, editingServerMessageText);
+                                } else if (e.key === 'Escape') {
+                                  setEditingServerMessageId(null);
+                                  setEditingServerMessageText('');
+                                }
+                              }}
+                              className={`w-full px-3 py-1.5 rounded-lg text-xs border outline-none ${
+                                isLight
+                                  ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                                  : 'bg-[#16161c] border-white/[0.12] text-white focus:border-white/30'
+                              }`}
+                            />
+                            <div className="flex items-center justify-end gap-1.5 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingServerMessageId(null);
+                                  setEditingServerMessageText('');
+                                }}
+                                className={`px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+                                  isLight ? 'text-slate-600 hover:bg-slate-200/70' : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
+                                }`}
+                              >
+                                {language === 'vi' ? 'Hủy' : 'Cancel'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!editingServerMessageText.trim()}
+                                onClick={() => handleEditServerMessage(msg.id, editingServerMessageText)}
+                                className={`px-3 py-1 rounded-md font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                                  isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                                }`}
+                              >
+                                {language === 'vi' ? 'Lưu' : 'Save'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          msg.content && !isPureInviteLink && (
+                            <p
+                              className={`text-xs leading-relaxed break-words ${
+                                isWelcomeMsg
+                                  ? isLight
+                                    ? 'text-emerald-900 font-semibold'
+                                    : 'text-emerald-300 font-medium'
+                                  : isLight
+                                  ? 'text-[#334155]'
+                                  : 'text-[#ddd]'
+                              }`}
+                            >
+                              {renderChatMessageContent(msg.content)}
+                            </p>
+                          )
                         )}
 
                         {invitedSrvId && (
@@ -18688,18 +20058,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </button>
           </div>
 
-          {/* 1. SECTION: BOT PHÁT NHẠC (DJ BOTS ĐƯỢC ĐÁNH TAG VÀ NHÓM RIÊNG) */}
+          {/* 1. SECTION: BOT PHÁT NHẠC */}
           {botMembers.length > 0 && (
             <div className="mb-3">
-              <div className="flex items-center gap-1.5 px-1 py-1 mb-1 text-[9px] font-mono font-bold uppercase tracking-wider text-emerald-400">
-                <Radio className="w-3 h-3 animate-pulse" />
-                <span>{language === 'vi' ? 'BOT PHÁT NHẠC' : 'MUSIC BOTS'} — {botMembers.length}</span>
+              <div className={`px-2 pt-1.5 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                {language === 'vi' ? 'Bot phát nhạc' : 'Music Bots'} · {botMembers.length}
               </div>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {botMembers.map(mem => {
                   return (
                     <div
                       key={mem.id}
+                      onClick={() => openUserProfileById(mem.id, mem.name, undefined, mem.avatar, mem.role)}
                       onMouseEnter={(e) => {
                         if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
                         const rect = e.currentTarget.getBoundingClientRect();
@@ -18726,15 +20096,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           member: mem,
                         });
                       }}
-                      className={`flex flex-col p-1.5 rounded-lg transition-all cursor-pointer group ${
-                        isLight ? 'hover:bg-[#e2e8f0]' : 'hover:bg-[#111115]'
+                      className={`flex flex-col px-2 py-1.5 rounded-lg transition-colors cursor-pointer group ${
+                        isLight ? 'hover:bg-slate-200/70' : 'hover:bg-white/[0.05]'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
                         <div className="relative flex-shrink-0">
                           <div
-                            className={`w-7 h-7 rounded-lg overflow-hidden border flex items-center justify-center font-bold text-[10px] ${
-                              isLight ? 'bg-[#ffffff] border-emerald-400/60 text-[#0f172a]' : 'bg-[#14141e] border-emerald-500/50 text-white'
+                            className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs ${
+                              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-zinc-900 border-white/[0.08] text-white'
                             }`}
                           >
                             {renderAvatarContent(mem.name, resolveUserAvatar(mem.id, mem.avatar))}
@@ -18742,17 +20112,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           {renderStatusDot('online', 'sm')}
                         </div>
                         <div className="truncate flex-1 min-w-0">
-                          <div className="flex items-center gap-1">
-                            <HoverMarquee text={mem.name} className="text-xs font-bold text-emerald-400 flex-1 min-w-0" />
-                            <span className="text-[8px] font-mono font-bold text-emerald-400 bg-emerald-400/15 border border-emerald-400/30 px-1 py-0.2 rounded flex-shrink-0">
-                              DJ BOT
+                          <div className="flex items-center gap-1.5">
+                            <MarqueeText text={mem.name} wrapperClassName="flex-1 min-w-0" className={`text-[13px] font-medium ${isLight ? 'text-slate-900' : 'text-zinc-100'}`} />
+                            <span className={`text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded flex-shrink-0 ${
+                              isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/[0.08] text-zinc-300'
+                            }`}>
+                              BOT
                             </span>
                           </div>
                           {mem.listening && (
-                            <p className="text-[9px] text-cyan-400/80 font-mono truncate flex items-center gap-1 mt-0.5">
-                              <Activity className="w-2.5 h-2.5 animate-pulse" />
-                              {mem.listening}
-                            </p>
+                            <div className={`text-[11px] flex items-center gap-1.5 mt-0.5 min-w-0 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" />
+                              <MarqueeText text={mem.listening} wrapperClassName="flex-1 min-w-0" className="text-[11px]" />
+                            </div>
                           )}
                         </div>
 
@@ -18768,7 +20140,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             });
                           }}
                           title={language === 'vi' ? 'Tùy chỉnh âm lượng bot hoặc mời vào voice' : 'Bot volume or invite to voice'}
-                          className="p-1 rounded hover:bg-white/10 text-[#666] hover:text-white opacity-0 group-hover:opacity-100 transition-opacity ml-auto cursor-pointer flex-shrink-0"
+                          className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity ml-auto cursor-pointer flex-shrink-0"
                         >
                           <MoreVertical className="w-3.5 h-3.5" />
                         </button>
@@ -18783,14 +20155,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           {/* 2. SECTION: THÀNH VIÊN TRỰC TUYẾN */}
           {humanOnlineMembers.length > 0 && (
             <div className="mb-3">
-              <div className={`px-1 py-1 mb-1 text-[9px] font-mono font-bold uppercase tracking-wider ${isLight ? 'text-[#64748b]' : 'text-[#888]'}`}>
-                {language === 'vi' ? 'TRỰC TUYẾN' : 'ONLINE'} — {humanOnlineMembers.length}
+              <div className={`px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                {language === 'vi' ? 'Trực tuyến' : 'Online'} · {humanOnlineMembers.length}
               </div>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {humanOnlineMembers.map(mem => {
                   return (
                     <div
                       key={mem.id}
+                      onClick={() => openUserProfileById(mem.id, mem.name, undefined, mem.avatar, mem.role)}
                       onMouseEnter={(e) => {
                         if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
                         const rect = e.currentTarget.getBoundingClientRect();
@@ -18830,15 +20203,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           member: mem,
                         });
                       }}
-                      className={`flex flex-col p-1.5 rounded-lg transition-all cursor-pointer group ${
-                        isLight ? 'hover:bg-[#e2e8f0]' : 'hover:bg-[#111115]'
+                      className={`flex flex-col px-2 py-1.5 rounded-lg transition-colors cursor-pointer group ${
+                        isLight ? 'hover:bg-slate-200/70' : 'hover:bg-white/[0.05]'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
                         <div className="relative flex-shrink-0">
                           <div
-                            className={`w-7 h-7 rounded-lg overflow-hidden border flex items-center justify-center font-bold text-[10px] ${
-                              isLight ? 'bg-[#ffffff] border-[#cbd5e1] text-[#0f172a]' : 'bg-[#14141e] border-white/10 text-white'
+                            className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs ${
+                              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-zinc-900 border-white/[0.08] text-white'
                             }`}
                           >
                             {renderAvatarContent(mem.name, resolveUserAvatar(mem.id, mem.avatar))}
@@ -18846,38 +20219,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           {renderStatusDot(mem.status, 'sm')}
                         </div>
                         <div className="truncate flex-1 min-w-0">
-                          <div className="flex items-center gap-1">
-                            <HoverMarquee text={mem.name} className={`text-xs font-semibold flex-1 min-w-0 ${isLight ? 'text-[#0f172a]' : 'text-zinc-300'}`} />
+                          <div className="flex items-center gap-1.5">
+                            <MarqueeText text={mem.name} wrapperClassName="flex-1 min-w-0" className={`text-[13px] font-medium ${isLight ? 'text-slate-900' : 'text-zinc-200'}`} />
                             {isMemberServerOwner(mem.id) && (
                               <span
                                 title={language === 'vi' ? `Chủ Server ${selectedServer.name}` : `Server Owner of ${selectedServer.name}`}
-                                className="text-[8px] font-mono font-bold text-amber-400 bg-amber-400/15 border border-amber-400/30 px-1 py-0.2 rounded flex items-center gap-0.5 flex-shrink-0"
+                                className={`text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded flex-shrink-0 ${
+                                  isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/12 text-amber-300/90'
+                                }`}
                               >
-                                <Crown className="w-2.5 h-2.5" />
-                                {language === 'vi' ? 'CHỦ' : 'OWNER'}
+                                {language === 'vi' ? 'Chủ' : 'Owner'}
                               </span>
                             )}
                             {!isMemberServerOwner(mem.id) && isMemberModerator(mem.id) && (
                               <span
                                 title={language === 'vi' ? `Điều hành viên (Mod) tại ${selectedServer.name}` : `Moderator at ${selectedServer.name}`}
-                                className="text-[8px] font-mono font-bold text-emerald-400 bg-emerald-400/15 border border-emerald-400/30 px-1 py-0.2 rounded flex items-center gap-0.5 flex-shrink-0"
+                                className={`text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded flex-shrink-0 ${
+                                  isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/[0.08] text-zinc-300'
+                                }`}
                               >
-                                <Shield className="w-2.5 h-2.5" />
-                                MOD
+                                Mod
                               </span>
                             )}
                           </div>
                           {(mem as any).custom_status && (
-                            <p className="text-[9px] text-zinc-400 font-mono italic truncate flex items-center gap-1 mt-0.5">
-                              <span>💬</span>
-                              <span className="truncate">{(mem as any).custom_status}</span>
+                            <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                              {(mem as any).custom_status}
                             </p>
                           )}
                           {mem.listening && (
-                            <p className="text-[9px] text-cyan-400/80 font-mono truncate flex items-center gap-1 mt-0.5">
-                              <Activity className="w-2.5 h-2.5 animate-pulse" />
-                              {mem.listening}
-                            </p>
+                            <div className={`text-[11px] flex items-center gap-1.5 mt-0.5 min-w-0 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" />
+                              <MarqueeText text={mem.listening} wrapperClassName="flex-1 min-w-0" className="text-[11px]" />
+                            </div>
                           )}
                         </div>
 
@@ -18893,7 +20267,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             });
                           }}
                           title={mem.id === 'usr_me' ? (language === 'vi' ? 'Tùy chỉnh trạng thái & Biệt danh Server' : 'Edit status & server nickname') : getTranslation(language, 'community.inviteToVoice')}
-                          className="p-1 rounded hover:bg-white/10 text-[#666] hover:text-white opacity-0 group-hover:opacity-100 transition-opacity ml-auto cursor-pointer flex-shrink-0"
+                          className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity ml-auto cursor-pointer flex-shrink-0"
                         >
                           <MoreVertical className="w-3.5 h-3.5" />
                         </button>
@@ -18908,14 +20282,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           {/* 3. SECTION: THÀNH VIÊN NGOẠI TUYẾN */}
           {humanOfflineMembers.length > 0 && (
             <div>
-              <div className={`px-1 py-1 mb-1 text-[9px] font-mono font-bold uppercase tracking-wider ${isLight ? 'text-[#94a3b8]' : 'text-[#555]'}`}>
-                {language === 'vi' ? 'NGOẠI TUYẾN' : 'OFFLINE'} — {humanOfflineMembers.length}
+              <div className={`px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                {language === 'vi' ? 'Ngoại tuyến' : 'Offline'} · {humanOfflineMembers.length}
               </div>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {humanOfflineMembers.map(mem => {
                   return (
                     <div
                       key={mem.id}
+                      onClick={() => openUserProfileById(mem.id, mem.name, undefined, mem.avatar, mem.role)}
                       onMouseEnter={(e) => {
                         if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
                         const rect = e.currentTarget.getBoundingClientRect();
@@ -18955,15 +20330,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           member: mem,
                         });
                       }}
-                      className={`flex flex-col p-1.5 rounded-lg transition-all cursor-pointer group opacity-60 hover:opacity-100 ${
-                        isLight ? 'hover:bg-[#e2e8f0]' : 'hover:bg-[#111115]'
+                      className={`flex flex-col px-2 py-1.5 rounded-lg transition-colors cursor-pointer group opacity-55 hover:opacity-100 ${
+                        isLight ? 'hover:bg-slate-200/70' : 'hover:bg-white/[0.05]'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
                         <div className="relative flex-shrink-0">
                           <div
-                            className={`w-7 h-7 rounded-lg overflow-hidden border flex items-center justify-center font-bold text-[10px] ${
-                              isLight ? 'bg-[#ffffff] border-[#cbd5e1] text-[#0f172a]' : 'bg-[#14141e] border-white/10 text-white'
+                            className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs ${
+                              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-zinc-900 border-white/[0.08] text-white'
                             }`}
                           >
                             {renderAvatarContent(mem.name, resolveUserAvatar(mem.id, mem.avatar))}
@@ -18971,8 +20346,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           {renderStatusDot(mem.status, 'sm')}
                         </div>
                         <div className="truncate flex-1 min-w-0">
-                          <div className="flex items-center gap-1">
-                            <HoverMarquee text={mem.name} className={`text-xs font-semibold flex-1 min-w-0 ${isLight ? 'text-[#0f172a]' : 'text-zinc-400'}`} />
+                          <div className="flex items-center gap-1.5">
+                            <MarqueeText text={mem.name} wrapperClassName="flex-1 min-w-0" className={`text-[13px] font-medium ${isLight ? 'text-slate-600' : 'text-zinc-400'}`} />
                           </div>
                         </div>
                       </div>
@@ -18986,467 +20361,521 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       )}
 
       {/* ──────────────── MEMBER CONTEXT MENU (CHUỘT PHẢI ĐỂ MỜI DJ VÀO CHAT) ──────────────── */}
-      {memberMenu && (
-        <div 
-          className={`fixed z-50 w-56 rounded-xl shadow-2xl py-1 text-xs animate-in fade-in duration-150 border ${
-            isLight ? 'bg-[#ffffff] border-[#cbd5e1] text-[#0f172a]' : 'bg-[#0e0e18] border-[#26263a] text-white'
-          }`}
-          style={{ top: memberMenu.y, left: memberMenu.x }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className={`px-3 py-1.5 border-b flex items-center gap-2 ${isLight ? 'border-[#e2e8f0]' : 'border-[#1c1c28]'}`}>
-            <div className={`w-6 h-6 rounded-full overflow-hidden border flex items-center justify-center font-bold text-[10px] ${
-              isLight ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#0f172a]' : 'bg-[#181826] border-white/20 text-white'
-            }`}>
-              {renderAvatarContent(
-                memberMenu.member.name,
-                resolveUserAvatar(memberMenu.member.id, memberMenu.member.avatar)
-              )}
-            </div>
-            <div className="truncate flex-1">
-              <p className={`font-bold truncate text-[11px] ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>{memberMenu.member.name}</p>
-              <p className="text-[9px] font-mono" style={{ color: accentColor }}>{memberMenu.member.role}</p>
-            </div>
-          </div>
+      {memberMenu && typeof document !== 'undefined' && createPortal((() => {
+        const itemCls = `w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 text-left text-[12px] font-medium cursor-pointer transition-colors ${
+          isLight
+            ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-950'
+            : 'text-zinc-200 hover:bg-white/[0.07] hover:text-white'
+        }`;
+        const dividerCls = `my-1.5 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`;
+        const iconCls = `w-3.5 h-3.5 shrink-0 ${isLight ? 'text-slate-400' : 'text-zinc-400'}`;
+        const showModActions =
+          !ACTIVE_BOT_IDS.has(memberMenu.member.id) &&
+          !memberMenu.member.isHost &&
+          memberMenu.member.id !== 'usr_me' &&
+          (isServerOwner || (canManageServer && !isMemberModerator(memberMenu.member.id)));
 
-          <div className="p-1 space-y-0.5">
-            {memberMenu.member.id === 'usr_me' && (
-              <>
-                <div className="px-2 py-1 text-[9px] font-mono font-bold uppercase tracking-wider text-[#777]">
-                  Trạng thái của bạn
-                </div>
-                <button
-                  onClick={() => { handleChangeMyStatus('online'); setMemberMenu(null); }}
-                  className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left cursor-pointer transition-colors ${
-                    myStatus === 'online' ? 'bg-white/10 font-bold' : 'hover:bg-white/5'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: accentColor }} />
-                    <span>{getStatusLabel('online')}</span>
-                  </span>
-                  {myStatus === 'online' && <Check className="w-3.5 h-3.5" style={{ color: accentColor }} />}
-                </button>
-                <button
-                  onClick={() => { handleChangeMyStatus('dnd'); setMemberMenu(null); }}
-                  className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left cursor-pointer transition-colors ${
-                    myStatus === 'dnd' ? 'bg-white/10 font-bold' : 'hover:bg-white/5'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 flex items-center justify-center">
-                      <span className="w-1.5 h-[1.5px] bg-white rounded-full" />
-                    </span>
-                    <span>{getStatusLabel('dnd')}</span>
-                  </span>
-                  {myStatus === 'dnd' && <Check className="w-3.5 h-3.5 text-red-400" />}
-                </button>
-                <button
-                  onClick={() => { handleChangeMyStatus('invisible'); setMemberMenu(null); }}
-                  className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left cursor-pointer transition-colors ${
-                    myStatus === 'invisible' ? 'bg-white/10 font-bold' : 'hover:bg-white/5'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <EyeOff className="w-3 h-3 text-zinc-400" />
-                    <span>{getStatusLabel('invisible')}</span>
-                  </span>
-                  {myStatus === 'invisible' && <Check className="w-3.5 h-3.5 text-zinc-400" />}
-                </button>
-                <button
-                  onClick={handleOpenNicknameModal}
-                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors border-t border-white/10 mt-1 pt-1.5"
-                  style={{ color: accentColor }}
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span className="font-semibold">Đổi tên hiển thị trên Server</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setMemberMenu(null);
-                    handleOpenTagSelectModal();
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors border-t border-white/10 mt-1 pt-1.5 text-cyan-400 hover:bg-cyan-500/10"
-                >
-                  <Tag className="w-3.5 h-3.5" />
-                  <span className="font-semibold">Chọn Tag sở thích Server</span>
-                </button>
-                <div className="my-1 border-t border-white/10" />
-              </>
-            )}
-
-            {/* Play listening track */}
-            {memberMenu.member.listening && (
-              <button
-                onClick={() => {
-                  handlePlayMemberTrack(memberMenu.member);
-                  setMemberMenu(null);
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg text-cyan-300 font-medium flex items-center gap-2 text-left cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: `${accentColor}20`,
-                  color: accentColor,
-                }}
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span className="truncate">{language === 'vi' ? 'Nghe cùng' : 'Listen Along'} ({memberMenu.member.listening})</span>
-              </button>
-            )}
-
-            {/* Profile */}
-            <button
-              onClick={() => {
-                const found = registeredUsers.find(x => x.id === memberMenu.member.id);
-                const u = found
-                  ? {
-                      ...found,
-                      listening: memberMenu.member.listening ?? found.listening ?? null,
-                      listeningTrack: memberMenu.member.listeningTrack ?? found.listeningTrack ?? null,
-                    }
-                  : {
-                      id: memberMenu.member.id,
-                      username: memberMenu.member.name.toLowerCase().replace(/\s+/g, ''),
-                      display_name: memberMenu.member.name,
-                      avatar: memberMenu.member.avatar || null,
-                      role: memberMenu.member.role,
-                      status: 'online' as const,
-                      bio: `Thành viên tại ${selectedServer.name}`,
-                      listening: memberMenu.member.listening || null,
-                      listeningTrack: memberMenu.member.listeningTrack || null,
-                      isHost: memberMenu.member.isHost,
-                      followsCurrentUser: false,
-                    };
-                setSelectedProfileUser(u);
+        return (
+          <>
+            <div
+              className="fixed inset-0"
+              style={{ zIndex: 9998 }}
+              onClick={() => setMemberMenu(null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
                 setMemberMenu(null);
               }}
-              className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors ${
-                isLight ? 'hover:bg-[#f1f5f9] text-[#334155]' : 'hover:bg-[#161624] text-zinc-300 hover:text-white'
+            />
+            <div
+              ref={memberMenuRef}
+              className={`fixed w-60 rounded-xl shadow-[0_18px_50px_rgba(0,0,0,0.75)] overflow-y-auto no-scrollbar text-xs border animate-in fade-in duration-100 ${
+                isLight
+                  ? 'bg-white border-slate-200 text-slate-800'
+                  : 'bg-[#111116]/98 backdrop-blur-xl border-white/[0.09] text-zinc-200'
               }`}
+              style={{
+                zIndex: 9999,
+                top: memberMenuPos?.top ?? Math.max(48, Math.min(memberMenu.y, window.innerHeight - 380)),
+                left: memberMenuPos?.left ?? Math.max(12, Math.min(memberMenu.x, window.innerWidth - 256)),
+                maxHeight: 'calc(100vh - 104px)',
+              }}
+              onClick={(e) => e.stopPropagation()}
             >
-              <Users className="w-3.5 h-3.5 text-[#888]" />
-              <span>{language === 'vi' ? 'Xem hồ sơ' : 'View Profile'}</span>
-            </button>
-
-            {/* User / Bot Volume Slider (0% - 100%) */}
-            {(() => {
-              const isTargetDemandBot = isDemandBotId(memberMenu.member.id);
-              const isTargetBot =
-                ACTIVE_BOT_IDS.has(memberMenu.member.id) ||
-                isTargetDemandBot ||
-                memberMenu.member.isHost ||
-                currentVoiceDjBot?.id === memberMenu.member.id ||
-                connectedVoiceChannelObj?.dj_bot_id === memberMenu.member.id;
-              const isInVoice =
-                isTargetBot ||
-                voiceParticipants.some(p => p.id === memberMenu.member.id) ||
-                getEffectiveVoiceParticipants(selectedChannel).some(p => p.id === memberMenu.member.id);
-
-              if ((!isTargetDemandBot && !memberMenu.fromVoice && !(connectedVoiceChannel && isInVoice)) || !isInVoice || memberMenu.member.id === 'usr_me' || memberMenu.member.id === currentUser?.id) {
-                return null;
-              }
-
-              const currentVol = userVolumes[memberMenu.member.id] ?? (isTargetBot ? 80 : 100);
-
-              return (
-                <div className="px-2.5 py-2 border-y border-[rgba(255,255,255,0.08)] my-1 bg-black/40 rounded-lg">
-                  <div className="flex items-center justify-between text-[11px] font-mono text-[#aaa] mb-1.5">
-                    <span className="flex items-center gap-1.5 font-semibold text-zinc-300">
-                      <Volume2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                      {isTargetBot ? (language === 'vi' ? 'Âm lượng bot' : 'Bot volume') : (language === 'vi' ? 'Âm lượng mic người dùng' : 'User mic volume')}
-                    </span>
-                    <span className="font-bold text-white font-mono">{Math.round(currentVol)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    value={currentVol}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      livekitVoice.setUserVolume(memberMenu.member.id, val / 100);
-                      setUserVolumes(prev => {
-                        const next = { ...prev, [memberMenu.member.id]: val };
-                        try { localStorage.setItem('spytify_user_volumes', JSON.stringify(next)); } catch {}
-                        return next;
-                      });
-                    }}
-                    className="w-full h-1 bg-[#262638] rounded-lg appearance-none cursor-pointer"
-                    style={{ accentColor }}
-                  />
-                  {isTargetBot && (canManageServer || isTargetDemandBot) && (() => {
-                    const targetMenuDemandState = getServerRythmBot(selectedServer.id, memberMenu.member.id);
-                    return isTargetDemandBot ? (
-                      <div className="flex flex-col gap-1.5 mt-2">
-                        {targetMenuDemandState.currentTrack && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                processBotMusicCommand(`/sk @${memberMenu.member.id}`, {
-                                  id: currentUser?.id || 'guest',
-                                  name: myServerDisplayName,
-                                  username: currentUser?.username || 'operative',
-                                });
-                                setMemberMenu(null);
-                              }}
-                              className="flex-1 py-1 px-2 rounded bg-cyan-950/40 hover:bg-cyan-900/60 border border-cyan-500/30 text-cyan-300 font-mono text-[10px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                              title="Bỏ qua bài hát hiện tại"
-                            >
-                              <SkipForward className="w-3 h-3" />
-                              <span>Skip</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                processBotMusicCommand(`/st @${memberMenu.member.id}`, {
-                                  id: currentUser?.id || 'guest',
-                                  name: myServerDisplayName,
-                                  username: currentUser?.username || 'operative',
-                                });
-                                setMemberMenu(null);
-                              }}
-                              className="py-1 px-2 rounded bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-300 font-mono text-[10px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                              title="Dừng phát và xóa hàng đợi"
-                            >
-                              <Square className="w-3 h-3" />
-                              <span>{language === 'vi' ? 'Dừng' : 'Stop'}</span>
-                            </button>
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            processBotMusicCommand(`/q @${memberMenu.member.id}`, {
-                              id: currentUser?.id || 'guest',
-                              name: myServerDisplayName,
-                              username: currentUser?.username || 'operative',
-                            });
-                            setMemberMenu(null);
-                          }}
-                          className="w-full py-1 px-2 rounded bg-purple-950/40 hover:bg-purple-900/60 border border-purple-500/30 text-purple-300 font-mono text-[10px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                          title="Xem hàng đợi nhạc hiện tại"
-                        >
-                          <ListMusic className="w-3 h-3" />
-                          <span>{language === 'vi' ? `Hàng đợi (${targetMenuDemandState.queue.length} bài)` : `Queue (${targetMenuDemandState.queue.length} tracks)`}</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleRotateBotStream(memberMenu.member.id, 'Người dùng đổi luồng từ menu');
-                          setMemberMenu(null);
-                        }}
-                        className="w-full mt-2 py-1.5 px-2 rounded bg-cyan-950/40 hover:bg-cyan-900/60 border border-cyan-500/30 text-cyan-300 font-mono text-[10px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                        title="Chuyển sang luồng phát sóng 24/7 dự phòng khác cùng thể loại"
-                      >
-                        <RotateCcw className="w-3 h-3 animate-spin-once" />
-                        <span>{language === 'vi' ? 'Đổi luồng stream 24/7 dự phòng' : 'Switch 24/7 backup stream'}</span>
-                      </button>
-                    );
-                  })()}
+              <div className={`px-3 py-2.5 border-b flex items-center gap-2.5 ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+                <div
+                  className={`w-7 h-7 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-[11px] flex-shrink-0 ${
+                    isLight ? 'bg-slate-100 border-slate-200 text-slate-900' : 'bg-zinc-900 border-white/[0.08] text-white'
+                  }`}
+                >
+                  {renderAvatarContent(
+                    memberMenu.member.name,
+                    resolveUserAvatar(memberMenu.member.id, memberMenu.member.avatar)
+                  )}
                 </div>
-              );
-            })()}
+                <div className="min-w-0 flex-1">
+                  <p className={`font-semibold truncate text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    {memberMenu.member.name}
+                  </p>
+                  {memberMenu.member.role && (
+                    <p className="text-[10px] text-zinc-500 truncate">{memberMenu.member.role}</p>
+                  )}
+                </div>
+              </div>
 
-            {/* Local Mute Toggle (Bất kỳ thành viên nào cũng có thể tắt tiếng người khác cho riêng mình) */}
-            {memberMenu.member.id !== 'usr_me' && memberMenu.member.id !== currentUser?.id && (
-              <button
-                type="button"
-                onClick={() => {
-                  handleToggleLocalMute(memberMenu.member.id);
-                  setMemberMenu(null);
-                }}
-                className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors ${
-                  locallyMutedUsers[memberMenu.member.id]
-                    ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
-                    : 'hover:bg-white/5 text-zinc-300 hover:text-white'
-                }`}
-              >
-                {locallyMutedUsers[memberMenu.member.id] ? (
+              <div className="p-1.5 space-y-0.5">
+                {memberMenu.member.id === 'usr_me' && (
                   <>
-                    <Volume2 className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{language === 'vi' ? 'Bật tiếng' : 'Unmute'}</span>
-                  </>
-                ) : (
-                  <>
-                    <VolumeX className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>{language === 'vi' ? 'Tắt tiếng' : 'Mute'}</span>
-                  </>
-                )}
-              </button>
-            )}
-
-            {/* Voice kick (Chỉ Chủ Server hoặc Mod; riêng Rythm bot mọi thành viên dùng chung quyền) or invite */}
-            {(() => {
-              const isTargetDemandBot = isDemandBotId(memberMenu.member.id);
-              const isTargetBot = ACTIVE_BOT_IDS.has(memberMenu.member.id) || isTargetDemandBot || memberMenu.member.isHost || memberMenu.member.id === 'usr_host' || memberMenu.member.id === 'usr_agent_01' || memberMenu.member.id === 'usr_luna_lofi' || memberMenu.member.id === 'usr_music_bot' || memberMenu.member.id === 'custom';
-              const isAlreadyInRoom =
-                voiceParticipants.some(p =>
-                  p.id === memberMenu.member.id &&
-                  (!p.serverId || p.serverId === selectedServer.id) &&
-                  (!p.channelId || p.channelId === connectedVoiceChannel)
-                ) ||
-                (connectedVoiceChannelObj && getEffectiveVoiceParticipants(connectedVoiceChannelObj).some(p => p.id === memberMenu.member.id)) ||
-                (selectedChannel && selectedChannel.type === 'voice' && getEffectiveVoiceParticipants(selectedChannel).some(p => p.id === memberMenu.member.id)) ||
-                (connectedVoiceChannelObj?.is_radio && (connectedVoiceChannelObj?.dj_bot_id === memberMenu.member.id || (!connectedVoiceChannelObj?.dj_bot_id && memberMenu.member.id === 'usr_host'))) ||
-                (isTargetDemandBot && (() => { const dSt = getServerRythmBot(selectedServer.id, memberMenu.member.id); return Boolean(dSt.voiceChannelId && (!connectedVoiceChannel || dSt.voiceChannelId === connectedVoiceChannel)); })());
-
-              if (isTargetBot) {
-                // "các bot live stream nếu đã được phân vào live station thì nếu mời thì sẽ không hợp lệ" (Bot Yêu Cầu không phải station bot)
-                const isStationBot = !isTargetDemandBot;
-                const assignedLiveStation = isStationBot ? selectedServer.channels.find(
-                  c => c.type === 'voice' && c.is_radio && (c.dj_bot_id === memberMenu.member.id || (!c.dj_bot_id && memberMenu.member.id === 'usr_host'))
-                ) : null;
-                const kickChannelId = assignedLiveStation?.id || connectedVoiceChannel || selectedChannel.id;
-                const canManageVoice = isTargetDemandBot || isServerOwner || isServerMod;
-
-                if (assignedLiveStation) {
-                  return (
-                    <div className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-xs text-zinc-500 cursor-not-allowed bg-white/5 border border-white/5">
-                      <Radio className="w-3.5 h-3.5 text-emerald-400/60" />
-                      <span className="truncate">
-                        {language === 'vi'
-                          ? `Trạm: ${assignedLiveStation.name} · Không thể kick bot`
-                          : `Station: ${assignedLiveStation.name} · Bot cannot be kicked`}
-                      </span>
+                    <div className="px-2.5 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      {language === 'vi' ? 'Trạng thái' : 'Status'}
                     </div>
-                  );
-                }
+                    <button
+                      type="button"
+                      onClick={() => { handleChangeMyStatus('online'); setMemberMenu(null); }}
+                      className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left text-[12px] font-medium cursor-pointer transition-colors ${
+                        myStatus === 'online'
+                          ? (isLight ? 'bg-slate-100 text-slate-950' : 'bg-white/[0.08] text-white')
+                          : (isLight ? 'text-slate-700 hover:bg-slate-100' : 'text-zinc-200 hover:bg-white/[0.06]')
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" />
+                        <span>{getStatusLabel('online')}</span>
+                      </span>
+                      {myStatus === 'online' && <Check className="w-3.5 h-3.5 text-zinc-300" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { handleChangeMyStatus('dnd'); setMemberMenu(null); }}
+                      className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left text-[12px] font-medium cursor-pointer transition-colors ${
+                        myStatus === 'dnd'
+                          ? (isLight ? 'bg-slate-100 text-slate-950' : 'bg-white/[0.08] text-white')
+                          : (isLight ? 'text-slate-700 hover:bg-slate-100' : 'text-zinc-200 hover:bg-white/[0.06]')
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-500 flex items-center justify-center shrink-0">
+                          <span className="w-1.5 h-[1.5px] bg-white rounded-full" />
+                        </span>
+                        <span>{getStatusLabel('dnd')}</span>
+                      </span>
+                      {myStatus === 'dnd' && <Check className="w-3.5 h-3.5 text-zinc-300" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { handleChangeMyStatus('invisible'); setMemberMenu(null); }}
+                      className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left text-[12px] font-medium cursor-pointer transition-colors ${
+                        myStatus === 'invisible'
+                          ? (isLight ? 'bg-slate-100 text-slate-950' : 'bg-white/[0.08] text-white')
+                          : (isLight ? 'text-slate-700 hover:bg-slate-100' : 'text-zinc-200 hover:bg-white/[0.06]')
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <EyeOff className={iconCls} />
+                        <span>{getStatusLabel('invisible')}</span>
+                      </span>
+                      {myStatus === 'invisible' && <Check className="w-3.5 h-3.5 text-zinc-300" />}
+                    </button>
 
-                if (isVoiceBotKicked(selectedServer.id, kickChannelId, memberMenu.member.id)) {
-                  return canManageVoice ? (
+                    <div className={dividerCls} />
+
+                    <button
+                      type="button"
+                      onClick={handleOpenNicknameModal}
+                      className={itemCls}
+                    >
+                      <Edit3 className={iconCls} />
+                      <span>{language === 'vi' ? 'Đổi tên hiển thị trên Server' : 'Edit Server Nickname'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
-                        const restorePayload = {
-                          targetUserId: memberMenu.member.id,
-                          serverId: selectedServer.id,
-                          channelId: kickChannelId,
-                          isBot: true,
-                          restore: true,
-                        };
-                        handleVoiceBotKickSignal(restorePayload);
-                        if (!livekitVoice.publishData('voice_kick', restorePayload, { reliable: true })) {
-                          activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
-                          globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
-                        }
                         setMemberMenu(null);
+                        handleOpenTagSelectModal();
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-emerald-950/40 text-emerald-400 flex items-center gap-2 text-left cursor-pointer transition-colors"
+                      className={itemCls}
                     >
-                      <PhoneCall className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{language === 'vi' ? 'Cho bot vào lại phòng thoại' : 'Restore bot to voice'}</span>
+                      <Tag className={iconCls} />
+                      <span>{language === 'vi' ? 'Chọn Tag sở thích Server' : 'Edit Interest Tags'}</span>
                     </button>
-                  ) : null;
-                }
 
-                if (!connectedVoiceChannel && !isAlreadyInRoom) return null;
-              }
-
-              if (isAlreadyInRoom) {
-                return (isTargetDemandBot || isServerOwner || isServerMod) ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleRemoveMemberFromVoice(memberMenu.member.id);
-                      setMemberMenu(null);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg hover:bg-red-950/40 text-red-400 flex items-center gap-2 text-left cursor-pointer transition-colors"
-                  >
-                    <PhoneOff className="w-3.5 h-3.5 text-red-400" />
-                    <span>
-                      {isTargetDemandBot
-                        ? (language === 'vi' ? 'Kick khỏi phòng thoại' : 'Kick from Voice')
-                        : (language === 'vi' ? 'Kick khỏi phòng thoại (Chủ/Mod)' : 'Kick from Voice (Owner/Mod)')}
-                    </span>
-                  </button>
-                ) : null;
-              }
-
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleInviteMemberToVoice(memberMenu.member);
-                    setMemberMenu(null);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors"
-                  style={{
-                    color: accentColor,
-                    backgroundColor: `${accentColor}18`,
-                  }}
-                >
-                  <PhoneCall className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                  <span>{memberMenu.member.isHost ? (language === 'vi' ? 'Mời DJ vào phòng thoại' : 'Call DJ into voice room') : (language === 'vi' ? 'Mời vào phòng thoại' : 'Invite to voice')}</span>
-                </button>
-              );
-            })()}
-
-            <button
-              onClick={() => {
-                setInputText(prev => `${prev}@${memberMenu.member.name} `);
-                setMemberMenu(null);
-              }}
-              className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors ${
-                isLight ? 'hover:bg-[#f1f5f9] text-[#334155] hover:text-[#0f172a]' : 'hover:bg-[#161624] text-zinc-300 hover:text-white'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-[#888]" />
-              <span>{language === 'vi' ? 'Nhắc tên trong chat (@)' : 'Mention in chat (@)'}</span>
-            </button>
-
-            {!ACTIVE_BOT_IDS.has(memberMenu.member.id) && !memberMenu.member.isHost && (
-              <>
-                {isServerOwner && memberMenu.member.id !== 'usr_me' && (
-                  <>
-                    <button
-                      onClick={() => {
-                        handleToggleModerator(memberMenu.member.id);
-                        setMemberMenu(null);
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-emerald-950/40 text-emerald-400 flex items-center gap-2 text-left cursor-pointer transition-colors border-t border-white/10 mt-1 pt-1.5"
-                    >
-                      <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>
-                        {isMemberModerator(memberMenu.member.id)
-                          ? (language === 'vi' ? 'Gỡ quyền Mod (Điều hành viên)' : 'Remove Moderator role')
-                          : (language === 'vi' ? 'Cấp quyền Mod (Điều hành viên)' : 'Promote to Moderator')}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        requestTransferOwnership(memberMenu.member.id, memberMenu.member.name);
-                        setMemberMenu(null);
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-amber-950/40 text-amber-400 flex items-center gap-2 text-left cursor-pointer transition-colors border-t border-amber-500/20 mt-1 pt-1.5"
-                    >
-                      <Crown className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{language === 'vi' ? 'Nhượng quyền Chủ Server (Bạn xuống Mod)' : 'Transfer Server Ownership'}</span>
-                    </button>
+                    <div className={dividerCls} />
                   </>
                 )}
 
-                {canManageServer &&
-                  memberMenu.member.id !== 'usr_me' &&
-                  (isServerOwner || !isMemberModerator(memberMenu.member.id)) && (
+                {/* Play listening track */}
+                {memberMenu.member.listening && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handlePlayMemberTrack(memberMenu.member);
+                      setMemberMenu(null);
+                    }}
+                    className={itemCls}
+                  >
+                    <Play className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400/20 shrink-0" />
+                    <span className="truncate">
+                      {language === 'vi' ? 'Nghe cùng' : 'Listen Along'} ({memberMenu.member.listening})
+                    </span>
+                  </button>
+                )}
+
+                {/* Profile */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const found = registeredUsers.find(x => x.id === memberMenu.member.id);
+                    const u = found
+                      ? {
+                          ...found,
+                          listening: memberMenu.member.listening ?? found.listening ?? null,
+                          listeningTrack: memberMenu.member.listeningTrack ?? found.listeningTrack ?? null,
+                        }
+                      : {
+                          id: memberMenu.member.id,
+                          username: memberMenu.member.name.toLowerCase().replace(/\s+/g, ''),
+                          display_name: memberMenu.member.name,
+                          avatar: memberMenu.member.avatar || null,
+                          role: memberMenu.member.role,
+                          status: 'online' as const,
+                          bio: `Thành viên tại ${selectedServer.name}`,
+                          listening: memberMenu.member.listening || null,
+                          listeningTrack: memberMenu.member.listeningTrack || null,
+                          isHost: memberMenu.member.isHost,
+                          followsCurrentUser: false,
+                        };
+                    setSelectedProfileUser(u);
+                    setMemberMenu(null);
+                  }}
+                  className={itemCls}
+                >
+                  <Users className={iconCls} />
+                  <span>{language === 'vi' ? 'Xem hồ sơ' : 'View Profile'}</span>
+                </button>
+
+                {/* User / Bot Volume Slider (0% - 100%) */}
+                {(() => {
+                  const isTargetDemandBot = isDemandBotId(memberMenu.member.id);
+                  const isTargetBot =
+                    ACTIVE_BOT_IDS.has(memberMenu.member.id) ||
+                    isTargetDemandBot ||
+                    memberMenu.member.isHost ||
+                    currentVoiceDjBot?.id === memberMenu.member.id ||
+                    connectedVoiceChannelObj?.dj_bot_id === memberMenu.member.id;
+                  const isInVoice =
+                    isTargetBot ||
+                    voiceParticipants.some(p => p.id === memberMenu.member.id) ||
+                    getEffectiveVoiceParticipants(selectedChannel).some(p => p.id === memberMenu.member.id);
+
+                  if ((!isTargetDemandBot && !memberMenu.fromVoice && !(connectedVoiceChannel && isInVoice)) || !isInVoice || memberMenu.member.id === 'usr_me' || memberMenu.member.id === currentUser?.id) {
+                    return null;
+                  }
+
+                  const currentVol = userVolumes[memberMenu.member.id] ?? (isTargetBot ? 80 : 100);
+
+                  return (
+                    <div className={`px-2.5 py-2 my-1 rounded-lg border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.06]'}`}>
+                      <div className="flex items-center justify-between text-[11px] mb-1.5">
+                        <span className={`flex items-center gap-1.5 font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                          <Volume2 className={iconCls} />
+                          {isTargetBot ? (language === 'vi' ? 'Âm lượng bot' : 'Bot volume') : (language === 'vi' ? 'Âm lượng mic' : 'User mic volume')}
+                        </span>
+                        <span className={`font-semibold tabular-nums font-mono ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                          {Math.round(currentVol)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={currentVol}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          livekitVoice.setUserVolume(memberMenu.member.id, val / 100);
+                          setUserVolumes(prev => {
+                            const next = { ...prev, [memberMenu.member.id]: val };
+                            try { localStorage.setItem('spytify_user_volumes', JSON.stringify(next)); } catch {}
+                            return next;
+                          });
+                        }}
+                        className="w-full h-1 bg-[#262638] rounded-lg appearance-none cursor-pointer"
+                        style={{ accentColor }}
+                      />
+                      {isTargetBot && (canManageServer || isTargetDemandBot) && (() => {
+                        const targetMenuDemandState = getServerRythmBot(selectedServer.id, memberMenu.member.id);
+                        return isTargetDemandBot ? (
+                          <div className="flex flex-col gap-1.5 mt-2">
+                            {targetMenuDemandState.currentTrack && (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    processBotMusicCommand(`/sk @${memberMenu.member.id}`, {
+                                      id: currentUser?.id || 'guest',
+                                      name: myServerDisplayName,
+                                      username: currentUser?.username || 'operative',
+                                    });
+                                    setMemberMenu(null);
+                                  }}
+                                  className="flex-1 py-1 px-2 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                                  title="Bỏ qua bài hát hiện tại"
+                                >
+                                  <SkipForward className="w-3 h-3" />
+                                  <span>Skip</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    processBotMusicCommand(`/st @${memberMenu.member.id}`, {
+                                      id: currentUser?.id || 'guest',
+                                      name: myServerDisplayName,
+                                      username: currentUser?.username || 'operative',
+                                    });
+                                    setMemberMenu(null);
+                                  }}
+                                  className="py-1 px-2 rounded-md bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                                  title="Dừng phát và xóa hàng đợi"
+                                >
+                                  <Square className="w-3 h-3" />
+                                  <span>{language === 'vi' ? 'Dừng' : 'Stop'}</span>
+                                </button>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                processBotMusicCommand(`/q @${memberMenu.member.id}`, {
+                                  id: currentUser?.id || 'guest',
+                                  name: myServerDisplayName,
+                                  username: currentUser?.username || 'operative',
+                                });
+                                setMemberMenu(null);
+                              }}
+                              className="w-full py-1 px-2 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                              title="Xem hàng đợi nhạc hiện tại"
+                            >
+                              <ListMusic className="w-3 h-3 text-zinc-400" />
+                              <span>{language === 'vi' ? `Hàng đợi (${targetMenuDemandState.queue.length} bài)` : `Queue (${targetMenuDemandState.queue.length} tracks)`}</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleRotateBotStream(memberMenu.member.id, 'Người dùng đổi luồng từ menu');
+                              setMemberMenu(null);
+                            }}
+                            className="w-full mt-2 py-1.5 px-2 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                            title="Chuyển sang luồng phát sóng 24/7 dự phòng khác cùng thể loại"
+                          >
+                            <RotateCcw className="w-3 h-3 text-zinc-400 animate-spin-once" />
+                            <span>{language === 'vi' ? 'Đổi luồng stream 24/7' : 'Switch 24/7 stream'}</span>
+                          </button>
+                        );
+                      })()}
+                    </div>
+                  );
+                })()}
+
+                {/* Local Mute Toggle */}
+                {memberMenu.member.id !== 'usr_me' && memberMenu.member.id !== currentUser?.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleToggleLocalMute(memberMenu.member.id);
+                      setMemberMenu(null);
+                    }}
+                    className={
+                      locallyMutedUsers[memberMenu.member.id]
+                        ? 'w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 text-left text-[12px] font-medium cursor-pointer transition-colors bg-amber-500/12 text-amber-300 hover:bg-amber-500/20'
+                        : itemCls
+                    }
+                  >
+                    {locallyMutedUsers[memberMenu.member.id] ? (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>{language === 'vi' ? 'Bật tiếng' : 'Unmute'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <VolumeX className={iconCls} />
+                        <span>{language === 'vi' ? 'Tắt tiếng' : 'Mute'}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {/* Voice kick / invite / station notice */}
+                {(() => {
+                  const isTargetDemandBot = isDemandBotId(memberMenu.member.id);
+                  const isTargetBot = ACTIVE_BOT_IDS.has(memberMenu.member.id) || isTargetDemandBot || memberMenu.member.isHost || memberMenu.member.id === 'usr_host' || memberMenu.member.id === 'usr_agent_01' || memberMenu.member.id === 'usr_luna_lofi' || memberMenu.member.id === 'usr_music_bot' || memberMenu.member.id === 'custom';
+                  const isAlreadyInRoom =
+                    voiceParticipants.some(p =>
+                      p.id === memberMenu.member.id &&
+                      (!p.serverId || p.serverId === selectedServer.id) &&
+                      (!p.channelId || p.channelId === connectedVoiceChannel)
+                    ) ||
+                    (connectedVoiceChannelObj && getEffectiveVoiceParticipants(connectedVoiceChannelObj).some(p => p.id === memberMenu.member.id)) ||
+                    (selectedChannel && selectedChannel.type === 'voice' && getEffectiveVoiceParticipants(selectedChannel).some(p => p.id === memberMenu.member.id)) ||
+                    (connectedVoiceChannelObj?.is_radio && (connectedVoiceChannelObj?.dj_bot_id === memberMenu.member.id || (!connectedVoiceChannelObj?.dj_bot_id && memberMenu.member.id === 'usr_host'))) ||
+                    (isTargetDemandBot && (() => { const dSt = getServerRythmBot(selectedServer.id, memberMenu.member.id); return Boolean(dSt.voiceChannelId && (!connectedVoiceChannel || dSt.voiceChannelId === connectedVoiceChannel)); })());
+
+                  if (isTargetBot) {
+                    const isStationBot = !isTargetDemandBot;
+                    const assignedLiveStation = isStationBot ? selectedServer.channels.find(
+                      c => c.type === 'voice' && c.is_radio && (c.dj_bot_id === memberMenu.member.id || (!c.dj_bot_id && memberMenu.member.id === 'usr_host'))
+                    ) : null;
+                    const kickChannelId = assignedLiveStation?.id || connectedVoiceChannel || selectedChannel.id;
+                    const canManageVoice = isTargetDemandBot || isServerOwner || isServerMod;
+
+                    if (assignedLiveStation) {
+                      return (
+                        <div className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-[11px] cursor-not-allowed ${isLight ? 'bg-slate-50 text-slate-500' : 'bg-white/[0.03] text-zinc-500'}`}>
+                          <Radio className="w-3.5 h-3.5 text-emerald-400/60 shrink-0" />
+                          <span className="truncate">
+                            {language === 'vi'
+                              ? `Trạm: ${assignedLiveStation.name} · Không thể kick bot`
+                              : `Station: ${assignedLiveStation.name} · Bot cannot be kicked`}
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    if (isVoiceBotKicked(selectedServer.id, kickChannelId, memberMenu.member.id)) {
+                      return canManageVoice ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const restorePayload = {
+                              targetUserId: memberMenu.member.id,
+                              serverId: selectedServer.id,
+                              channelId: kickChannelId,
+                              isBot: true,
+                              restore: true,
+                            };
+                            handleVoiceBotKickSignal(restorePayload);
+                            if (!livekitVoice.publishData('voice_kick', restorePayload, { reliable: true })) {
+                              activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+                              globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+                            }
+                            setMemberMenu(null);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg hover:bg-emerald-500/10 text-emerald-400 flex items-center gap-2.5 text-left text-[12px] font-medium cursor-pointer transition-colors"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>{language === 'vi' ? 'Cho bot vào lại phòng thoại' : 'Restore bot to voice'}</span>
+                        </button>
+                      ) : null;
+                    }
+
+                    if (!connectedVoiceChannel && !isAlreadyInRoom) return null;
+                  }
+
+                  if (isAlreadyInRoom) {
+                    return (isTargetDemandBot || isServerOwner || isServerMod) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleRemoveMemberFromVoice(memberMenu.member.id);
+                          setMemberMenu(null);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg hover:bg-red-500/10 text-red-400 flex items-center gap-2.5 text-left text-[12px] font-medium cursor-pointer transition-colors"
+                      >
+                        <PhoneOff className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                        <span>
+                          {isTargetDemandBot
+                            ? (language === 'vi' ? 'Kick khỏi phòng thoại' : 'Kick from Voice')
+                            : (language === 'vi' ? 'Kick khỏi phòng thoại (Chủ/Mod)' : 'Kick from Voice (Owner/Mod)')}
+                        </span>
+                      </button>
+                    ) : null;
+                  }
+
+                  return (
                     <button
+                      type="button"
                       onClick={() => {
-                        requestKickMember(memberMenu.member.id, memberMenu.member.name);
+                        handleInviteMemberToVoice(memberMenu.member);
                         setMemberMenu(null);
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-red-950/40 text-red-400 flex items-center gap-2 text-left cursor-pointer transition-colors border-t border-red-500/20 mt-1 pt-1.5"
+                      className={itemCls}
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                      <span>Kick khỏi server</span>
+                      <PhoneCall className={iconCls} />
+                      <span>{memberMenu.member.isHost ? (language === 'vi' ? 'Mời DJ vào phòng thoại' : 'Call DJ into voice room') : (language === 'vi' ? 'Mời vào phòng thoại' : 'Invite to voice')}</span>
                     </button>
-                  )}
-              </>
-            )}
-          </div>
-        </div>
-      )}
+                  );
+                })()}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputText(prev => `${prev}@${memberMenu.member.name} `);
+                    setMemberMenu(null);
+                  }}
+                  className={itemCls}
+                >
+                  <MessageSquare className={iconCls} />
+                  <span>{language === 'vi' ? 'Nhắc tên trong chat (@)' : 'Mention in chat (@)'}</span>
+                </button>
+
+                {showModActions && (
+                  <>
+                    <div className={dividerCls} />
+                    {isServerOwner && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleToggleModerator(memberMenu.member.id);
+                            setMemberMenu(null);
+                          }}
+                          className={itemCls}
+                        >
+                          <Shield className={iconCls} />
+                          <span>
+                            {isMemberModerator(memberMenu.member.id)
+                              ? (language === 'vi' ? 'Gỡ quyền Mod' : 'Remove Moderator role')
+                              : (language === 'vi' ? 'Cấp quyền Mod' : 'Promote to Moderator')}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            requestTransferOwnership(memberMenu.member.id, memberMenu.member.name);
+                            setMemberMenu(null);
+                          }}
+                          className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 text-left text-[12px] font-medium cursor-pointer transition-colors ${
+                            isLight
+                              ? 'text-slate-700 hover:bg-amber-50 hover:text-amber-700'
+                              : 'text-zinc-200 hover:bg-amber-500/10 hover:text-amber-300'
+                          }`}
+                        >
+                          <Crown className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                          <span>{language === 'vi' ? 'Nhượng quyền Chủ Server' : 'Transfer Server Ownership'}</span>
+                        </button>
+                      </>
+                    )}
+
+                    {canManageServer && (isServerOwner || !isMemberModerator(memberMenu.member.id)) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          requestKickMember(memberMenu.member.id, memberMenu.member.name);
+                          setMemberMenu(null);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg hover:bg-red-500/12 text-red-400 hover:text-red-300 flex items-center gap-2.5 text-left text-[12px] font-medium cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{language === 'vi' ? 'Kick khỏi server' : 'Kick from Server'}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </>
+        );
+      })(), document.body)}
 
       {/* ──────────────── CHANNEL CONTEXT MENU (CHUỘT PHẢI VÀO PHÒNG) ──────────────── */}
       {channelContextMenu && (
@@ -20665,11 +22094,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         </div>
       )}
 
-      {/* ──────────────── 6. MODAL CÀI ĐẶT ÂM LƯỢNG MIC & LOA (VOICE AUDIO SETTINGS) ──────────────── */}
+      {/* ──────────────── 6. MODAL CÀI ĐẶT THOẠI & VIDEO (VOICE & VIDEO SETTINGS) ──────────────── */}
       {isAudioSettingsOpen && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-200">
-          <div className={`w-full max-w-3xl border rounded-2xl p-4 sm:p-6 shadow-2xl relative max-h-[88dvh] overflow-hidden flex flex-col ${
-            isLight ? 'bg-[#ffffff] border-[#cbd5e1] text-[#0f172a]' : 'bg-[#0c0c14] border-[#222234] text-white'
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className={`w-full max-w-3xl border rounded-xl p-5 sm:p-6 shadow-2xl relative h-[min(540px,84dvh)] max-h-[88dvh] overflow-hidden flex flex-col ${
+            isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
           }`}>
             {/* Close Button */}
             <button
@@ -20677,8 +22106,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 stopMicTest();
                 setIsAudioSettingsOpen(false);
               }}
-              className={`absolute top-4 right-4 p-1.5 rounded-full transition-colors cursor-pointer ${
-                isLight ? 'text-[#64748b] hover:text-[#0f172a] hover:bg-[#f1f5f9]' : 'text-[#666] hover:text-white hover:bg-[rgba(255,255,255,0.08)]'
+              className={`absolute top-4 right-4 p-1.5 rounded-lg transition-colors cursor-pointer ${
+                isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
               }`}
             >
               <X className="w-4 h-4" />
@@ -20686,110 +22115,137 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
             {/* Header */}
             <div className="flex items-center gap-3 mb-5 shrink-0">
-              <div 
-                className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-base border"
-                style={{
-                  backgroundColor: `${accentColor}20`,
-                  color: accentColor,
-                  borderColor: `${accentColor}40`,
-                }}
-              >
-                <Sliders className="w-5 h-5" />
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center border ${
+                isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+              }`}>
+                <Sliders className="w-4 h-4" />
               </div>
               <div>
-                <h3 className={`text-base font-black tracking-tight flex items-center gap-2 ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>
-                  <span>{getTranslation(language, 'community.audioSettingsTitle')}</span>
-                  <span 
-                    className="text-[10px] font-mono px-2 py-0.5 rounded-full border font-bold"
-                    style={{
-                      backgroundColor: `${accentColor}18`,
-                      color: accentColor,
-                      borderColor: `${accentColor}40`,
-                    }}
-                  >
-                    VOICE LAB
-                  </span>
+                <h3 className={`text-sm font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  {language === 'vi' ? 'Cài đặt Thoại & Video' : 'Voice & Video Settings'}
                 </h3>
-                <p className={`text-[11px] font-mono ${isLight ? 'text-[#64748b]' : 'text-[#888899]'}`}>{getTranslation(language, 'community.audioSettingsSubtitle')}</p>
+                <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  {language === 'vi'
+                    ? 'Cấu hình micro, loa, lọc tạp âm và chia sẻ màn hình'
+                    : 'Configure microphone, speaker, noise suppression, and screen share'}
+                </p>
               </div>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-4 min-h-0 flex-1">
-            {/* Vertical Category Tabs */}
-            <div className="flex flex-row sm:flex-col sm:w-44 gap-1 p-1 rounded-xl bg-black/40 border border-white/10 mb-4 sm:mb-0 text-xs font-mono overflow-x-auto sm:overflow-visible shrink-0">
+            {/* Vertical Category Nav (Discord-style Scroll Spy) */}
+            <div className={`flex flex-row sm:flex-col sm:w-44 gap-1 sm:pr-3 sm:border-r mb-3 sm:mb-0 text-xs overflow-x-auto sm:overflow-visible shrink-0 ${
+              isLight ? 'border-slate-200' : 'border-white/[0.06]'
+            }`}>
               <button
                 type="button"
-                onClick={() => setAudioSettingsTab('mic')}
-                className={`shrink-0 sm:w-full px-3 py-1.5 rounded-lg flex items-center justify-start gap-1.5 font-bold transition-all cursor-pointer ${
+                onClick={() => scrollToAudioSection('mic')}
+                className={`relative shrink-0 sm:w-full px-3 py-2 rounded-lg flex items-center justify-start gap-2 font-medium transition-colors cursor-pointer ${
                   audioSettingsTab === 'mic'
-                    ? 'bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 shadow-sm'
-                    : 'text-[#888] hover:text-white hover:bg-white/5 border border-transparent'
+                    ? isLight ? 'bg-slate-200/80 text-slate-900' : 'bg-white/[0.1] text-white'
+                    : isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
                 }`}
               >
+                {audioSettingsTab === 'mic' && (
+                  <span
+                    className="hidden sm:block absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full"
+                    style={{ backgroundColor: accentColor }}
+                  />
+                )}
                 <Mic className="w-3.5 h-3.5" />
                 <span>Microphone</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setAudioSettingsTab('speaker')}
-                className={`shrink-0 sm:w-full px-3 py-1.5 rounded-lg flex items-center justify-start gap-1.5 font-bold transition-all cursor-pointer ${
+                onClick={() => scrollToAudioSection('speaker')}
+                className={`relative shrink-0 sm:w-full px-3 py-2 rounded-lg flex items-center justify-start gap-2 font-medium transition-colors cursor-pointer ${
                   audioSettingsTab === 'speaker'
-                    ? 'bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 shadow-sm'
-                    : 'text-[#888] hover:text-white hover:bg-white/5 border border-transparent'
+                    ? isLight ? 'bg-slate-200/80 text-slate-900' : 'bg-white/[0.1] text-white'
+                    : isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
                 }`}
               >
+                {audioSettingsTab === 'speaker' && (
+                  <span
+                    className="hidden sm:block absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full"
+                    style={{ backgroundColor: accentColor }}
+                  />
+                )}
                 <Volume2 className="w-3.5 h-3.5" />
-                <span>Loa & Tai nghe</span>
+                <span>Loa &amp; Tai nghe</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setAudioSettingsTab('processing')}
-                className={`shrink-0 sm:w-full px-3 py-1.5 rounded-lg flex items-center justify-start gap-1.5 font-bold transition-all cursor-pointer ${
+                onClick={() => scrollToAudioSection('processing')}
+                className={`relative shrink-0 sm:w-full px-3 py-2 rounded-lg flex items-center justify-start gap-2 font-medium transition-colors cursor-pointer ${
                   audioSettingsTab === 'processing'
-                    ? 'bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 shadow-sm'
-                    : 'text-[#888] hover:text-white hover:bg-white/5 border border-transparent'
+                    ? isLight ? 'bg-slate-200/80 text-slate-900' : 'bg-white/[0.1] text-white'
+                    : isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
                 }`}
               >
+                {audioSettingsTab === 'processing' && (
+                  <span
+                    className="hidden sm:block absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full"
+                    style={{ backgroundColor: accentColor }}
+                  />
+                )}
                 <Sliders className="w-3.5 h-3.5" />
                 <span>Lọc tạp âm</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setAudioSettingsTab('video')}
-                className={`shrink-0 sm:w-full px-3 py-1.5 rounded-lg flex items-center justify-start gap-1.5 font-bold transition-all cursor-pointer ${
-                  audioSettingsTab === 'video'
-                    ? 'bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 shadow-sm'
-                    : 'text-[#888] hover:text-white hover:bg-white/5 border border-transparent'
+                onClick={() => scrollToAudioSection('screenshare')}
+                className={`relative shrink-0 sm:w-full px-3 py-2 rounded-lg flex items-center justify-start gap-2 font-medium transition-colors cursor-pointer ${
+                  audioSettingsTab === 'screenshare'
+                    ? isLight ? 'bg-slate-200/80 text-slate-900' : 'bg-white/[0.1] text-white'
+                    : isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
                 }`}
               >
+                {audioSettingsTab === 'screenshare' && (
+                  <span
+                    className="hidden sm:block absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full"
+                    style={{ backgroundColor: accentColor }}
+                  />
+                )}
                 <Monitor className="w-3.5 h-3.5" />
-                <span>Video & FPS</span>
+                <span>{language === 'vi' ? 'Chia sẻ màn hình' : 'Screen Share'}</span>
               </button>
             </div>
 
-            <div className="flex-1 min-w-0 overflow-y-auto pr-1">
-            <div className="space-y-4">
+            <div
+              ref={audioSettingsScrollRef}
+              onScroll={handleAudioSettingsScroll}
+              className="flex-1 min-w-0 overflow-y-auto pr-1.5 scroll-smooth"
+            >
+            <div className="space-y-5 pb-16">
               {/* ──────── MỤC 1: MICROPHONE (ĐẦU VÀO) ──────── */}
-              {audioSettingsTab === 'mic' && (
+              <section
+                ref={(el) => {
+                  audioSectionRefs.current.mic = el;
+                }}
+                className="space-y-2"
+              >
+                <div className={`text-[11px] font-semibold uppercase tracking-wider px-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  Microphone
+                </div>
                 <div className={`p-4 rounded-xl border ${
-                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#13131e] border-[#222234]'
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                 }`}>
                   {/* Device Selector: Microphone */}
                   <div className="mb-4">
-                    <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-400'}`}>
-                      Thiết bị đầu vào (Microphone Device):
+                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Thiết bị đầu vào (Microphone)
                     </label>
                     <select
                       value={selectedAudioInputId}
                       onChange={e => handleSelectAudioInput(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-xl text-xs font-mono border outline-none cursor-pointer ${
-                        isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0d0d16] border-[#2c2c42] text-white focus:border-cyan-400'
+                      className={`w-full px-3 py-2 rounded-lg text-xs border outline-none cursor-pointer transition-colors ${
+                        isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#18181e] border-white/[0.09] text-white focus:border-white/25'
                       }`}
                     >
-                      <option value="">-- Mặc định hệ thống (Default Microphone) --</option>
+                      <option value="">Mặc định hệ thống (Default Microphone)</option>
                       {availableAudioInputs.map((d, idx) => (
                         <option key={d.deviceId || idx} value={d.deviceId}>
                           {d.label || `Microphone ${idx + 1}`}
@@ -20800,32 +22256,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <Mic className="w-4 h-4" style={{ color: accentColor }} />
-                      <span className={`text-xs font-bold uppercase tracking-wider font-mono ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      <Mic className="w-4 h-4 text-zinc-400" />
+                      <span className={`text-xs font-medium ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
                         {getTranslation(language, 'community.micVolume')}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span 
-                        className="text-xs font-mono font-bold px-2 py-0.5 rounded border"
-                        style={{
-                          backgroundColor: `${accentColor}18`,
-                          borderColor: `${accentColor}40`,
-                          color: accentColor,
-                        }}
-                      >
+                      <span className={`text-xs font-semibold tabular-nums px-2 py-0.5 rounded border ${
+                        isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
+                      }`}>
                         {micVolume}%
                       </span>
                       <button
                         type="button"
                         onClick={() => handleMicVolumeChange(100)}
                         title="100%"
-                        className={`p-1 rounded text-[10px] font-mono transition-colors cursor-pointer flex items-center gap-1 border ${
-                          isLight ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700' : 'bg-[#1a1a26] hover:bg-[#242436] border-[#2a2a3e] text-[#aaa]'
+                        className={`p-1.5 rounded text-xs transition-colors cursor-pointer flex items-center gap-1 border ${
+                          isLight ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-400 hover:text-white'
                         }`}
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>100%</span>
                       </button>
                     </div>
                   </div>
@@ -20840,34 +22290,31 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       value={micVolume}
                       onChange={(e) => handleMicVolumeChange(parseInt(e.target.value, 10))}
                       style={{ accentColor }}
-                      className="w-full h-2.5 rounded-lg appearance-none cursor-pointer bg-slate-200 dark:bg-[#1f1f2e]"
+                      className="w-full h-2 rounded-lg appearance-none cursor-pointer bg-slate-200 dark:bg-white/10"
                     />
-                    <div className="flex justify-between text-[10px] font-mono text-[#777] mt-1.5 font-semibold">
+                    <div className="flex justify-between text-[11px] text-zinc-500 mt-1.5 tabular-nums">
                       <span>0%</span>
-                      <span className="text-zinc-400">50%</span>
+                      <span>50%</span>
                       <span>100%</span>
                     </div>
                   </div>
 
                   {/* Live Mic Test Meter */}
-                  <div className="pt-3 border-t border-slate-200 dark:border-[rgba(255,255,255,0.08)]">
+                  <div className={`pt-3.5 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5 font-bold">
-                        <Activity className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                      <span className={`text-xs font-medium flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                        <Activity className="w-3.5 h-3.5 text-zinc-400" />
                         {getTranslation(language, 'community.testMic')}
                       </span>
                       <button
                         type="button"
                         onClick={isTestingMic ? stopMicTest : startMicTest}
-                        style={!isTestingMic ? {
-                          backgroundColor: `${accentColor}18`,
-                          borderColor: `${accentColor}45`,
-                          color: accentColor,
-                        } : undefined}
-                        className={`px-3 py-1 rounded-lg text-[10px] font-mono font-bold border transition-all cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                           isTestingMic
-                            ? 'bg-red-950/60 border-red-500/50 text-red-300 hover:bg-red-900 animate-pulse'
-                            : 'hover:opacity-90 shadow-sm'
+                            ? 'bg-[#dc2626] border-transparent text-white hover:bg-[#ef4444]'
+                            : isLight
+                            ? 'bg-slate-900 text-white border-transparent hover:bg-slate-800'
+                            : 'bg-white/[0.08] hover:bg-white/[0.15] border-white/[0.1] text-white'
                         }`}
                       >
                         {isTestingMic ? getTranslation(language, 'community.stopTestMic') : getTranslation(language, 'community.startTestMic')}
@@ -20875,27 +22322,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
 
                     {/* VU Level Bar */}
-                    <div className="h-3.5 bg-black/60 border border-slate-300 dark:border-[#2a2a3e] rounded-full overflow-hidden p-0.5 relative">
+                    <div className={`h-2.5 border rounded-full overflow-hidden p-0.5 relative ${
+                      isLight ? 'bg-slate-200 border-slate-300' : 'bg-black/50 border-white/[0.08]'
+                    }`}>
                       <div 
                         className={`h-full rounded-full transition-all duration-75 ${
-                          testMicLevel > 80 ? 'bg-gradient-to-r from-emerald-400 via-amber-400 to-red-500' : 'bg-gradient-to-r from-emerald-500 to-cyan-400'
+                          testMicLevel > 80 ? 'bg-amber-400' : 'bg-emerald-400'
                         }`}
                         style={{ width: `${testMicLevel}%` }}
                       />
                       {/* Sensitivity Marker needle */}
                       <div 
-                        className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_4px_white]"
+                        className="absolute top-0 bottom-0 w-0.5 bg-white"
                         style={{ left: `${(micSensitivity / 50) * 100}%` }}
                         title={`Sensitivity: ${micSensitivity}`}
                       />
                     </div>
 
-                    <div className="flex items-center justify-between text-[10px] font-mono mt-1.5 text-[#777]">
+                    <div className="flex items-center justify-between text-[11px] mt-1.5 text-zinc-400 tabular-nums">
                       <span>
                         {isTestingMic ? (
                           testMicLevel > micSensitivity ? (
-                            <span className="text-emerald-400 font-bold flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                            <span className="text-emerald-400 font-medium flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                               {getTranslation(language, 'community.voiceActive', { level: testMicLevel })}
                             </span>
                           ) : (
@@ -20905,30 +22354,38 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           getTranslation(language, 'community.voiceTestPrompt')
                         )}
                       </span>
-                      <span className="font-bold text-zinc-400">{getTranslation(language, 'community.activationThreshold', { level: micSensitivity })}</span>
+                      <span className="text-zinc-400">{getTranslation(language, 'community.activationThreshold', { level: micSensitivity })}</span>
                     </div>
                   </div>
                 </div>
-              )}
+              </section>
 
               {/* ──────── MỤC 2: SPEAKER & OUTPUT (ĐẦU RA) ──────── */}
-              {audioSettingsTab === 'speaker' && (
+              <section
+                ref={(el) => {
+                  audioSectionRefs.current.speaker = el;
+                }}
+                className="space-y-2"
+              >
+                <div className={`text-[11px] font-semibold uppercase tracking-wider px-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  Loa &amp; Tai nghe
+                </div>
                 <div className={`p-4 rounded-xl border ${
-                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#13131e] border-[#222234]'
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                 }`}>
                   {/* Device Selector: Speaker / Headphone */}
                   <div className="mb-4">
-                    <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-400'}`}>
-                      Thiết bị đầu ra (Speaker / Headphone Device):
+                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Thiết bị đầu ra (Loa / Tai nghe)
                     </label>
                     <select
                       value={selectedAudioOutputId}
                       onChange={e => handleSelectAudioOutput(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-xl text-xs font-mono border outline-none cursor-pointer ${
-                        isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0d0d16] border-[#2c2c42] text-white focus:border-cyan-400'
+                      className={`w-full px-3 py-2 rounded-lg text-xs border outline-none cursor-pointer transition-colors ${
+                        isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#18181e] border-white/[0.09] text-white focus:border-white/25'
                       }`}
                     >
-                      <option value="">-- Mặc định hệ thống (Default Speaker/Headphone) --</option>
+                      <option value="">Mặc định hệ thống (Default Speaker/Headphone)</option>
                       {availableAudioOutputs.map((d, idx) => (
                         <option key={d.deviceId || idx} value={d.deviceId}>
                           {d.label || `Speaker/Headphone ${idx + 1}`}
@@ -20939,32 +22396,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <Volume2 className="w-4 h-4" style={{ color: accentColor }} />
-                      <span className={`text-xs font-bold uppercase tracking-wider font-mono ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      <Volume2 className="w-4 h-4 text-zinc-400" />
+                      <span className={`text-xs font-medium ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
                         {getTranslation(language, 'community.speakerVolume')}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span 
-                        className="text-xs font-mono font-bold px-2 py-0.5 rounded border"
-                        style={{
-                          backgroundColor: `${accentColor}18`,
-                          borderColor: `${accentColor}40`,
-                          color: accentColor,
-                        }}
-                      >
+                      <span className={`text-xs font-semibold tabular-nums px-2 py-0.5 rounded border ${
+                        isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
+                      }`}>
                         {speakerVolume}%
                       </span>
                       <button
                         type="button"
                         onClick={() => handleSpeakerVolumeChange(100)}
                         title="100%"
-                        className={`p-1 rounded text-[10px] font-mono transition-colors cursor-pointer flex items-center gap-1 border ${
-                          isLight ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700' : 'bg-[#1a1a26] hover:bg-[#242436] border-[#2a2a3e] text-[#aaa]'
+                        className={`p-1.5 rounded text-xs transition-colors cursor-pointer flex items-center gap-1 border ${
+                          isLight ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-400 hover:text-white'
                         }`}
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>100%</span>
                       </button>
                     </div>
                   </div>
@@ -20979,45 +22430,51 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       value={speakerVolume}
                       onChange={(e) => handleSpeakerVolumeChange(parseInt(e.target.value, 10))}
                       style={{ accentColor }}
-                      className="w-full h-2.5 rounded-lg appearance-none cursor-pointer bg-slate-200 dark:bg-[#1f1f2e]"
+                      className="w-full h-2 rounded-lg appearance-none cursor-pointer bg-slate-200 dark:bg-white/10"
                     />
-                    <div className="flex justify-between text-[10px] font-mono text-[#777] mt-1.5 font-semibold">
+                    <div className="flex justify-between text-[11px] text-zinc-500 mt-1.5 tabular-nums">
                       <span>0%</span>
-                      <span className="text-zinc-400">50%</span>
+                      <span>50%</span>
                       <span>100%</span>
                     </div>
                   </div>
 
                   {/* Speaker Test Sound Button */}
-                  <div className="pt-3 border-t border-slate-200 dark:border-[rgba(255,255,255,0.08)] flex items-center justify-between">
-                    <span className="text-[11px] font-mono text-[#777]">Âm lượng tai nghe / loa</span>
+                  <div className={`pt-3.5 border-t flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
+                    <span className="text-xs text-zinc-400">Âm lượng tai nghe / loa</span>
                     <button
                       type="button"
                       onClick={() => playSpeakerTestSound()}
-                      style={{
-                        backgroundColor: `${accentColor}18`,
-                        borderColor: `${accentColor}40`,
-                        color: accentColor,
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl border font-mono text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02]"
+                      className={`px-3.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-slate-900 hover:bg-slate-800 text-white border-transparent'
+                          : 'bg-white/[0.08] hover:bg-white/[0.15] border-white/[0.1] text-white'
+                      }`}
                     >
-                      <Volume1 className="w-4 h-4" />
                       <span>{getTranslation(language, 'community.testSpeaker')}</span>
                     </button>
                   </div>
                 </div>
-              )}
+              </section>
 
               {/* ──────── MỤC 4: BỘ LỌC TẠP ÂM & KHỬ VANG ──────── */}
-              {audioSettingsTab === 'processing' && (
+              <section
+                ref={(el) => {
+                  audioSectionRefs.current.processing = el;
+                }}
+                className="space-y-2"
+              >
+                <div className={`text-[11px] font-semibold uppercase tracking-wider px-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  Lọc tạp âm
+                </div>
                 <div className={`p-4 rounded-xl border space-y-4 ${
-                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#13131e] border-[#222234]'
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                 }`}>
                   {/* Voice Sensitivity Slider */}
                   <div>
                     <div className="flex items-center justify-between mb-1.5 text-xs">
-                      <span className="text-[11px] font-mono text-zinc-400">{getTranslation(language, 'community.noiseGate')}</span>
-                      <span className="text-xs font-mono font-bold" style={{ color: accentColor }}>{micSensitivity}</span>
+                      <span className="font-medium text-zinc-300">{getTranslation(language, 'community.noiseGate')}</span>
+                      <span className="font-semibold tabular-nums text-zinc-200">{micSensitivity}</span>
                     </div>
                     <input
                       type="range"
@@ -21031,19 +22488,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         localStorage.setItem('spytify_mic_sensitivity', String(val));
                       }}
                       style={{ accentColor }}
-                      className="w-full h-2 rounded-lg appearance-none cursor-pointer bg-slate-200 dark:bg-[#1f1f2e]"
+                      className="w-full h-2 rounded-lg appearance-none cursor-pointer bg-slate-200 dark:bg-white/10"
                     />
-                    <p className="text-[10px] text-[#666] font-mono mt-1">
+                    <p className="text-[11px] text-zinc-500 mt-1.5">
                       {getTranslation(language, 'community.noiseGateHint')}
                     </p>
                   </div>
 
                   {/* Audio Filters (Noise Suppression & Echo Cancellation) */}
-                  <div className="pt-3 border-t border-slate-200 dark:border-[rgba(255,255,255,0.08)] grid grid-cols-2 gap-2 text-xs">
+                  <div className={`pt-3.5 border-t grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
                     <label 
-                      style={noiseSuppression ? { borderColor: `${accentColor}50`, backgroundColor: `${accentColor}10` } : undefined}
-                      className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${
-                        isLight ? 'bg-white border-slate-200' : 'bg-[#181826] border-[rgba(255,255,255,0.1)]'
+                      className={`flex items-center gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+                        noiseSuppression
+                          ? isLight ? 'bg-slate-900/5 border-slate-400' : 'bg-white/[0.08] border-white/20'
+                          : isLight ? 'bg-white border-slate-200' : 'bg-white/[0.02] border-white/[0.08]'
                       }`}
                     >
                       <input
@@ -21056,14 +22514,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         style={{ accentColor }}
                         className="rounded"
                       />
-                      <span className={`text-[11px] font-mono font-semibold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                      <span className={`text-xs font-medium ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
                         {getTranslation(language, 'community.noiseSuppression')}
                       </span>
                     </label>
                     <label 
-                      style={echoCancellation ? { borderColor: `${accentColor}50`, backgroundColor: `${accentColor}10` } : undefined}
-                      className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${
-                        isLight ? 'bg-white border-slate-200' : 'bg-[#181826] border-[rgba(255,255,255,0.1)]'
+                      className={`flex items-center gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+                        echoCancellation
+                          ? isLight ? 'bg-slate-900/5 border-slate-400' : 'bg-white/[0.08] border-white/20'
+                          : isLight ? 'bg-white border-slate-200' : 'bg-white/[0.02] border-white/[0.08]'
                       }`}
                     >
                       <input
@@ -21076,53 +22535,161 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         style={{ accentColor }}
                         className="rounded"
                       />
-                      <span className={`text-[11px] font-mono font-semibold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                      <span className={`text-xs font-medium ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
                         {getTranslation(language, 'community.echoCancellation')}
                       </span>
                     </label>
                   </div>
                 </div>
-              )}
+              </section>
 
-              {audioSettingsTab === 'video' && (
+              {/* ──────── MỤC 5: CHIA SẺ MÀN HÌNH (SCREEN SHARE) ──────── */}
+              <section
+                ref={(el) => {
+                  audioSectionRefs.current.screenshare = el;
+                }}
+                className="space-y-2"
+              >
+                <div className={`text-[11px] font-semibold uppercase tracking-wider px-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  {language === 'vi' ? 'Chia sẻ màn hình' : 'Screen Share'}
+                </div>
                 <div className={`p-4 rounded-xl border space-y-4 ${
-                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#13131e] border-[#222234]'
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                 }`}>
-                  <div>
-                    <h4 className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      FPS chia sẻ màn hình
-                    </h4>
-                    <p className="text-[10px] text-[#777] font-mono mt-1">
-                      Chọn FPS tối đa cho lần chia sẻ màn hình tiếp theo.
+                  {/* Resolution Selector (Max 1080p) */}
+                  <div className="space-y-1.5">
+                    <label className={`block text-xs font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      {language === 'vi' ? 'Độ phân giải (tối đa 1080p)' : 'Resolution (up to 1080p)'}
+                    </label>
+                    <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-lg border ${
+                      isLight ? 'bg-slate-100 border-slate-200' : 'bg-white/[0.04] border-white/[0.06]'
+                    }`}>
+                      {([
+                        { id: '720p', label: '720p HD' },
+                        { id: '1080p', label: '1080p FHD' },
+                      ] as const).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setScreenShareResolution(opt.id)}
+                          className={`py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                            screenShareResolution === opt.id
+                              ? isLight
+                                ? 'bg-slate-900 text-white shadow-sm'
+                                : 'bg-white text-black shadow-sm'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Frame Rate Selector (Max 60 FPS) */}
+                  <div className="space-y-1.5">
+                    <label className={`block text-xs font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      {language === 'vi' ? 'Tốc độ khung hình (FPS)' : 'Frame Rate'}
+                    </label>
+                    <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-lg border ${
+                      isLight ? 'bg-slate-100 border-slate-200' : 'bg-white/[0.04] border-white/[0.06]'
+                    }`}>
+                      {([30, 60] as const).map(fps => (
+                        <button
+                          key={fps}
+                          type="button"
+                          onClick={() => onScreenShareFpsChange(fps)}
+                          aria-pressed={screenShareFps === fps}
+                          className={`py-2 rounded-md text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                            screenShareFps === fps
+                              ? isLight
+                                ? 'bg-slate-900 text-white shadow-sm'
+                                : 'bg-white text-black shadow-sm'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {fps} FPS
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Preferred Capture Surface */}
+                  <div className="space-y-1.5">
+                    <label className={`block text-xs font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      {language === 'vi' ? 'Loại nguồn chia sẻ ưu tiên' : 'Preferred Source'}
+                    </label>
+                    <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-lg border ${
+                      isLight ? 'bg-slate-100 border-slate-200' : 'bg-white/[0.04] border-white/[0.06]'
+                    }`}>
+                      {([
+                        { id: 'monitor', label: language === 'vi' ? 'Toàn màn hình' : 'Entire Screen' },
+                        { id: 'window', label: language === 'vi' ? 'Cửa sổ / Tab' : 'Window / Tab' },
+                      ] as const).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setScreenShareSurface(opt.id)}
+                          className={`py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                            screenShareSurface === opt.id
+                              ? isLight
+                                ? 'bg-slate-900 text-white shadow-sm'
+                                : 'bg-white text-black shadow-sm'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* System Audio Toggle */}
+                  <div className="space-y-1.5">
+                    <label
+                      className={`flex items-center justify-between gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                        isLight ? 'bg-white border-slate-200 hover:bg-slate-100' : 'bg-white/[0.02] border-white/[0.08] hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Volume2 className={`w-4 h-4 shrink-0 ${screenShareWithAudio ? 'text-emerald-400' : 'text-zinc-400'}`} />
+                        <div className="min-w-0">
+                          <p className={`text-xs font-medium ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                            {language === 'vi' ? 'Chia sẻ kèm âm thanh hệ thống' : 'Share system audio'}
+                          </p>
+                          <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                            {language === 'vi' ? 'Cho phép mọi người nghe âm thanh từ màn hình bạn share' : 'Let viewers hear audio from your screen'}
+                          </p>
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={screenShareWithAudio}
+                        onChange={(e) => setScreenShareWithAudio(e.target.checked)}
+                        style={{ accentColor }}
+                        className="w-4 h-4 rounded cursor-pointer shrink-0"
+                      />
+                    </label>
+                    <p className={`text-[11px] leading-relaxed px-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                      {language === 'vi'
+                        ? 'Lưu ý: Cửa sổ chọn màn hình của hệ điều hành / WebView mở trực tiếp khi bấm Share và thường đặt mặc định "Share with system audio" là TẮT — hãy gạt BẬT trong cửa sổ chọn nếu cần tiếng.'
+                        : 'Note: The OS / WebView screen picker opens directly on share and may default "Share with system audio" to OFF — toggle it ON in the picker if sharing audio.'}
                     </p>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {([30, 60, 90] as const).map(fps => (
-                      <button
-                        key={fps}
-                        type="button"
-                        onClick={() => onScreenShareFpsChange(fps)}
-                        aria-pressed={screenShareFps === fps}
-                        className={`py-2.5 rounded-xl border text-xs font-mono font-bold transition-colors cursor-pointer ${
-                          screenShareFps === fps
-                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
-                            : isLight
-                            ? 'bg-white border-slate-200 text-slate-600 hover:border-emerald-500/40'
-                            : 'bg-[#181826] border-[rgba(255,255,255,0.1)] text-zinc-300 hover:border-emerald-500/40'
-                        }`}
-                      >
-                        {fps} FPS
-                      </button>
-                    ))}
-                  </div>
                 </div>
-              )}
+              </section>
             </div>
             </div>
             </div>
 
             {/* Modal Footer */}
-            <div className="pt-4 mt-5 border-t border-slate-200 dark:border-[rgba(255,255,255,0.08)] flex items-center justify-between shrink-0">
+            <div className={`pt-4 mt-5 border-t flex items-center justify-between shrink-0 ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -21130,8 +22697,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   handleSpeakerVolumeChange(100);
                   setMicSensitivity(14);
                   localStorage.setItem('spytify_mic_sensitivity', '14');
+                  setScreenShareResolution('1080p');
+                  onScreenShareFpsChange(60);
+                  setScreenShareSurface('monitor');
+                  setScreenShareWithAudio(true);
                 }}
-                className="text-xs font-mono text-[#777] hover:text-white transition-colors cursor-pointer"
+                className={`text-xs font-medium transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-500 hover:text-slate-900' : 'text-zinc-400 hover:text-white'
+                }`}
               >
                 {getTranslation(language, 'community.resetDefaults')}
               </button>
@@ -21142,12 +22715,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   stopMicTest();
                   setIsAudioSettingsOpen(false);
                 }}
-                style={{
-                  backgroundColor: accentColor,
-                  color: getContrastTextColor(accentColor),
-                  boxShadow: `0 0 16px ${accentColor}40`,
-                }}
-                className="px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all cursor-pointer hover:scale-[1.02]"
+                className={`px-5 py-2 rounded-lg font-semibold text-xs transition-colors cursor-pointer ${
+                  isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                }`}
               >
                 Xong
               </button>
@@ -21160,34 +22730,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {isServerSettingsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
           <div className={`w-full max-w-4xl border rounded-2xl shadow-2xl relative h-[680px] max-h-[92vh] flex flex-col overflow-hidden ${
-            isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0c0c14] border-[#222234] text-white'
+            isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
           }`}>
             {/* Header */}
-            <div className={`p-5 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-[#1c1c28]'}`}>
+            <div className={`px-6 py-4 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
               <div className="flex items-center gap-3">
-                <div 
-                  className="w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center font-bold text-lg shrink-0"
-                  style={{ backgroundColor: `${editServerColor}20`, color: editServerColor, border: `1px solid ${editServerColor}40` }}
+                <div
+                  className={`w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center font-bold text-lg shrink-0 border ${
+                    isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
+                  }`}
                 >
                   {renderServerIconContent(editServerIcon || selectedServer.icon, selectedServer.name, editServerColor, 'w-5 h-5')}
                 </div>
                 <div>
-                  <h3 className={`text-base font-black tracking-tight flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                    <span>Cài Đặt Máy Chủ: {selectedServer.name}</span>
-                    <span 
-                      className="text-[9px] font-mono px-2 py-0.5 rounded-full border"
-                      style={{ color: editServerColor, borderColor: `${editServerColor}40`, backgroundColor: `${editServerColor}15` }}
+                  <h3 className={`text-base font-semibold tracking-tight flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    <span>Cài đặt máy chủ: {selectedServer.name}</span>
+                    <span
+                      className={`text-[11px] font-medium px-2 py-0.5 rounded-md border ${
+                        isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.06] border-white/[0.08] text-zinc-300'
+                      }`}
                     >
-                      {isServerOwner ? 'BẠN LÀ CHỦ SERVER' : isServerMod ? 'ĐIỀU HÀNH VIÊN (MOD)' : 'THÀNH VIÊN'}
+                      {isServerOwner ? 'Chủ máy chủ' : isServerMod ? 'Điều hành viên' : 'Thành viên'}
                     </span>
                   </h3>
-                  <p className="text-xs text-[#888] font-mono">Tùy biến theme neon, đổi tên, giới hạn thành viên & phân quyền</p>
+                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    Quản lý thông tin máy chủ, thành viên, tag và quyền truy cập
+                  </p>
                 </div>
               </div>
 
               <button
                 onClick={() => setIsServerSettingsOpen(false)}
-                className="p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -21196,10 +22772,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             {/* Vertical Sub-Tabs (Discord Style) */}
             <div className="flex flex-1 min-h-0 overflow-hidden">
               <div className={`w-52 shrink-0 border-r p-3.5 flex flex-col gap-1 overflow-y-auto ${
-                isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#09090b] border-[rgba(255,255,255,0.08)]'
+                isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0b0b0f] border-white/[0.06]'
               }`}>
-                <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#666] mb-1">
-                  {canManageServer ? 'CÀI ĐẶT MÁY CHỦ' : 'TÙY CHỌN CỦA BẠN'}
+                <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+                  {canManageServer ? 'Cài đặt máy chủ' : 'Tùy chọn của bạn'}
                 </div>
                 {(() => {
                   const memberTabs = [
@@ -21231,24 +22807,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         key={tab.id}
                         type="button"
                         onClick={() => setServerSettingsTab(tab.id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-mono font-bold tracking-wider transition-all text-left cursor-pointer ${
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors text-left cursor-pointer ${
                           isActive
                             ? isLight
-                              ? 'bg-white text-slate-900 shadow-sm border border-slate-300 font-black'
-                              : 'bg-[#181826] text-white border border-white/20 shadow-md font-black'
+                              ? 'bg-white text-slate-900 shadow-sm border border-slate-200 font-semibold'
+                              : 'bg-white/[0.09] text-white font-semibold'
                             : tab.id === 'danger'
-                            ? 'text-red-400 hover:bg-red-950/20'
+                            ? 'text-red-400 hover:bg-red-500/10'
                             : isLight
                             ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                            : 'text-[#888] hover:text-white hover:bg-white/5'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
                         }`}
                       >
-                        <span style={{ color: isActive ? editServerColor : undefined }}>
+                        <span className={tab.id === 'danger' ? 'text-red-400' : isActive ? (isLight ? 'text-slate-900' : 'text-white') : 'text-zinc-400'}>
                           {tab.icon}
                         </span>
-                        <span>{tab.name}</span>
+                        <span className="truncate">{tab.name}</span>
                         {'count' in tab && tab.count !== undefined && (
-                          <span className="ml-auto text-[10px] font-mono opacity-60">({tab.count})</span>
+                          <span className="ml-auto text-[11px] text-zinc-500 tabular-nums">{tab.count}</span>
                         )}
                       </button>
                     );
@@ -21261,22 +22837,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               {serverSettingsTab === 'overview' && !canManageServer && (
                 <div className="space-y-5 max-w-xl">
                   {/* Hồ sơ thành viên trong máy chủ */}
-                  <div className={`p-4 rounded-2xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
+                  <div className={`p-4 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'}`}>
                     <div className="flex items-center gap-3.5 mb-3">
-                      <div className="w-12 h-12 rounded-xl bg-zinc-800 overflow-hidden flex items-center justify-center font-bold text-sm text-white shrink-0 border border-white/10">
+                      <div className="w-12 h-12 rounded-xl bg-zinc-800 overflow-hidden flex items-center justify-center font-semibold text-sm text-white shrink-0 border border-white/10">
                         {renderAvatarContent(myServerDisplayName, currentUser?.avatar)}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <h4 className={`text-sm font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                          <h4 className={`text-sm font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                             {nicknameDraft.trim() || myServerDisplayName}
                           </h4>
-                          <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-zinc-800/80 text-zinc-300 border border-white/10">
-                            THÀNH VIÊN
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md border ${
+                            isLight ? 'bg-slate-200/70 border-slate-300 text-slate-700' : 'bg-white/[0.06] border-white/[0.08] text-zinc-300'
+                          }`}>
+                            Thành viên
                           </span>
                         </div>
-                        <p className="text-[11px] font-mono text-[#888] truncate mt-0.5">
-                          @{currentUser?.username || 'user'} • Máy chủ: {selectedServer.name}
+                        <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                          @{currentUser?.username || 'user'} · {selectedServer.name}
                         </p>
                       </div>
                     </div>
@@ -21286,18 +22864,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       const currentTags = resolveMemberTags('usr_me', selectedServer);
                       if (currentTags.length === 0) return null;
                       return (
-                        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/5">
+                        <div className="flex flex-wrap gap-1.5 pt-2.5 border-t border-white/[0.07]">
                           {currentTags.map(tag => (
                             <span
                               key={tag.id}
-                              className="text-[10px] font-mono px-2 py-0.5 rounded-md border flex items-center gap-1"
+                              className="text-[11px] font-medium px-2 py-0.5 rounded-md border flex items-center gap-1"
                               style={{
                                 backgroundColor: `${tag.color || accentColor}18`,
                                 color: tag.color || accentColor,
                                 borderColor: `${tag.color || accentColor}35`,
                               }}
                             >
-                              {tag.icon || '🏷️'} {tag.name}
+                              {tag.icon ? <span>{tag.icon}</span> : null}
+                              <span>{tag.name}</span>
                             </span>
                           ))}
                         </div>
@@ -21314,9 +22893,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     className="space-y-4"
                   >
                     <div>
-                      <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5 flex items-center gap-1.5">
-                        <Edit3 className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>Biệt danh của bạn trong máy chủ này (Server Nickname):</span>
+                      <label className={`block text-xs font-medium mb-1.5 flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                        <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Biệt danh của bạn trong máy chủ này</span>
                       </label>
                       <input
                         type="text"
@@ -21324,42 +22903,43 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         value={nicknameDraft}
                         onChange={e => setNicknameDraft(e.target.value)}
                         placeholder={currentUser?.display_name || 'Nhập biệt danh của bạn...'}
-                        className={`w-full px-3.5 py-2.5 rounded-xl text-xs border outline-none font-sans ${
-                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-cyan-400'
+                        className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none ${
+                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                         }`}
                       />
-                      <p className="text-[10px] text-[#666] font-mono mt-1">
-                        Biệt danh này chỉ hiển thị khi bạn nhắn tin, trò chuyện hoặc tham gia phòng thoại trong máy chủ này.
+                      <p className="text-xs text-zinc-500 mt-1.5">
+                        Biệt danh này chỉ hiển thị khi bạn nhắn tin hoặc tham gia phòng thoại trong máy chủ này.
                       </p>
                     </div>
 
                     <div className="flex justify-end">
                       <button
                         type="submit"
-                        className="px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider text-black flex items-center gap-2 cursor-pointer shadow-lg hover:scale-105 active:scale-95 transition-all"
-                        style={{ backgroundColor: accentColor }}
+                        className={`px-4 py-2 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                        }`}
                       >
-                        <Check className="w-4 h-4" />
-                        <span>Lưu Biệt Danh</span>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Lưu biệt danh</span>
                       </button>
                     </div>
                   </form>
 
                   {/* Thông tin máy chủ (Read-only) */}
-                  <div className={`p-4 rounded-xl border space-y-2 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-[#888]">MÁY CHỦ:</span>
-                      <span className="font-bold text-white">{selectedServer.name}</span>
+                  <div className={`p-4 rounded-xl border space-y-2.5 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'}`}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-400">Máy chủ</span>
+                      <span className={`font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>{selectedServer.name}</span>
                     </div>
                     {selectedServer.description && (
-                      <div className="flex items-center justify-between text-xs font-mono">
-                        <span className="text-[#888]">MÔ TẢ:</span>
-                        <span className="text-zinc-300 truncate max-w-[280px]">{selectedServer.description}</span>
+                      <div className="flex items-center justify-between text-xs gap-4">
+                        <span className="text-zinc-400 shrink-0">Mô tả</span>
+                        <span className={`truncate max-w-[280px] ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>{selectedServer.description}</span>
                       </div>
                     )}
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-[#888]">QUYỀN HẠN:</span>
-                      <span className="text-emerald-400 font-bold">Thành viên thường (Member)</span>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-400">Quyền hạn</span>
+                      <span className="text-emerald-400 font-medium">Thành viên</span>
                     </div>
                   </div>
                 </div>
@@ -21368,39 +22948,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               {serverSettingsTab === 'overview' && canManageServer && (
                 <form onSubmit={handleSaveServerSettings} className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
-                      Tên máy chủ (Server Name):
+                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Tên máy chủ
                     </label>
                     <input
                       type="text"
                       disabled={!canManageServer}
                       value={editServerName}
                       onChange={e => setEditServerName(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-xl text-xs border outline-none font-sans disabled:opacity-60 disabled:cursor-not-allowed ${
-                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-white/50'
+                      className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none disabled:opacity-60 disabled:cursor-not-allowed ${
+                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                       }`}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
-                      Mô tả máy chủ (Description):
+                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Mô tả máy chủ
                     </label>
                     <input
                       type="text"
                       disabled={!canManageServer}
                       value={editServerDesc}
                       onChange={e => setEditServerDesc(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-xl text-xs border outline-none font-sans disabled:opacity-60 disabled:cursor-not-allowed ${
-                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-white/50'
+                      className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none disabled:opacity-60 disabled:cursor-not-allowed ${
+                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                       }`}
                     />
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
-                        Logo / Biểu tượng Máy Chủ (Tải ảnh hoặc chọn Icon):
+                      <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                        Logo máy chủ
                       </label>
                       <div className="flex items-center gap-2.5 mb-2.5 flex-wrap">
                         <div
@@ -21413,8 +22993,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           {renderServerIconContent(editServerIcon || selectedServer.icon, editServerName || selectedServer.name, editServerColor, 'w-6 h-6')}
                         </div>
 
-                        <label className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-mono font-bold cursor-pointer transition-colors flex items-center gap-1.5">
-                          <span>📷 Tải ảnh Logo lên</span>
+                        <label className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors flex items-center gap-1.5 ${
+                          isLight ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800' : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
+                        }`}>
+                          <span>Tải ảnh lên</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -21426,15 +23008,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setEditServerIcon('spy_logo')}
-                          className={`px-2.5 py-1.5 rounded-xl border text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                             editServerIcon === 'spy_logo'
-                              ? 'border-cyan-400 bg-cyan-950/40 text-white scale-105'
-                              : 'border-[#222230] text-[#aaa] hover:bg-white/5 hover:text-white'
+                              ? 'border-white/25 bg-white/[0.1] text-white'
+                              : isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/[0.08] text-zinc-400 hover:bg-white/[0.05] hover:text-white'
                           }`}
-                          title="Dùng biểu tượng Điệp viên Spy Jam"
+                          title="Dùng biểu tượng Spy Jam"
                         >
                           <SpyJamIcon className="w-3.5 h-3.5" style={{ color: editServerColor, backgroundColor: editServerColor }} />
-                          <span>Logo Spy</span>
+                          <span>Logo Spy Jam</span>
                         </button>
                       </div>
 
@@ -21444,10 +23026,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             key={ico}
                             type="button"
                             onClick={() => setEditServerIcon(ico)}
-                            className={`w-8 h-8 rounded-lg text-sm border flex items-center justify-center cursor-pointer transition-transform ${
-                              editServerIcon === ico 
-                                ? 'border-cyan-400 bg-cyan-950/40 scale-110 shadow-sm' 
-                                : 'border-[#222230] hover:bg-white/5'
+                            className={`w-8 h-8 rounded-lg text-sm border flex items-center justify-center cursor-pointer transition-colors ${
+                              editServerIcon === ico
+                                ? 'border-white/30 bg-white/[0.12]'
+                                : isLight ? 'border-slate-200 hover:bg-slate-100' : 'border-white/[0.08] hover:bg-white/[0.05]'
                             }`}
                           >
                             {ico}
@@ -21457,14 +23039,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
-                        Giới hạn số lượng thành viên:
+                      <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                        Giới hạn thành viên
                       </label>
                       <select
                         value={editServerMaxMembers}
                         onChange={e => setEditServerMaxMembers(Number(e.target.value))}
-                        className={`w-full px-3 py-2 rounded-xl text-xs border outline-none font-sans ${
-                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white'
+                        className={`w-full px-3 py-2 rounded-lg text-xs border outline-none ${
+                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#16161c] border-white/[0.08] text-white'
                         }`}
                       >
                         <option value={10}>10 thành viên (Phòng kín)</option>
@@ -21477,8 +23059,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
-                      Màu Theme Neon chủ đạo (Server Accent Color):
+                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Màu nhấn máy chủ
                     </label>
                     <div className="flex items-center gap-2 flex-wrap">
                       {['#00E5FF', '#FF2A55', '#00FF66', '#E040FB', '#FFB300', '#9C27B0', '#FFFFFF'].map(c => (
@@ -21486,21 +23068,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           key={c}
                           type="button"
                           onClick={() => setEditServerColor(c)}
-                          className={`w-8 h-8 rounded-xl border-2 transition-transform cursor-pointer flex items-center justify-center ${
-                            editServerColor.toLowerCase() === c.toLowerCase() ? 'scale-110 shadow-lg' : 'hover:scale-105 border-transparent'
+                          className={`w-8 h-8 rounded-lg border-2 transition-transform cursor-pointer flex items-center justify-center ${
+                            editServerColor.toLowerCase() === c.toLowerCase() ? 'scale-105' : 'hover:scale-105 border-transparent'
                           }`}
                           style={{ backgroundColor: c, borderColor: editServerColor.toLowerCase() === c.toLowerCase() ? (c === '#FFFFFF' ? '#000000' : '#ffffff') : 'transparent' }}
                         >
-                          {editServerColor.toLowerCase() === c.toLowerCase() && <Check className={`w-4 h-4 font-black ${c === '#FFFFFF' ? 'text-black' : 'text-black'}`} />}
+                          {editServerColor.toLowerCase() === c.toLowerCase() && <Check className="w-4 h-4 text-black" />}
                         </button>
                       ))}
 
                       {/* Bảng màu tùy biến (Color Picker) */}
                       <label
-                        className="relative w-8 h-8 rounded-xl border-2 flex items-center justify-center cursor-pointer transition-transform hover:scale-110 shadow-sm"
+                        className="relative w-8 h-8 rounded-lg border border-white/25 flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
                         style={{
                           backgroundColor: editServerColor,
-                          borderColor: '#ffffff',
                         }}
                         title="Mở bảng màu tùy biến"
                       >
@@ -21517,16 +23098,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         value={editServerColor}
                         onChange={e => setEditServerColor(e.target.value)}
                         placeholder="#00E5FF"
-                        className="w-20 px-2 py-1 rounded-lg text-xs font-mono border border-white/20 bg-black/40 text-white outline-none focus:border-cyan-400 uppercase"
+                        className="w-20 px-2 py-1.5 rounded-lg text-xs font-mono border border-white/[0.1] bg-[#16161c] text-white outline-none focus:border-white/25 uppercase"
                       />
                     </div>
                   </div>
 
                   {/* Server Nickname: Tên hiển thị trên server này */}
                   <div>
-                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5 flex items-center gap-1.5">
-                      <Edit3 className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Biệt danh của bạn trong Server này (Server Nickname):</span>
+                    <label className={`block text-xs font-medium mb-1.5 flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Biệt danh của bạn trong máy chủ này</span>
                     </label>
                     <input
                       type="text"
@@ -21534,24 +23115,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       value={nicknameDraft}
                       onChange={e => setNicknameDraft(e.target.value)}
                       placeholder={currentUser?.display_name || 'Nhập biệt danh hiển thị...'}
-                      className={`w-full px-3.5 py-2.5 rounded-xl text-xs border outline-none font-sans ${
-                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-cyan-400'
+                      className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none ${
+                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                       }`}
                     />
-                    <p className="text-[10px] text-[#666] font-mono mt-1">Biệt danh này chỉ hiển thị khi bạn nhắn tin hoặc tham gia phòng thoại trong server này.</p>
+                    <p className="text-xs text-zinc-500 mt-1.5">Biệt danh này chỉ hiển thị khi bạn nhắn tin hoặc tham gia phòng thoại trong máy chủ này.</p>
                   </div>
 
                   {/* Quyền Mời Thành Viên Của Member Thường (Chỉ Chủ Server thiết lập) */}
-                  <div className={`p-3.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-                    <div className="flex items-center justify-between">
+                  <div className={`p-3.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'}`}>
+                    <div className="flex items-center justify-between gap-4">
                       <div>
-                        <p className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                           Cho phép thành viên tự do mời người khác
                         </p>
-                        <p className="text-[10px] text-[#777] font-mono mt-0.5">
+                        <p className="text-xs text-zinc-400 mt-0.5">
                           {editServerAllowInvites
                             ? 'Bất kỳ ai trong server đều có thể tạo và gửi link mời tham gia.'
-                            : 'Chỉ có Chủ server và Mod mới có quyền mời trực tiếp; thành viên thường phải đợi duyệt.'}
+                            : 'Chỉ Chủ server và Điều hành viên mới có quyền mời trực tiếp.'}
                         </p>
                       </div>
                       <input
@@ -21559,27 +23140,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         checked={editServerAllowInvites}
                         disabled={!isServerOwner}
                         onChange={e => setEditServerAllowInvites(e.target.checked)}
-                        className="w-4 h-4 rounded text-cyan-500 focus:ring-0 cursor-pointer disabled:opacity-50"
+                        className="w-4 h-4 rounded accent-white focus:ring-0 cursor-pointer disabled:opacity-50"
                       />
                     </div>
                     {!isServerOwner && (
-                      <p className="text-[9px] text-amber-400 font-mono mt-1.5">
-                        * Chỉ Chủ Server (Owner) mới có quyền thay đổi thiết lập này.
+                      <p className="text-[11px] text-amber-400 mt-1.5">
+                        Chỉ Chủ máy chủ mới có quyền thay đổi thiết lập này.
                       </p>
                     )}
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
-                      Giới hạn tin nhắn lưu trong kênh trò chuyện:
+                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Giới hạn tin nhắn lưu trong kênh trò chuyện
                     </label>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5 flex-wrap">
                       <select
                         value={editServerMessageLimit}
                         onChange={e => setEditServerMessageLimit(Number(e.target.value))}
                         disabled={!canManageServer}
-                        className={`px-3 py-2 rounded-xl text-xs border outline-none font-sans cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-white/50'
+                        className={`px-3 py-2 rounded-lg text-xs border outline-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                         }`}
                       >
                         <option value={50}>50 tin nhắn (Nhẹ máy)</option>
@@ -21588,24 +23169,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <option value={200}>200 tin nhắn</option>
                         <option value={500}>500 tin nhắn</option>
                       </select>
-                      <span className="text-[10px] text-[#777] font-mono">
-                        (Tự động dọn dẹp các tin nhắn cũ hơn để tối ưu hiệu năng và bộ nhớ)
+                      <span className="text-xs text-zinc-400">
+                        Tự động dọn dẹp các tin nhắn cũ hơn để tối ưu bộ nhớ
                       </span>
                     </div>
                   </div>
 
-                  <div className={`p-3.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5 flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Tự động xóa tin nhắn kênh chat sau khoảng thời gian:</span>
+                  <div className={`p-3.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'}`}>
+                    <label className={`block text-xs font-medium mb-1.5 flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      <Clock className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Tự động xóa tin nhắn kênh chat sau khoảng thời gian</span>
                     </label>
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-2.5 flex-wrap">
                       <select
                         value={editServerAutoDeleteHours}
                         onChange={e => setEditServerAutoDeleteHours(Number(e.target.value) as 0 | 6 | 12 | 24)}
                         disabled={!canManageServer}
-                        className={`px-3 py-2 rounded-xl text-xs border outline-none font-sans cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-cyan-400'
+                        className={`px-3 py-2 rounded-lg text-xs border outline-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                          isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                         }`}
                       >
                         <option value={0}>Không tự động xóa (Giữ vĩnh viễn)</option>
@@ -21613,22 +23194,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <option value={12}>Sau 12 tiếng (Tự hủy)</option>
                         <option value={24}>Sau 24 tiếng (1 ngày)</option>
                       </select>
-                      <span className="text-[10px] text-[#777] font-mono">
+                      <span className="text-xs text-zinc-400">
                         {editServerAutoDeleteHours === 0
-                          ? '(Tin nhắn trong các kênh chat được lưu trữ theo giới hạn số lượng)'
-                          : `(Mọi tin nhắn trong server sẽ tự động bị xóa sạch sau ${editServerAutoDeleteHours} tiếng để giải phóng dung lượng)`}
+                          ? 'Tin nhắn được lưu theo giới hạn số lượng'
+                          : `Tự động xóa sạch sau ${editServerAutoDeleteHours} tiếng`}
                       </span>
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-[rgba(255,255,255,0.08)] flex justify-end">
+                  <div className={`pt-4 border-t flex justify-end ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
                     <button
                       type="submit"
-                      className="px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider text-black flex items-center gap-2 cursor-pointer shadow-lg hover:scale-105 active:scale-95 transition-all"
-                      style={{ backgroundColor: editServerColor }}
+                      className={`px-4 py-2 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                      }`}
                     >
-                      <Check className="w-4 h-4" />
-                      <span>Lưu Thay Đổi</span>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Lưu thay đổi</span>
                     </button>
                   </div>
                 </form>
@@ -21636,8 +23218,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
               {serverSettingsTab === 'members' && canManageServer && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-[#888] font-mono">
-                    <span>DANH SÁCH THÀNH VIÊN ({onlineMembers.length} / {editServerMaxMembers})</span>
+                  <div className="flex items-center justify-between text-xs text-zinc-400">
+                    <span className="font-medium">Danh sách thành viên ({onlineMembers.length} / {editServerMaxMembers})</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -21652,10 +23234,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         setBotDraftIsLoopSingle(false);
                         setIsBotModalOpen(true);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
+                      className={`px-3 py-1.5 rounded-lg border font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isLight
+                          ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+                          : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
+                      }`}
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Tạo / Tùy Biến Bot</span>
+                      <span>Tạo / Tùy biến Bot</span>
                     </button>
                   </div>
 
@@ -21667,23 +23253,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <div
                           key={mem.id}
                           className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
-                            isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'
+                            isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                           }`}
                         >
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-lg bg-zinc-800 overflow-hidden flex items-center justify-center font-bold text-xs text-white">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-zinc-800 overflow-hidden flex items-center justify-center font-semibold text-xs text-white shrink-0">
                               {renderAvatarContent(mem.name, resolveUserAvatar(mem.id, mem.avatar))}
                             </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>{mem.name}</span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className={`text-[13px] font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>{mem.name}</span>
                                 <span
-                                  className={`text-[9px] font-mono font-bold px-1.5 py-0.2 rounded flex items-center gap-1 ${
+                                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border flex items-center gap-1 ${
                                     isMemOwner
-                                      ? 'text-amber-400 bg-amber-400/15 border border-amber-400/30'
+                                      ? 'text-amber-400 bg-amber-400/10 border-amber-400/25'
                                       : isMemMod
-                                      ? 'text-emerald-400 bg-emerald-400/15 border border-emerald-400/30'
-                                      : 'text-amber-400 bg-amber-400/10'
+                                      ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/25'
+                                      : isLight
+                                      ? 'text-slate-600 bg-slate-200/70 border-slate-300'
+                                      : 'text-zinc-300 bg-white/[0.06] border-white/[0.08]'
                                   }`}
                                 >
                                   {isMemOwner && <Crown className="w-2.5 h-2.5" />}
@@ -21697,14 +23285,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                       try { navigator.clipboard.writeText(`@${mem.id}`); } catch {}
                                       showVoiceToast(language === 'vi' ? `Đã chép ID lệnh: @${mem.id}` : `Copied bot mention: @${mem.id}`);
                                     }}
-                                    className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 hover:bg-cyan-500/20 cursor-pointer"
+                                    className={`text-[10px] px-1.5 py-0.5 rounded-md border cursor-pointer transition-colors ${
+                                      isLight
+                                        ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
+                                        : 'bg-white/[0.05] border-white/[0.08] text-zinc-300 hover:bg-white/[0.1]'
+                                    }`}
                                     title={`Nhấn để copy @${mem.id} dùng cho lệnh /play @${mem.id}`}
                                   >
                                     @{mem.id}
                                   </button>
                                 )}
                               </div>
-                              <p className="text-[10px] text-[#777] font-mono">{mem.listening ? `🎵 ${mem.listening}` : 'Sẵn sàng'}</p>
+                              <p className="text-xs text-zinc-400 truncate mt-0.5">{mem.listening || 'Sẵn sàng'}</p>
                             </div>
                           </div>
 
@@ -21730,7 +23322,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                       setBotDraftIsLoopSingle(Boolean(ch?.is_loop_single));
                                       setIsBotModalOpen(true);
                                     }}
-                                    className="px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/80 text-cyan-400 hover:text-cyan-300 text-[11px] font-mono flex items-center gap-1 transition-colors cursor-pointer shadow-sm"
+                                    className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                                      isLight
+                                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                                        : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
+                                    }`}
                                     title="Tùy biến tên, logo, tag và trạng thái bot"
                                   >
                                     <Sliders className="w-3 h-3" />
@@ -21740,15 +23336,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteBot(mem.id, mem.name)}
-                                      className="px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 hover:text-red-300 text-[11px] font-mono flex items-center gap-1 transition-colors cursor-pointer"
+                                      className="px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 hover:text-red-300 text-xs flex items-center gap-1 transition-colors cursor-pointer"
                                       title="Xóa bot khỏi server"
                                     >
                                       <Trash2 className="w-3 h-3" />
                                     </button>
                                   )}
-                                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-zinc-800/80 border border-zinc-700/60 text-zinc-400 flex items-center gap-1 shadow-sm">
-                                    <Radio className="w-2.5 h-2.5 text-cyan-400 animate-pulse" />
-                                    <span>{BASE_BOT_IDS.has(mem.id) ? 'Bot Hệ Thống' : 'Bot Tùy Biến'}</span>
+                                  <span className={`text-[11px] font-medium px-2 py-0.5 rounded-md border flex items-center gap-1.5 ${
+                                    isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.04] border-white/[0.08] text-zinc-400'
+                                  }`}>
+                                    <Radio className="w-2.5 h-2.5 text-emerald-400" />
+                                    <span>{BASE_BOT_IDS.has(mem.id) ? 'Hệ thống' : 'Tùy biến'}</span>
                                   </span>
                                 </div>
                               ) : (
@@ -21758,10 +23356,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                     onClick={() => setOpenMemberActionsMenuId(openMemberActionsMenuId === mem.id ? null : mem.id)}
                                     className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                                       openMemberActionsMenuId === mem.id
-                                        ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
+                                        ? 'bg-white/[0.12] border-white/25 text-white'
                                         : isLight
-                                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
-                                        : 'bg-zinc-800/60 hover:bg-zinc-800 border-zinc-700/50 text-zinc-300 hover:text-white'
+                                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
                                     }`}
                                     title="Tùy chọn quản lý thành viên"
                                   >
@@ -21771,8 +23369,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   {openMemberActionsMenuId === mem.id && (
                                     <div
                                       onClick={(e) => e.stopPropagation()}
-                                      className={`absolute right-0 top-full mt-1.5 w-48 rounded-xl border shadow-2xl py-1 z-50 text-xs font-mono animate-in fade-in zoom-in-95 duration-100 ${
-                                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#12121e] border-[#2c2c40] text-zinc-200'
+                                      className={`absolute right-0 top-full mt-1.5 w-48 rounded-xl border shadow-2xl py-1 z-50 text-xs animate-in fade-in zoom-in-95 duration-100 ${
+                                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#131318] border-white/[0.08] text-zinc-200'
                                       }`}
                                     >
                                       {isServerOwner && (
@@ -21783,9 +23381,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                               handleToggleModerator(mem.id);
                                               setOpenMemberActionsMenuId(null);
                                             }}
-                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-white/10 transition-colors cursor-pointer text-left text-cyan-400 hover:text-cyan-300"
+                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-white/[0.06] transition-colors cursor-pointer text-left text-zinc-200 hover:text-white"
                                           >
-                                            <Shield className="w-3.5 h-3.5" />
+                                            <Shield className="w-3.5 h-3.5 text-zinc-400" />
                                             <span>{isMemMod ? 'Gỡ quyền Mod' : 'Cấp quyền Mod'}</span>
                                           </button>
                                           <button
@@ -21794,12 +23392,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                               requestTransferOwnership(mem.id, mem.name);
                                               setOpenMemberActionsMenuId(null);
                                             }}
-                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-white/10 transition-colors cursor-pointer text-left text-amber-400 hover:text-amber-300"
+                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-white/[0.06] transition-colors cursor-pointer text-left text-amber-400 hover:text-amber-300"
                                           >
                                             <Crown className="w-3.5 h-3.5" />
                                             <span>Nhượng quyền Chủ</span>
                                           </button>
-                                          <div className="my-1 border-t border-white/10" />
+                                          <div className="my-1 border-t border-white/[0.08]" />
                                         </>
                                       )}
 
@@ -21810,7 +23408,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                             requestKickMember(mem.id, mem.name);
                                             setOpenMemberActionsMenuId(null);
                                           }}
-                                          className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-500/20 text-red-400 hover:text-red-300 transition-colors cursor-pointer text-left"
+                                          className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-500/15 text-red-400 hover:text-red-300 transition-colors cursor-pointer text-left"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                           <span>Kick khỏi server</span>
@@ -21832,10 +23430,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               {serverSettingsTab === 'tags' && (
                 <div className="space-y-5 max-w-xl">
                   <div>
-                    <h4 className={`text-sm font-bold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      CHỌN TAG SỞ THÍCH CỦA BẠN ({selectedTagIdsDraft.length})
+                    <h4 className={`text-sm font-semibold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      Chọn tag sở thích của bạn ({selectedTagIdsDraft.length})
                     </h4>
-                    <p className="text-xs text-[#888] font-mono">
+                    <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                       Chọn các tag bạn muốn hiển thị trên hồ sơ của mình trong máy chủ này. Bấm vào tag để chọn hoặc bỏ chọn.
                     </p>
                   </div>
@@ -21852,12 +23450,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               prev.includes(tag.id) ? prev.filter(id => id !== tag.id) : [...prev, tag.id]
                             );
                           }}
-                          className={`flex items-center justify-between p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                          className={`flex items-center justify-between p-3 rounded-xl border text-left cursor-pointer transition-colors ${
                             isSelected
-                              ? 'border-cyan-400 bg-cyan-950/40 shadow-md scale-[1.02]'
+                              ? isLight ? 'border-slate-900 bg-slate-100' : 'border-white/25 bg-white/[0.08]'
                               : isLight
                               ? 'bg-white border-slate-200 hover:border-slate-300'
-                              : 'bg-[#111115] border-[#222232] hover:border-white/20'
+                              : 'bg-white/[0.03] border-white/[0.08] hover:border-white/20'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -21870,7 +23468,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               />
                             )}
                             <span
-                              className="text-xs font-bold font-sans truncate px-2 py-0.5 rounded-md border"
+                              className="text-xs font-medium truncate px-2 py-0.5 rounded-md border"
                               style={{
                                 backgroundColor: `${tag.color}15`,
                                 borderColor: `${tag.color}40`,
@@ -21880,7 +23478,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               {tag.name}
                             </span>
                           </div>
-                          {isSelected && <Check className="w-4 h-4 text-cyan-400 shrink-0 ml-2" />}
+                          {isSelected && <Check className={`w-4 h-4 shrink-0 ml-2 ${isLight ? 'text-slate-900' : 'text-white'}`} />}
                         </button>
                       );
                     })}
@@ -21896,42 +23494,43 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           setIsServerSettingsOpen(false);
                         }
                       }}
-                      className="px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider text-black flex items-center gap-2 cursor-pointer shadow-lg hover:scale-105 active:scale-95 transition-all"
-                      style={{ backgroundColor: accentColor }}
+                      className={`px-4 py-2 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                      }`}
                     >
-                      <Check className="w-4 h-4" />
-                      <span>Lưu Tag Sở Thích</span>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Lưu tag sở thích</span>
                     </button>
                   </div>
                 </div>
               )}
 
               {serverSettingsTab === 'tags' && canManageServer && (
-                <div className="space-y-6 max-w-xl pt-5 border-t border-white/10">
+                <div className={`space-y-6 max-w-xl pt-5 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
                   <div>
-                    <h4 className={`text-sm font-bold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      QUẢN LÝ TAG SỞ THÍCH CỦA MÁY CHỦ
+                    <h4 className={`text-sm font-semibold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      Quản lý tag sở thích của máy chủ
                     </h4>
-                    <p className="text-xs text-[#888] font-mono">
-                      Chủ server có thể tạo các tag sở thích riêng (âm nhạc, phong cách, gaming) để thành viên lựa chọn khi vào server.
+                    <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      Chủ server có thể tạo các tag sở thích riêng để thành viên lựa chọn khi vào server.
                     </p>
                   </div>
 
                   {/* Form Tạo Tag Mới (Chỉ dành cho Chủ Server) */}
                   {isServerOwner && (
-                    <div className={`p-4 rounded-xl border space-y-3 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[#222232]'}`}>
-                      <h5 className="text-xs font-bold text-cyan-400 font-mono uppercase tracking-wider flex items-center gap-1.5">
-                        <Plus className="w-3.5 h-3.5" />
-                        Tạo Tag Mới Cho Server
+                    <div className={`p-4 rounded-xl border space-y-3 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'}`}>
+                      <h5 className={`text-xs font-semibold flex items-center gap-1.5 ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                        <Plus className="w-3.5 h-3.5 text-zinc-400" />
+                        Tạo tag mới cho server
                       </h5>
                       <div className="flex flex-col sm:flex-row gap-2.5">
                         <input
                           type="text"
                           value={newTagDraftName}
                           onChange={e => setNewTagDraftName(e.target.value)}
-                          placeholder="vd: 🎸 Rocker, 🎧 Audiophile, 🎮 Gamer..."
-                          className={`flex-1 px-3.5 py-2 rounded-xl text-xs border outline-none font-sans ${
-                            isLight ? 'bg-white text-slate-900 border-slate-300' : 'bg-[#161622] text-white border-[#28283c]'
+                          placeholder="vd: Rocker, Audiophile, Gamer..."
+                          className={`flex-1 px-3.5 py-2 rounded-lg text-xs border outline-none ${
+                            isLight ? 'bg-white text-slate-900 border-slate-300' : 'bg-[#16161c] text-white border-white/[0.08] focus:border-white/25'
                           }`}
                         />
                         <div className="flex items-center gap-2">
@@ -21946,28 +23545,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             type="button"
                             onClick={handleAddServerTag}
                             disabled={!newTagDraftName.trim()}
-                            style={{
-                              backgroundColor: accentColor,
-                              color: getContrastTextColor(accentColor),
-                            }}
-                            className="px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1 transition-all hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer shadow"
+                            className={`px-4 py-2 rounded-lg font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer ${
+                              isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                            }`}
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Thêm Tag</span>
+                            <span>Thêm tag</span>
                           </button>
                         </div>
                       </div>
 
                       {/* Chọn biểu tượng / Icon cho Tag */}
                       <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                        <span className="text-[10px] text-[#888] font-mono">Icon:</span>
+                        <span className="text-xs text-zinc-400">Icon:</span>
                         {['🎵', '☕', '🎮', '⚡', '🎧', '🔥', '💎', '🌸', '🚀', '💬', '🤖', '👑', '⭐'].map(ico => (
                           <button
                             key={ico}
                             type="button"
                             onClick={() => setNewTagDraftIcon(ico)}
-                            className={`w-7 h-7 rounded-lg text-xs border flex items-center justify-center cursor-pointer transition-transform ${
-                              newTagDraftIcon === ico ? 'bg-cyan-500/20 border-cyan-400 scale-110 shadow-sm' : 'bg-white/5 border-white/10 hover:bg-white/10'
+                            className={`w-7 h-7 rounded-lg text-xs border flex items-center justify-center cursor-pointer transition-colors ${
+                              newTagDraftIcon === ico
+                                ? 'bg-white/[0.14] border-white/30'
+                                : isLight ? 'bg-white border-slate-200 hover:bg-slate-100' : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.09]'
                             }`}
                           >
                             {ico}
@@ -21977,13 +23576,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                       {/* Màu gợi ý nhanh */}
                       <div className="flex items-center gap-2 pt-1 flex-wrap">
-                        <span className="text-[10px] text-[#888] font-mono">Màu nhanh:</span>
+                        <span className="text-xs text-zinc-400">Màu nhanh:</span>
                         {['#00E5FF', '#10b981', '#8b5cf6', '#f59e0b', '#ef4444', '#ec4899', '#3b82f6'].map(col => (
                           <button
                             key={col}
                             type="button"
                             onClick={() => setNewTagDraftColor(col)}
-                            className="w-4 h-4 rounded-full border border-white/30 cursor-pointer hover:scale-125 transition-transform"
+                            className="w-4 h-4 rounded-full border border-white/30 cursor-pointer hover:scale-110 transition-transform"
                             style={{ backgroundColor: col }}
                           />
                         ))}
@@ -21993,15 +23592,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                   {/* Danh sách các tag hiện tại */}
                   <div className="space-y-2.5">
-                    <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#888]">
-                      Danh sách Tag hiện có ({getServerTags(selectedServer).length}):
+                    <p className="text-xs font-medium text-zinc-400">
+                      Danh sách tag hiện có ({getServerTags(selectedServer).length})
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {getServerTags(selectedServer).map(tag => (
                         <div
                           key={tag.id}
-                          className={`flex items-center justify-between p-2.5 rounded-xl border transition-all ${
-                            isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#111115] border-[#222232]'
+                          className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -22014,7 +23613,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               />
                             )}
                             <span
-                              className="text-xs font-bold font-sans truncate px-2 py-0.5 rounded-md border"
+                              className="text-xs font-medium truncate px-2 py-0.5 rounded-md border"
                               style={{
                                 backgroundColor: `${tag.color}15`,
                                 borderColor: `${tag.color}40`,
@@ -22028,7 +23627,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDeleteServerTag(tag.id)}
-                              className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              className="p-1 rounded text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                               title="Xóa tag này khỏi máy chủ"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -22043,14 +23642,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
               {serverSettingsTab === 'invites' && (
                 !canManageServer && selectedServer.allow_member_invites === false ? (
-                  <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-950/20 text-xs text-amber-200">
-                    Chủ máy chủ đã tắt quyền mời thành viên đối với thành viên thường. Chỉ Chủ server hoặc Điều hành viên (Mod) mới có thể gửi link mời tham gia.
+                  <div className="p-4 rounded-xl border border-amber-500/25 bg-amber-500/10 text-xs text-amber-200">
+                    Chủ máy chủ đã tắt quyền mời thành viên đối với thành viên thường. Chỉ Chủ server hoặc Điều hành viên mới có thể gửi link mời tham gia.
                   </div>
                 ) : (
                 <div className="space-y-5 max-w-xl">
                   <div>
-                    <h4 className={`text-sm font-bold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>MỜI BẠN BÈ VÀO MÁY CHỦ</h4>
-                    <p className="text-xs text-[#888] font-mono">
+                    <h4 className={`text-sm font-semibold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>Mời bạn bè vào máy chủ</h4>
+                    <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                       Chia sẻ liên kết bên dưới hoặc mời trực tiếp từ danh sách bạn bè của bạn.
                     </p>
                   </div>
@@ -22060,28 +23659,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       type="text"
                       readOnly
                       value={`spytify://station/join/${selectedServer.id}`}
-                      className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs font-mono border outline-none ${
-                        isLight ? 'bg-slate-100 text-slate-900 border-slate-300' : 'bg-[#111115] text-cyan-300 border-[#242436]'
+                      className={`flex-1 px-3.5 py-2.5 rounded-lg text-xs border outline-none ${
+                        isLight ? 'bg-slate-100 text-slate-900 border-slate-300' : 'bg-[#0b0b0f] text-zinc-300 border-white/[0.08]'
                       }`}
                     />
                     <button
                       onClick={() => handleCopyInvite(selectedServer.id)}
-                      style={{
-                        backgroundColor: accentColor,
-                        color: getContrastTextColor(accentColor),
-                      }}
-                      className="px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-transform hover:scale-105 active:scale-95 cursor-pointer shadow-md"
+                      className={`px-4 py-2.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                        isLight
+                          ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                          : 'bg-white hover:bg-zinc-200 text-black'
+                      }`}
                     >
-                      {inviteCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      {inviteCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>{inviteCopied ? 'Đã sao chép!' : 'Sao chép link'}</span>
                     </button>
                   </div>
 
                   {/* Direct Friend & Member Invite List */}
-                  <div className="pt-3 border-t border-white/10 space-y-2.5">
-                    <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase tracking-wider text-[#888]">
-                      <span>DANH SÁCH BẠN BÈ & ĐẶC VỤ ({registeredUsers.length})</span>
-                      <span>TRẠNG THÁI TRONG SERVER</span>
+                  <div className={`pt-4 border-t space-y-2.5 ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
+                      <span>Danh sách bạn bè ({registeredUsers.length})</span>
+                      <span>Trạng thái</span>
                     </div>
 
                     <div className="space-y-2 max-h-60 overflow-y-auto pr-1 custom-scrollbar">
@@ -22099,35 +23698,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           return (
                             <div
                               key={u.id}
-                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 ${
-                                isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'
+                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                                isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] hover:bg-white/[0.05] border-white/[0.07]'
                               }`}
                             >
                               <div className="flex items-center gap-2.5 truncate">
                                 <div className="relative flex-shrink-0">
-                                  <div className="w-8 h-8 rounded-lg bg-zinc-800 overflow-hidden border border-white/10 flex items-center justify-center font-bold text-xs text-white">
+                                  <div className="w-9 h-9 rounded-lg bg-zinc-800 overflow-hidden border border-white/10 flex items-center justify-center font-semibold text-xs text-white">
                                     {renderAvatarContent(u.display_name, resolveUserAvatar(u.id, u.avatar))}
                                   </div>
                                   {renderStatusDot(effSt, 'sm')}
                                 </div>
                                 <div className="truncate">
                                   <div className="flex items-center gap-1.5">
-                                    <span className={`text-xs font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                    <span className={`text-[13px] font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                                       {u.display_name}
                                     </span>
-                                    <span className="text-[10px] text-cyan-400 font-mono">@{u.username}</span>
+                                    <span className="text-[11px] text-zinc-500">@{u.username}</span>
                                     {isFr ? (
-                                      <span className="text-[8px] font-mono font-bold text-emerald-400 bg-emerald-400/10 border border-emerald-500/20 px-1.5 py-0.2 rounded">
-                                        BẠN BÈ
+                                      <span className={`text-[10px] font-medium border px-1.5 py-0.5 rounded-md ${
+                                        isLight ? 'bg-slate-200/70 border-slate-300 text-slate-700' : 'bg-white/[0.06] border-white/[0.08] text-zinc-300'
+                                      }`}>
+                                        Bạn bè
                                       </span>
                                     ) : isFol ? (
-                                      <span className="text-[8px] font-mono text-cyan-400 bg-cyan-400/10 px-1.5 py-0.2 rounded">
+                                      <span className={`text-[10px] font-medium border px-1.5 py-0.5 rounded-md ${
+                                        isLight ? 'bg-slate-200/70 border-slate-300 text-slate-600' : 'bg-white/[0.05] border-white/[0.08] text-zinc-400'
+                                      }`}>
                                         Đang theo dõi
                                       </span>
                                     ) : null}
                                   </div>
-                                  <p className="text-[10px] text-[#777] font-mono truncate">
-                                    {u.role} {u.listening ? `• 🎵 ${u.listening}` : ''}
+                                  <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                                    {u.role}{u.listening ? ` · ${u.listening}` : ''}
                                   </p>
                                 </div>
                               </div>
@@ -22135,32 +23738,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               <div className="flex items-center gap-1.5 flex-shrink-0">
                                 {inSrv ? (
                                   <>
-                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold flex items-center gap-1">
+                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium flex items-center gap-1">
                                       <Check className="w-3 h-3" />
                                       <span>Đã tham gia</span>
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => requestKickMember(u.id, u.display_name)}
-                                      className="p-1.5 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors cursor-pointer"
+                                      className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                        isLight
+                                          ? 'bg-slate-100 border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50'
+                                          : 'bg-white/[0.04] hover:bg-red-500/15 border-white/[0.08] hover:border-red-500/25 text-zinc-400 hover:text-red-400'
+                                      }`}
                                       title="Kick khỏi server"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                   </>
                                 ) : outgoingServerInvites.some(inv => inv.serverId === selectedServer.id && inv.targetUserId === u.id) ? (
-                                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-mono font-bold flex items-center gap-1">
-                                    <span>⏳ Chờ đồng ý</span>
+                                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-medium">
+                                    Chờ đồng ý
                                   </span>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => handleInviteMemberToServer(u.id)}
-                                    style={{
-                                      backgroundColor: accentColor,
-                                      color: getContrastTextColor(accentColor),
-                                    }}
-                                    className="px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer transition-transform hover:scale-105 active:scale-95 shadow-sm"
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                      isLight
+                                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                                        : 'bg-white hover:bg-zinc-200 text-black'
+                                    }`}
                                   >
                                     <UserPlus className="w-3.5 h-3.5" />
                                     <span>Gửi lời mời</span>
@@ -22178,39 +23785,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
               {serverSettingsTab === 'danger' && (
                 isServerOwner ? (
-                  <div className="p-4 rounded-xl border border-red-500/30 bg-red-950/20 space-y-3">
-                    <div className="flex items-center gap-2 text-red-400 font-bold text-sm">
+                  <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/[0.06] space-y-3">
+                    <div className="flex items-center gap-2 text-red-400 font-semibold text-sm">
                       <ShieldAlert className="w-4 h-4" />
-                      <span>XÓA MÁY CHỦ VĨNH VIỄN</span>
+                      <span>Xóa máy chủ vĩnh viễn</span>
                     </div>
-                    <p className="text-xs text-[#aaa]">
-                      Nhấn nút bên dưới sẽ xóa ngay lập tức trạm sóng âm nhạc này và toàn bộ lịch sử tin nhắn.
+                    <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
+                      Nhấn nút bên dưới sẽ xóa ngay lập tức máy chủ này và toàn bộ lịch sử tin nhắn.
                     </p>
                     <button
                       type="button"
                       onClick={() => requestDeleteServer(selectedServer)}
-                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-md"
+                      className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <Trash2 className="w-4 h-4" />
-                      <span>Xóa Máy Chủ Ngay</span>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa máy chủ</span>
                     </button>
                   </div>
                 ) : (
-                  <div className="p-4 rounded-xl border border-red-500/30 bg-red-950/20 space-y-3">
-                    <div className="flex items-center gap-2 text-red-400 font-bold text-sm">
+                  <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/[0.06] space-y-3">
+                    <div className="flex items-center gap-2 text-red-400 font-semibold text-sm">
                       <LogOut className="w-4 h-4" />
-                      <span>RỜI KHỎI MÁY CHỦ</span>
+                      <span>Rời khỏi máy chủ</span>
                     </div>
-                    <p className="text-xs text-[#aaa]">
+                    <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
                       Bạn sẽ rời khỏi máy chủ này và không còn nhìn thấy danh sách kênh thoại hoặc tin nhắn cho đến khi được mời lại.
                     </p>
                     <button
                       type="button"
                       onClick={() => handleLeaveServer(selectedServer.id)}
-                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-md"
+                      className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <LogOut className="w-4 h-4" />
-                      <span>Rời Máy Chủ Ngay</span>
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Rời máy chủ</span>
                     </button>
                   </div>
                 )
@@ -22221,35 +23828,67 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       </div>
     )}
 
-      {/* ──────────────── 8. MODAL XEM HỒ SƠ MẬT VỤ (PROFILE MODAL) ──────────────── */}
+      {/* ──────────────── 8. MODAL XEM HỒ SƠ (PRO UI MAX PROFILE MODAL) ──────────────── */}
       {selectedProfileUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className={`w-full max-w-md border rounded-2xl shadow-2xl relative overflow-hidden ${
-            isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#111115] border-[#222234] text-white'
-          }`}>
-            {/* Banner with Accent Glow */}
-            <div 
-              className="h-28 w-full relative overflow-hidden"
-              style={{
-                background: `linear-gradient(135deg, ${accentColor}40, #000000 90%)`,
-                borderBottom: `1px solid ${accentColor}30`,
-              }}
-            >
-              <button
-                onClick={() => setSelectedProfileUser(null)}
-                className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 hover:bg-black text-white transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+        <div
+          onClick={() => setSelectedProfileUser(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className={`w-full max-w-md border rounded-2xl shadow-2xl relative overflow-hidden ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111116] border-white/[0.08] text-zinc-100'
+            }`}
+          >
+            {/* Banner (Ảnh nền hoặc màu nền hồ sơ) */}
+            {(() => {
+              const isMeProfile = selectedProfileUser.id === 'usr_me' || selectedProfileUser.id === currentUser?.id;
+              const viewedBanner = isMeProfile ? myBanner : selectedProfileUser.banner;
+              const viewedBannerColor = isMeProfile ? myBannerColor : (selectedProfileUser.banner_color || '#27252a');
+              return (
+                <div
+                  className="h-28 w-full relative overflow-hidden"
+                  style={{
+                    backgroundColor: viewedBannerColor,
+                    borderBottom: isLight ? '1px solid #e2e8f0' : '1px solid rgba(255,255,255,0.08)',
+                  }}
+                >
+                  {viewedBanner ? (
+                    <img src={viewedBanner} alt="" className="w-full h-full object-cover" />
+                  ) : null}
+                  {isMeProfile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedProfileUser(null);
+                        handleOpenProfileEditor();
+                      }}
+                      className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 hover:bg-black/85 border border-white/15 text-xs font-medium text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>{language === 'vi' ? 'Sửa Hồ Sơ' : 'Edit Profile'}</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setSelectedProfileUser(null)}
+                    aria-label="Đóng"
+                    className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 hover:bg-black text-white transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })()}
 
             {/* Avatar & Floating Actions */}
             <div className="px-6 relative pb-6">
-              <div className="flex items-end justify-between -mt-12 mb-4">
+              <div className="flex items-end justify-between -mt-10 mb-4">
                 <div className="relative group/profAvt">
-                  <div 
-                    className="w-20 h-20 rounded-2xl overflow-hidden bg-[#14141e] border-4 flex items-center justify-center font-black text-2xl text-white shadow-2xl"
-                    style={{ borderColor: isLight ? '#ffffff' : '#111115' }}
+                  <div
+                    className={`w-20 h-20 rounded-full overflow-hidden border-4 flex items-center justify-center font-bold text-2xl shadow-xl ${
+                      isLight ? 'bg-slate-200 text-slate-900' : 'bg-zinc-800 text-white'
+                    }`}
+                    style={{ borderColor: isLight ? '#ffffff' : '#111116' }}
                   >
                     {renderAvatarContent(
                       selectedProfileUser.display_name,
@@ -22261,7 +23900,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     'lg'
                   )}
 
-                  {/* Hộp thoại suy nghĩ lệch sang phải Avatar với đuôi hộp thoại */}
+                  {/* Hộp thoại suy nghĩ lệch sang phải Avatar */}
                   {(() => {
                     const isMeProfile = selectedProfileUser.id === 'usr_me' || selectedProfileUser.id === currentUser?.id;
                     const thoughtValue = isMeProfile
@@ -22285,10 +23924,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <button
                           type="button"
                           onClick={handleOpenThoughtModal}
-                          title="Đặt suy nghĩ / Note mới"
-                          className="absolute top-1 left-[calc(100%+14px)] px-2.5 py-1 rounded-2xl rounded-tl-[4px] bg-cyan-950/90 border border-cyan-500/60 text-[9.5px] font-mono text-cyan-300 hover:text-white hover:border-cyan-400 shadow-md flex items-center gap-1 cursor-pointer whitespace-nowrap z-30"
+                          title="Đặt ghi chú trạng thái"
+                          className={`absolute top-1 left-[calc(100%+12px)] px-2.5 py-1 rounded-xl rounded-tl-[4px] border text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap z-30 transition-colors ${
+                            isLight
+                              ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                              : 'bg-[#18181f] border-white/[0.12] text-zinc-300 hover:text-white hover:border-white/25'
+                          }`}
                         >
-                          <span>💭</span>
                           <span>+ Đặt suy nghĩ</span>
                         </button>
                       );
@@ -22297,49 +23939,42 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   })()}
                 </div>
 
-                {selectedProfileUser.id !== 'usr_me' && (
-                  <div className="flex items-center gap-2">
-                    {/* Nút Nhắn tin riêng */}
+                {selectedProfileUser.id !== 'usr_me' && selectedProfileUser.id !== currentUser?.id && (
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
                         handleOpenDirectMessage(selectedProfileUser);
                         setSelectedProfileUser(null);
                       }}
-                      className="px-3.5 py-2 rounded-xl font-bold text-xs font-mono transition-all cursor-pointer flex items-center gap-1.5 shadow-md bg-cyan-500 hover:bg-cyan-400 text-black"
-                      title={language === 'vi' ? 'Nhắn tin riêng với người này' : 'Direct Message'}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                      }`}
                     >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Nhắn tin riêng' : 'Tin nhắn'}</span>
+                      {language === 'vi' ? 'Nhắn tin' : 'Message'}
                     </button>
 
-                    {/* Nút Follow / Bạn bè (Chỉ áp dụng cho người dùng thật hoặc 4 bot gốc) */}
                     {(!ACTIVE_BOT_IDS.has(selectedProfileUser.id) && selectedProfileUser.id !== 'custom' && !selectedProfileUser.id.startsWith('bot_')) || CAN_FOLLOW_BOT_IDS.has(selectedProfileUser.id) ? (
                       <button
                         type="button"
                         onClick={() => handleToggleFollow(selectedProfileUser.id)}
-                        className={`px-3.5 py-2 rounded-xl font-bold text-xs font-mono transition-all cursor-pointer flex items-center gap-1.5 shadow-md ${
+                        className={`px-3.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                           followingUserIds.has(selectedProfileUser.id)
-                            ? 'bg-zinc-800 hover:bg-red-950/40 text-zinc-300 hover:text-red-400 border border-zinc-700'
-                            : 'bg-emerald-500 hover:bg-emerald-400 text-black'
+                            ? isLight
+                              ? 'font-medium bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 border border-slate-200'
+                              : 'font-medium bg-white/[0.06] hover:bg-red-500/15 text-zinc-300 hover:text-red-300 border border-white/[0.08]'
+                            : isLight
+                            ? 'font-semibold bg-slate-200 hover:bg-slate-300 text-slate-900'
+                            : 'font-semibold bg-white/[0.1] hover:bg-white/[0.16] text-white'
                         }`}
                       >
-                        {followingUserIds.has(selectedProfileUser.id) ? (
-                          <>
-                            <UserCheck className="w-3.5 h-3.5" />
-                            <span>{isMutualFriend(selectedProfileUser) ? 'Bạn bè' : 'Đang theo dõi'}</span>
-                          </>
-                        ) : isUserFollowingMe(selectedProfileUser.id) ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Đồng ý kết bạn</span>
-                          </>
-                        ) : (
-                          <>
-                            <UserPlus className="w-3.5 h-3.5" />
-                            <span>Follow kết bạn</span>
-                          </>
-                        )}
+                        {followingUserIds.has(selectedProfileUser.id)
+                          ? isMutualFriend(selectedProfileUser)
+                            ? 'Bạn bè'
+                            : 'Đang theo dõi'
+                          : isUserFollowingMe(selectedProfileUser.id)
+                          ? 'Đồng ý'
+                          : 'Kết bạn'}
                       </button>
                     ) : null}
                   </div>
@@ -22348,39 +23983,50 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
               {/* Name & Handle */}
               <div>
-                <h3 className="text-lg font-black tracking-tight flex items-center gap-2">
-                  <span>{selectedProfileUser.display_name}</span>
-                  <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-400/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                    {selectedProfileUser.role}
-                  </span>
-                </h3>
-                <p className="text-xs text-cyan-400 font-mono mt-0.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-semibold tracking-tight truncate">
+                    {selectedProfileUser.display_name}
+                  </h3>
+                  {selectedProfileUser.role && (
+                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
+                      isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/[0.07] text-zinc-300'
+                    }`}>
+                      {selectedProfileUser.role}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-zinc-400 font-sans mt-0.5">
                   @{getCleanMemberUsername(selectedProfileUser, registeredUsers, currentUser)}
                 </p>
               </div>
 
-              {/* Mutual Relationship Badge */}
-              <div className="mt-3 p-2.5 rounded-xl bg-[#111115] border border-[#222234] text-xs font-mono flex items-center justify-between">
-                <span className="text-[#888]">Mối quan hệ:</span>
+              {/* Relationship Row */}
+              <div className={`mt-3.5 px-3 py-2 rounded-xl border text-xs font-sans flex items-center justify-between ${
+                isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.06]'
+              }`}>
+                <span className="text-zinc-500">Mối quan hệ</span>
                 {isMutualFriend(selectedProfileUser) ? (
-                  <span className="text-emerald-400 font-bold flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    BẠN BÈ (Follow Lẫn Nhau)
+                  <span className={`font-medium ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                    Bạn bè
                   </span>
                 ) : followingUserIds.has(selectedProfileUser.id) ? (
-                  <span className="text-cyan-400">Bạn đang theo dõi người này (Đã gửi KB)</span>
+                  <span className={isLight ? 'text-slate-700' : 'text-zinc-300'}>
+                    Đang theo dõi
+                  </span>
                 ) : isUserFollowingMe(selectedProfileUser.id) ? (
-                  <span className="text-amber-400 font-bold">Người này đã gửi lời mời kết bạn cho bạn!</span>
+                  <span className="text-amber-300 font-medium">
+                    Đã gửi lời mời kết bạn
+                  </span>
                 ) : (
-                  <span className="text-[#666]">Chưa theo dõi</span>
+                  <span className="text-zinc-500">Chưa theo dõi</span>
                 )}
               </div>
 
               {/* Bio */}
-              <div className="mt-3">
+              <div className="mt-4">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#777] block">
-                    TIỂU SỬ
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Tiểu sử
                   </span>
                   {(selectedProfileUser.id === 'usr_me' || selectedProfileUser.id === currentUser?.id) && (
                     <button
@@ -22389,14 +24035,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         setSelectedProfileUser(null);
                         handleOpenBioModal();
                       }}
-                      className="text-[10px] text-cyan-400 hover:underline cursor-pointer font-mono lowercase flex items-center gap-1"
+                      className={`text-xs font-medium cursor-pointer transition-colors ${
+                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-zinc-400 hover:text-white'
+                      }`}
                     >
-                      <Edit3 className="w-2.5 h-2.5" />
-                      <span>chỉnh sửa</span>
+                      Chỉnh sửa
                     </button>
                   )}
                 </div>
-                <p className="text-xs text-[#aaa] leading-relaxed font-sans">
+                <p className={`text-xs leading-relaxed font-sans ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
                   {(selectedProfileUser.id === 'usr_me' || selectedProfileUser.id === currentUser?.id)
                     ? myBio
                     : (selectedProfileUser.bio || 'Chưa cập nhật tiểu sử.')}
@@ -22405,20 +24052,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
               {/* Listening Activity Card */}
               {selectedProfileUser.listening && (
-                <div className="mt-4 p-3 rounded-xl bg-zinc-900/60 border border-white/10 flex items-center justify-between gap-3 shadow-md">
-                  <div className="truncate flex-1">
-                    <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1 mb-0.5">
-                      <Activity className="w-3 h-3 animate-pulse" />
-                      ĐANG PHÁT TRÊN SPYTIFY
+                <div className={`group mt-4 p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.07]'
+                }`}>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[11px] font-medium text-zinc-400 flex items-center gap-1.5 mb-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                      <span>Đang nghe</span>
                     </span>
-                    <p className="text-xs font-bold text-white truncate">{selectedProfileUser.listening}</p>
+                    <MarqueeText text={selectedProfileUser.listening} className={`text-xs font-medium ${isLight ? 'text-slate-900' : 'text-zinc-100'}`} />
                   </div>
                   <button
                     onClick={() => handlePlayMemberTrack(selectedProfileUser)}
-                    className="px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-black font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md transition-transform hover:scale-105 active:scale-95"
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                      isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                    }`}
                   >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Nghe cùng</span>
+                    Nghe cùng
                   </button>
                 </div>
               )}
@@ -22596,33 +24246,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* ──────────────── 9.2 MODAL THIẾT LẬP SUY NGHĨ NGƯỜI DÙNG (USER THOUGHT / STATUS) ──────────────── */}
       {isEditingThoughtModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleSaveThought}
             className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
-              isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0c0c14] border-[#222234] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
             }`}
           >
             <button
               type="button"
               onClick={() => setIsEditingThoughtModal(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className={`absolute top-4 right-4 p-1.5 rounded-lg transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+              }`}
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2.5 mb-4">
+            <div className="flex items-center gap-3 mb-4">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center"
-                style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
+                }`}
               >
-                <Sparkles className="w-5 h-5" />
+                <Edit3 className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base font-bold">
+                <h3 className="text-sm font-semibold">
                   {getTranslation(language, myUserThought ? 'community.editThought' : 'community.setThought')}
                 </h3>
-                <p className="text-[11px] text-[#777] font-mono">
+                <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                   {getTranslation(language, 'community.thoughtModalSubtitle')}
                 </p>
               </div>
@@ -22630,7 +24283,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
+                <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                   {getTranslation(language, 'community.thoughtLabel')}
                 </label>
                 <input
@@ -22640,13 +24293,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   onChange={e => setThoughtDraft(e.target.value)}
                   placeholder={getTranslation(language, 'community.thoughtPlaceholder')}
                   autoFocus
-                  className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-sans border outline-none transition-colors ${
+                  className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none transition-colors ${
                     isLight
                       ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
-                      : 'bg-[#111115] border-[#242436] text-white focus:border-white/50'
+                      : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                   }`}
                 />
-                <div className="flex items-center justify-between text-[10px] text-[#777] font-mono mt-1.5">
+                <div className="flex items-center justify-between text-[11px] text-zinc-500 mt-1.5 tabular-nums">
                   <span>{getTranslation(language, 'community.thoughtVisibility')}</span>
                   <span>{thoughtDraft.length}/80</span>
                 </div>
@@ -22678,27 +24331,398 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     }
                     setIsEditingThoughtModal(false);
                   }}
-                  className="px-4 py-2 rounded-xl text-xs font-mono font-bold text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer mr-auto"
+                  className="px-3.5 py-2 rounded-lg text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer mr-auto"
                 >
                   {getTranslation(language, 'community.clearThought')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsEditingThoughtModal(false)}
-                  className={`px-4 py-2 rounded-xl text-xs font-mono font-bold transition-colors cursor-pointer ${
-                    isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-[rgba(255,255,255,0.08)] hover:bg-[#202030] text-[#aaa] hover:text-white'
+                  className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white'
                   }`}
                 >
                   {getTranslation(language, 'community.cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-mono font-bold text-black shadow-lg transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-                  style={{ backgroundColor: accentColor }}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                  }`}
                 >
                   {getTranslation(language, 'community.saveThought')}
                 </button>
               </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ──────────────── 9.3 MODAL ĐỔI TÊN HIỂN THỊ SPY JAM ──────────────── */}
+      {isEditingDisplayNameModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
+          <form
+            onSubmit={handleSaveDisplayName}
+            className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setIsEditingDisplayNameModal(false)}
+              className={`absolute top-4 right-4 p-1.5 rounded-lg transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+              }`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
+                }`}
+              >
+                <Edit3 className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold">
+                  {language === 'vi' ? 'Đổi tên hiển thị Spy Jam' : 'Edit Spy Jam Display Name'}
+                </h3>
+                <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  @{currentUser?.username || 'user'}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  {language === 'vi' ? 'Tên hiển thị chung trên toàn Spy Jam' : 'Global display name across Spy Jam'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={displayNameDraft}
+                  onChange={e => setDisplayNameDraft(e.target.value)}
+                  placeholder={currentUser?.username || 'Nhập tên hiển thị mới...'}
+                  autoFocus
+                  className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none transition-colors ${
+                    isLight
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
+                  }`}
+                />
+                <div className="flex items-center justify-between text-[11px] text-zinc-500 mt-1.5 tabular-nums">
+                  <span>{language === 'vi' ? 'Không ảnh hưởng biệt danh riêng từng máy chủ' : 'Per-server nicknames still take priority in those servers'}</span>
+                  <span>{displayNameDraft.length}/32</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingDisplayNameModal(false)}
+                  className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {getTranslation(language, 'community.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!displayNameDraft.trim()}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                  }`}
+                >
+                  {language === 'vi' ? 'Lưu tên mới' : 'Save Name'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ──────────────── 9.4 MODAL CHỈNH SỬA HỒ SƠ SPY JAM (DISCORD PROFILE STUDIO) ──────────────── */}
+      {isProfileEditorOpen && (
+        <div
+          onClick={() => setIsProfileEditorOpen(false)}
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-5 animate-in fade-in duration-150"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveProfileEditor}
+            className={`w-full max-w-3xl max-h-[90vh] border rounded-2xl shadow-2xl flex flex-col overflow-hidden ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+            }`}
+          >
+            {/* Header */}
+            <div className={`px-6 py-4 border-b flex items-center justify-between shrink-0 ${
+              isLight ? 'border-slate-200' : 'border-white/[0.07]'
+            }`}>
+              <div className="flex items-center gap-2.5">
+                <UserIcon className="w-4 h-4 text-zinc-400" />
+                <div>
+                  <h3 className="text-sm font-semibold">
+                    {language === 'vi' ? 'Sửa Hồ Sơ Spy Jam' : 'Edit Spy Jam Profile'}
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    {language === 'vi' ? 'Tùy chỉnh ảnh đại diện, ảnh nền, màu biểu ngữ và thông tin cá nhân' : 'Customize your avatar, banner, and profile details'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsProfileEditorOpen(false)}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 2-Column Body: Controls Left + Live Profile Card Preview Right */}
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 grid grid-cols-1 md:grid-cols-[1fr_290px] gap-6">
+              {/* Left Form Controls */}
+              <div className="space-y-5 min-w-0">
+                {/* Display Name */}
+                <div>
+                  <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {language === 'vi' ? 'Tên hiển thị' : 'Display Name'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={profileDraftName}
+                    onChange={(e) => setProfileDraftName(e.target.value)}
+                    placeholder={currentUser?.username || 'Tên hiển thị...'}
+                    className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none transition-colors ${
+                      isLight ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
+                    }`}
+                  />
+                </div>
+
+                {/* Hidden file inputs for Discord-style Live Preview hover editing */}
+                <input
+                  ref={profileEditorAvatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    try {
+                      const compressed = await compressProfileImage(f, 256, 256, 0.84);
+                      setProfileDraftAvatar(compressed);
+                    } catch {}
+                  }}
+                />
+                <input
+                  ref={profileEditorBannerInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    try {
+                      const compressed = await compressProfileImage(f, 720, 260, 0.82);
+                      setProfileDraftBanner(compressed);
+                    } catch {}
+                  }}
+                />
+
+                {/* Banner Color Picker (when no banner image is set) */}
+                <div className={`p-3.5 rounded-xl border ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.07]'
+                }`}>
+                  <p className={`text-xs font-medium mb-2.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {language === 'vi' ? 'Màu biểu ngữ (khi không dùng ảnh nền)' : 'Banner color (when no banner image)'}
+                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {PROFILE_BANNER_COLORS.map(hex => {
+                      const isPicked = profileDraftBannerColor.toLowerCase() === hex.toLowerCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setProfileDraftBannerColor(hex)}
+                          className={`w-7 h-7 rounded-lg border-2 cursor-pointer transition-transform flex items-center justify-center ${
+                            isPicked ? 'scale-105 border-white' : 'border-white/15 hover:scale-105'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        >
+                          {isPicked && <Check className="w-3.5 h-3.5 text-white" />}
+                        </button>
+                      );
+                    })}
+                    <label
+                      className="w-7 h-7 rounded-lg border border-white/25 cursor-pointer flex items-center justify-center overflow-hidden"
+                      style={{ backgroundColor: profileDraftBannerColor }}
+                      title={language === 'vi' ? 'Chọn màu tùy ý' : 'Custom color'}
+                    >
+                      <input
+                        type="color"
+                        value={/^#[0-9a-f]{6}$/i.test(profileDraftBannerColor) ? profileDraftBannerColor : '#27252a'}
+                        onChange={(e) => setProfileDraftBannerColor(e.target.value)}
+                        className="opacity-0 w-0 h-0"
+                      />
+                      <Palette className="w-3.5 h-3.5 text-white drop-shadow" />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Thought / Status Note */}
+                <div>
+                  <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {language === 'vi' ? 'Suy nghĩ / Trạng thái ngắn' : 'Status Note'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={profileDraftThought}
+                    onChange={(e) => setProfileDraftThought(e.target.value)}
+                    placeholder={language === 'vi' ? 'Ví dụ: heat wave, đang chill...' : 'What is on your mind?'}
+                    className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none transition-colors ${
+                      isLight ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
+                    }`}
+                  />
+                </div>
+
+                {/* Bio */}
+                <div>
+                  <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {language === 'vi' ? 'Tiểu sử (Bio)' : 'About Me (Bio)'}
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={200}
+                    value={profileDraftBio}
+                    onChange={(e) => setProfileDraftBio(e.target.value)}
+                    placeholder={language === 'vi' ? 'Giới thiệu ngắn về bạn...' : 'Tell people about yourself...'}
+                    className={`w-full px-3.5 py-2.5 rounded-lg text-xs border outline-none resize-none transition-colors ${
+                      isLight ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500' : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* Right Live Discord-Style Profile Card Preview */}
+              <div className="flex flex-col">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                  {language === 'vi' ? 'Xem trước hồ sơ' : 'Preview'}
+                </p>
+                <div className={`rounded-2xl border overflow-hidden shadow-xl ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#18181f] border-white/[0.08]'
+                }`}>
+                  {/* Preview Banner (click / hover pencil to upload) */}
+                  <div
+                    onClick={() => profileEditorBannerInputRef.current?.click()}
+                    title={language === 'vi' ? 'Bấm để thay đổi ảnh nền' : 'Click to change banner'}
+                    className="h-24 w-full relative overflow-hidden group/previewbanner cursor-pointer"
+                    style={{ backgroundColor: profileDraftBannerColor || '#27252a' }}
+                  >
+                    {profileDraftBanner ? (
+                      <img src={profileDraftBanner} alt="" className="w-full h-full object-cover" />
+                    ) : null}
+                    <div className="absolute inset-0 bg-black/45 opacity-0 group-hover/previewbanner:opacity-100 transition-opacity pointer-events-none" />
+                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover/previewbanner:opacity-100 transition-opacity">
+                      {profileDraftBanner && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setProfileDraftBanner(null);
+                          }}
+                          title={language === 'vi' ? 'Gỡ ảnh nền' : 'Remove banner'}
+                          className="w-7 h-7 rounded-full bg-black/75 hover:bg-red-500/80 border border-white/15 text-white flex items-center justify-center shadow-md cursor-pointer transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <span className="w-7 h-7 rounded-full bg-black/75 border border-white/15 text-white flex items-center justify-center shadow-md pointer-events-none">
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Preview Avatar & Thought (click / hover pencil on avatar to upload) */}
+                  <div className="px-4 pb-4 relative">
+                    <div className="flex items-end gap-2.5 -mt-9 mb-3">
+                      <div
+                        onClick={() => profileEditorAvatarInputRef.current?.click()}
+                        title={language === 'vi' ? 'Bấm để thay đổi ảnh đại diện' : 'Click to change avatar'}
+                        className="relative shrink-0 group/previewavatar cursor-pointer"
+                      >
+                        <div className={`w-[68px] h-[68px] rounded-full border-4 overflow-hidden flex items-center justify-center font-bold text-xl relative ${
+                          isLight ? 'bg-slate-200 border-slate-50 text-slate-800' : 'bg-zinc-800 border-[#18181f] text-white'
+                        }`}>
+                          {profileDraftAvatar ? (
+                            <img src={profileDraftAvatar} alt="" className="w-full h-full object-cover" />
+                          ) : (
+                            <span>{(profileDraftName.trim() || currentUser?.display_name || 'U').charAt(0).toUpperCase()}</span>
+                          )}
+                          <div className="absolute inset-0 bg-black/60 opacity-0 group-hover/previewavatar:opacity-100 transition-opacity flex items-center justify-center">
+                            <Edit3 className="w-4 h-4 text-white" />
+                          </div>
+                        </div>
+                        {renderStatusDot(myEffectivePublicStatus, 'md')}
+                      </div>
+
+                      {profileDraftThought.trim() && (
+                        <div className={`mb-1 px-2.5 py-1 rounded-full border text-[11px] font-medium truncate max-w-[165px] ${
+                          isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-[#111115] border-white/[0.08] text-zinc-200'
+                        }`}>
+                          {profileDraftThought.trim()}
+                        </div>
+                      )}
+                    </div>
+
+                    <h4 className={`text-sm font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {profileDraftName.trim() || currentUser?.display_name || currentUser?.username || 'User'}
+                    </h4>
+                    <p className="text-xs text-zinc-400 truncate mt-0.5">
+                      {currentUser?.username || 'username'}
+                    </p>
+
+                    <div className={`mt-3 pt-3 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+                      <p className="text-[11px] font-semibold text-zinc-400 mb-1">
+                        {language === 'vi' ? 'Tiểu sử' : 'About Me'}
+                      </p>
+                      <p className={`text-xs leading-relaxed break-words ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
+                        {profileDraftBio.trim() || (language === 'vi' ? 'Chưa có tiểu sử.' : 'No bio yet.')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className={`px-6 py-3.5 border-t flex items-center justify-end gap-2.5 shrink-0 ${
+              isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0b0b0f] border-white/[0.07]'
+            }`}>
+              <button
+                type="button"
+                onClick={() => setIsProfileEditorOpen(false)}
+                className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  isLight ? 'bg-slate-200 hover:bg-slate-300 text-slate-800' : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white'
+                }`}
+              >
+                {getTranslation(language, 'community.cancel')}
+              </button>
+              <button
+                type="submit"
+                className={`px-5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                }`}
+              >
+                {language === 'vi' ? 'Lưu thay đổi' : 'Save Changes'}
+              </button>
             </div>
           </form>
         </div>
@@ -23246,112 +25270,121 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         </div>
       )}
 
-      {/* ──────────────── 14. MINI PROFILE CARD (DISCORD-STYLE POPOVER KHI HOVER CHUỘT VÀO USER / BOT) ──────────────── */}
-      {hoveredProfile && (
-        <div
-          onMouseEnter={() => {
-            if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-          }}
-          onMouseLeave={() => {
-            setHoveredProfile(null);
-          }}
-          style={{
-            position: 'fixed',
-            left: Math.max(12, hoveredProfile.rect.left - 290),
-            top: Math.max(20, Math.min(window.innerHeight - 380, hoveredProfile.rect.top - 20)),
-            zIndex: 80,
-            width: '280px',
-          }}
-          className={`rounded-2xl shadow-2xl border overflow-hidden animate-in fade-in zoom-in-95 duration-150 backdrop-blur-md ${
-            isLight ? 'bg-white/95 border-slate-300 text-slate-900 shadow-slate-300/50' : 'bg-[#0f0f18]/95 border-[#28283c] text-white shadow-black/80'
-          }`}
-        >
-          {/* Banner Gradient Header */}
+      {/* ──────────────── 14. MINI PROFILE CARD (PRO UI POPOVER KHI HOVER CHUỘT VÀO USER / BOT) ──────────────── */}
+      {hoveredProfile && typeof document !== 'undefined' && (() => {
+        const isSelf =
+          hoveredProfile.member.id === 'usr_me' ||
+          (currentUser && (hoveredProfile.member.id === currentUser.id || hoveredProfile.member.username === currentUser.username)) ||
+          (myParticipantIdRef.current && hoveredProfile.member.id === myParticipantIdRef.current) ||
+          hoveredProfile.member.name === myServerDisplayName;
+        const matchedReg = registeredUsers.find(u => u.id === hoveredProfile.member.id);
+        const memberBanner = isSelf ? myBanner : ((matchedReg as any)?.banner || null);
+        const memberBannerColor = isSelf
+          ? myBannerColor
+          : ((matchedReg as any)?.banner_color || (isLight ? '#e2e8f0' : '#1b1b22'));
+        const effectiveThought = isSelf
+          ? myUserThought
+          : ((hoveredProfile.member as any).thought || realtimeUserPresences[hoveredProfile.member.id]?.thought || null);
+        const userTags = (hoveredProfile.tags && hoveredProfile.tags.length > 0)
+          ? hoveredProfile.tags
+          : resolveMemberTags(hoveredProfile.member.id, selectedServer, isSelf ? 'usr_me' : hoveredProfile.member.name);
+        const roleLabel =
+          hoveredProfile.member.isHost || ACTIVE_BOT_IDS.has(hoveredProfile.member.id)
+            ? 'Bot'
+            : isMemberServerOwner(hoveredProfile.member.id)
+            ? (language === 'vi' ? 'Chủ server' : 'Owner')
+            : isMemberModerator(hoveredProfile.member.id)
+            ? 'Mod'
+            : (language === 'vi' ? 'Thành viên' : 'Member');
+
+        return createPortal(
           <div
-            className="h-20 w-full relative"
-            style={{
-              background: `linear-gradient(135deg, ${accentColor}80 0%, #0d0d16 100%)`,
+            onMouseEnter={() => {
+              if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
             }}
+            onMouseLeave={() => {
+              setHoveredProfile(null);
+            }}
+            style={{
+              left: `${Math.max(12, Math.min(hoveredProfile.rect.left - 304, window.innerWidth - 304))}px`,
+              top: `${Math.max(12, Math.min(window.innerHeight - 360, hoveredProfile.rect.top - 16))}px`,
+            }}
+            className={`spyjam-font fixed w-[292px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-24px)] overflow-y-auto z-[9985] rounded-2xl border shadow-2xl animate-in fade-in zoom-in-95 duration-150 ${
+              isLight
+                ? 'bg-white border-slate-200 text-slate-900 shadow-slate-300/60'
+                : 'bg-[#111115] border-white/[0.08] text-white shadow-black/85'
+            }`}
           >
-            <div className="absolute top-2 right-2">
-              <span
-                className="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full border backdrop-blur-sm"
-                style={{
-                  backgroundColor: 'rgba(0,0,0,0.5)',
-                  borderColor: `${accentColor}50`,
-                  color: '#fff',
-                }}
-              >
-                {hoveredProfile.member.isHost || ACTIVE_BOT_IDS.has(hoveredProfile.member.id)
-                  ? '🎧 RESIDENT BOT'
-                  : isMemberServerOwner(hoveredProfile.member.id)
-                  ? (language === 'vi' ? '👑 CHỦ SERVER' : '👑 SERVER OWNER')
-                  : isMemberModerator(hoveredProfile.member.id)
-                  ? '🛡️ MOD'
-                  : (language === 'vi' ? 'THÀNH VIÊN' : 'MEMBER')}
-              </span>
+            {/* Clean Banner Header */}
+            <div
+              className="h-[76px] w-full relative overflow-hidden rounded-t-2xl"
+              style={{ backgroundColor: memberBannerColor }}
+            >
+              {memberBanner && (
+                <img src={memberBanner} alt="" className="w-full h-full object-cover" />
+              )}
+              <div className="absolute top-2.5 right-2.5">
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border border-white/10 bg-black/55 backdrop-blur-sm text-zinc-200">
+                  {roleLabel}
+                </span>
+              </div>
             </div>
-          </div>
 
-          {/* Avatar Overlap */}
-          <div className="px-4 pb-4 -mt-10 relative">
-            <div className="flex items-end justify-between mb-2.5">
-              <div className="relative group/hovAvt">
-                <div
-                  className={`w-16 h-16 rounded-2xl overflow-hidden border-4 flex items-center justify-center font-bold text-lg shadow-xl ${
-                    isLight ? 'bg-white border-white text-black' : 'bg-[#12121e] border-[#0f0f18] text-white'
-                  }`}
-                >
-                  {renderAvatarContent(hoveredProfile.member.name, resolveUserAvatar(hoveredProfile.member.id, hoveredProfile.member.avatar))}
-                </div>
-                {renderStatusDot(hoveredProfile.member.status, 'md')}
+            {/* Body */}
+            <div className="px-4 pb-4 relative">
+              {/* Avatar + Actions Row */}
+              <div className="flex items-end justify-between gap-2 -mt-8 mb-3">
+                <div className="relative group/hovAvt shrink-0">
+                  <div
+                    className={`w-[64px] h-[64px] rounded-full overflow-hidden border-4 flex items-center justify-center font-bold text-lg shadow-lg ${
+                      isLight ? 'bg-slate-100 border-white text-slate-800' : 'bg-zinc-800 border-[#111115] text-white'
+                    }`}
+                  >
+                    {renderAvatarContent(hoveredProfile.member.name, resolveUserAvatar(hoveredProfile.member.id, hoveredProfile.member.avatar))}
+                  </div>
+                  {renderStatusDot(hoveredProfile.member.status, 'md')}
 
-                {/* Hộp thoại suy nghĩ lệch sang phải Avatar với đuôi hộp thoại */}
-                {(() => {
-                  const isMe = hoveredProfile.member.id === 'usr_me' || (currentUser && hoveredProfile.member.id === currentUser.id) || (myParticipantIdRef.current && hoveredProfile.member.id === myParticipantIdRef.current);
-                  const effectiveThought = isMe ? myUserThought : ((hoveredProfile.member as any).thought || realtimeUserPresences[hoveredProfile.member.id]?.thought || null);
-                  if (!effectiveThought) return null;
-                  return renderThoughtSpeechBubble({
+                  {effectiveThought && renderThoughtSpeechBubble({
                     text: effectiveThought,
                     placement: 'right-side',
                     compact: true,
-                    editable: Boolean(isMe),
-                    title: isMe ? 'Bấm để đổi suy nghĩ người dùng' : undefined,
+                    editable: Boolean(isSelf),
+                    title: isSelf ? 'Bấm để đổi suy nghĩ người dùng' : undefined,
                     onClick: () => {
-                      if (isMe) {
+                      if (isSelf) {
                         setHoveredProfile(null);
                         handleOpenThoughtModal();
                       }
                     },
-                  });
-                })()}
-              </div>
+                  })}
+                </div>
 
-              {/* Quick Action Buttons on Mini Profile */}
-              <div className="flex items-center gap-1.5 pb-1">
-                {hoveredProfile.member.id !== 'usr_me' && hoveredProfile.member.id !== currentUser?.id && (
-                  <>
+                {/* Pro UI Quick Action Buttons (text-only) */}
+                {!isSelf && hoveredProfile.member.id !== 'usr_me' && hoveredProfile.member.id !== currentUser?.id && (
+                  <div className="flex items-center gap-1.5 pb-0.5">
                     <button
                       type="button"
                       onClick={() => {
-                        const targetUser = registeredUsers.find(u => u.id === hoveredProfile.member.id) || {
+                        const targetUser = matchedReg || {
                           id: hoveredProfile.member.id,
                           username: hoveredProfile.member.username || hoveredProfile.member.name.toLowerCase().replace(/\s+/g, ''),
                           display_name: hoveredProfile.member.name,
                           avatar: resolveUserAvatar(hoveredProfile.member.id, hoveredProfile.member.avatar),
                           status: (hoveredProfile.member.status || 'online') as CommunityUserProfile['status'],
                           role: hoveredProfile.member.role || 'THÀNH VIÊN',
-                          bio: hoveredProfile.bio || 'Thành viên Spytify từ hệ thống cộng đồng.',
+                          bio: hoveredProfile.bio || 'Thành viên Spytify.',
                           created_at: new Date().toISOString(),
                         };
                         handleOpenDirectMessage(targetUser);
                         setHoveredProfile(null);
                       }}
-                      className="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-                      title={language === 'vi' ? 'Nhắn tin riêng (DM)' : 'Direct Message (DM)'}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                          : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                      }`}
                     >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Nhắn tin' : 'Message'}</span>
+                      {language === 'vi' ? 'Nhắn tin' : 'Message'}
                     </button>
                     <button
                       type="button"
@@ -23359,138 +25392,127 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         handleInviteMemberToVoice(hoveredProfile.member);
                         setHoveredProfile(null);
                       }}
-                      className="p-1.5 rounded-xl transition-all cursor-pointer shadow text-black"
-                      style={{ backgroundColor: accentColor }}
-                      title={language === 'vi' ? 'Mời vào Voice Channel' : 'Invite to Voice Channel'}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                          : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/[0.08] text-zinc-200'
+                      }`}
                     >
-                      <PhoneCall className="w-3.5 h-3.5 fill-current" />
+                      {language === 'vi' ? 'Gọi' : 'Call'}
                     </button>
-                  </>
+                  </div>
+                )}
+              </div>
+
+              {/* Identity */}
+              <div className="mb-3">
+                <h4 className="text-[15px] font-bold truncate leading-snug">
+                  {hoveredProfile.member.name}
+                </h4>
+                <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  @{getCleanMemberUsername(hoveredProfile.member, registeredUsers, currentUser)}
+                </p>
+              </div>
+
+              {/* Bio */}
+              <div className="mb-2.5">
+                <div className="flex items-center justify-between mb-1">
+                  <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {language === 'vi' ? 'Tiểu sử' : 'About'}
+                  </span>
+                  {isSelf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHoveredProfile(null);
+                        handleOpenBioModal();
+                      }}
+                      className={`text-[11px] font-medium cursor-pointer transition-colors ${
+                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {language === 'vi' ? 'Chỉnh sửa' : 'Edit'}
+                    </button>
+                  )}
+                </div>
+                <p className={`text-xs line-clamp-3 leading-relaxed rounded-xl px-3 py-2 border ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-200 text-slate-700'
+                    : 'bg-white/[0.03] border-white/[0.06] text-zinc-300'
+                }`}>
+                  {isSelf ? myBio : (hoveredProfile.bio || (language === 'vi' ? 'Chưa thiết lập tiểu sử.' : 'No bio set.'))}
+                </p>
+              </div>
+
+              {/* Currently Listening */}
+              {hoveredProfile.member.listening && (
+                <div className={`mb-2.5 px-3 py-2 rounded-xl border flex items-center gap-2.5 ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-200 text-slate-800'
+                    : 'bg-white/[0.03] border-white/[0.07] text-zinc-200'
+                }`}>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <span className={`text-[10px] font-semibold block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {language === 'vi' ? 'Đang nghe' : 'Listening'}
+                    </span>
+                    <MarqueeText text={hoveredProfile.member.listening} alwaysScroll className="text-xs" />
+                  </div>
+                </div>
+              )}
+
+              {/* Interest Tags */}
+              <div className={`pt-2.5 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {language === 'vi' ? `Sở thích · ${userTags.length}` : `Tags · ${userTags.length}`}
+                  </span>
+                  {isSelf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHoveredProfile(null);
+                        handleOpenTagSelectModal();
+                      }}
+                      className={`text-[11px] font-medium cursor-pointer transition-colors ${
+                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {language === 'vi' ? 'Đổi tag' : 'Edit tags'}
+                    </button>
+                  )}
+                </div>
+
+                {userTags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
+                    {userTags.map(tag => (
+                      <span
+                        key={tag.id}
+                        className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 ${
+                          isLight
+                            ? 'bg-slate-100 border-slate-200 text-slate-700'
+                            : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: tag.color || '#a1a1aa' }}
+                        />
+                        <span>{tag.name}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className={`text-[11px] ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                    {language === 'vi' ? 'Chưa có thẻ sở thích.' : 'No tags added yet.'}
+                  </p>
                 )}
               </div>
             </div>
-
-            {/* Name and Tag Info */}
-            <div>
-              <h4 className="text-sm font-bold truncate leading-tight flex items-center gap-1.5">
-                <span>{hoveredProfile.member.name}</span>
-              </h4>
-              <p className="text-[11px] text-[#888] font-mono mt-0.5">
-                @{getCleanMemberUsername(hoveredProfile.member, registeredUsers, currentUser)}
-              </p>
-            </div>
-
-            {/* Bio */}
-            {(() => {
-              const isSelf =
-                hoveredProfile.member.id === 'usr_me' ||
-                (currentUser && (hoveredProfile.member.id === currentUser.id || hoveredProfile.member.username === currentUser.username)) ||
-                (myParticipantIdRef.current && hoveredProfile.member.id === myParticipantIdRef.current) ||
-                hoveredProfile.member.name === myServerDisplayName;
-              return (
-                <div className="mt-2.5">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[9px] uppercase font-mono tracking-wider text-[#777] font-bold">
-                      {language === 'vi' ? 'TIỂU SỬ' : 'ABOUT ME'}
-                    </span>
-                    {isSelf && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHoveredProfile(null);
-                          handleOpenBioModal();
-                        }}
-                        className="text-[9px] text-cyan-400 hover:underline cursor-pointer font-mono lowercase flex items-center gap-1"
-                      >
-                        <Edit3 className="w-2.5 h-2.5" />
-                        <span>{language === 'vi' ? 'chỉnh sửa' : 'edit'}</span>
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-[#ccc] font-sans line-clamp-3 leading-relaxed bg-black/25 p-2 rounded-lg border border-white/5">
-                    {isSelf ? myBio : (hoveredProfile.bio || (language === 'vi' ? 'Chưa thiết lập tiểu sử.' : 'No bio set.'))}
-                  </p>
-                </div>
-              );
-            })()}
-
-            {/* Currently Listening */}
-            {hoveredProfile.member.listening && (
-              <div className="mt-2.5 p-2 rounded-xl bg-cyan-950/20 border border-cyan-500/25 flex items-center gap-2">
-                <Activity className="w-3.5 h-3.5 text-cyan-400 animate-pulse flex-shrink-0" />
-                <div className="min-w-0 flex-1 truncate">
-                  <span className="text-[9px] uppercase font-mono tracking-wider text-cyan-400 block font-bold">
-                    {language === 'vi' ? 'ĐANG NGHE' : 'LISTENING TO'}
-                  </span>
-                  <span className="text-[11px] font-mono text-zinc-200 truncate block">{hoveredProfile.member.listening}</span>
-                </div>
-              </div>
-            )}
-
-            {/* TAGS LIST SECTION */}
-            {(() => {
-              const isSelf =
-                hoveredProfile.member.id === 'usr_me' ||
-                (currentUser && (hoveredProfile.member.id === currentUser.id || hoveredProfile.member.username === currentUser.username)) ||
-                (myParticipantIdRef.current && hoveredProfile.member.id === myParticipantIdRef.current) ||
-                hoveredProfile.member.name === myServerDisplayName;
-              const userTags = (hoveredProfile.tags && hoveredProfile.tags.length > 0)
-                ? hoveredProfile.tags
-                : resolveMemberTags(hoveredProfile.member.id, selectedServer, isSelf ? 'usr_me' : hoveredProfile.member.name);
-              return (
-                <div className="mt-3 pt-2.5 border-t border-white/10">
-                  <div className="flex items-center justify-between text-[10px] font-mono text-[#888] uppercase tracking-wider font-bold mb-1.5">
-                    <span className="flex items-center gap-1">
-                      <Tag className="w-3 h-3 text-cyan-400" />
-                      <span>{language === 'vi' ? 'TAGS SỞ THÍCH' : 'INTEREST TAGS'} ({userTags.length})</span>
-                    </span>
-                    {isSelf && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHoveredProfile(null);
-                          handleOpenTagSelectModal();
-                        }}
-                        className="text-cyan-400 hover:underline cursor-pointer lowercase"
-                      >
-                        {language === 'vi' ? 'đổi tag' : 'edit tags'}
-                      </button>
-                    )}
-                  </div>
-
-                  {userTags.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
-                      {userTags.map(tag => (
-                        <span
-                          key={tag.id}
-                          className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg border flex items-center gap-1 shadow-sm"
-                          style={{
-                            backgroundColor: `${tag.color}18`,
-                            borderColor: `${tag.color}50`,
-                            color: tag.color,
-                            boxShadow: `0 0 10px ${tag.color}20`,
-                          }}
-                        >
-                          {tag.icon ? (
-                            <span className="text-xs">{tag.icon}</span>
-                          ) : (
-                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
-                          )}
-                          <span>{tag.name}</span>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[10px] text-[#666] font-mono italic">
-                      {language === 'vi' ? 'Chưa thiết lập tag nào trên máy chủ này.' : 'No tags configured on this server.'}
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        );
+      })()}
 
       {/* ──────────────── 15. INCOMING VOICE CALL / ROOM INVITE FLOATING CORNER POPUP ──────────────── */}
       {incomingVoiceInvite && (
@@ -23598,30 +25620,33 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div
             className={`w-full max-w-md rounded-2xl shadow-2xl border p-5 flex flex-col gap-4 animate-in zoom-in-95 duration-150 ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#10101c] border-[#2c2c42] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
             }`}
           >
-            <div className="flex items-center justify-between border-b pb-3 border-white/10">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
+              <div className="flex items-center gap-3 min-w-0">
                 <div
-                  className="p-2 rounded-xl border shrink-0"
-                  style={{ backgroundColor: `${accentColor}15`, borderColor: `${accentColor}40`, color: accentColor }}
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                    isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
+                  }`}
                 >
                   <UserPlus className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold tracking-wide truncate">
-                    {voiceInviteModalChannel.type === 'text' ? 'Mời Vào Phòng Chat' : 'Mời Vào Phòng Thoại'}
+                  <h3 className="text-sm font-semibold tracking-tight truncate">
+                    {voiceInviteModalChannel.type === 'text' ? 'Mời vào phòng chat' : 'Mời vào phòng thoại'}
                   </h3>
-                  <p className="text-[11px] text-[#888] font-mono truncate">
-                    #{getChannelName(voiceInviteModalChannel)} • {selectedServer.name}
+                  <p className={`text-xs truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    #{getChannelName(voiceInviteModalChannel)} · {selectedServer.name}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setVoiceInviteModalChannel(null)}
-                className="p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -23681,7 +25706,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                 if (candidates.length === 0) {
                   return (
-                    <div className="py-8 text-center text-xs text-[#888] font-mono">
+                    <div className="py-8 text-center text-xs text-zinc-500">
                       Không tìm thấy thành viên hoặc bạn bè nào để mời.
                     </div>
                   );
@@ -23700,69 +25725,83 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   return (
                     <div
                       key={mem.id}
-                      className={`flex items-center justify-between p-2.5 rounded-xl border ${
-                        isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#141422] border-[#222234]'
+                      className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-200'
+                          : 'bg-white/[0.03] hover:bg-white/[0.05] border-white/[0.07]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="relative shrink-0">
-                          <div className="w-8 h-8 rounded-lg bg-zinc-800 overflow-hidden flex items-center justify-center text-xs font-bold text-white">
+                          <div className="w-9 h-9 rounded-lg bg-zinc-800 overflow-hidden flex items-center justify-center text-xs font-semibold text-white">
                             {renderAvatarContent(mem.name, resolveUserAvatar(mem.id, mem.avatar))}
                           </div>
                           {renderStatusDot(mem.status, 'sm')}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 truncate">
-                            <p className="text-xs font-bold truncate">{mem.name}</p>
+                            <p className="text-[13px] font-semibold truncate">{mem.name}</p>
                             {'isFriend' in mem && mem.isFriend && (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium border ${
+                                isLight ? 'bg-slate-200/70 text-slate-700 border-slate-300' : 'bg-white/[0.06] text-zinc-300 border-white/[0.08]'
+                              }`}>
                                 Bạn bè
                               </span>
                             )}
                           </div>
-                          <p className="text-[10px] font-mono text-[#777] truncate">
+                          <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                             {assignedStation
-                              ? `📻 Trạm Live: ${getChannelName(assignedStation)}`
+                              ? `Trạm Live: ${getChannelName(assignedStation)}`
                               : secsLeft > 0
-                              ? `⏳ Đã từ chối 2 lần • Đợi ${secsLeft}s`
+                              ? `Chờ ${secsLeft}s để mời lại`
                               : mem.status === 'online'
-                              ? '● Trực tuyến'
+                              ? 'Trực tuyến'
                               : mem.status === 'dnd'
-                              ? '⛔ Bận'
-                              : '○ Ngoại tuyến'}
+                              ? 'Bận'
+                              : 'Ngoại tuyến'}
                           </p>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={Boolean(assignedStation) || secsLeft > 0}
-                        onClick={() => handleInviteMemberToVoice(mem, voiceInviteModalChannel)}
-                        style={
-                          !assignedStation && secsLeft === 0
-                            ? { backgroundColor: accentColor, color: getContrastTextColor(accentColor) }
-                            : undefined
-                        }
-                        className="px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-transform hover:scale-105 active:scale-95 shrink-0"
-                      >
-                        {isTextRoom ? <MessageSquare className="w-3 h-3" /> : <PhoneCall className="w-3 h-3" />}
-                        <span>{secsLeft > 0 ? `Đợi ${secsLeft}s` : assignedStation ? 'Đang trực trạm' : 'Mời'}</span>
-                      </button>
+                      {assignedStation ? (
+                        <span className={`px-2.5 py-1 text-xs font-medium shrink-0 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                          Đang trực trạm
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={secsLeft > 0}
+                          onClick={() => handleInviteMemberToVoice(mem, voiceInviteModalChannel)}
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0 ${
+                            isLight
+                              ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                              : 'bg-white hover:bg-zinc-200 text-black'
+                          }`}
+                        >
+                          {secsLeft > 0 ? `Chờ ${secsLeft}s` : 'Mời'}
+                        </button>
+                      )}
                     </div>
                   );
                 });
               })()}
             </div>
 
-            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-[#888]">
-              <span className="font-mono truncate">Muốn mời người ngoài Server?</span>
+            <div className={`pt-3 border-t flex items-center justify-between gap-2 text-xs ${
+              isLight ? 'border-slate-200 text-slate-500' : 'border-white/[0.08] text-zinc-400'
+            }`}>
+              <span className="truncate">Mời bạn bè ngoài máy chủ?</span>
               <button
                 type="button"
                 onClick={() => handleCopyInvite(selectedServer.id)}
-                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-cyan-300 font-mono font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
+                  isLight
+                    ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
+                }`}
               >
-                <Copy className="w-3 h-3" />
-                <span>Copy Link Server</span>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Sao chép link</span>
               </button>
             </div>
           </div>
@@ -23975,6 +26014,55 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Persistent Single-Instance Watch Party Overlay (không unmount/reparent khi đổi server, kênh hay rời Spy Jam) */}
+      {isWatchPartyAlive && watchPartyState && (
+        <div
+          style={
+            isViewingWatchPartyStage && watchPartySlotRect && watchPartySlotRect.width > 0 && watchPartySlotRect.height > 0
+              ? {
+                  position: 'absolute',
+                  top: `${watchPartySlotRect.top}px`,
+                  left: `${watchPartySlotRect.left}px`,
+                  width: `${watchPartySlotRect.width}px`,
+                  height: `${watchPartySlotRect.height}px`,
+                  clipPath: watchPartySlotRect.clipPath,
+                  overflow: 'hidden',
+                  zIndex: 20,
+                }
+              : {
+                  position: 'fixed',
+                  top: '-9999px',
+                  left: '-9999px',
+                  width: '320px',
+                  height: '180px',
+                  opacity: 0,
+                  pointerEvents: 'none',
+                  zIndex: -1,
+                }
+          }
+        >
+          <WatchPartyStage
+            state={watchPartyState}
+            syncTick={watchPartyTick}
+            currentUser={{
+              id: currentUser?.id || myParticipantIdRef.current,
+              name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
+            }}
+            isRoomLeader={(() => {
+              const myId = myParticipantIdRef.current;
+              const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
+              return peers.length === 0 || peers[0] === myId;
+            })()}
+            isDeafened={isDeafened}
+            isLight={isLight}
+            accentColor={accentColor}
+            language={language}
+            onBroadcastState={broadcastWatchPartyState}
+            onClose={handleToggleWatchParty}
+          />
         </div>
       )}
     </div>

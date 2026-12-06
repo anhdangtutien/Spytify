@@ -6,12 +6,12 @@ import {
   User as UserIcon, LogOut, Clock, Heart, Headphones, 
   Music, RefreshCw, Disc, Palette, Camera, Upload, Trash2, 
   Check, Sparkles, Shield, Sun, Moon, Download, Database, HardDriveDownload,
-  Cloud, CloudLightning, Key, ChevronDown, ChevronUp, Globe, Languages,
-  Folder, FolderOpen, FolderDown, Copy, CheckCheck, ExternalLink, Zap, Power, Monitor,
-  Mic, Volume2, Sliders, RotateCcw, Volume1, Search, Edit3, ChevronRight,
-  ShieldCheck, CheckCircle2, UserCheck, AlertCircle, Info, Lock,
-  QrCode, Smartphone, KeyRound, ShieldAlert, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff
+  Cloud, CloudLightning, Key, ChevronDown, ChevronUp, Globe,
+  Folder, FolderOpen, FolderDown, Copy, CheckCheck, ExternalLink, Zap, Power,
+  Volume2, Sliders, RotateCcw, Search, Edit3,
+  ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
+  KeyRound, AlertTriangle, ArrowUpRight,
+  Eye, EyeOff, X
 } from 'lucide-react';
 import { getContrastTextColor } from '../utils/trackUtils';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -32,6 +32,8 @@ import { generateTotpSecret, getOtpAuthUrl, getQrCodeImageUrl, verifyTotp } from
 import { checkStartupUpdatePolicy, CURRENT_VERSION, UpdateInfo } from '../services/updater';
 import { openWebsite, getWebsiteUrl, setWebsiteUrl, DEFAULT_WEBSITE_URL } from '../services/website';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation } from '../locales/i18n';
+import { evaluatePasswordStrength } from '../utils/authValidation';
+import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 
 interface ProfileViewProps {
   currentUser: User | null;
@@ -40,6 +42,7 @@ interface ProfileViewProps {
   onUpdateAccentColor: (color: string) => void;
   onToggleThemeMode: () => void;
   onUpdateAvatar: (avatarBase64: string) => void;
+  onUpdateDisplayName?: (displayName: string) => void;
   onUpdateBio: (bio: string) => void;
   onLogout: () => void;
   onOpenAuth: () => void;
@@ -51,8 +54,8 @@ interface ProfileViewProps {
   onOpenDownloadFolder?: () => void;
   onOpenUpdateModal?: (info: UpdateInfo) => void;
   onUpdateAlbums: (albums: UserAlbum[]) => void;
-  screenShareFps: 30 | 60 | 90;
-  onScreenShareFpsChange: (fps: 30 | 60 | 90) => void;
+  screenShareFps?: 30 | 60;
+  onScreenShareFpsChange?: (fps: 30 | 60) => void;
   crossfadeDuration?: number;
   onUpdateCrossfadeDuration?: (durationSecs: number) => void;
   volume?: number;
@@ -115,6 +118,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onUpdateAccentColor,
   onToggleThemeMode,
   onUpdateAvatar,
+  onUpdateDisplayName,
   onUpdateBio,
   onLogout,
   onOpenAuth,
@@ -127,8 +131,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   isStandaloneWebMode = false,
   onOpenUpdateModal,
   onUpdateAlbums,
-  screenShareFps,
-  onScreenShareFpsChange,
   crossfadeDuration = 5,
   onUpdateCrossfadeDuration,
   volume,
@@ -137,6 +139,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onToggleBackgroundPlay,
 }) => {
   const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
+  const [displayNameInput, setDisplayNameInput] = useState(currentUser?.display_name || '');
+  useEffect(() => {
+    setDisplayNameInput(currentUser?.display_name || '');
+  }, [currentUser?.display_name]);
   const [currentCrossfade, setCurrentCrossfade] = useState<number>(() => {
     try {
       const v = localStorage.getItem('spytify_crossfade_duration');
@@ -510,8 +516,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setChangePasswordSuccess(null);
     if (!currentUser?.id) return;
 
-    if (newPasswordInput.length < 6) {
-      setChangePasswordError('Mật khẩu mới phải có tối thiểu 6 ký tự.');
+    const pwdCheck = evaluatePasswordStrength(newPasswordInput, language);
+    if (!pwdCheck.isValid) {
+      setChangePasswordError(pwdCheck.error || 'Mật khẩu mới chưa đạt yêu cầu bảo mật.');
       return;
     }
     if (newPasswordInput !== confirmNewPasswordInput) {
@@ -682,66 +689,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [siteUrl, setSiteUrl] = useState(() => getWebsiteUrl());
   const [isEditingSiteUrl, setIsEditingSiteUrl] = useState(false);
   const [tempSiteUrl, setTempSiteUrl] = useState(siteUrl);
-
-  // Voice & Audio Settings State (Mic & Speaker)
-  const [voiceMicVolume, setVoiceMicVolume] = useState<number>(() => {
-    try {
-      const v = localStorage.getItem('spytify_mic_volume');
-      return v ? parseInt(v, 10) : 100;
-    } catch {
-      return 100;
-    }
-  });
-
-  const [voiceSpeakerVolume, setVoiceSpeakerVolume] = useState<number>(() => {
-    try {
-      const v = localStorage.getItem('spytify_speaker_volume');
-      return v ? parseInt(v, 10) : 100;
-    } catch {
-      return 100;
-    }
-  });
-
-  const handleUpdateMicVolume = (val: number) => {
-    setVoiceMicVolume(val);
-    localStorage.setItem('spytify_mic_volume', String(val));
-  };
-
-  const handleUpdateSpeakerVolume = (val: number) => {
-    setVoiceSpeakerVolume(val);
-    localStorage.setItem('spytify_speaker_volume', String(val));
-  };
-
-  const playSpeakerTestChime = () => {
-    try {
-      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const now = ctx.currentTime;
-      const gain = ctx.createGain();
-      const volumeLevel = Math.max(0, Math.min(2, voiceSpeakerVolume / 100)) * 0.25;
-      gain.gain.setValueAtTime(volumeLevel, now);
-      gain.connect(ctx.destination);
-
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      osc1.type = 'sine';
-      osc2.type = 'triangle';
-      osc1.frequency.setValueAtTime(523.25, now);
-      osc1.frequency.exponentialRampToValueAtTime(1046.5, now + 0.25);
-      osc2.frequency.setValueAtTime(659.25, now);
-      osc2.frequency.exponentialRampToValueAtTime(1318.5, now + 0.25);
-
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-      osc1.connect(gain);
-      osc2.connect(gain);
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + 0.5);
-      osc2.stop(now + 0.5);
-      setTimeout(() => {
-        ctx.close().catch(() => {});
-      }, 600);
-    } catch {}
-  };
 
   const loadUserData = async () => {
     if (!currentUser) return;
@@ -1049,18 +996,84 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     e.target.value = '';
   };
 
-  const [activeTab, setActiveTab] = useState<
-    | 'account' 
-    | 'profile_appearance' 
-    | 'account_status' 
-    | 'voice_audio' 
-    | 'download_storage' 
-    | 'cloud_sync' 
-    | 'system' 
-    | 'language' 
-    | 'activity_history'
-  >('account');
+  type SettingsSectionKey =
+    | 'account'
+    | 'profile_appearance'
+    | 'account_status'
+    | 'playback'
+    | 'download_storage'
+    | 'cloud_sync'
+    | 'system'
+    | 'language'
+    | 'activity_history';
+
+  const [activeTab, setActiveTab] = useState<SettingsSectionKey>('account');
   const [searchFilter, setSearchFilter] = useState('');
+  const settingsScrollRef = useRef<HTMLDivElement>(null);
+  const sectionRefs = useRef<Partial<Record<SettingsSectionKey, HTMLElement | null>>>({});
+  const scrollLockUntilRef = useRef<number>(0);
+
+  const isLight = themeMode === 'light';
+  const cardCls = `rounded-xl border ${
+    isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-[#111115] border-white/[0.08]'
+  }`;
+  const subCardCls = `rounded-lg border ${
+    isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.06]'
+  }`;
+  const dividerCls = isLight ? 'border-slate-200' : 'border-white/[0.06]';
+  const btnSecondaryCls = `px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+    isLight
+      ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200 hover:text-white'
+  }`;
+  const headingCls = `text-base sm:text-lg font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`;
+  const subtextCls = `text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`;
+
+  const scrollToSection = (key: SettingsSectionKey) => {
+    setActiveTab(key);
+    scrollLockUntilRef.current = Date.now() + 520;
+    const container = settingsScrollRef.current;
+    const target = sectionRefs.current[key];
+    if (container && target) {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const nextTop = container.scrollTop + (targetRect.top - containerRect.top) - 24;
+      container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+    }
+  };
+
+  const handleSettingsScroll = () => {
+    if (Date.now() < scrollLockUntilRef.current) return;
+    const container = settingsScrollRef.current;
+    if (!container) return;
+    const visibleKeys: SettingsSectionKey[] = [
+      'account',
+      'profile_appearance',
+      'account_status',
+      'playback',
+      ...(isStandaloneWebMode ? [] : (['download_storage'] as const)),
+      'cloud_sync',
+      'system',
+      'language',
+      ...(isStandaloneWebMode ? [] : (['activity_history'] as const)),
+    ];
+    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 24) {
+      const lastKey = visibleKeys[visibleKeys.length - 1];
+      if (lastKey) setActiveTab(prev => (prev === lastKey ? prev : lastKey));
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    let active: SettingsSectionKey = visibleKeys[0];
+    for (const key of visibleKeys) {
+      const el = sectionRefs.current[key];
+      if (!el) continue;
+      const relTop = el.getBoundingClientRect().top - containerRect.top;
+      if (relTop <= 96) {
+        active = key;
+      }
+    }
+    setActiveTab(prev => (prev === active ? prev : active));
+  };
 
   return (
     <div className={`flex-1 flex flex-col md:flex-row h-full overflow-y-auto md:overflow-hidden select-none ${themeMode === 'light' ? 'bg-[#f8fafc]' : 'bg-[#09090b]'}`}>
@@ -1328,39 +1341,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* ──────── 1. LEFT SIDEBAR (DESKTOP) ──────── */}
-      <div className={`hidden md:flex md:w-64 border-r flex-col justify-between flex-shrink-0 ${themeMode === 'light' ? 'bg-[#f1f5f9] border-[#cbd5e1]' : 'bg-[#09090b] border-[rgba(255,255,255,0.06)]'}`}>
-        <div className="p-4 space-y-3 flex-1 overflow-y-auto">
+      {/* ──────── 1. LEFT SIDEBAR (DESKTOP - DISCORD SCROLL-SPY RAIL) ──────── */}
+      <div className={`hidden md:flex md:w-60 border-r flex-col justify-between flex-shrink-0 ${
+        isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#09090b] border-white/[0.06]'
+      }`}>
+        <div className="p-3.5 space-y-3.5 flex-1 overflow-y-auto no-scrollbar">
           {/* User Mini Card */}
-          <div className={`p-3 rounded-xl border flex items-center gap-3 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-            <div className="relative group cursor-pointer" onClick={() => setActiveTab('profile_appearance')}>
-              <div 
-                className="w-10 h-10 rounded-xl overflow-hidden border border-white/20 flex items-center justify-center text-white font-bold text-sm shadow-md"
-                style={{ 
-                  background: currentUser?.avatar ? 'transparent' : `linear-gradient(135deg, ${accentColor} 0%, #000000 100%)`,
-                }}
-              >
-                {currentUser?.avatar ? (
-                  <img src={currentUser.avatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                ) : (
-                  <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
-                )}
-              </div>
+          <button
+            type="button"
+            onClick={() => scrollToSection('profile_appearance')}
+            className={`w-full p-2.5 rounded-xl border flex items-center gap-3 text-left transition-colors cursor-pointer ${
+              isLight
+                ? 'bg-white border-slate-200 hover:bg-slate-50'
+                : 'bg-[#111115] border-white/[0.08] hover:bg-white/[0.06]'
+            }`}
+          >
+            <div
+              className="w-9 h-9 rounded-full overflow-hidden border border-white/15 flex items-center justify-center text-white font-semibold text-sm flex-shrink-0"
+              style={{
+                background: currentUser?.avatar ? 'transparent' : `linear-gradient(135deg, ${accentColor} 0%, #111115 100%)`,
+              }}
+            >
+              {currentUser?.avatar ? (
+                <img src={currentUser.avatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+              ) : (
+                <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
+              )}
             </div>
             <div className="flex-1 min-w-0">
-              <p className={`text-xs font-bold truncate ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
+              <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {currentUser ? currentUser.display_name : getTranslation(language, 'profile.guest')}
               </p>
-              <button 
-                type="button" 
-                onClick={() => setActiveTab('profile_appearance')} 
-                className="text-[10px] text-zinc-400 hover:text-white font-mono flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <Edit3 className="w-2.5 h-2.5" />
-                <span>{getTranslation(language, 'settings.editProfile')}</span>
-              </button>
+              <span className={`text-[11px] flex items-center gap-1 mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                <Edit3 className="w-2.5 h-2.5 shrink-0" />
+                <span className="truncate">{getTranslation(language, 'settings.editProfile')}</span>
+              </span>
             </div>
-          </div>
+          </button>
 
           {/* Search Box */}
           <div className="relative">
@@ -1370,108 +1387,109 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               value={searchFilter}
               onChange={e => setSearchFilter(e.target.value)}
               placeholder={getTranslation(language, 'settings.search')}
-              className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs outline-none border transition-colors ${
-                themeMode === 'light' 
-                  ? 'bg-white text-slate-900 border-[#cbd5e1] placeholder-slate-400' 
-                  : 'bg-[#111115] text-white border-[rgba(255,255,255,0.08)] placeholder-[#666]'
+              className={`w-full h-8 pl-8 pr-7 rounded-lg text-xs outline-none border transition-colors ${
+                isLight
+                  ? 'bg-white text-slate-900 border-slate-200 focus:border-slate-400 placeholder-slate-400'
+                  : 'bg-[#111115] text-white border-white/[0.08] focus:border-white/25 placeholder-zinc-500'
               }`}
             />
+            {searchFilter && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter('')}
+                className="absolute right-2 top-2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                title={language === 'vi' ? 'Xóa tìm kiếm' : 'Clear search'}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           {/* Nav Categories */}
           <div className="space-y-4 pt-1">
-            {/* Group 1: Tài khoản */}
-            <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500 px-2 mb-1">
-                {getTranslation(language, 'settings.userGroup')}
-              </p>
-              <div className="space-y-0.5">
-                {[
-                  { key: 'account', label: getTranslation(language, 'settings.navAccount'), icon: UserIcon },
-                  { key: 'profile_appearance', label: getTranslation(language, 'settings.navAppearance'), icon: Palette },
-                  { key: 'account_status', label: getTranslation(language, 'settings.navAccountStatus'), icon: ShieldCheck },
-                ]
-                  .filter(item => !searchFilter || item.label.toLowerCase().includes(searchFilter.toLowerCase()))
-                  .map(item => {
-                    const isCur = activeTab === item.key;
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setActiveTab(item.key as any)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-all text-left cursor-pointer ${
-                          isCur
-                            ? themeMode === 'light' ? 'bg-[#cbd5e1] text-slate-900' : 'bg-[rgba(255,255,255,0.08)] text-white font-bold'
-                            : themeMode === 'light' ? 'text-slate-600 hover:bg-[#e2e8f0]' : 'text-zinc-400 hover:text-white hover:bg-white/5'
-                        }`}
-                        style={isCur ? { borderLeft: `3px solid ${accentColor}` } : undefined}
-                      >
-                        <Icon className="w-4 h-4" style={{ color: isCur ? accentColor : '#888' }} />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-
-            {/* Group 2: Trải nghiệm & Cài đặt ứng dụng */}
-            <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500 px-2 mb-1">
-                {getTranslation(language, 'settings.appGroup')}
-              </p>
-              <div className="space-y-0.5">
-                {[
-                  { key: 'voice_audio', label: getTranslation(language, 'settings.navVoice'), icon: Mic },
-                  { key: 'download_storage', label: getTranslation(language, 'settings.navDownloads'), icon: FolderDown },
-                  { key: 'cloud_sync', label: getTranslation(language, 'settings.navCloud'), icon: Cloud },
-                  { key: 'system', label: getTranslation(language, 'settings.navSystem'), icon: Zap },
-                  { key: 'language', label: getTranslation(language, 'settings.navLanguage'), icon: Globe },
-                  { key: 'activity_history', label: getTranslation(language, 'settings.navHistory'), icon: Clock },
-                ]
-                  .filter(item => !isStandaloneWebMode || (item.key !== 'download_storage' && item.key !== 'activity_history'))
-                  .filter(item => !searchFilter || item.label.toLowerCase().includes(searchFilter.toLowerCase()))
-                  .map(item => {
-                    const isCur = activeTab === item.key;
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setActiveTab(item.key as any)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-all text-left cursor-pointer ${
-                          isCur
-                            ? themeMode === 'light' ? 'bg-[#cbd5e1] text-slate-900' : 'bg-[rgba(255,255,255,0.08)] text-white font-bold'
-                            : themeMode === 'light' ? 'text-slate-600 hover:bg-[#e2e8f0]' : 'text-zinc-400 hover:text-white hover:bg-white/5'
-                        }`}
-                        style={isCur ? { borderLeft: `3px solid ${accentColor}` } : undefined}
-                      >
-                        <Icon className="w-4 h-4" style={{ color: isCur ? accentColor : '#888' }} />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-
+            {[
+              {
+                groupLabel: getTranslation(language, 'settings.userGroup'),
+                items: [
+                  { key: 'account' as SettingsSectionKey, label: getTranslation(language, 'settings.navAccount'), icon: UserIcon },
+                  { key: 'profile_appearance' as SettingsSectionKey, label: getTranslation(language, 'settings.navAppearance'), icon: Palette },
+                  { key: 'account_status' as SettingsSectionKey, label: getTranslation(language, 'settings.navAccountStatus'), icon: ShieldCheck },
+                ],
+              },
+              {
+                groupLabel: getTranslation(language, 'settings.appGroup'),
+                items: [
+                  { key: 'playback' as SettingsSectionKey, label: language === 'vi' ? 'Phát nhạc & Âm thanh' : 'Playback', icon: Headphones },
+                  { key: 'download_storage' as SettingsSectionKey, label: getTranslation(language, 'settings.navDownloads'), icon: FolderDown },
+                  { key: 'cloud_sync' as SettingsSectionKey, label: getTranslation(language, 'settings.navCloud'), icon: Cloud },
+                  { key: 'system' as SettingsSectionKey, label: getTranslation(language, 'settings.navSystem'), icon: Zap },
+                  { key: 'language' as SettingsSectionKey, label: getTranslation(language, 'settings.navLanguage'), icon: Globe },
+                  { key: 'activity_history' as SettingsSectionKey, label: getTranslation(language, 'settings.navHistory'), icon: Clock },
+                ].filter(item => !isStandaloneWebMode || (item.key !== 'download_storage' && item.key !== 'activity_history')),
+              },
+            ].map((group) => {
+              const filteredItems = group.items.filter(
+                item => !searchFilter || item.label.toLowerCase().includes(searchFilter.toLowerCase())
+              );
+              if (filteredItems.length === 0) return null;
+              return (
+                <div key={group.groupLabel}>
+                  <p className={`text-[10px] font-semibold uppercase tracking-wider px-2.5 mb-1.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                    {group.groupLabel}
+                  </p>
+                  <div className="space-y-0.5">
+                    {filteredItems.map(item => {
+                      const isCur = activeTab === item.key;
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => scrollToSection(item.key)}
+                          className={`relative w-full px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2.5 transition-colors text-left cursor-pointer ${
+                            isCur
+                              ? isLight ? 'bg-slate-200/80 text-slate-900 font-semibold' : 'bg-white/[0.08] text-white font-semibold'
+                              : isLight ? 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900' : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          {isCur && (
+                            <span
+                              className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full"
+                              style={{ backgroundColor: accentColor }}
+                            />
+                          )}
+                          <Icon
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{ color: isCur ? accentColor : undefined }}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
         {/* Bottom Logout */}
-        <div className="p-3 border-t border-[rgba(255,255,255,0.06)]">
+        <div className={`p-3 border-t ${dividerCls}`}>
           {currentUser ? (
             <button
+              type="button"
               onClick={onLogout}
-              className="w-full px-3 py-2 rounded-xl text-xs font-bold text-red-400 hover:bg-red-500/10 flex items-center gap-2 transition-colors cursor-pointer"
+              className="w-full px-3 py-2 rounded-lg text-xs font-medium text-red-400 hover:bg-red-500/10 hover:text-red-300 flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
               <span>{getTranslation(language, 'settings.logout')}</span>
             </button>
           ) : (
             <button
+              type="button"
               onClick={onOpenAuth}
-              style={{ backgroundColor: accentColor, color: accentColor === '#FFFFFF' ? '#000' : '#fff' }}
-              className="w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow"
+              style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+              className="w-full px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90"
             >
               <span>{getTranslation(language, 'profile.loginBtn')}</span>
             </button>
@@ -1479,65 +1497,78 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* ──────── 2. RIGHT CONTENT PANE (DISCORD SETTING CARDS - DESKTOP) ──────── */}
-      <div className="hidden md:block flex-1 p-4 sm:p-6 md:p-8 md:overflow-y-auto w-full max-w-5xl 2xl:max-w-6xl">
-        {activeTab === 'account' && (
-          <div className="space-y-6">
+      {/* ──────── 2. RIGHT CONTENT PANE (DISCORD SINGLE-PAGE SCROLLABLE SETTINGS) ──────── */}
+      <div
+        ref={settingsScrollRef}
+        onScroll={handleSettingsScroll}
+        className="hidden md:block flex-1 md:overflow-y-auto scroll-smooth"
+      >
+        <div className="w-full max-w-3xl mx-auto px-6 sm:px-8 py-7 space-y-10 pb-28">
+          {/* ─── SECTION 1: ACCOUNT ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.account = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
             <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.accountTitle')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.accountDescription')}
-              </p>
+              <h2 className={headingCls}>{getTranslation(language, 'settings.accountTitle')}</h2>
+              <p className={subtextCls}>{getTranslation(language, 'settings.accountDescription')}</p>
             </div>
 
-            {/* Discord Account Info Card */}
-            <div className={`p-4 rounded-2xl border space-y-4 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              <div className="flex items-center justify-between pb-3 border-b border-[rgba(255,255,255,0.06)]">
-                <div>
-                  <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">{getTranslation(language, 'settings.username')}</p>
-                  <p className={`text-sm font-bold mt-0.5 ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
+            <div className={`${cardCls} divide-y ${dividerCls}`}>
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className={`text-[11px] font-medium ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {getTranslation(language, 'settings.username')}
+                  </p>
+                  <p className={`text-sm font-semibold mt-0.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                     @{currentUser ? currentUser.username : 'khach'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => alert(getTranslation(language, 'settings.usernameManaged'))}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                  className={btnSecondaryCls}
                 >
                   {getTranslation(language, 'settings.edit')}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between pb-3 border-b border-[rgba(255,255,255,0.06)]">
-                <div>
-                  <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">{getTranslation(language, 'settings.displayName')}</p>
-                  <p className={`text-sm font-bold mt-0.5 ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className={`text-[11px] font-medium ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {getTranslation(language, 'settings.displayName')}
+                  </p>
+                  <p className={`text-sm font-semibold mt-0.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                     {currentUser ? currentUser.display_name : getTranslation(language, 'settings.guestNotSignedIn')}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('profile_appearance')}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                  onClick={() => scrollToSection('profile_appearance')}
+                  className={btnSecondaryCls}
                 >
                   {getTranslation(language, 'settings.edit')}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between pb-3 border-b border-[rgba(255,255,255,0.06)]">
-                <div className="flex-1 pr-4">
-                  <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">{getTranslation(language, 'settings.bio')}</p>
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="flex-1 min-w-0">
+                  <p className={`text-[11px] font-medium ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {getTranslation(language, 'settings.bio')}
+                  </p>
                   {isEditingBio ? (
-                    <div className="mt-1 flex items-center gap-2">
+                    <div className="mt-1.5 flex items-center gap-2">
                       <input
                         type="text"
                         maxLength={160}
                         value={userBio}
                         onChange={e => setUserBio(e.target.value)}
-                        className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-sans border outline-none ${
-                          themeMode === 'light' ? 'bg-slate-100 border-slate-300 text-slate-900' : 'bg-[#111115] border-[rgba(255,255,255,0.08)] text-white focus:border-white/40'
+                        className={`flex-1 px-3 py-1.5 rounded-lg text-xs border outline-none ${
+                          isLight
+                            ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                            : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
                         }`}
                       />
                       <button
@@ -1556,13 +1587,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           backgroundColor: accentColor,
                           color: getContrastTextColor(accentColor),
                         }}
-                        className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold cursor-pointer transition-colors shadow"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
                       >
                         {getTranslation(language, 'settings.save')}
                       </button>
                     </div>
                   ) : (
-                    <p className={`text-xs mt-0.5 font-sans ${themeMode === 'light' ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                       {userBio || getTranslation(language, 'settings.bioNotSet')}
                     </p>
                   )}
@@ -1571,73 +1602,87 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsEditingBio(true)}
-                    className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                    className={btnSecondaryCls}
                   >
                     {getTranslation(language, 'settings.edit')}
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center justify-between pb-3 border-b border-[rgba(255,255,255,0.06)]">
-                <div>
-                  <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">{getTranslation(language, 'settings.email')}</p>
-                  <p className={`text-sm font-bold mt-0.5 ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className={`text-[11px] font-medium ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {getTranslation(language, 'settings.email')}
+                  </p>
+                  <p className={`text-sm font-medium mt-0.5 truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                     {currentUser?.email ? currentUser.email : getTranslation(language, 'settings.emailNotLinked')}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => alert(getTranslation(language, 'settings.emailSyncedCloud'))}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                  className={btnSecondaryCls}
                 >
                   {getTranslation(language, 'settings.edit')}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">{getTranslation(language, 'settings.phone')}</p>
-                  <p className="text-xs text-zinc-500 font-mono mt-0.5">{getTranslation(language, 'settings.phoneNotAdded')}</p>
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className={`text-[11px] font-medium ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {getTranslation(language, 'settings.phone')}
+                  </p>
+                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                    {getTranslation(language, 'settings.phoneNotAdded')}
+                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => alert(getTranslation(language, 'settings.phoneComingSoon'))}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                  className={btnSecondaryCls}
                 >
                   {getTranslation(language, 'settings.add')}
                 </button>
               </div>
             </div>
 
-            {/* Mật Khẩu & Bảo Mật Card */}
-            <div>
-              <h3 className={`text-sm font-bold mb-2 ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
+            {/* Password & Security */}
+            <div className="space-y-2.5 pt-1">
+              <h3 className={`text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                 {getTranslation(language, 'settings.passwordSecurity')}
               </h3>
-              <div className={`p-4 rounded-2xl border space-y-3 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-                <div className="flex items-center justify-between pb-2.5 border-b border-[rgba(255,255,255,0.06)] gap-3">
+              <div className={`${cardCls} divide-y ${dividerCls}`}>
+                <div className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-white">Tài khoản Google bảo vệ & khôi phục</p>
-                    <p className="text-[11px] text-zinc-400 font-mono truncate mt-0.5">
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      Tài khoản Google bảo vệ &amp; khôi phục
+                    </p>
+                    <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                       {currentUser?.email ? currentUser.email : 'Chưa liên kết Google (hãy đăng nhập Google để gắn)'}
                     </p>
                   </div>
                   {currentUser?.email ? (
-                    <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-bold shrink-0 flex items-center gap-1">
+                    <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 font-medium shrink-0 flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>Đã gắn Google</span>
                     </span>
                   ) : (
-                    <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 font-bold shrink-0">
+                    <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 font-medium shrink-0">
                       Chưa liên kết
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pb-2.5 border-b border-[rgba(255,255,255,0.06)] gap-3 flex-wrap">
+                <div className="p-4 flex items-center justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.password')}</p>
-                    <p className={`text-[11px] font-mono mt-0.5 break-all ${showCurrentPasswordPlain && recoverablePassword ? 'text-cyan-300 font-semibold' : 'text-zinc-400'}`}>
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'settings.password')}
+                    </p>
+                    <p className={`text-xs font-mono mt-0.5 break-all ${
+                      showCurrentPasswordPlain && recoverablePassword
+                        ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
+                        : (isLight ? 'text-slate-500' : 'text-zinc-400')
+                    }`}>
                       {showCurrentPasswordPlain
                         ? (recoverablePassword || 'Chưa lưu bản xem trước — bấm Đổi mật khẩu để đặt mật khẩu mới')
                         : '••••••••••••'}
@@ -1647,7 +1692,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCurrentPasswordPlain(p => !p)}
-                      className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors flex items-center gap-1.5"
+                      className={`${btnSecondaryCls} flex items-center gap-1.5`}
                     >
                       {showCurrentPasswordPlain ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       <span>{showCurrentPasswordPlain ? 'Ẩn' : 'Xem mật khẩu'}</span>
@@ -1660,7 +1705,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           setCopiedCurrentPassword(true);
                           setTimeout(() => setCopiedCurrentPassword(false), 2000);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-xs font-mono font-bold text-cyan-300 cursor-pointer transition-colors flex items-center gap-1"
+                        className={`${btnSecondaryCls} flex items-center gap-1.5`}
                       >
                         {copiedCurrentPassword ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedCurrentPassword ? 'Đã chép' : 'Copy'}</span>
@@ -1669,44 +1714,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={handleOpenChangePasswordModal}
-                      className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                      className={btnSecondaryCls}
                     >
                       Đổi mật khẩu
                     </button>
                   </div>
                 </div>
 
-                <div className="pb-3 border-b border-[rgba(255,255,255,0.06)]">
-                  <div className="flex items-center justify-between">
-                    <div className="pr-4">
-                      <div className="flex items-center gap-2">
-                        <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.twoFactor')}</p>
-                        <span 
-                          className="text-[10px] px-2 py-0.5 rounded font-mono font-bold border"
-                          style={{
-                            backgroundColor: `${accentColor}18`,
-                            borderColor: `${accentColor}40`,
-                            color: accentColor,
-                          }}
-                        >
+                <div className="p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                          {getTranslation(language, 'settings.twoFactor')}
+                        </p>
+                        <span className={`text-[10px] px-2 py-0.5 rounded font-medium border ${
+                          isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                        }`}>
                           Google Authenticator
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-400 font-mono mt-0.5">
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                         Bảo mật tài khoản bằng mã xác thực 6 số (RFC 6238 TOTP)
                       </p>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       {twoFactorEnabled ? (
                         <>
-                          <span className="text-xs font-mono text-emerald-400 font-bold flex items-center gap-1">
+                          <span className="text-xs text-emerald-400 font-medium flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             {getTranslation(language, 'settings.activated')}
                           </span>
                           <button
                             type="button"
                             onClick={() => setShowDisable2FaConfirmModal(true)}
-                            className="px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-mono transition-colors cursor-pointer border border-red-500/20"
+                            className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-colors cursor-pointer border border-red-500/20"
                           >
                             Tắt 2FA
                           </button>
@@ -1715,7 +1757,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <button
                           type="button"
                           onClick={handleOpen2FaSetup}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer shadow-sm hover:scale-105 flex items-center gap-1.5"
+                          className="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-opacity cursor-pointer hover:opacity-90 flex items-center gap-1.5"
                           style={{
                             backgroundColor: accentColor,
                             color: getContrastTextColor(accentColor),
@@ -1728,19 +1770,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Tùy chọn phạm vi 2FA: Đăng nhập / Reset Password / Cả hai */}
                   {twoFactorEnabled && (
-                    <div className="mt-3.5 pt-3 border-t border-white/5 space-y-2 animate-in fade-in duration-200">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                          <ShieldCheck className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                          <span>Áp dụng xác thực 2FA khi:</span>
-                        </span>
-                        <span className="text-[9px] font-mono text-zinc-500">
-                          (Nhấn để đổi phạm vi bảo vệ)
-                        </span>
-                      </div>
-
+                    <div className={`pt-3 border-t ${dividerCls} space-y-2`}>
+                      <span className={`text-[11px] font-medium block ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
+                        Áp dụng xác thực 2FA khi:
+                      </span>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {([
                           {
@@ -1751,7 +1785,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {
                             id: 'login' as const,
                             title: 'Chỉ khi đăng nhập',
-                            desc: 'Reset pass dùng mã gửi về Email',
+                            desc: 'Reset pass dùng mã Email',
                           },
                           {
                             id: 'reset_password' as const,
@@ -1765,31 +1799,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               key={item.id}
                               type="button"
                               onClick={() => handleUpdate2FaScope(item.id)}
-                              className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between group ${
+                              className={`p-3 rounded-lg border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                                 isSelected
-                                  ? 'text-white shadow-lg'
-                                  : 'bg-[#111115]/70 border-[rgba(255,255,255,0.08)] text-zinc-400 hover:text-white hover:bg-white/5'
+                                  ? isLight
+                                    ? 'bg-slate-100 border-slate-400 text-slate-900'
+                                    : 'bg-white/[0.08] border-white/25 text-white'
+                                  : isLight
+                                  ? 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                  : 'bg-white/[0.02] border-white/[0.06] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
                               }`}
-                              style={isSelected ? {
-                                backgroundColor: `${accentColor}18`,
-                                borderColor: `${accentColor}60`,
-                                boxShadow: `0 0 14px ${accentColor}15`,
-                              } : undefined}
                             >
-                              <div className="flex items-center justify-between gap-1 mb-1.5">
-                                <span 
-                                  className={`text-xs font-bold ${isSelected ? 'text-white' : 'text-zinc-300'}`}
-                                  style={isSelected ? { color: accentColor } : undefined}
-                                >
-                                  {item.title}
-                                </span>
-                                {isSelected ? (
-                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
-                                ) : (
-                                  <span className="w-2.5 h-2.5 rounded-full border border-white/20 shrink-0 group-hover:border-white/40" />
-                                )}
+                              <div className="flex items-center justify-between gap-1 mb-1">
+                                <span className="text-xs font-semibold">{item.title}</span>
+                                {isSelected && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />}
                               </div>
-                              <p className="text-[10px] text-zinc-400 leading-tight">
+                              <p className={`text-[11px] leading-tight ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                                 {item.desc}
                               </p>
                             </button>
@@ -1800,58 +1824,111 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between">
+                <div className="p-4 flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.signedInDevices')}</p>
-                    <p className="text-[11px] text-zinc-400 font-mono">{getTranslation(language, 'settings.signedInDeviceCount')}</p>
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'settings.signedInDevices')}
+                    </p>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'settings.signedInDeviceCount')}
+                    </p>
                   </div>
-                  <span className="text-xs font-mono font-bold flex items-center gap-1.5 text-zinc-300">
+                  <span className={`text-xs font-medium flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: accentColor }} />
                     {getTranslation(language, 'settings.currentDevice')}
                   </span>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          </section>
 
-        {activeTab === 'profile_appearance' && (
-          <div className="space-y-6">
+          {/* ─── SECTION 2: PROFILE & APPEARANCE ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.profile_appearance = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
             <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navAppearance')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.appearanceDescription')}
-              </p>
+              <h2 className={headingCls}>{getTranslation(language, 'settings.navAppearance')}</h2>
+              <p className={subtextCls}>{getTranslation(language, 'settings.appearanceDescription')}</p>
             </div>
 
+            {currentUser && onUpdateDisplayName && (
+              <div className={`${cardCls} p-4 space-y-3`}>
+                <div>
+                  <h3 className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    {language === 'vi' ? 'Tên hiển thị (Spy Jam & Hồ sơ)' : 'Display Name (Spy Jam & Profile)'}
+                  </h3>
+                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    @{currentUser.username}
+                  </p>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (displayNameInput.trim()) {
+                      onUpdateDisplayName(displayNameInput.trim());
+                    }
+                  }}
+                  className="flex flex-col sm:flex-row gap-2.5"
+                >
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={displayNameInput}
+                    onChange={(e) => setDisplayNameInput(e.target.value)}
+                    placeholder={language === 'vi' ? 'Nhập tên hiển thị...' : 'Enter display name...'}
+                    className={`flex-1 px-3 py-2 rounded-lg text-xs border outline-none ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                        : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!displayNameInput.trim() || displayNameInput.trim() === currentUser.display_name}
+                    className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                      isLight
+                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                        : 'bg-white hover:bg-zinc-200 text-black'
+                    }`}
+                  >
+                    {language === 'vi' ? 'Lưu tên hiển thị' : 'Save Name'}
+                  </button>
+                </form>
+              </div>
+            )}
+
             {/* Avatar Section */}
-            <div className={`p-5 rounded-2xl border space-y-4 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
+            <div className={`${cardCls} p-4 space-y-4`}>
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
-                  <Shield className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'profile.avatar')}
-                </label>
+                </span>
                 {currentUser?.avatar && (
                   <button
+                    type="button"
                     onClick={handleClearAvatar}
-                    className="text-[11px] text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer transition-colors"
+                    className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer transition-colors"
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3.5 h-3.5" />
                     <span>{getTranslation(language, 'profile.deleteAvatar')}</span>
                   </button>
                 )}
               </div>
 
-              {/* Upload & Sync Google Avatar Buttons */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-3 px-4 rounded-xl border border-dashed border-[rgba(255,255,255,0.08)] hover:border-white/50 bg-[#0c0c10] hover:bg-[#121218] transition-all flex items-center justify-center gap-2.5 text-xs font-semibold text-white cursor-pointer group"
+                  className={`py-2.5 px-4 rounded-lg border border-dashed flex items-center justify-center gap-2 text-xs font-medium cursor-pointer transition-colors ${
+                    isLight
+                      ? 'border-slate-300 hover:border-slate-500 bg-slate-50 hover:bg-slate-100 text-slate-800'
+                      : 'border-white/[0.15] hover:border-white/35 bg-white/[0.02] hover:bg-white/[0.05] text-zinc-200'
+                  }`}
                 >
-                  <Upload className="w-4 h-4 text-zinc-400 group-hover:text-white transition-colors" />
+                  <Upload className="w-4 h-4 text-zinc-400" />
                   <span>{getTranslation(language, 'profile.uploadAvatar')}</span>
                 </button>
 
@@ -1859,34 +1936,46 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   type="button"
                   onClick={handleSyncGoogleAvatar}
                   disabled={isSyncingGoogleAvatar}
-                  className="w-full py-3 px-4 rounded-xl border border-white/15 hover:border-cyan-400/50 bg-[#0c0c10] hover:bg-[#121218] transition-all flex items-center justify-center gap-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+                  className={`py-2.5 px-4 rounded-lg border flex items-center justify-center gap-2 text-xs font-medium cursor-pointer transition-colors disabled:opacity-60 ${
+                    isLight
+                      ? 'border-slate-200 hover:bg-slate-100 bg-slate-50 text-slate-800'
+                      : 'border-white/[0.08] hover:border-white/25 bg-white/[0.03] hover:bg-white/[0.06] text-zinc-200'
+                  }`}
                 >
-                  <RefreshCw className={`w-4 h-4 text-cyan-400 ${isSyncingGoogleAvatar ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${isSyncingGoogleAvatar ? 'animate-spin' : ''}`} />
                   <span>{isSyncingGoogleAvatar ? 'Đang lấy ảnh Google...' : 'Lấy Avatar từ Google'}</span>
                 </button>
               </div>
 
-              {/* Presets */}
               <div>
-                <p className="text-[11px] text-zinc-400 font-mono mb-2">{getTranslation(language, 'settings.avatarPresetPrompt')}</p>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+                <p className={`text-xs mb-2.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  {getTranslation(language, 'settings.avatarPresetPrompt')}
+                </p>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
                   {SPY_AVATARS.map((preset) => {
                     const isSelected = currentUser?.avatar === preset.svg;
                     return (
                       <button
                         key={preset.id}
+                        type="button"
                         onClick={() => onUpdateAvatar(preset.svg)}
                         title={preset.name}
-                        className={`p-2 rounded-xl border text-center flex flex-col items-center gap-2 transition-all cursor-pointer group ${
-                          isSelected 
-                            ? 'bg-[rgba(255,255,255,0.06)] border-white  scale-105' 
-                            : 'bg-[#0d0d12] border-[#1e1e28] hover:border-[#38384a] hover:bg-[#13131b]'
+                        className={`p-2 rounded-xl border text-center flex flex-col items-center gap-1.5 transition-colors cursor-pointer ${
+                          isSelected
+                            ? isLight
+                              ? 'bg-slate-100 border-slate-900'
+                              : 'bg-white/[0.08] border-white/40'
+                            : isLight
+                            ? 'bg-white border-slate-200 hover:bg-slate-50'
+                            : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05] hover:border-white/15'
                         }`}
                       >
-                        <div className="w-12 h-12 rounded-lg overflow-hidden border border-[#252535] group-hover:border-white/40 transition-colors">
+                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10">
                           <img src={preset.svg} alt={preset.name} className="w-full h-full object-cover" />
                         </div>
-                        <span className="text-[10px] font-bold text-[#aaa] group-hover:text-white truncate w-full">
+                        <span className={`text-[10px] font-medium truncate w-full ${
+                          isSelected ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-slate-600' : 'text-zinc-400')
+                        }`}>
                           {preset.name}
                         </span>
                       </button>
@@ -1896,38 +1985,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             </div>
 
-            {/* Theme Mode & Neon Accent */}
-            <div className={`p-5 rounded-2xl border space-y-5 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              {/* Light / Dark Mode Toggle */}
+            {/* Theme Mode & Accent Color */}
+            <div className={`${cardCls} p-4 space-y-5`}>
               <div>
-                <label className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2 mb-3">
-                  <Sun className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'profile.themeMode')}
-                </label>
+                </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
+                    type="button"
                     onClick={() => themeMode === 'light' && onToggleThemeMode()}
-                    style={{
-                      backgroundColor: '#09090b',
-                      borderColor: themeMode === 'dark' ? accentColor : '#27273a',
-                      boxShadow: themeMode === 'dark' ? `0 0 16px ${accentColor}40` : '0 2px 8px rgba(0,0,0,0.2)',
-                    }}
-                    className={`p-3.5 rounded-xl border-2 text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                      themeMode === 'dark' ? 'scale-[1.01]' : 'opacity-85 hover:opacity-100'
+                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-[#09090b] ${
+                      themeMode === 'dark'
+                        ? 'border-white/40 ring-1 ring-white/20'
+                        : 'border-white/[0.08] opacity-80 hover:opacity-100'
                     }`}
                   >
-                    <div className="flex items-center gap-3.5 overflow-hidden">
-                      <div
-                        className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 border"
-                        style={{ backgroundColor: '#161624', borderColor: '#2e2e42' }}
-                      >
-                        <Moon className="w-4 h-4 text-indigo-400" />
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-[#161620] border border-white/10">
+                        <Moon className="w-4 h-4 text-zinc-200" />
                       </div>
                       <div className="overflow-hidden">
-                        <p className="text-xs font-bold truncate" style={{ color: '#f8fafc' }}>
+                        <p className="text-xs font-semibold truncate text-white">
                           {getTranslation(language, 'profile.darkStealth')}
                         </p>
-                        <p className="text-[10px] font-mono truncate" style={{ color: '#94a3b8' }}>
+                        <p className="text-[11px] truncate text-zinc-400">
                           {getTranslation(language, 'profile.darkStealthDesc')}
                         </p>
                       </div>
@@ -1935,7 +2017,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {themeMode === 'dark' && (
                       <div
                         className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: accentColor, color: '#ffffff' }}
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
                       >
                         <Check className="w-3 h-3" />
                       </div>
@@ -1943,28 +2025,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => themeMode === 'dark' && onToggleThemeMode()}
-                    style={{
-                      backgroundColor: '#ffffff',
-                      borderColor: themeMode === 'light' ? accentColor : '#cbd5e1',
-                      boxShadow: themeMode === 'light' ? `0 0 16px ${accentColor}40` : '0 2px 8px rgba(15,23,42,0.08)',
-                    }}
-                    className={`p-3.5 rounded-xl border-2 text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                      themeMode === 'light' ? 'scale-[1.01]' : 'opacity-90 hover:opacity-100'
+                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-white ${
+                      themeMode === 'light'
+                        ? 'border-slate-900 ring-1 ring-slate-900/20'
+                        : 'border-slate-300 opacity-85 hover:opacity-100'
                     }`}
                   >
-                    <div className="flex items-center gap-3.5 overflow-hidden">
-                      <div
-                        className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 border"
-                        style={{ backgroundColor: '#fffbeb', borderColor: '#fde68a' }}
-                      >
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-amber-50 border border-amber-200">
                         <Sun className="w-4 h-4 text-amber-500" />
                       </div>
                       <div className="overflow-hidden">
-                        <p className="text-xs font-bold truncate" style={{ color: '#0f172a' }}>
+                        <p className="text-xs font-semibold truncate text-slate-900">
                           {getTranslation(language, 'profile.lightDossier')}
                         </p>
-                        <p className="text-[10px] font-mono truncate" style={{ color: '#475569' }}>
+                        <p className="text-[11px] truncate text-slate-500">
                           {getTranslation(language, 'profile.lightDossierDesc')}
                         </p>
                       </div>
@@ -1972,7 +2049,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {themeMode === 'light' && (
                       <div
                         className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: accentColor, color: '#ffffff' }}
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
                       >
                         <Check className="w-3 h-3" />
                       </div>
@@ -1981,36 +2058,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
 
-              {/* Accent Color Palette */}
-              <div className="pt-4 border-t border-[rgba(255,255,255,0.06)]">
-                <label className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2 mb-3">
-                  <Sparkles className="w-3.5 h-3.5" style={{ color: accentColor }} />
+              <div className={`pt-4 border-t ${dividerCls}`}>
+                <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'profile.accentColor')}
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {THEME_PALETTE.map((theme) => {
                     const isSelected = accentColor.toUpperCase() === theme.hex.toUpperCase();
                     return (
                       <button
                         key={theme.hex}
+                        type="button"
                         onClick={() => onUpdateAccentColor(theme.hex)}
-                        className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
-                          isSelected 
-                            ? 'bg-[#111115] border-white  scale-[1.02]' 
-                            : 'bg-[#0d0d12] border-[#1e1e28] hover:border-[#333] hover:bg-[#121218]'
+                        className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                          isSelected
+                            ? isLight
+                              ? 'bg-slate-100 border-slate-900'
+                              : 'bg-white/[0.08] border-white/35'
+                            : isLight
+                            ? 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                            : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]'
                         }`}
                       >
-                        <div 
-                          className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 shadow-sm"
+                        <div
+                          className="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 border border-white/10"
                           style={{ backgroundColor: theme.hex }}
                         >
                           {isSelected && (
-                            <Check className={`w-4 h-4 ${theme.hex === '#FFFFFF' ? 'text-black' : 'text-white'}`} />
+                            <Check className={`w-3.5 h-3.5 ${theme.hex === '#FFFFFF' || theme.hex === '#FFE600' ? 'text-black' : 'text-white'}`} />
                           )}
                         </div>
-                        <div className="overflow-hidden">
-                          <p className="text-xs font-bold text-white truncate">{theme.name}</p>
-                          <p className="text-[10px] text-zinc-400 truncate font-mono">
+                        <div className="min-w-0">
+                          <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                            {theme.name}
+                          </p>
+                          <p className={`text-[10px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                             {getTranslation(language, `palette.${theme.key}`) || theme.desc}
                           </p>
                         </div>
@@ -2019,330 +2101,227 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   })}
                 </div>
 
-                {/* Custom Hex Picker */}
-                <div className="mt-4 flex items-center gap-3 p-3 rounded-xl bg-[#0c0c10] border border-[#1b1b24]">
+                <div className={`mt-3 flex items-center gap-3 p-3 ${subCardCls}`}>
                   <input
                     type="color"
                     value={accentColor}
                     onChange={(e) => onUpdateAccentColor(e.target.value)}
-                    className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border-0 outline-none"
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border-0 outline-none shrink-0"
                     title={getTranslation(language, 'profile.customHex')}
                   />
-                  <div className="flex-1">
-                    <p className="text-xs font-semibold text-white">{getTranslation(language, 'profile.customHex')}</p>
-                    <p className="text-[10px] text-zinc-400 font-mono">{getTranslation(language, 'profile.customHexDesc')}</p>
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'profile.customHex')}
+                    </p>
+                    <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'profile.customHexDesc')}
+                    </p>
                   </div>
-                  <span className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-[#161620] border border-[#262634] text-white">
+                  <span className={`text-xs font-mono font-medium px-2.5 py-1 rounded-md border ${
+                    isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                  }`}>
                     {accentColor.toUpperCase()}
                   </span>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          </section>
 
-        {activeTab === 'account_status' && (
-          <div className="space-y-6">
+          {/* ─── SECTION 3: ACCOUNT STATUS ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.account_status = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
             <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navAccountStatus')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.statusDescription')}
-              </p>
+              <h2 className={headingCls}>{getTranslation(language, 'settings.navAccountStatus')}</h2>
+              <p className={subtextCls}>{getTranslation(language, 'settings.statusDescription')}</p>
             </div>
 
-            {/* Neutral Glass Info Banner */}
-            <div className="p-4 rounded-xl bg-white/[0.04] border border-white/10 text-zinc-300 text-xs flex items-start gap-3 shadow-sm">
-              <Info className="w-4 h-4 text-zinc-400 flex-shrink-0 mt-0.5" style={{ color: accentColor }} />
-              <p className="leading-relaxed">
-                {getTranslation(language, 'settings.ageNotice')}
-              </p>
+            <div className={`${subCardCls} p-3.5 text-xs flex items-start gap-3 ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
+              <Info className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: accentColor }} />
+              <p className="leading-relaxed">{getTranslation(language, 'settings.ageNotice')}</p>
             </div>
 
-            <div className={`p-4 rounded-2xl border space-y-4 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              <div className="flex items-center justify-between pb-3 border-b border-[rgba(255,255,255,0.06)]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-300">
+            <div className={`${cardCls} divide-y ${dividerCls}`}>
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                    isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/[0.06] text-zinc-300'
+                  }`}>
                     <UserIcon className="w-4 h-4" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.ageGroup')}</p>
-                    <p className="text-[11px] text-zinc-400 font-mono">{getTranslation(language, 'settings.ageDescription')}</p>
-                  </div>
-                </div>
-                <span className="text-xs font-bold font-mono text-zinc-300">{getTranslation(language, 'settings.adult')}</span>
-              </div>
-
-              <div className="flex items-center justify-between pb-3 border-b border-[rgba(255,255,255,0.06)]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.accountStatus')}</p>
-                    <p className="text-[11px] text-zinc-400 font-mono">{getTranslation(language, 'settings.accountStatusDescription')}</p>
-                  </div>
-                </div>
-                <span className="text-xs font-mono font-bold text-emerald-400">{getTranslation(language, 'settings.healthy')}</span>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div 
-                    className="w-8 h-8 rounded-full flex items-center justify-center border"
-                    style={{
-                      backgroundColor: `${accentColor}18`,
-                      borderColor: `${accentColor}40`,
-                      color: accentColor,
-                    }}
-                  >
-                    <Database className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.sqliteTitle')}</p>
-                    <p className="text-[11px] text-zinc-400 font-mono">{getTranslation(language, 'settings.sqliteDescription')}</p>
-                  </div>
-                </div>
-                <span className="text-xs font-mono font-bold" style={{ color: accentColor }}>{getTranslation(language, 'settings.active')}</span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'voice_audio' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navVoice')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.voiceDescription')}
-              </p>
-            </div>
-
-            <div className={`p-5 rounded-2xl border space-y-5 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              {/* Master Music Volume Slider */}
-              {onVolumeChange !== undefined && (
-                <div className="p-4 rounded-xl bg-[#0e0e14] border border-[#1e1e28] flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <Volume2 className="w-4 h-4 text-zinc-300" style={{ color: accentColor }} />
-                        <span className="text-xs font-bold text-white">Âm lượng phát nhạc chính (Master)</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span 
-                          className="text-xs font-mono font-bold px-2 py-0.5 rounded border"
-                          style={{
-                            backgroundColor: `${accentColor}18`,
-                            borderColor: `${accentColor}40`,
-                            color: accentColor,
-                          }}
-                        >
-                          {Math.round((volume ?? 0.8) * 100)}%
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onVolumeChange(0.8)}
-                          title={getTranslation(language, 'settings.resetVolume')}
-                          className="p-1 rounded hover:bg-[#1a1a24] text-zinc-400 hover:text-white text-[10px] font-mono transition-colors cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.005"
-                      value={volume ?? 0.8}
-                      onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
-                      style={{ accentColor }}
-                      className="w-full h-1.5 bg-[#1c1c2a] rounded-lg appearance-none cursor-pointer"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between mt-3 pt-1">
-                    <span className="text-[10px] text-[#555] font-mono">0% - 100% • Đồng bộ trực tiếp với PlayerBar</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Mic Volume */}
-                <div className="p-4 rounded-xl bg-[#0e0e14] border border-[#1e1e28] flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <Mic className="w-4 h-4 text-emerald-400" />
-                        <span className="text-xs font-bold text-white">{getTranslation(language, 'settings.microphoneVolume')}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-2 py-0.5 rounded">
-                          {voiceMicVolume}%
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateMicVolume(100)}
-                          title={getTranslation(language, 'settings.resetVolume')}
-                          className="p-1 rounded hover:bg-[#1a1a24] text-zinc-400 hover:text-white text-[10px] font-mono transition-colors cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="200"
-                      step="1"
-                      value={voiceMicVolume}
-                      onChange={(e) => handleUpdateMicVolume(parseInt(e.target.value, 10))}
-                      className="w-full h-1.5 bg-[#1c1c2a] rounded-lg appearance-none cursor-pointer accent-emerald-400"
-                    />
-                  </div>
-                  <p className="text-[10px] text-[#555] font-mono mt-3">
-                    {getTranslation(language, 'settings.microphoneDescription')}
-                  </p>
-                </div>
-
-                {/* Speaker Volume */}
-                <div className="p-4 rounded-xl bg-[#0e0e14] border border-[#1e1e28] flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <Volume2 className="w-4 h-4 text-zinc-300" style={{ color: accentColor }} />
-                        <span className="text-xs font-bold text-white">{getTranslation(language, 'settings.speakerVolume')}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span 
-                          className="text-xs font-mono font-bold px-2 py-0.5 rounded border"
-                          style={{
-                            backgroundColor: `${accentColor}18`,
-                            borderColor: `${accentColor}40`,
-                            color: accentColor,
-                          }}
-                        >
-                          {voiceSpeakerVolume}%
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateSpeakerVolume(100)}
-                          title={getTranslation(language, 'settings.resetVolume')}
-                          className="p-1 rounded hover:bg-[#1a1a24] text-zinc-400 hover:text-white text-[10px] font-mono transition-colors cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="200"
-                      step="1"
-                      value={voiceSpeakerVolume}
-                      onChange={(e) => handleUpdateSpeakerVolume(parseInt(e.target.value, 10))}
-                      style={{ accentColor }}
-                      className="w-full h-1.5 bg-[#1c1c2a] rounded-lg appearance-none cursor-pointer"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between mt-3 pt-1">
-                    <span className="text-[10px] text-[#555] font-mono">{getTranslation(language, 'settings.volumeRange')}</span>
-                    <button
-                      type="button"
-                      onClick={playSpeakerTestChime}
-                      style={{
-                        backgroundColor: `${accentColor}18`,
-                        borderColor: `${accentColor}40`,
-                        color: accentColor,
-                      }}
-                      className="px-2.5 py-1 rounded-lg border font-mono text-[10px] flex items-center gap-1 transition-all cursor-pointer shadow-sm hover:scale-105"
-                    >
-                      <Volume1 className="w-3 h-3" />
-                      <span>{getTranslation(language, 'settings.testSpeaker')}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-[#0e0e14] border border-[#1e1e28] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <Monitor className="w-5 h-5 text-emerald-400 flex-shrink-0" />
-                  <div>
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.shareFps')}</p>
-                    <p className="text-[10px] text-zinc-400 font-mono mt-0.5">
-                      {getTranslation(language, 'settings.shareFpsDescription')}
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'settings.ageGroup')}
+                    </p>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'settings.ageDescription')}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {([30, 60, 90] as const).map(fps => (
+                <span className={`text-xs font-medium shrink-0 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  {getTranslation(language, 'settings.adult')}
+                </span>
+              </div>
+
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'settings.accountStatus')}
+                    </p>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'settings.accountStatusDescription')}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-medium text-emerald-400 shrink-0">
+                  {getTranslation(language, 'settings.healthy')}
+                </span>
+              </div>
+
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                    isLight ? 'bg-slate-100 text-slate-700' : 'bg-white/[0.06] text-zinc-300'
+                  }`}>
+                    <Database className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'settings.sqliteTitle')}
+                    </p>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'settings.sqliteDescription')}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-medium shrink-0" style={{ color: accentColor }}>
+                  {getTranslation(language, 'settings.active')}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* ─── SECTION 4: PLAYBACK & MUSIC AUDIO (NO SPY JAM VOICE/VIDEO) ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.playback = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
+            <div>
+              <h2 className={headingCls}>
+                {language === 'vi' ? 'Phát nhạc & Âm thanh' : 'Playback & Audio'}
+              </h2>
+              <p className={subtextCls}>
+                {language === 'vi'
+                  ? 'Điều chỉnh âm lượng phát nhạc chính, chuyển bài mượt (Crossfade) và phát nền.'
+                  : 'Configure master music volume, smooth crossfade transitions, and background playback.'}
+              </p>
+            </div>
+
+            <div className={`${cardCls} divide-y ${dividerCls}`}>
+              {/* Master Music Volume Slider */}
+              {onVolumeChange !== undefined && (
+                <div className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Volume2 className="w-4 h-4 text-zinc-400" />
+                      <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {language === 'vi' ? 'Âm lượng phát nhạc chính (Master)' : 'Master Playback Volume'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`text-xs font-mono tabular-nums font-semibold px-2 py-0.5 rounded border ${
+                        isLight ? 'bg-slate-50 border-slate-200 text-slate-800' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                      }`}>
+                        {Math.round((volume ?? 0.8) * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onVolumeChange(0.8)}
+                        title={getTranslation(language, 'settings.resetVolume')}
+                        className={`p-1 rounded-md border transition-colors cursor-pointer ${
+                          isLight ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.005"
+                    value={volume ?? 0.8}
+                    onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
+                    style={{ accentColor }}
+                    className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer ${isLight ? 'bg-slate-200' : 'bg-white/10'}`}
+                  />
+                  <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                    {language === 'vi' ? '0% – 100% · Đồng bộ trực tiếp với thanh phát nhạc' : '0% – 100% · Synced directly with PlayerBar'}
+                  </p>
+                </div>
+              )}
+
+              {/* Spotify-style Crossfade Songs */}
+              <div className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {getTranslation(language, 'settings.crossfade')}
+                      </p>
+                      <span className={`text-[11px] font-mono tabular-nums px-2 py-0.5 rounded border ${
+                        isLight ? 'bg-slate-100 border-slate-200 text-slate-800' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                      }`}>
+                        {currentCrossfade > 0 ? `${currentCrossfade}s` : getTranslation(language, 'settings.crossfadeOff')}
+                      </span>
+                    </div>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'settings.crossfadeDesc')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className={`grid grid-cols-5 gap-1 p-1 rounded-lg border ${
+                  isLight ? 'bg-slate-100 border-slate-200' : 'bg-white/[0.04] border-white/[0.06]'
+                }`}>
+                  {[
+                    { sec: 0, label: getTranslation(language, 'settings.crossfadeOff') },
+                    { sec: 3, label: '3s' },
+                    { sec: 5, label: '5s' },
+                    { sec: 8, label: '8s' },
+                    { sec: 12, label: '12s' },
+                  ].map(opt => (
                     <button
-                      key={fps}
+                      key={opt.sec}
                       type="button"
-                      onClick={() => onScreenShareFpsChange(fps)}
-                      aria-pressed={screenShareFps === fps}
-                      className={`px-4 py-2 rounded-lg border text-xs font-mono font-bold transition-colors cursor-pointer ${
-                        screenShareFps === fps
-                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
-                          : 'bg-[#14141c] border-[#22222e] text-[#999] hover:text-white hover:border-emerald-500/40'
+                      onClick={() => handleUpdateCrossfade(opt.sec)}
+                      className={`py-1.5 rounded-md text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                        currentCrossfade === opt.sec
+                          ? isLight
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-white text-black shadow-xs'
+                          : isLight
+                          ? 'text-slate-600 hover:text-slate-900'
+                          : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
-                      {fps} FPS
+                      {opt.label}
                     </button>
                   ))}
                 </div>
-              </div>
 
-              {/* Spotify-style Crossfade Songs */}
-              <div className="p-4 rounded-xl bg-[#0e0e14] border border-[#1e1e28] space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0 text-emerald-400">
-                      <Sliders className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="text-xs font-bold text-white">
-                          {getTranslation(language, 'settings.crossfade')}
-                        </p>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-emerald-950/60 text-emerald-400 border border-emerald-500/30">
-                          {currentCrossfade > 0 ? `${currentCrossfade}s` : getTranslation(language, 'settings.crossfadeOff')}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-zinc-400 font-mono mt-0.5">
-                        {getTranslation(language, 'settings.crossfadeDesc')}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {[
-                      { sec: 0, label: getTranslation(language, 'settings.crossfadeOff') },
-                      { sec: 3, label: '3s' },
-                      { sec: 5, label: `5s (${getTranslation(language, 'settings.crossfadeRecommended')})` },
-                      { sec: 8, label: '8s' },
-                      { sec: 12, label: '12s' },
-                    ].map(opt => (
-                      <button
-                        key={opt.sec}
-                        type="button"
-                        onClick={() => handleUpdateCrossfade(opt.sec)}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-bold transition-all cursor-pointer ${
-                          currentCrossfade === opt.sec
-                            ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300 shadow-sm'
-                            : 'bg-[#14141c] border-[#22222e] text-zinc-400 hover:text-white hover:border-[#333344]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Range Slider for custom 0-12s precision */}
-                <div className="pt-2 flex items-center gap-4">
-                  <span className="text-[10px] font-mono text-[#555] w-14">0s (Tắt)</span>
+                <div className="flex items-center gap-3 pt-1">
+                  <span className="text-[11px] font-mono tabular-nums text-zinc-500 w-8">0s</span>
                   <input
                     type="range"
                     min="0"
@@ -2350,316 +2329,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     step="1"
                     value={currentCrossfade}
                     onChange={(e) => handleUpdateCrossfade(parseInt(e.target.value, 10))}
-                    className="flex-1 h-1.5 bg-[#1c1c2a] rounded-lg appearance-none cursor-pointer accent-emerald-400"
+                    style={{ accentColor }}
+                    className={`flex-1 h-1.5 rounded-lg appearance-none cursor-pointer ${isLight ? 'bg-slate-200' : 'bg-white/10'}`}
                   />
-                  <span className="text-[10px] font-mono text-[#555] w-8 text-right">12s</span>
+                  <span className="text-[11px] font-mono tabular-nums text-zinc-500 w-8 text-right">12s</span>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
 
-        {activeTab === 'download_storage' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navDownloads')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.downloadsDescription')}
-              </p>
-            </div>
-
-            <div className={`p-5 rounded-2xl border space-y-4 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div 
-                    className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                    style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
-                  >
-                    <FolderDown className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-white">{getTranslation(language, 'download.folderSetting')}</p>
-                    <p className="text-[11px] text-[#8e8e9f] font-mono truncate" title={downloadFolder}>
-                      {downloadFolder || 'C:\\Users\\...\\Music\\Spytify'}
-                    </p>
-                    <p className="text-[10px] text-[#555] mt-0.5">{getTranslation(language, 'download.folderSettingDesc')}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0 self-start sm:self-auto">
-                  {onChangeDownloadFolder && (
-                    <button
-                      onClick={onChangeDownloadFolder}
-                      className="px-3 py-1.5 rounded-lg bg-[#14141c] hover:bg-[#1e1e28] text-white text-xs font-medium border border-[#22222e] transition-colors cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Folder className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>{getTranslation(language, 'download.changeFolder')}</span>
-                    </button>
-                  )}
-                  {onOpenDownloadFolder && (
-                    <button
-                      onClick={onOpenDownloadFolder}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5"
-                      style={{
-                        backgroundColor: `${accentColor}18`,
-                        color: accentColor,
-                        border: `1px solid ${accentColor}35`,
-                      }}
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      <span>{getTranslation(language, 'download.openFolder')}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'cloud_sync' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navCloud')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.cloudDescription')}
-              </p>
-            </div>
-
-            {/* Cloud Sync Container */}
-            <div className={`p-5 rounded-2xl border space-y-4 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <label className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
-                    <Cloud className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                    {getTranslation(language, 'settings.cloudSyncLabel')}
-                  </label>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
-                    {getTranslation(language, 'settings.cloudSyncDescription')}
-                  </p>
-                </div>
-                <span className={`text-[10px] px-2.5 py-0.5 rounded font-mono border ${
-                  isSupabaseConfigured() 
-                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' 
-                    : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                }`}>
-                  {isSupabaseConfigured()
-                    ? getTranslation(language, 'settings.cloudReady')
-                    : getTranslation(language, 'settings.cloudDisconnected')}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  onClick={handleTriggerCloudSync}
-                  disabled={isCloudSyncing}
-                  className="py-2.5 px-4 rounded-xl font-bold text-xs uppercase tracking-wider text-black flex items-center gap-2 cursor-pointer shadow-md transition-transform hover:scale-105 disabled:opacity-50"
-                  style={{
-                    backgroundColor: accentColor,
-                    color: accentColor === '#FFFFFF' ? '#000000' : '#FFFFFF',
-                  }}
-                >
-                  <CloudLightning className={`w-4 h-4 ${isCloudSyncing ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isCloudSyncing
-                      ? getTranslation(language, 'settings.syncing')
-                      : getTranslation(language, 'settings.syncNow')}
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => setShowSupabaseSettings(p => !p)}
-                  className="py-2.5 px-3 rounded-xl bg-[#0c0c12] hover:bg-[#111115] border border-[#222230] text-xs font-semibold text-[#aaa] hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Key className="w-3.5 h-3.5" />
-                  <span>{getTranslation(language, 'settings.customSupabase')}</span>
-                  {showSupabaseSettings ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-
-              {cloudStatusMsg && (
-                <div className="p-2.5 rounded-lg bg-[#0e1610] border border-emerald-500/30 text-emerald-400 text-xs font-mono animate-in fade-in flex items-center justify-between">
-                  <span>{cloudStatusMsg}</span>
-                </div>
-              )}
-
-              {/* Collapsible Supabase Setup */}
-              {showSupabaseSettings && (
-                <div className="p-4 rounded-xl bg-[#0c0c12] border border-[#1e1e28] space-y-3 animate-in fade-in duration-200">
-                  <div className="flex items-center justify-between border-b border-[#181822] pb-2">
-                    <span className="text-xs font-bold text-white flex items-center gap-1.5 font-mono">
-                      <Zap className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                      {getTranslation(language, 'settings.selfHostedSupabase')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopySql}
-                      className="px-2.5 py-1 rounded bg-[rgba(255,255,255,0.06)] hover:bg-[#222230] text-[11px] font-mono text-[#aaa] hover:text-white border border-[#2c2c3c] flex items-center gap-1 cursor-pointer transition-colors"
-                    >
-                      {copiedSql ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                      <span>
-                        {copiedSql
-                          ? getTranslation(language, 'settings.copiedSql')
-                          : getTranslation(language, 'settings.copySql')}
-                      </span>
-                    </button>
-                  </div>
-
-                  <form onSubmit={handleSaveSupabase} className="space-y-3">
-                    <div>
-                      <label className="text-[11px] font-mono text-zinc-400 block mb-1">
-                        Supabase Project URL
-                      </label>
-                      <input
-                        type="text"
-                        placeholder={
-                          supabaseConfig.isCustom
-                            ? 'https://your-project.supabase.co'
-                            : getTranslation(language, 'settings.defaultProjectPlaceholder')
-                        }
-                        value={supabaseConfig.url}
-                        onChange={(e) => setSupabaseConfig(prev => ({ ...prev, url: e.target.value }))}
-                        className="w-full py-2 px-3 rounded-lg bg-[#070709] border border-[#262634] text-xs text-white outline-none focus:border-white/50 font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[11px] font-mono text-zinc-400 block mb-1">
-                        Supabase Anon Public API Key
-                      </label>
-                      <input
-                        type="password"
-                        placeholder={
-                          supabaseConfig.isCustom
-                            ? 'sb_publishable_...'
-                            : getTranslation(language, 'settings.defaultKeyPlaceholder')
-                        }
-                        value={supabaseConfig.anonKey}
-                        onChange={(e) => setSupabaseConfig(prev => ({ ...prev, anonKey: e.target.value }))}
-                        className="w-full py-2 px-3 rounded-lg bg-[#070709] border border-[#262634] text-xs text-white outline-none focus:border-white/50 font-mono"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleTestConnection}
-                        disabled={isTestingConnection}
-                        className="py-1.5 px-3 rounded-lg bg-[rgba(255,255,255,0.06)] hover:bg-[rgba(255,255,255,0.08)] border border-[#2c2c3c] text-white font-mono text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${isTestingConnection ? 'animate-spin' : ''}`} />
-                        <span>
-                          {isTestingConnection
-                            ? getTranslation(language, 'settings.testing')
-                            : getTranslation(language, 'settings.testConnection')}
-                        </span>
-                      </button>
-
-                      <button
-                        type="submit"
-                        className="py-1.5 px-4 rounded-lg bg-white text-black font-bold text-xs hover:bg-[#ddd] transition-colors cursor-pointer"
-                      >
-                        {getTranslation(language, 'settings.saveConfig')}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              )}
-            </div>
-
-            {/* Cross-Device Backup */}
-            <div className={`p-5 rounded-2xl border space-y-4 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              <div>
-                <label className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
-                  <Database className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                  {getTranslation(language, 'profile.backupTitle')}
-                </label>
-                <p className="text-[11px] text-zinc-400 mt-1 font-mono">
-                  {getTranslation(language, 'profile.backupDesc')}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  onClick={handleExportBackup}
-                  className="p-3.5 rounded-xl border border-[#222230] bg-[#0c0c12] hover:bg-[#14141c] hover:border-white/40 flex items-center gap-3 transition-all cursor-pointer group"
-                >
-                  <div 
-                    className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ backgroundColor: `${accentColor}15`, color: accentColor }}
-                  >
-                    <Download className="w-4 h-4" />
-                  </div>
-                  <div className="text-left overflow-hidden">
-                    <p className="text-xs font-bold text-white group-hover:text-white transition-colors">
-                      {getTranslation(language, 'profile.exportBackup')}
-                    </p>
-                    <p className="text-[10px] text-zinc-400 font-mono">{getTranslation(language, 'settings.exportBackupHint')}</p>
-                  </div>
-                </button>
-
-                <button
-                  onClick={handleNativeImportBackup}
-                  className="p-3.5 rounded-xl border border-[#222230] bg-[#0c0c12] hover:bg-[#14141c] hover:border-white/40 flex items-center gap-3 transition-all cursor-pointer group"
-                >
-                  <div 
-                    className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ backgroundColor: `${accentColor}15`, color: accentColor }}
-                  >
-                    <HardDriveDownload className="w-4 h-4" />
-                  </div>
-                  <div className="text-left overflow-hidden">
-                    <p className="text-xs font-bold text-white group-hover:text-white transition-colors">
-                      {getTranslation(language, 'profile.importBackup')}
-                    </p>
-                    <p className="text-[10px] text-zinc-400 font-mono">{getTranslation(language, 'settings.importBackupHint')}</p>
-                  </div>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'system' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navSystem')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.systemDescription')}
-              </p>
-            </div>
-
-            <div className={`p-5 rounded-2xl border space-y-5 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              {/* Chế độ phát nền khi tắt màn hình điện thoại (Web / Mobile PWA) */}
+              {/* Background Play Toggle (when available) */}
               {onToggleBackgroundPlay && (
-                <div className="flex items-center justify-between pb-4 border-b border-[rgba(255,255,255,0.06)]">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                      style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
-                    >
-                      <Headphones className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-white">
-                        {language === 'vi'
-                          ? 'Phát nhạc nền khi tắt màn hình điện thoại'
-                          : 'Background Audio on Screen Lock'}
-                      </p>
-                      <p className="text-[11px] text-zinc-400 mt-0.5">
-                        {isBackgroundPlayEnabled
-                          ? language === 'vi'
-                            ? 'Đang bật: Giữ nhạc phát & tự chuyển bài khi khóa màn hình hoặc ẩn trình duyệt'
-                            : 'Enabled: Keep music playing when screen locks or switching apps'
-                          : language === 'vi'
-                          ? 'Đang tắt: Trình duyệt có thể tạm dừng nhạc khi tắt màn hình'
-                          : 'Disabled: Browser may pause audio when screen is locked'}
-                      </p>
-                    </div>
+                <div className="p-4 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {language === 'vi'
+                        ? 'Phát nhạc nền khi tắt màn hình'
+                        : 'Background Audio Playback'}
+                    </p>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {isBackgroundPlayEnabled
+                        ? language === 'vi'
+                          ? 'Giữ nhạc phát & tự chuyển bài khi thu gọn hoặc khóa màn hình'
+                          : 'Keep music playing when minimized or locked'
+                        : language === 'vi'
+                        ? 'Trình duyệt có thể tạm dừng nhạc khi khóa màn hình'
+                        : 'Browser may pause playback when locked'}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -2676,29 +2370,330 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </button>
                 </div>
               )}
+            </div>
+          </section>
 
-              {isWebShim ? (
-                /* Web PWA: Đồng bộ tự động qua GitHub / Vercel — Không có bản cài hay bản vá thủ công */
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+          {/* ─── SECTION 5: DOWNLOADS & STORAGE ─── */}
+          {!isStandaloneWebMode && (
+            <section
+              ref={(el) => {
+                sectionRefs.current.download_storage = el;
+              }}
+              className="space-y-4 scroll-mt-6"
+            >
+              <div>
+                <h2 className={headingCls}>{getTranslation(language, 'settings.navDownloads')}</h2>
+                <p className={subtextCls}>{getTranslation(language, 'settings.downloadsDescription')}</p>
+              </div>
+
+              <div className={`${cardCls} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
+                    style={{ backgroundColor: `${accentColor}18`, color: accentColor }}
+                  >
+                    <FolderDown className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'download.folderSetting')}
+                    </p>
+                    <p className={`text-xs font-mono truncate mt-0.5 ${isLight ? 'text-slate-600' : 'text-zinc-300'}`} title={downloadFolder}>
+                      {downloadFolder || 'C:\\Users\\...\\Music\\Spytify'}
+                    </p>
+                    <p className={`text-[11px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                      {getTranslation(language, 'download.folderSettingDesc')}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0 self-start sm:self-auto">
+                  {onChangeDownloadFolder && (
+                    <button
+                      type="button"
+                      onClick={onChangeDownloadFolder}
+                      className={`${btnSecondaryCls} flex items-center gap-1.5`}
                     >
+                      <Folder className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>{getTranslation(language, 'download.changeFolder')}</span>
+                    </button>
+                  )}
+                  {onOpenDownloadFolder && (
+                    <button
+                      type="button"
+                      onClick={onOpenDownloadFolder}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium transition-opacity hover:opacity-90 cursor-pointer flex items-center gap-1.5"
+                      style={{
+                        backgroundColor: accentColor,
+                        color: getContrastTextColor(accentColor),
+                      }}
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>{getTranslation(language, 'download.openFolder')}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ─── SECTION 6: CLOUD SYNC & BACKUP ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.cloud_sync = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
+            <div>
+              <h2 className={headingCls}>{getTranslation(language, 'settings.navCloud')}</h2>
+              <p className={subtextCls}>{getTranslation(language, 'settings.cloudDescription')}</p>
+            </div>
+
+            <div className={`${cardCls} p-4 space-y-4`}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Cloud className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'settings.cloudSyncLabel')}
+                    </span>
+                  </div>
+                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {getTranslation(language, 'settings.cloudSyncDescription')}
+                  </p>
+                </div>
+                <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-medium border shrink-0 ${
+                  isSupabaseConfigured()
+                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
+                    : isLight
+                    ? 'bg-slate-100 text-slate-500 border-slate-200'
+                    : 'bg-white/[0.04] text-zinc-400 border-white/[0.08]'
+                }`}>
+                  {isSupabaseConfigured()
+                    ? getTranslation(language, 'settings.cloudReady')
+                    : getTranslation(language, 'settings.cloudDisconnected')}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTriggerCloudSync}
+                  disabled={isCloudSyncing}
+                  className="h-9 px-4 rounded-lg font-semibold text-xs flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50"
+                  style={{
+                    backgroundColor: accentColor,
+                    color: getContrastTextColor(accentColor),
+                  }}
+                >
+                  <CloudLightning className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isCloudSyncing
+                      ? getTranslation(language, 'settings.syncing')
+                      : getTranslation(language, 'settings.syncNow')}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowSupabaseSettings(p => !p)}
+                  className={`h-9 ${btnSecondaryCls} flex items-center gap-1.5`}
+                >
+                  <Key className="w-3.5 h-3.5 text-zinc-400" />
+                  <span>{getTranslation(language, 'settings.customSupabase')}</span>
+                  {showSupabaseSettings ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+
+              {cloudStatusMsg && (
+                <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs">
+                  {cloudStatusMsg}
+                </div>
+              )}
+
+              {showSupabaseSettings && (
+                <div className={`p-3.5 ${subCardCls} space-y-3`}>
+                  <div className={`flex items-center justify-between border-b pb-2 ${dividerCls}`}>
+                    <span className={`text-xs font-semibold flex items-center gap-1.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      <Zap className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                      {getTranslation(language, 'settings.selfHostedSupabase')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopySql}
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                        isLight ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100' : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
+                      }`}
+                    >
+                      {copiedSql ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      <span>
+                        {copiedSql
+                          ? getTranslation(language, 'settings.copiedSql')
+                          : getTranslation(language, 'settings.copySql')}
+                      </span>
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleSaveSupabase} className="space-y-3">
+                    <div>
+                      <label className={`text-[11px] font-medium block mb-1 ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                        Supabase Project URL
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={
+                          supabaseConfig.isCustom
+                            ? 'https://your-project.supabase.co'
+                            : getTranslation(language, 'settings.defaultProjectPlaceholder')
+                        }
+                        value={supabaseConfig.url}
+                        onChange={(e) => setSupabaseConfig(prev => ({ ...prev, url: e.target.value }))}
+                        className={`w-full py-2 px-3 rounded-lg border text-xs outline-none font-mono ${
+                          isLight
+                            ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                            : 'bg-[#0b0b0f] border-white/[0.08] text-white focus:border-white/25'
+                        }`}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={`text-[11px] font-medium block mb-1 ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                        Supabase Anon Public API Key
+                      </label>
+                      <input
+                        type="password"
+                        placeholder={
+                          supabaseConfig.isCustom
+                            ? 'sb_publishable_...'
+                            : getTranslation(language, 'settings.defaultKeyPlaceholder')
+                        }
+                        value={supabaseConfig.anonKey}
+                        onChange={(e) => setSupabaseConfig(prev => ({ ...prev, anonKey: e.target.value }))}
+                        className={`w-full py-2 px-3 rounded-lg border text-xs outline-none font-mono ${
+                          isLight
+                            ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                            : 'bg-[#0b0b0f] border-white/[0.08] text-white focus:border-white/25'
+                        }`}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleTestConnection}
+                        disabled={isTestingConnection}
+                        className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50`}
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isTestingConnection ? 'animate-spin' : ''}`} />
+                        <span>
+                          {isTestingConnection
+                            ? getTranslation(language, 'settings.testing')
+                            : getTranslation(language, 'settings.testConnection')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        className={`py-1.5 px-4 rounded-lg font-semibold text-xs transition-colors cursor-pointer ${
+                          isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                        }`}
+                      >
+                        {getTranslation(language, 'settings.saveConfig')}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+            </div>
+
+            {/* Cross-Device Backup */}
+            <div className={`${cardCls} p-4 space-y-3`}>
+              <div>
+                <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  {getTranslation(language, 'profile.backupTitle')}
+                </p>
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  {getTranslation(language, 'profile.backupDesc')}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className={`p-3 ${subCardCls} hover:border-white/20 flex items-center gap-3 transition-colors cursor-pointer`}
+                >
+                  <div
+                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+                    style={{ backgroundColor: `${accentColor}18`, color: accentColor }}
+                  >
+                    <Download className="w-4 h-4" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'profile.exportBackup')}
+                    </p>
+                    <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'settings.exportBackupHint')}
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleNativeImportBackup}
+                  className={`p-3 ${subCardCls} hover:border-white/20 flex items-center gap-3 transition-colors cursor-pointer`}
+                >
+                  <div
+                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+                    style={{ backgroundColor: `${accentColor}18`, color: accentColor }}
+                  >
+                    <HardDriveDownload className="w-4 h-4" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'profile.importBackup')}
+                    </p>
+                    <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'settings.importBackupHint')}
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* ─── SECTION 7: SYSTEM & UPDATES ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.system = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
+            <div>
+              <h2 className={headingCls}>{getTranslation(language, 'settings.navSystem')}</h2>
+              <p className={subtextCls}>{getTranslation(language, 'settings.systemDescription')}</p>
+            </div>
+
+            <div className={`${cardCls} divide-y ${dividerCls}`}>
+              {isWebShim ? (
+                <div className="p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-emerald-500/15 text-emerald-400">
                       <CloudLightning className="w-4 h-4" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-xs font-bold text-white">
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                           {language === 'vi' ? 'Phiên bản Web PWA' : 'Web PWA Version'}
                         </p>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                          {language === 'vi' ? 'Tự động đồng bộ GitHub' : 'Auto-synced with GitHub'}
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                          {language === 'vi' ? 'Tự động đồng bộ GitHub' : 'Auto-synced'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                         {language === 'vi'
-                          ? 'Bản Web luôn cập nhật trực tiếp từ GitHub Cloud, không cần kiểm tra bản vá lỗi thủ công.'
-                          : 'Web app updates automatically from GitHub/Vercel—no manual update or patch needed.'}
+                          ? 'Bản Web luôn cập nhật trực tiếp từ GitHub Cloud.'
+                          : 'Web app updates automatically from GitHub Cloud.'}
                       </p>
                     </div>
                   </div>
@@ -2706,28 +2701,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               ) : (
                 <>
                   {/* Launch on Windows startup */}
-                  <div className="flex items-center justify-between pb-4 border-b border-[rgba(255,255,255,0.06)]">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
-                      >
-                        <Zap className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.launchWithWindows')}</p>
-                        <p className="text-[11px] text-zinc-400 mt-0.5">
-                          {launchOnStartup
-                            ? getTranslation(language, 'settings.launchEnabled')
-                            : getTranslation(language, 'settings.launchDisabled')}
-                        </p>
-                      </div>
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {getTranslation(language, 'settings.launchWithWindows')}
+                      </p>
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {launchOnStartup
+                          ? getTranslation(language, 'settings.launchEnabled')
+                          : getTranslation(language, 'settings.launchDisabled')}
+                      </p>
+                      {launchStartupMsg && (
+                        <p className="text-[11px] text-emerald-400 mt-1">{launchStartupMsg}</p>
+                      )}
                     </div>
                     <button
                       type="button"
                       disabled={isTogglingStartup}
                       onClick={() => handleToggleLaunchOnStartup(!launchOnStartup)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 shrink-0 ${
                         launchOnStartup ? 'bg-emerald-500' : 'bg-zinc-700'
                       }`}
                     >
@@ -2740,26 +2732,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
 
                   {/* Close to tray */}
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div 
-                        className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
-                      >
-                        <Power className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.trayTitle')}</p>
-                        <p className="text-[11px] text-zinc-400 mt-0.5">
-                          {closeToTray 
-                            ? getTranslation(language, 'settings.trayEnabled')
-                            : getTranslation(language, 'settings.trayDisabled')}
-                        </p>
-                      </div>
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {getTranslation(language, 'settings.trayTitle')}
+                      </p>
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {closeToTray
+                          ? getTranslation(language, 'settings.trayEnabled')
+                          : getTranslation(language, 'settings.trayDisabled')}
+                      </p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleToggleCloseToTray(!closeToTray)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
                         closeToTray ? 'bg-emerald-500' : 'bg-zinc-700'
                       }`}
                     >
@@ -2772,40 +2759,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
 
                   {/* Version updater */}
-                  <div className="pt-4 border-t border-[rgba(255,255,255,0.06)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div 
-                        className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
-                      >
-                        <Download className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs font-bold text-white">{getTranslation(language, 'settings.updateApp')}</p>
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#151520] text-zinc-300 border border-[#252535]">
-                            {getTranslation(language, 'settings.version')} v{CURRENT_VERSION}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400 mt-0.5">
-                          {getTranslation(language, 'settings.updateDescription')}
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                          {getTranslation(language, 'settings.updateApp')}
                         </p>
-                        {updateStatusMsg && (
-                          <p className="text-[11px] text-emerald-400 font-mono mt-1">
-                            {updateStatusMsg}
-                          </p>
-                        )}
+                        <span className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                          isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                        }`}>
+                          v{CURRENT_VERSION}
+                        </span>
                       </div>
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {getTranslation(language, 'settings.updateDescription')}
+                      </p>
+                      {updateStatusMsg && (
+                        <p className="text-xs text-emerald-400 mt-1">{updateStatusMsg}</p>
+                      )}
                     </div>
                     <button
+                      type="button"
                       onClick={handleManualCheckUpdate}
                       disabled={isCheckingUpdate}
-                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer border hover:scale-105 disabled:opacity-50 self-start sm:self-auto"
-                      style={{
-                        backgroundColor: `${accentColor}18`,
-                        color: accentColor,
-                        borderColor: `${accentColor}40`,
-                      }}
+                      className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50 self-start sm:self-auto shrink-0`}
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
                       <span>
@@ -2818,254 +2795,262 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </>
               )}
 
-              {/* Spytify Vercel Website Card */}
-              <div className="pt-4 border-t border-[rgba(255,255,255,0.06)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div 
-                    className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 bg-white/5 border border-white/10"
-                    style={{ color: accentColor }}
-                  >
-                    <Globe className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="text-xs font-bold text-white">{getTranslation(language, 'website.title')}</p>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-zinc-300 border border-white/10">
-                        Vercel Live
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Trang web giới thiệu ứng dụng, tính năng Spytify và tải trực tiếp file cài đặt.
+              {/* Spytify Website Card */}
+              <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'website.title')}
                     </p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[10px] font-mono text-zinc-400 truncate max-w-[280px]">
-                        {siteUrl}
-                      </span>
-                      {siteUrl !== DEFAULT_WEBSITE_URL && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setWebsiteUrl(DEFAULT_WEBSITE_URL);
-                            setSiteUrl(DEFAULT_WEBSITE_URL);
-                            setTempSiteUrl(DEFAULT_WEBSITE_URL);
-                          }}
-                          className="text-[9px] text-zinc-500 hover:text-[#aaa] underline cursor-pointer"
-                        >
-                          (Đặt lại mặc định)
-                        </button>
-                      )}
-                    </div>
+                    <span className={`text-[10px] px-2 py-0.5 rounded border ${
+                      isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                    }`}>
+                      Vercel Live
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className={`text-xs font-mono truncate max-w-[280px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {siteUrl}
+                    </span>
+                    {siteUrl !== DEFAULT_WEBSITE_URL && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWebsiteUrl(DEFAULT_WEBSITE_URL);
+                          setSiteUrl(DEFAULT_WEBSITE_URL);
+                          setTempSiteUrl(DEFAULT_WEBSITE_URL);
+                        }}
+                        className="text-[11px] text-zinc-500 hover:text-zinc-300 underline cursor-pointer"
+                      >
+                        Đặt lại mặc định
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-auto">
-                  <button
-                    type="button"
-                    onClick={() => openWebsite(siteUrl)}
-                    style={{
-                      backgroundColor: accentColor,
-                      color: getContrastTextColor(accentColor),
-                    }}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md hover:scale-105"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>{getTranslation(language, 'website.btnOpen')}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => openWebsite(siteUrl)}
+                  className={`${btnSecondaryCls} flex items-center gap-1.5 self-start sm:self-auto shrink-0`}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>{getTranslation(language, 'website.btnOpen')}</span>
+                </button>
               </div>
             </div>
-          </div>
-        )}
+          </section>
 
-        {activeTab === 'language' && (
-          <div className="space-y-6">
+          {/* ─── SECTION 8: LANGUAGE ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.language = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
             <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navLanguage')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.languageDescription')}
-              </p>
+              <h2 className={headingCls}>{getTranslation(language, 'settings.navLanguage')}</h2>
+              <p className={subtextCls}>{getTranslation(language, 'settings.languageDescription')}</p>
             </div>
 
-            <div className={`p-5 rounded-2xl border space-y-4 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className={`${cardCls} p-4`}>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {SUPPORTED_LANGUAGES.map((item) => {
                   const isSelected = language === item.code;
                   return (
                     <button
                       key={item.code}
+                      type="button"
                       onClick={() => onUpdateLanguage && onUpdateLanguage(item.code)}
-                      className={`p-3.5 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
+                      className={`p-3 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-[#111115]  scale-[1.02]'
-                          : 'bg-[#0d0d12] border-[#1e1e28] hover:border-[#333] hover:bg-[#121218]'
+                          ? isLight
+                            ? 'bg-slate-100 border-slate-900'
+                            : 'bg-white/[0.08] border-white/30'
+                          : isLight
+                          ? 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                          : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]'
                       }`}
-                      style={isSelected ? { borderColor: accentColor } : undefined}
                     >
-                      <div className="flex items-center justify-between w-full mb-2">
-                        <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-[rgba(255,255,255,0.06)] text-white border border-[#2a2a3a]">
-                          {item.tag}
-                        </span>
-                        {isSelected && (
-                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: accentColor }}></span>
-                        )}
-                      </div>
-                      <div>
-                        <p className={`text-xs font-bold truncate ${isSelected ? 'text-white' : 'text-[#ccc]'}`}>
+                      <div className="min-w-0">
+                        <p className={`text-xs font-semibold truncate ${
+                          isSelected ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-slate-700' : 'text-zinc-300')
+                        }`}>
                           {item.nativeName}
                         </p>
-                        <p className="text-[10px] text-zinc-400 truncate font-mono mt-0.5">
-                          {item.country}
+                        <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                          {item.country} · {item.tag}
                         </p>
                       </div>
+                      {isSelected && (
+                        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+                      )}
                     </button>
                   );
                 })}
               </div>
             </div>
-          </div>
-        )}
+          </section>
 
-        {activeTab === 'activity_history' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className={`text-xl font-black ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                {getTranslation(language, 'settings.navHistory')}
-              </h2>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                {getTranslation(language, 'settings.historyDescription')}
-              </p>
-            </div>
-
-            {/* Quick Stats Grid */}
-            {currentUser && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className={`p-4 rounded-xl border flex items-center gap-3.5 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#0a0a0d] border-[#161620]'}`}>
-                  <div 
-                    className="w-10 h-10 rounded-lg flex items-center justify-center border border-[#222]"
-                    style={{ backgroundColor: `${accentColor}15`, color: accentColor }}
-                  >
-                    <Headphones className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-zinc-400 font-mono uppercase">{getTranslation(language, 'settings.totalPlays')}</p>
-                    <p className={`text-lg font-bold mt-0.5 ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>{stats.total_played}</p>
-                  </div>
-                </div>
-
-                <div className={`p-4 rounded-xl border flex items-center gap-3.5 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#0a0a0d] border-[#161620]'}`}>
-                  <div 
-                    className="w-10 h-10 rounded-lg flex items-center justify-center border border-[#222]"
-                    style={{ backgroundColor: `${accentColor}15`, color: accentColor }}
-                  >
-                    <Heart className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-zinc-400 font-mono uppercase">{getTranslation(language, 'settings.favoritesCount')}</p>
-                    <p className={`text-lg font-bold mt-0.5 ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>{stats.favorite_count}</p>
-                  </div>
-                </div>
-
-                <div className={`p-4 rounded-xl border flex items-center gap-3.5 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#0a0a0d] border-[#161620]'}`}>
-                  <div 
-                    className="w-10 h-10 rounded-lg flex items-center justify-center border border-[#222]"
-                    style={{ backgroundColor: `${accentColor}15`, color: accentColor }}
-                  >
-                    <Disc className="w-5 h-5" />
-                  </div>
-                  <div className="overflow-hidden">
-                    <p className="text-[11px] text-zinc-400 font-mono uppercase">{getTranslation(language, 'settings.topArtist')}</p>
-                    <p className={`text-sm font-bold mt-0.5 truncate ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>{stats.top_artist || getTranslation(language, 'settings.unknown')}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* History List */}
-            <div className={`p-5 rounded-2xl border space-y-3 ${themeMode === 'light' ? 'bg-white border-[#e2e8f0]' : 'bg-[#111115] border-[rgba(255,255,255,0.08)]'}`}>
-              <div className="flex items-center justify-between pb-2 border-b border-[rgba(255,255,255,0.06)]">
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                  {getTranslation(language, 'settings.recentTracks')}
-                </h3>
-                <span className="text-[10px] text-zinc-400 font-mono">{getTranslation(language, 'settings.replayHint')}</span>
+          {/* ─── SECTION 9: HISTORY & STATISTICS ─── */}
+          {!isStandaloneWebMode && (
+            <section
+              ref={(el) => {
+                sectionRefs.current.activity_history = el;
+              }}
+              className="space-y-4 scroll-mt-6"
+            >
+              <div>
+                <h2 className={headingCls}>{getTranslation(language, 'settings.navHistory')}</h2>
+                <p className={subtextCls}>{getTranslation(language, 'settings.historyDescription')}</p>
               </div>
 
-              {history.length === 0 ? (
-                <div className="text-center py-8 text-[#555] text-xs">{getTranslation(language, 'settings.noHistory')}</div>
-              ) : (
-                <div className="space-y-1 max-h-[480px] overflow-y-auto pr-1">
-                  {history
-                    .filter((h, index, self) => 
-                      index === self.findIndex(t => 
-                        (t.track_id && t.track_id === h.track_id) || 
-                        (t.track_title && t.track_title.trim().toLowerCase() === h.track_title.trim().toLowerCase())
-                      )
-                    )
-                    .slice(0, 30)
-                    .map((h, i) => {
-                      let trackObj: any = null;
-                      if (h.track_json) {
-                        try { trackObj = typeof h.track_json === 'string' ? JSON.parse(h.track_json) : h.track_json; } catch {}
-                      }
-                      const coverArt = trackObj?.cover_art || (h as any).cover_art;
-                      let pathOrUrl = trackObj?.path_or_url || h.path_or_url || h.track_id;
-                      if (h.source === 'youtube' && pathOrUrl.startsWith('yt_')) {
-                        pathOrUrl = pathOrUrl.replace('yt_', '');
-                      }
+              {currentUser && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className={`${cardCls} p-4 flex items-center gap-3`}>
+                    <div
+                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${accentColor}18`, color: accentColor }}
+                    >
+                      <Headphones className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {getTranslation(language, 'settings.totalPlays')}
+                      </p>
+                      <p className={`text-base font-bold tabular-nums mt-0.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {stats.total_played}
+                      </p>
+                    </div>
+                  </div>
 
-                      return (
-                        <div
-                          key={i}
-                          onClick={() => {
-                            if (trackObj) {
-                              onPlayTrack(trackObj);
-                              return;
-                            }
-                            onPlayTrack({
-                              id: h.track_id,
-                              title: h.track_title,
-                              artist: h.artist,
-                              album: 'History Track',
-                              duration_secs: h.duration_secs,
-                              path_or_url: pathOrUrl,
-                              cover_art: coverArt,
-                              source: (h.source as any) || 'youtube',
-                            });
-                          }}
-                          className="flex items-center justify-between p-2.5 rounded-xl bg-[#09090c] hover:bg-[#121218] border border-[#161620] cursor-pointer group transition-all"
-                        >
-                          <div className="flex items-center gap-3 overflow-hidden">
-                            {coverArt ? (
-                              <img 
-                                src={coverArt} 
-                                alt={h.track_title} 
-                                className="w-10 h-10 rounded-lg object-cover flex-shrink-0 border border-white/10 shadow-sm"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-lg bg-[#14141c] flex items-center justify-center text-[#555] overflow-hidden flex-shrink-0 border border-white/10">
-                                <Music className="w-4 h-4" style={{ color: accentColor }} />
-                              </div>
-                            )}
-                            <div className="overflow-hidden">
-                              <p className="text-xs font-semibold text-white truncate group-hover:text-white transition-colors">
-                                {h.track_title}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 truncate font-mono mt-0.5">{h.artist} • <span className="uppercase text-[10px] text-zinc-400">{h.source}</span></p>
-                            </div>
-                          </div>
-                          <span className="text-[10px] text-[#555] font-mono flex-shrink-0">
-                            {h.listened_at ? new Date(h.listened_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                          </span>
-                        </div>
-                      );
-                    })}
+                  <div className={`${cardCls} p-4 flex items-center gap-3`}>
+                    <div
+                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${accentColor}18`, color: accentColor }}
+                    >
+                      <Heart className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {getTranslation(language, 'settings.favoritesCount')}
+                      </p>
+                      <p className={`text-base font-bold tabular-nums mt-0.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {stats.favorite_count}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className={`${cardCls} p-4 flex items-center gap-3`}>
+                    <div
+                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${accentColor}18`, color: accentColor }}
+                    >
+                      <Disc className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {getTranslation(language, 'settings.topArtist')}
+                      </p>
+                      <p className={`text-sm font-semibold mt-0.5 truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {stats.top_artist || getTranslation(language, 'settings.unknown')}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
-            </div>
-          </div>
-        )}
+
+              <div className={`${cardCls} overflow-hidden`}>
+                <div className={`px-4 py-3 border-b ${dividerCls} flex items-center justify-between`}>
+                  <h3 className={`text-xs font-semibold flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    <Clock className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>{getTranslation(language, 'settings.recentTracks')}</span>
+                  </h3>
+                  <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                    {getTranslation(language, 'settings.replayHint')}
+                  </span>
+                </div>
+
+                {history.length === 0 ? (
+                  <div className={`text-center py-8 text-xs ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                    {getTranslation(language, 'settings.noHistory')}
+                  </div>
+                ) : (
+                  <div className="p-1.5 space-y-0.5 max-h-[380px] overflow-y-auto no-scrollbar">
+                    {history
+                      .filter((h, index, self) =>
+                        index === self.findIndex(t =>
+                          (t.track_id && t.track_id === h.track_id) ||
+                          (t.track_title && t.track_title.trim().toLowerCase() === h.track_title.trim().toLowerCase())
+                        )
+                      )
+                      .slice(0, 30)
+                      .map((h, i) => {
+                        let trackObj: any = null;
+                        if (h.track_json) {
+                          try { trackObj = typeof h.track_json === 'string' ? JSON.parse(h.track_json) : h.track_json; } catch {}
+                        }
+                        const coverArt = trackObj?.cover_art || (h as any).cover_art;
+                        let pathOrUrl = trackObj?.path_or_url || h.path_or_url || h.track_id;
+                        if (h.source === 'youtube' && pathOrUrl.startsWith('yt_')) {
+                          pathOrUrl = pathOrUrl.replace('yt_', '');
+                        }
+
+                        return (
+                          <div
+                            key={i}
+                            onClick={() => {
+                              if (trackObj) {
+                                onPlayTrack(trackObj);
+                                return;
+                              }
+                              onPlayTrack({
+                                id: h.track_id,
+                                title: h.track_title,
+                                artist: h.artist,
+                                album: 'History Track',
+                                duration_secs: h.duration_secs,
+                                path_or_url: pathOrUrl,
+                                cover_art: coverArt,
+                                source: (h.source as any) || 'youtube',
+                              });
+                            }}
+                            className={`flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer group transition-colors ${
+                              isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.05]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              {coverArt ? (
+                                <img
+                                  src={coverArt}
+                                  alt={h.track_title}
+                                  className="w-9 h-9 rounded-md object-cover flex-shrink-0 border border-white/10"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-md bg-zinc-900 flex items-center justify-center text-zinc-500 flex-shrink-0 border border-white/10">
+                                  <Music className="w-4 h-4" style={{ color: accentColor }} />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className={`text-[13px] font-medium truncate ${isLight ? 'text-slate-900' : 'text-zinc-100 group-hover:text-white'}`}>
+                                  {h.track_title}
+                                </p>
+                                <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                                  {h.artist} · <span className="uppercase text-[10px]">{h.source}</span>
+                                </p>
+                              </div>
+                            </div>
+                            <span className={`text-[11px] font-mono tabular-nums flex-shrink-0 ml-2 ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                              {h.listened_at ? new Date(h.listened_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
       </div>
 
       {/* Google Authenticator (2FA) Setup Modal */}
@@ -3417,13 +3402,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {/* Mật khẩu mới */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[11px] font-mono text-zinc-400">
-                    Mật khẩu mới (tối thiểu 6 ký tự):
+                  <label className="block text-[11px] font-semibold text-zinc-400">
+                    Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ và số):
                   </label>
                   <button
                     type="button"
                     onClick={() => setShowNewPasswordPlain(p => !p)}
-                    className="text-[10px] font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                    className="text-[10px] font-medium text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer"
                   >
                     {showNewPasswordPlain ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                     <span>{showNewPasswordPlain ? 'Ẩn' : 'Hiện mật khẩu'}</span>
@@ -3432,23 +3417,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <input
                   type={showNewPasswordPlain ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={8}
+                  maxLength={64}
                   value={newPasswordInput}
                   onChange={(e) => setNewPasswordInput(e.target.value)}
                   placeholder="Nhập mật khẩu mới..."
                   className="w-full py-2 px-3 bg-[#07070a] text-white text-xs rounded-xl border border-[#262634] focus:border-white/40 outline-none transition-colors"
                 />
+                <PasswordStrengthMeter password={newPasswordInput} language={language} />
               </div>
 
               {/* Xác nhận mật khẩu mới */}
               <div>
-                <label className="block text-[11px] font-mono text-zinc-400 mb-1">
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
                   Nhập lại mật khẩu mới:
                 </label>
                 <input
                   type={showNewPasswordPlain ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={8}
+                  maxLength={64}
                   value={confirmNewPasswordInput}
                   onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
                   placeholder="Xác nhận mật khẩu mới..."
@@ -3466,12 +3454,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={changePasswordLoading || newPasswordInput.length < 6 || !confirmNewPasswordInput}
+                  disabled={changePasswordLoading || !evaluatePasswordStrength(newPasswordInput, language).isValid || !confirmNewPasswordInput}
                   style={{
                     backgroundColor: accentColor,
                     color: getContrastTextColor(accentColor),
                   }}
-                  className="px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer shadow-lg"
+                  className="px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-lg"
                 >
                   {changePasswordLoading ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
                 </button>

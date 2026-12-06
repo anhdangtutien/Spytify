@@ -125,6 +125,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [prevVolume, setPrevVolume] = useState(volume || 0.8);
   const [isDragging, setIsDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
+  const [isTransitioningBar, setIsTransitioningBar] = useState(false);
+  const prevMinimizedRef = useRef(isMinimized);
+  useEffect(() => {
+    if (prevMinimizedRef.current === isMinimized) return;
+    prevMinimizedRef.current = isMinimized;
+    setIsTransitioningBar(true);
+    const t = setTimeout(() => setIsTransitioningBar(false), 450);
+    return () => clearTimeout(t);
+  }, [isMinimized]);
   const [showTimerMenu, setShowTimerMenu] = useState(false);
   const [customMinutesInput, setCustomMinutesInput] = useState('');
   const [isPrevHovered, setIsPrevHovered] = useState(false);
@@ -253,11 +262,16 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
   };
 
-  // Time formatter with strict clamp against YouTube live unix timestamps (>86400s)
+  // Time formatter supporting 10h+ mixes (H:MM:SS) while clamping invalid unix timestamps (>360000s / 100h)
   const formatTime = (secs: number) => {
-    if (!secs || isNaN(secs) || secs < 0 || secs > 86400) return '0:00';
-    const m = Math.floor(secs / 60);
-    const s = Math.floor(secs % 60);
+    if (!secs || isNaN(secs) || secs < 0 || secs > 360000) return '0:00';
+    const total = Math.floor(secs);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) {
+      return `${h}:${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+    }
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
@@ -427,40 +441,70 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
   };
 
-  if (isMinimized) {
-    return (
-      <footer 
-        onClick={onToggleMinimize}
-        className="h-7 bg-[#060608] hover:bg-[#0c0c12] border-t border-[#14141a] px-4 flex items-center justify-between select-none cursor-pointer group/minibar transition-colors z-50 text-xs flex-shrink-0"
+  return (
+    <>
+    <footer
+      style={{
+        height: isMinimized ? '32px' : isCompact ? '52px' : '88px',
+        transition: 'height 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+        willChange: 'height',
+      }}
+      className={`bg-[#060608] border-t border-[#14141a] select-none z-[110] relative flex-shrink-0 ${
+        isMinimized || isTransitioningBar ? 'overflow-hidden' : 'overflow-visible'
+      }`}
+    >
+      {/* Layer 1: Minimized Bar (trượt đẩy dọc mượt khi thu gọn & mở rộng) */}
+      <div
+        onClick={isMinimized ? onToggleMinimize : undefined}
+        style={{
+          transform: isMinimized ? 'translateY(0%)' : 'translateY(-100%)',
+          opacity: isMinimized ? 1 : 0,
+          transition: isMinimized
+            ? 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1) 40ms, opacity 240ms ease 80ms, background-color 200ms ease'
+            : 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, background-color 200ms ease',
+          willChange: 'transform, opacity',
+        }}
+        className={`absolute top-0 inset-x-0 h-8 px-4 flex items-center justify-between cursor-pointer group/minibar hover:bg-[#0c0c12] text-xs ${
+          isMinimized ? 'pointer-events-auto z-20' : 'pointer-events-none z-0'
+        }`}
       >
-        {/* Left: Mini Track Status */}
         <div className="flex items-center gap-2 max-w-[75%] min-w-0 flex-1">
-          <Disc 
-            className={`w-3.5 h-3.5 flex-shrink-0 ${isPlaying ? 'animate-spin' : 'text-[#666]'}`} 
-            style={{ color: isPlaying ? accentColor : undefined }} 
+          <Disc
+            className={`w-3.5 h-3.5 flex-shrink-0 ${isPlaying ? 'animate-spin' : 'text-[#666]'}`}
+            style={{ color: isPlaying ? accentColor : undefined }}
           />
           <div className="min-w-0 flex-1 overflow-hidden">
             <MarqueeText
               text={currentTrack ? `${currentTrack.title} — ${currentTrack.artist}` : getTranslation(language, 'player.noTrack')}
-              className="font-mono text-[11px] text-zinc-300 group-hover/minibar:text-white"
+              className="text-xs font-medium text-zinc-300 group-hover/minibar:text-white"
             />
           </div>
         </div>
 
-        {/* Right: Expand Button */}
-        <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#888899] group-hover/minibar:text-[var(--accent-color,#00E5FF)] transition-colors">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 group-hover/minibar:text-white transition-colors shrink-0">
           <span className="hidden sm:inline">{getTranslation(language, 'player.openBar')}</span>
           <ChevronUp className="w-3.5 h-3.5" />
         </div>
-      </footer>
-    );
-  }
+      </div>
 
-  return (
-    <>
-    <footer className={`bg-[#060608] border-t border-[#14141a] select-none z-[110] relative transition-all duration-300 ease-in-out flex-shrink-0 ${
-      isCompact ? 'h-[52px] px-2 sm:px-3 flex items-center justify-between' : 'h-22 px-3 sm:px-6 flex items-center justify-between'
-    }`}>
+      {/* Layer 2: Full Player Bar Controls (đẩy lên từ đáy khi mở, đẩy xuống đáy khi thu gọn) */}
+      <div
+        style={{
+          transform: isMinimized ? 'translateY(100%)' : 'translateY(0%)',
+          opacity: isMinimized ? 0 : 1,
+          transition: isMinimized
+            ? 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease 60ms'
+            : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease 40ms',
+          willChange: 'transform, opacity',
+        }}
+        className={`absolute bottom-0 inset-x-0 ${isCompact ? 'h-[52px]' : 'h-[88px]'} flex items-center justify-between gap-2 ${
+          isCompact
+            ? 'px-2 sm:px-3 min-[1150px]:grid min-[1150px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] min-[1150px]:items-center min-[1150px]:gap-3'
+            : 'px-3 sm:px-6 min-[1360px]:grid min-[1360px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] min-[1360px]:items-center min-[1360px]:gap-4'
+        } ${
+          isMinimized ? 'pointer-events-none' : 'pointer-events-auto'
+        }`}
+      >
       {/* Sleek Top-Edge Progress Bar in Compact Mode */}
       {isCompact && (
         <div
@@ -498,7 +542,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       )}
 
       {/* Left: Track Info — Spy Minimalist style */}
-      <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 sm:flex-none max-w-[150px] sm:max-w-[170px] md:max-w-[190px] xl:w-[26%] xl:max-w-[320px] z-10 overflow-hidden">
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-[88px] max-w-[180px] sm:max-w-[230px] md:max-w-[270px] lg:max-w-[300px] xl:max-w-[320px] justify-self-start min-[1150px]:w-full z-10 overflow-hidden">
         {currentTrack ? (
           <>
             <div
@@ -556,7 +600,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 <button
                   onClick={onAddToAlbum}
                   title={getTranslation(language, 'player.addToAlbum')}
-                  className="hidden xl:flex p-1.5 rounded-full text-[#555] hover:text-[var(--accent-color, #ff2a55)] hover:bg-[#161620] transition-colors cursor-pointer"
+                  className="hidden md:flex p-1.5 rounded-full text-[#555] hover:text-[var(--accent-color, #ff2a55)] hover:bg-[#161620] transition-colors cursor-pointer"
                 >
                   <FolderPlus className="w-4 h-4" />
                 </button>
@@ -573,7 +617,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                       ? getTranslation(language, 'download.downloading')
                       : getTranslation(language, 'download.downloadBtn')
                   }
-                  className={`hidden xl:flex p-1.5 rounded-full transition-all cursor-pointer ${
+                  className={`hidden md:flex p-1.5 rounded-full transition-all cursor-pointer ${
                     currentTrack.source === 'local' || currentTrack.is_downloaded
                       ? 'text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20'
                       : isDownloading
@@ -602,11 +646,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         )}
       </div>
 
-      {/* Center: Controls + Spy Seekbar — Left-aligned when window is shrunk narrow (< lg), Dead Center on lg+ */}
-      <div className={`flex items-center justify-center shrink-0 z-20 pointer-events-auto transition-all ml-1 sm:ml-2 lg:ml-0 lg:absolute lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 ${
+      {/* Center: Controls + Spy Seekbar (flex flow when compact/narrow; symmetric grid center when spacious) */}
+      <div className={`flex items-center justify-center shrink-0 justify-self-center z-20 pointer-events-auto transition-all ${
         isCompact 
-          ? 'gap-1.5 sm:gap-3 whitespace-nowrap' 
-          : 'flex-col gap-1.5 w-full max-w-[380px] lg:max-w-[480px] xl:max-w-[580px] px-2'
+          ? 'gap-1.5 sm:gap-2.5 whitespace-nowrap' 
+          : 'flex-col gap-1.5 flex-1 max-w-[440px] min-[1360px]:w-[380px] 2xl:w-[440px] px-2'
       }`}>
         <div className={`flex items-center ${isCompact ? 'gap-2 sm:gap-3.5' : 'gap-6'}`}>
           <button
@@ -949,7 +993,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       </div>
 
       {/* Right: Volume + Utils */}
-      <div className={`flex items-center justify-end shrink-0 ml-1 sm:ml-auto z-10 xl:w-[26%] xl:max-w-[360px] ${isCompact ? 'gap-1 sm:gap-1.5' : 'gap-2 sm:gap-3.5'}`}>
+      <div className={`flex items-center justify-end shrink-0 justify-self-end z-10 ${isCompact ? 'gap-1 sm:gap-1.5' : 'gap-2 sm:gap-3'}`}>
         {/* Mobile Expand Full-Screen Player Sheet Button */}
         <button
           type="button"
@@ -1027,38 +1071,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           </button>
         )}
 
-        {/* Smart DJ Mode Toggle (Mới / Mix / Tắt) */}
-        {onCycleRecommendMode && (
-          <button
-            type="button"
-            onClick={onCycleRecommendMode}
-            title={
-              language === 'vi'
-                ? `Smart DJ (${recommendMode === 'fresh' ? 'Mới: tự phát bài mới hoàn toàn' : recommendMode === 'mix' ? 'Mix: xen kẽ bài cũ & mới' : 'Tắt'})`
-                : `Smart DJ Mode (${recommendMode.toUpperCase()})`
-            }
-            style={recommendMode !== 'off' ? {
-              color: accentColor,
-              backgroundColor: `${accentColor}18`,
-              borderColor: `${accentColor}45`,
-            } : undefined}
-            className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono font-bold uppercase transition-all cursor-pointer border shrink-0 ${
-              recommendMode === 'off'
-                ? 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5 border-white/10'
-                : 'hover:brightness-110'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden lg:inline">
-              {recommendMode === 'fresh'
-                ? (language === 'vi' ? 'DJ: Mới' : 'DJ: Fresh')
-                : recommendMode === 'mix'
-                ? 'DJ: Mix'
-                : (language === 'vi' ? 'DJ: Tắt' : 'DJ: Off')}
-            </span>
-          </button>
-        )}
-
         {/* Playback Queue (Slide-in Drawer) */}
         {onOpenQueue && (
           <button
@@ -1101,7 +1113,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
         {/* Source Badge (Clicking YT STREAM toggles Desktop MV) */}
         {currentTrack && (
-          <div className="inline-flex shrink-0">
+          <div className="hidden xl:inline-flex shrink-0">
             {getSourceBadge(currentTrack.source)}
           </div>
         )}
@@ -1127,7 +1139,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 200) / 200));
                   onVolumeChange(next);
                 }}
-                className={`relative flex items-center ${isCompact ? 'w-14 sm:w-16' : 'w-28'} h-4 group cursor-pointer transition-all`}
+                className={`relative flex items-center ${isCompact ? 'w-12 xl:w-16' : 'w-20 xl:w-24'} h-4 group cursor-pointer transition-all`}
               >
                 <div 
                   className="absolute w-full h-[4px] rounded-full group-hover:h-[6px] transition-all overflow-hidden border border-black/5"
@@ -1165,6 +1177,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           </button>
         )}
         </div>
+      </div>
       </div>
     </footer>
 
@@ -1449,21 +1462,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
           {/* Secondary Utility Row */}
           <div className="flex items-center justify-around pt-2 border-t border-white/10 text-xs">
-            {onCycleRecommendMode && (
-              <button
-                type="button"
-                onClick={onCycleRecommendMode}
-                style={recommendMode !== 'off' ? { color: accentColor } : undefined}
-                className={`flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer ${
-                  recommendMode !== 'off' ? '' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Sparkles className="w-4 h-4" />
-                <span className="text-[10px]">
-                  {recommendMode === 'fresh' ? 'DJ: Mới' : recommendMode === 'mix' ? 'DJ: Mix' : 'DJ: Tắt'}
-                </span>
-              </button>
-            )}
             {onOpenKaraoke && (
               <button
                 type="button"

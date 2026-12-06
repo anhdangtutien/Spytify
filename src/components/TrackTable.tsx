@@ -375,45 +375,6 @@ export const TrackTable: React.FC<TrackTableProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Next-Track Auto Mode (Smart DJ) Toggle Pill */}
-            {onCycleRecommendMode && (
-              <button
-                type="button"
-                onClick={onCycleRecommendMode}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold uppercase transition-all cursor-pointer flex items-center gap-1.5 border ${
-                  recommendMode !== 'off'
-                    ? 'text-white shadow-sm'
-                    : 'bg-[#101016] border-[#1c1c28] text-zinc-400 hover:text-white hover:border-white/20'
-                }`}
-                style={
-                  recommendMode !== 'off'
-                    ? {
-                        backgroundColor: `${accentColor}22`,
-                        borderColor: `${accentColor}66`,
-                        color: '#ffffff',
-                      }
-                    : undefined
-                }
-                title={
-                  language === 'vi'
-                    ? 'Chế độ tự động chuyển bài tiếp theo (Smart DJ): Bấm để đổi Mới (FRESH) / Đan xen (MIX) / Tắt'
-                    : 'Next-track auto mode (Smart DJ): Click to cycle FRESH / MIX / Off'
-                }
-              >
-                <AudioLines
-                  className="w-3.5 h-3.5 shrink-0"
-                  style={recommendMode !== 'off' ? { color: accentColor } : undefined}
-                />
-                <span>
-                  {recommendMode === 'fresh'
-                    ? (language === 'vi' ? 'Next: Mới' : 'Next: Fresh')
-                    : recommendMode === 'mix'
-                    ? 'Next: Mix'
-                    : (language === 'vi' ? 'Next: Tắt' : 'Next: Off')}
-                </span>
-              </button>
-            )}
-
             {/* Volume Control on TrackTable */}
             {onVolumeChange !== undefined && (
               <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#101016] border border-[#1c1c28]">

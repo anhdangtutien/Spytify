@@ -248,8 +248,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Bottom User Area */}
-      <div className={`${isCollapsed ? 'p-2 flex justify-center' : 'p-3'} border-t border-[#141418]`}>
+      {/* Bottom User Area (hidden on md+ since CustomTitleBar already provides Profile/Login) */}
+      <div className={`${isCollapsed ? 'p-2 flex justify-center' : 'p-3'} border-t border-[#141418] md:hidden`}>
         {currentUser ? (() => {
           const userAvatar = currentUser.avatar ||
             localStorage.getItem(`spytify_user_avatar_${currentUser.id}`) ||

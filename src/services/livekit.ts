@@ -51,6 +51,19 @@ export function updateDynamicLiveKitConfigs(newConfigs: LiveKitConfig[]) {
   }
 }
 
+/**
+ * Deterministic UTC weekly rotation across configured LiveKit nodes.
+ * Keeps both primary (50 GB) and backup (50 GB) pools active each month while
+ * ensuring all members of the same room connect to the exact same SFU node.
+ */
+export function getWeeklyLiveKitOrder(): number[] {
+  const count = LIVEKIT_CONFIGS.length;
+  if (count <= 1) return [0];
+  const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+  const startIndex = Math.floor(Date.now() / MS_PER_WEEK) % count;
+  return Array.from({ length: count }, (_, offset) => (startIndex + offset) % count);
+}
+
 export async function createLiveKitToken(
   roomName: string,
   participantId: string,
@@ -170,10 +183,11 @@ export class LiveKitVoiceEngine {
     this.isJoining = true;
 
     try {
-      for (let i = 0; i < LIVEKIT_CONFIGS.length; i++) {
+      const order = getWeeklyLiveKitOrder();
+      for (const i of order) {
         try {
           const { token, serverUrl } = await createLiveKitToken(roomName, participantId, participantName, i);
-          console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Pool #${i + 1})...`);
+          console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Weekly Pool #${i + 1})...`);
 
           const room = new Room({
             adaptiveStream: true,

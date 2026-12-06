@@ -18,6 +18,8 @@ import {
   AlertCircle,
   Link as LinkIcon,
   Gauge,
+  Subtitles,
+  Check,
 } from 'lucide-react';
 import { SearchResult } from '../types';
 import { LanguageCode } from '../locales/i18n';
@@ -204,6 +206,79 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
   const isLocalMutedRef = useRef(isLocalMuted);
   isLocalMutedRef.current = isLocalMuted;
 
+  const [captionsEnabled, setCaptionsEnabled] = useState<boolean>(false);
+  const [captionLang, setCaptionLang] = useState<string>('');
+  const [captionTracks, setCaptionTracks] = useState<Array<{ languageCode: string; displayName: string }>>([]);
+  const [showCaptionsMenu, setShowCaptionsMenu] = useState<boolean>(false);
+  const captionsEnabledRef = useRef<boolean>(false);
+  captionsEnabledRef.current = captionsEnabled;
+  const captionLangRef = useRef<string>('');
+  captionLangRef.current = captionLang;
+  const captionsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showCaptionsMenu) return;
+    const onOutsideClick = (e: MouseEvent) => {
+      if (captionsMenuRef.current && !captionsMenuRef.current.contains(e.target as Node)) {
+        setShowCaptionsMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutsideClick);
+    return () => document.removeEventListener('mousedown', onOutsideClick);
+  }, [showCaptionsMenu]);
+
+  const refreshCaptionTracks = useCallback((playerOverride?: any) => {
+    const p = playerOverride || ytPlayerRef.current;
+    if (!p) return;
+    try {
+      const list = p.getOption?.('captions', 'tracklist');
+      if (Array.isArray(list)) {
+        const mapped: Array<{ languageCode: string; displayName: string }> = [];
+        const seen = new Set<string>();
+        for (const item of list) {
+          const code = item?.languageCode;
+          if (!code || seen.has(code)) continue;
+          seen.add(code);
+          mapped.push({
+            languageCode: code,
+            displayName: item.displayName || item.name || code.toUpperCase(),
+          });
+        }
+        setCaptionTracks(mapped);
+      }
+    } catch {}
+  }, []);
+
+  const applyCaptionsPreference = useCallback(
+    (enabled: boolean, langCode?: string) => {
+      setCaptionsEnabled(enabled);
+      captionsEnabledRef.current = enabled;
+      const targetLang = enabled ? (langCode || captionLangRef.current || (isVi ? 'vi' : 'en')) : '';
+      setCaptionLang(targetLang);
+      captionLangRef.current = targetLang;
+      const p = ytPlayerRef.current;
+      if (!p || !playerReadyRef.current) return;
+      try {
+        if (!enabled) {
+          p.setOption?.('captions', 'track', {});
+          p.unloadModule?.('captions');
+        } else {
+          p.loadModule?.('captions');
+          p.setOption?.('captions', 'track', targetLang ? { languageCode: targetLang } : {});
+          window.setTimeout(() => {
+            refreshCaptionTracks(p);
+            try {
+              if (captionsEnabledRef.current && targetLang) {
+                p.setOption?.('captions', 'track', { languageCode: targetLang });
+              }
+            } catch {}
+          }, 350);
+        }
+      } catch {}
+    },
+    [isVi, refreshCaptionTracks]
+  );
+
   // Observe wrapper width so video never clips horizontally
   useEffect(() => {
     const el = stageWrapperRef.current;
@@ -261,6 +336,10 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
         }
         const playerState = typeof p.getPlayerState === 'function' ? p.getPlayerState() : -1;
         if (shouldPlay) {
+          if (!isLocalMutedRef.current && !isDeafenedRef.current && volumeRef.current > 0) {
+            p.unMute?.();
+            p.setVolume?.(Math.round(volumeRef.current));
+          }
           if (playerState !== 1 && playerState !== 3) {
             p.playVideo?.();
           }
@@ -356,6 +435,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
       if (container) container.innerHTML = '';
       setLocalTime(0);
       setLocalDuration(0);
+      setCaptionTracks([]);
       return;
     }
 
@@ -364,6 +444,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
     let autoplayCheckTimer: number | null = null;
     setEmbedErrorCode(null);
     setNeedsTapToUnmute(false);
+    setCaptionTracks([]);
     playerReadyRef.current = false;
 
     const mountPlayer = () => {
@@ -392,6 +473,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
           modestbranding: 1,
           playsinline: 1,
           iv_load_policy: 3,
+          cc_load_policy: 0,
           enablejsapi: 1,
           start: startSeconds,
           origin: typeof window !== 'undefined' ? window.location.origin : undefined,
@@ -402,7 +484,23 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
             playerReadyRef.current = true;
             const p = ev.target;
             ytPlayerRef.current = p;
+            const iframeEl = container.querySelector('iframe');
+            if (iframeEl) {
+              iframeEl.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
+              iframeEl.setAttribute('playsinline', '1');
+            }
             applyPlayerVolume(p);
+            try {
+              if (captionsEnabledRef.current) {
+                p.loadModule?.('captions');
+                const targetLang = captionLangRef.current || (isVi ? 'vi' : 'en');
+                p.setOption?.('captions', 'track', { languageCode: targetLang });
+                refreshCaptionTracks(p);
+              } else {
+                p.setOption?.('captions', 'track', {});
+                p.unloadModule?.('captions');
+              }
+            } catch {}
             const curState = stateRef.current;
             const target = getProjectedTime(curState);
             try {
@@ -422,20 +520,45 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
               if (cancelled || !stateRef.current.isPlaying) return;
               try {
                 const st = p.getPlayerState?.();
-                if (st !== 1 && st !== 3) {
+                const blocked = st !== 1 && st !== 3;
+                const forcedMuted =
+                  typeof p.isMuted === 'function' &&
+                  p.isMuted() &&
+                  !isLocalMutedRef.current &&
+                  !isDeafenedRef.current &&
+                  volumeRef.current > 0;
+                if (blocked || forcedMuted) {
                   setNeedsTapToUnmute(true);
                 }
               } catch {}
-            }, 1800);
+            }, 1200);
           },
           onStateChange: (ev: any) => {
             if (cancelled) return;
             const code = ev?.data;
             if (code === 1) {
-              setNeedsTapToUnmute(false);
+              const p = ev.target;
+              const forcedMuted =
+                typeof p?.isMuted === 'function' &&
+                p.isMuted() &&
+                !isLocalMutedRef.current &&
+                !isDeafenedRef.current &&
+                volumeRef.current > 0;
+              setNeedsTapToUnmute(forcedMuted);
               setEmbedErrorCode(null);
-              const dur = ev.target?.getDuration?.();
+              const dur = p?.getDuration?.();
               if (typeof dur === 'number' && dur > 0) setLocalDuration(dur);
+              try {
+                if (captionsEnabledRef.current) {
+                  p.loadModule?.('captions');
+                  const targetLang = captionLangRef.current || (isVi ? 'vi' : 'en');
+                  p.setOption?.('captions', 'track', { languageCode: targetLang });
+                  refreshCaptionTracks(p);
+                } else {
+                  p.setOption?.('captions', 'track', {});
+                  p.unloadModule?.('captions');
+                }
+              } catch {}
             } else if (code === 0) {
               const curState = stateRef.current;
               const curVid = curState.currentVideo;
@@ -470,6 +593,11 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
         },
       });
       ytPlayerRef.current = player;
+      const mountedIframe = container.querySelector('iframe');
+      if (mountedIframe) {
+        mountedIframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
+        mountedIframe.setAttribute('playsinline', '1');
+      }
       return true;
     };
 
@@ -558,8 +686,14 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
     } catch {}
     const nextPlaying = !state.isPlaying;
     if (nextPlaying && ytPlayerRef.current && playerReadyRef.current) {
-      applyPlayerVolume();
-      ytPlayerRef.current.playVideo?.();
+      try {
+        setNeedsTapToUnmute(false);
+        if (!isLocalMutedRef.current && !isDeafenedRef.current) {
+          ytPlayerRef.current.unMute?.();
+          ytPlayerRef.current.setVolume?.(Math.round(Math.max(volumeRef.current, 10)));
+        }
+        ytPlayerRef.current.playVideo?.();
+      } catch {}
     }
     emitNextState({
       isPlaying: nextPlaying,
@@ -696,7 +830,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
   return (
     <div
       ref={stageWrapperRef}
-      className={`w-full h-full min-h-[380px] flex flex-col rounded-xl border overflow-hidden shadow-2xl transition-colors ${
+      className={`spyjam-font w-full h-full min-h-0 flex flex-col rounded-none sm:rounded-xl border-x-0 sm:border-x border-y overflow-hidden shadow-2xl transition-colors ${
         isLight
           ? 'bg-white border-slate-200 text-slate-900'
           : 'bg-[#0a0a0d] border-white/[0.08] text-white'
@@ -786,11 +920,11 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
       </div>
 
       {/* Main Body */}
-      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col sm:flex-row relative overflow-hidden">
         {/* Video Column */}
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-black">
+        <div className="w-full sm:flex-1 sm:min-w-0 sm:min-h-0 flex flex-col bg-black shrink-0 sm:shrink">
           {/* Cinema Canvas */}
-          <div className="flex-1 min-h-[210px] relative w-full bg-black overflow-hidden">
+          <div className={`w-full ${!state.currentVideo ? 'min-h-[200px] sm:min-h-0' : 'aspect-video'} sm:aspect-auto sm:flex-1 sm:min-h-[120px] relative bg-black overflow-hidden shrink-0 sm:shrink`}>
             {/* YT.Player target */}
             <div ref={playerContainerRef} className="absolute inset-0 w-full h-full" />
 
@@ -870,26 +1004,32 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
               </div>
             )}
 
-            {/* Mobile/Web Autoplay Prompt */}
+            {/* Mobile/Web Autoplay Audio Unlock Prompt */}
             {state.currentVideo && needsTapToUnmute && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 backdrop-blur-[2px]">
+              <div className="absolute inset-x-0 bottom-3 z-30 flex justify-center px-3 pointer-events-none">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setNeedsTapToUnmute(false);
                     setIsLocalMuted(false);
-                    applyPlayerVolume();
+                    const nextVol = Math.max(volumeRef.current, 80);
+                    if (volumeRef.current <= 0) setVolume(nextVol);
                     try {
-                      const target = getProjectedTime(stateRef.current);
-                      ytPlayerRef.current?.seekTo?.(target, true);
-                      ytPlayerRef.current?.playVideo?.();
+                      const p = ytPlayerRef.current;
+                      if (p) {
+                        p.unMute?.();
+                        p.setVolume?.(Math.round(nextVol));
+                        const target = getProjectedTime(stateRef.current);
+                        if (target > 1) p.seekTo?.(target, true);
+                        p.playVideo?.();
+                      }
                     } catch {}
                   }}
-                  className="px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-2 shadow-xl cursor-pointer transition-colors"
+                  className="pointer-events-auto px-4 py-2 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-2 shadow-2xl cursor-pointer transition-transform hover:scale-[1.02]"
                 >
                   <Volume2 className="w-4 h-4" />
-                  <span>{isVi ? 'Chạm để bật tiếng & đồng bộ Watch Party' : 'Tap to unmute & sync Watch Party'}</span>
+                  <span>{isVi ? 'Bấm để bật tiếng Watch Party' : 'Tap to unmute Watch Party'}</span>
                 </button>
               </div>
             )}
@@ -990,6 +1130,78 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="relative" ref={captionsMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextOpen = !showCaptionsMenu;
+                        setShowCaptionsMenu(nextOpen);
+                        if (nextOpen) refreshCaptionTracks();
+                      }}
+                      className={`px-2 h-8 rounded-lg border text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                        captionsEnabled
+                          ? 'bg-white text-black border-white'
+                          : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/[0.06] text-zinc-300 hover:text-white'
+                      }`}
+                      title={isVi ? 'Phụ đề (CC)' : 'Subtitles (CC)'}
+                    >
+                      <Subtitles className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{captionsEnabled && captionLang ? captionLang.toUpperCase() : 'CC'}</span>
+                    </button>
+
+                    {showCaptionsMenu && (
+                      <div className="absolute bottom-full right-0 mb-2 w-48 rounded-xl bg-[#141418] border border-white/[0.1] shadow-2xl p-1.5 z-40">
+                        <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400 border-b border-white/[0.06] mb-1">
+                          {isVi ? 'Phụ đề (CC)' : 'Subtitles (CC)'}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyCaptionsPreference(false, '');
+                            setShowCaptionsMenu(false);
+                          }}
+                          className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                            !captionsEnabled
+                              ? 'bg-white/[0.1] text-white font-semibold'
+                              : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                          }`}
+                        >
+                          <span>{isVi ? 'Tắt phụ đề' : 'Off'}</span>
+                          {!captionsEnabled && <Check className="w-3.5 h-3.5" />}
+                        </button>
+                        {(captionTracks.length > 0
+                          ? captionTracks
+                          : [
+                              { languageCode: 'vi', displayName: 'Tiếng Việt' },
+                              { languageCode: 'en', displayName: 'English' },
+                              { languageCode: 'ja', displayName: '日本語' },
+                              { languageCode: 'ko', displayName: '한국어' },
+                            ]
+                        ).map(track => {
+                          const isSelected = captionsEnabled && captionLang === track.languageCode;
+                          return (
+                            <button
+                              key={track.languageCode}
+                              type="button"
+                              onClick={() => {
+                                applyCaptionsPreference(true, track.languageCode);
+                                setShowCaptionsMenu(false);
+                              }}
+                              className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between cursor-pointer transition-colors text-left ${
+                                isSelected
+                                  ? 'bg-white/[0.1] text-white font-semibold'
+                                  : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                              }`}
+                            >
+                              <span className="truncate">{track.displayName}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleCycleSpeed}
@@ -1037,7 +1249,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
           )}
         </div>
 
-        {/* Search & Queue Side Panel: Docked when wide, Slide-Over Drawer when compact */}
+        {/* Search & Queue Side Panel: Docked when wide, Stacked on Phone (<640px), Slide-Over Drawer on Tablet */}
         {isSidePanelOpen && (
           <div
             className={
@@ -1045,7 +1257,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                 ? `w-[320px] shrink-0 border-l flex flex-col min-h-0 ${
                     isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-white/[0.08]'
                   }`
-                : `absolute inset-y-0 right-0 z-30 w-full sm:w-[330px] border-l flex flex-col min-h-0 backdrop-blur-xl shadow-2xl ${
+                : `w-full sm:w-[340px] min-h-[280px] flex-1 sm:flex-none sm:absolute sm:inset-y-0 sm:right-0 z-30 border-t sm:border-t-0 sm:border-l flex flex-col sm:min-h-0 backdrop-blur-xl shadow-2xl ${
                     isLight ? 'bg-white/95 border-slate-200' : 'bg-[#111115]/95 border-white/[0.1]'
                   }`
             }

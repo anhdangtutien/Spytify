@@ -45,6 +45,8 @@ export interface User {
   username: string;
   display_name: string;
   avatar?: string | null;
+  banner?: string | null;
+  banner_color?: string | null;
   email?: string | null;
   bio?: string;
   thought?: string | null;
@@ -209,6 +211,8 @@ export interface CommunityUserProfile {
   username: string;
   display_name: string;
   avatar?: string | null;
+  banner?: string | null;
+  banner_color?: string | null;
   role: string;
   status: 'online' | 'idle' | 'dnd' | 'invisible' | 'offline';
   bio?: string;

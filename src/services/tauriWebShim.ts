@@ -10,6 +10,8 @@ import type {
   UserStats,
 } from '../types';
 import { cleanTrackMetadata } from './sevenCloudsResolver';
+import { validateUsername, evaluatePasswordStrength } from '../utils/authValidation';
+import { isLikelyMusicTrack, isLongFormMusicTrack } from '../utils/trackUtils';
 
 export const isTauriEnvironment = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -1149,10 +1151,10 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
     case 'auth_setup_username_and_password': {
       const cleanUsername = String(args.newUsername || '').trim().replace(/^@+/, '').toLowerCase();
       const newPwd = String(args.newPassword || '');
-      if (cleanUsername.length < 3 || cleanUsername.length > 24 || !/^[a-z0-9_.-]+$/.test(cleanUsername)) {
-        throw 'Username phải từ 3–24 ký tự (chữ thường, số, ., -, _)';
-      }
-      if (newPwd.length < 6) throw 'Mật khẩu phải từ 6 ký tự trở lên';
+      const usernameErr = validateUsername(cleanUsername);
+      if (usernameErr) throw usernameErr;
+      const pwdCheck = evaluatePasswordStrength(newPwd);
+      if (!pwdCheck.isValid) throw pwdCheck.error || 'Mật khẩu chưa đạt yêu cầu bảo mật';
       const users = readJson<StoredWebUser[]>(USERS_KEY, []);
       const idx = users.findIndex(u => u.id === args.userId);
       if (idx === -1) throw 'Không tìm thấy tài khoản trên trình duyệt';
@@ -1646,7 +1648,10 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
         }
       }
 
-      const artistQuery = aLow || tLow || 'top hits';
+      const allowLong = isLongFormMusicTrack({ title: tLow, artist: aLow });
+      const artistQuery = allowLong
+        ? (tLow ? `${tLow} music` : `${aLow} music`)
+        : (aLow ? `${aLow} songs official audio` : (tLow ? `${tLow} official audio` : 'top hits music'));
       const fastOnlineLookup = new Promise<SearchResult[]>(resolve => {
         const timeout = setTimeout(() => resolve([]), 1400);
         searchYoutubeWeb(artistQuery, 1200)
@@ -1660,11 +1665,16 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
           });
       });
 
-      const onlinePool = await fastOnlineLookup;
+      const onlinePool = (await fastOnlineLookup).filter(item =>
+        isLikelyMusicTrack(item, { allowLongDuration: allowLong })
+      );
       const merged = [...onlinePool, ...matchedCategoryTracks, ...allCurated];
       const seenIds = new Set<string>();
       return merged
         .filter(item => {
+          if (!isLikelyMusicTrack(item, { allowLongDuration: allowLong })) {
+            return false;
+          }
           const itemTitle = item.title.trim().toLowerCase();
           if (tLow && (itemTitle === tLow || itemTitle.includes(tLow) || tLow.includes(itemTitle))) {
             return false;

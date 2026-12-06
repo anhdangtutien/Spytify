@@ -7,6 +7,7 @@ interface MarqueeTextProps {
   speed?: number; // pixels per second
   wrapperClassName?: string;
   title?: string;
+  alwaysScroll?: boolean;
 }
 
 export const MarqueeText: React.FC<MarqueeTextProps> = ({
@@ -16,6 +17,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
   speed = 36,
   wrapperClassName = '',
   title,
+  alwaysScroll = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
@@ -79,7 +81,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
         className={`spytify-marquee-content ${className}`}
         style={{
           ...style,
-          ...(isHovered && offset > 0
+          ...((isHovered || alwaysScroll) && offset > 0
             ? {
                 animation: `marquee-ping-pong ${animationDuration.toFixed(2)}s cubic-bezier(0.4, 0, 0.2, 1) infinite`,
               }

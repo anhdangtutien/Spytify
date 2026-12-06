@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Volume2, Radio, Layout, X, CheckCircle2, Sparkles } from 'lucide-react';
+import { Tv, Volume2, Layout, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { LanguageCode } from '../locales/i18n';
 
 interface WhatsNewModalProps {
@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <ShieldCheck className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Spy Jam • Cloud-First' : 'Spy Jam • Cloud-First',
-      title: isVi ? 'Chống tin nhắn zombie & Giữ danh sách DM vĩnh viễn' : 'Zero Zombie Messages & Persistent DM Threads',
+      icon: <Tv className="w-5 h-5 text-cyan-400" />,
+      tag: 'Spy Jam • Watch & Share',
+      title: isVi ? 'YouTube Watch Party & Chia sẻ màn hình tinh gọn' : 'YouTube Watch Party & Streamlined Screen Sharing',
       desc: isVi
-        ? 'Supabase là nguồn chuẩn duy nhất giúp xóa sạch tin nhắn cũ/đã thu hồi khi tải lại và tự động giữ những người bạn từng nhắn tin DM qua nhiều thiết bị.'
-        : 'Authoritative 1-way Cloud reconciliation eliminates zombie messages across reloads and keeps everyone you have ever messaged in your DM sidebar across devices.',
+        ? 'Xem YouTube chung đồng bộ qua LiveKit ngay trong phòng thoại và DM 1-1. Chia sẻ màn hình mở thẳng bộ chọn nguồn hệ thống, tự thu gọn khung avatar thành dải chip và giữ thanh điều khiển 1 hàng không rớt dòng.'
+        : 'Watch YouTube together synced via LiveKit in voice rooms and 1-on-1 DMs. Screen sharing opens the native picker directly, collapses avatars into compact chips, and keeps the voice dock on a single row.',
     },
     {
-      icon: <Radio className="w-5 h-5 text-cyan-400" />,
-      tag: isVi ? 'Voice • LiveKit Data' : 'Voice • LiveKit Data',
-      title: isVi ? 'Đồng bộ Voice siêu mượt qua LiveKit Data Channels' : 'Low-Latency Voice Sync via LiveKit Data Channels',
+      icon: <Layout className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Cài đặt • Discord Scroll' : 'Settings • Scroll-Spy',
+      title: isVi ? 'Cài đặt dạng cuộn kiểu Discord & Tách riêng Voice' : 'Discord-Style Scrollable Settings & Dedicated Voice Config',
       desc: isVi
-        ? 'Chuyển trạng thái nói/mic, heartbeat phòng thoại và đồng bộ giây phát nhạc Bot sang LiveKit Data Channels để giảm tải Supabase Realtime và tăng độ ổn định.'
-        : 'Offloaded speaking indicators, mic mute state, voice heartbeats, and periodic bot playback sync onto LiveKit Data Channels for lower latency and lighter Supabase usage.',
+        ? 'Thiết kế lại toàn bộ Settings Spytify và Cài đặt Thoại & Video trong Spy Jam sang dạng cuộn mượt kèm scroll-spy tự đồng bộ mục đang xem; tách cài đặt Mic/Loa/Share về riêng Spy Jam.'
+        : 'Redesigned main Settings and Spy Jam Voice & Video Settings into smooth scrollable pages with live scroll-spy highlighting, keeping Voice & Screen Share settings dedicated to Spy Jam.',
     },
     {
       icon: <Sparkles className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Rythm Bot • Spy Jam Web' : 'Rythm Bot • Web App',
-      title: isVi ? 'Đồng nhất quyền Bot Rythm & Nghe nhạc Bot trên Web' : 'Unified Rythm Controls & Spy Jam Web Bot Audio',
+      tag: isVi ? 'Giao diện • Pro UI Max' : 'Design • Pro UI Max',
+      title: isVi ? 'Đại tu giao diện Pro UI Max toàn ứng dụng' : 'App-Wide Pro UI Max Redesign',
       desc: isVi
-        ? 'Bot luôn hiển thị trong server, mọi vai trò Thành viên / Mod / Chủ đều dùng chung menu Skip, Dừng, Hàng đợi, Kick/Mời bot và hỗ trợ nghe trực tiếp, thêm Album trên Spy Jam Web.'
-        : 'Ensured Rythm & custom bots always appear in servers with unified Member/Mod/Owner controls, plus direct bot audio streaming, album saving & mobile-friendly Voice bar on Spy Jam Web.',
+        ? 'Nâng cấp đồng bộ màn hình Đăng nhập, Top 10 Thịnh hành, Artist Album Mix, menu thành viên và thanh tìm kiếm mở rộng — loại bỏ hiệu ứng neon rối mắt và tối ưu hiển thị cửa sổ hẹp.'
+        : 'Refined Login modal, Top 10 Trending, Artist Album Mix, member menus, and wider search bar with clean dark/light surfaces, removing visual clutter and fixing narrow-window clipping.',
     },
     {
       icon: <Volume2 className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Trình phát • Ổn định' : 'Playback • Stability',
-      title: isVi ? 'Khắc phục đứng nhạc giây cuối & khựng khi chuyển bài' : 'Fixed End-of-Track Freeze & Transition Stalls',
+      tag: isVi ? 'Trình phát • 10h+ & YT Stream' : 'Playback • 10h+ & Sync',
+      title: isVi ? 'Hỗ trợ nhạc dài 10+ giờ & Đồng bộ video nguồn thay thế' : '10h+ Long Tracks & Fallback YT Stream Sync',
       desc: isVi
-        ? 'Xử lý triệt để lỗi nhạc dừng ở giây cuối (4:17 / 4:18), loại bỏ độ trễ ~10s trước khi tự chuyển bài tiếp theo và chống nhảy bài kép.'
-        : 'Resolved end-of-track freezes, eliminated 10s stalls before auto-advancing, and added per-session deduplication to prevent duplicate track skips.',
+        ? 'Mở rộng tìm kiếm và hiển thị thời lượng cho nhạc Lofi/Ambient/Mix trên 10 tiếng, đồng thời bấm YT STREAM sẽ mở đúng video của nguồn thay thế khi bài gốc bị chặn, kèm kiểm tra độ mạnh mật khẩu mới.'
+        : 'Extended search filters and duration formatting for 10h+ ambient/lofi mixes, fixed YT STREAM to open the active fallback video seamlessly, and added password strength validation.',
     },
   ];
 
@@ -84,12 +84,12 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                 color: accentColor,
               }}
             >
-              <Sparkles className="w-6 h-6 animate-pulse" />
+              <Sparkles className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <span 
-                  className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider border"
+                  className="px-2 py-0.5 rounded text-[10px] font-sans font-semibold tracking-wide border"
                   style={{
                     backgroundColor: `${accentColor}25`,
                     color: accentColor,
@@ -98,9 +98,9 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                 >
                   {isVi ? 'Bản cập nhật mới' : "What's New"}
                 </span>
-                <span className="text-xs font-mono font-bold text-zinc-400">v{version}</span>
+                <span className="text-xs font-sans font-semibold text-zinc-400">v{version}</span>
               </div>
-              <h2 className="text-lg font-black tracking-tight text-white mt-0.5">
+              <h2 className="text-lg font-bold tracking-tight text-white mt-0.5">
                 {isVi ? `Có gì mới trong Spytify ${version}?` : `Welcome to Spytify ${version}`}
               </h2>
             </div>
@@ -117,23 +117,23 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         </div>
 
         {/* Features Scrollable Body */}
-        <div className="p-5 overflow-y-auto space-y-3.5 custom-scrollbar flex-1">
+        <div className="p-5 overflow-y-auto space-y-3 custom-scrollbar flex-1">
           {features.map((f, i) => (
             <div 
               key={i}
-              className="p-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 transition-all flex items-start gap-3.5 group"
+              className="p-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.05] border border-white/[0.08] transition-colors flex items-start gap-3.5 group"
             >
-              <div className="p-2.5 rounded-xl bg-black/40 border border-white/10 shrink-0 group-hover:scale-105 transition-transform">
+              <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.08] shrink-0">
                 {f.icon}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <h4 className="text-xs font-bold text-white tracking-tight">{f.title}</h4>
-                  <span className="text-[9px] font-mono font-semibold px-1.5 py-0.2 rounded bg-white/10 text-zinc-300">
+                <div className="flex items-center flex-wrap gap-2 mb-1">
+                  <h4 className="text-[13px] font-semibold text-white tracking-tight">{f.title}</h4>
+                  <span className="text-[10px] font-sans font-medium px-1.5 py-0.5 rounded-md bg-white/[0.07] text-zinc-300">
                     {f.tag}
                   </span>
                 </div>
-                <p className="text-[11px] text-zinc-400 leading-relaxed font-sans">{f.desc}</p>
+                <p className="text-xs text-zinc-400 leading-relaxed font-sans">{f.desc}</p>
               </div>
             </div>
           ))}
@@ -141,7 +141,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
         {/* Footer Actions */}
         <div className="px-5 py-4 border-t border-white/10 bg-[#07070c] flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 font-mono">
+          <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-sans">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
             <span>{isVi ? 'Đã cài đặt thành công' : 'Successfully Installed'}</span>
           </div>

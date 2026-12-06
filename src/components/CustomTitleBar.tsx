@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { 
   MoreHorizontal, ChevronLeft, ChevronRight, Home, Search, 
   Minus, Square, Copy, X, Globe, User as UserIcon, Radio,
-  Sparkles, Settings, ExternalLink, LogOut, Check, Layers, Cast, AudioLines
+  Sparkles, Settings, ExternalLink, LogOut, Check, Layers, AudioLines
 } from 'lucide-react';
 import { ViewType, User } from '../types';
 import { LanguageCode, getTranslation, normalizeLanguageCode } from '../locales/i18n';
@@ -181,6 +181,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
   const handleCollapseSearch = () => {
     setIsSearchExpanded(false);
+    searchInputRef.current?.blur();
     if (searchQuery) {
       onSearchChange('');
     }
@@ -347,7 +348,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
       {/* ─── CENTER: Spotify-style Quick Home & Search Bar ─── */}
       <div 
-        className="flex items-center gap-2 max-w-[520px] w-full px-2"
+        className="flex-1 min-w-0 flex items-center justify-start gap-2 max-w-[580px] px-2"
         data-tauri-drag-region="true"
         style={{ WebkitAppRegion: 'drag' } as any}
       >
@@ -360,7 +361,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
             onNavigateView('library');
             setIsSearchExpanded(false);
           }}
-          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer no-drag ${
+          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer no-drag ${
             currentView === 'library'
               ? 'bg-white text-black shadow-md'
               : 'bg-[#1f1f26] text-zinc-300 hover:text-white hover:bg-[#282832]'
@@ -370,115 +371,127 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           <Home className="w-4 h-4 fill-current" />
         </button>
 
-        {/* Collapsible Search with Rolling Magnifier Glass Animation */}
-        <div 
-          ref={searchContainerRef}
-          className={`relative flex items-center h-9 rounded-full overflow-hidden transition-[width,background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.25,1,0.5,1)] will-change-[width] no-drag select-none ${
-            isSearchActive 
-              ? 'w-[280px] sm:w-[360px] md:w-[420px] bg-[#1f1f26] border border-white/10 hover:border-white/20 focus-within:border-white/30 focus-within:bg-[#262630] shadow-inner' 
-              : 'w-9 bg-[#1f1f26] hover:bg-[#282832] border border-transparent cursor-pointer'
-          }`}
+        {/* Smooth Carpet Unroll / Roll-up Search Pill */}
+        <div
+          className="flex-1 min-w-0 max-w-[500px] h-8 flex items-center justify-start"
           data-tauri-drag-region="false"
           style={{ WebkitAppRegion: 'no-drag' } as any}
-          onClick={() => {
-            if (!isSearchActive) {
-              setIsSearchExpanded(true);
-              onNavigateView('search');
-              setTimeout(() => searchInputRef.current?.focus(), 150);
-            }
-          }}
-          title={!isSearchActive ? (language === 'vi' ? 'Tìm kiếm (Bấm để mở)' : 'Search') : undefined}
         >
-          {/* Rolling Magnifying Glass Icon Button */}
-          <button
-            type="button"
-            onClick={(e) => {
+          <div 
+            ref={searchContainerRef}
+            className={`relative flex items-center justify-start h-8 rounded-full overflow-hidden no-drag select-none ${
+              isSearchActive 
+                ? 'bg-[#1f1f26] border border-white/[0.12] hover:border-white/20 focus-within:border-white/30 focus-within:bg-[#262630] shadow-inner' 
+                : 'bg-[#1f1f26] hover:bg-[#282832] border border-transparent cursor-pointer'
+            }`}
+            data-tauri-drag-region="false"
+            style={{
+              WebkitAppRegion: 'no-drag',
+              width: '100%',
+              maxWidth: isSearchActive ? '500px' : '32px',
+              transition: 'max-width 420ms cubic-bezier(0.22, 1, 0.36, 1), background-color 260ms ease, border-color 260ms ease',
+              willChange: 'max-width',
+            } as any}
+            onClick={() => {
               if (!isSearchActive) {
-                e.stopPropagation();
                 setIsSearchExpanded(true);
                 onNavigateView('search');
-                setTimeout(() => searchInputRef.current?.focus(), 150);
-              } else {
-                searchInputRef.current?.focus();
+                setTimeout(() => searchInputRef.current?.focus(), 160);
               }
             }}
-            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform duration-500 ease-[cubic-bezier(0.25,1,0.5,1)] ${
-              isSearchActive 
-                ? 'rotate-[360deg] text-white' 
-                : 'rotate-0 text-zinc-300 hover:text-white hover:rotate-45'
-            }`}
+            title={!isSearchActive ? (language === 'vi' ? 'Tìm kiếm (Bấm để mở)' : 'Search') : undefined}
           >
-            <Search className="w-4 h-4" />
-          </button>
-
-          {/* Search Input (Expands & Fades in/out) */}
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            onFocus={handleSearchFocus}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                handleCollapseSearch();
-              }
-            }}
-            placeholder={language === 'vi' ? 'Bạn muốn nghe gì?' : 'What do you want to play?'}
-            tabIndex={isSearchActive ? 0 : -1}
-            className={`flex-1 min-w-0 h-full text-xs font-medium bg-transparent text-white placeholder-zinc-400 focus:outline-none transition-opacity duration-300 ${
-              isSearchActive 
-                ? 'opacity-100 pr-14 pointer-events-auto delay-150' 
-                : 'opacity-0 pointer-events-none'
-            }`}
-          />
-
-          {/* Trailing Action Buttons (Fade in when active) */}
-          <div 
-            className={`absolute inset-y-0 right-1 flex items-center gap-1 pr-1.5 transition-all duration-300 ${
-              isSearchActive 
-                ? 'opacity-100 scale-100 translate-x-0 pointer-events-auto delay-200' 
-                : 'opacity-0 scale-75 translate-x-3 pointer-events-none'
-            }`}
-          >
-            {searchQuery ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSearchChange('');
-                  searchInputRef.current?.focus();
-                }}
-                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                title="Xóa tìm kiếm"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCollapseSearch();
-                }}
-                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                title="Thu gọn ô tìm kiếm"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-            <div className="w-[1px] h-3.5 bg-white/15 my-auto" />
+            {/* Left-Anchored Magnifying Glass Icon Button */}
             <button
               type="button"
               onClick={(e) => {
-                e.stopPropagation();
-                onNavigateView('library');
-                setIsSearchExpanded(false);
+                if (!isSearchActive) {
+                  e.stopPropagation();
+                  setIsSearchExpanded(true);
+                  onNavigateView('search');
+                  setTimeout(() => searchInputRef.current?.focus(), 160);
+                } else {
+                  searchInputRef.current?.focus();
+                }
               }}
-              className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-              title="Khám phá / Browse"
+              className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors duration-200 ${
+                isSearchActive
+                  ? 'text-white'
+                  : 'text-zinc-300 hover:text-white'
+              }`}
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5" />
             </button>
+
+            {/* Non-reflowing Search Input revealed left-to-right like unrolling a carpet */}
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              onFocus={handleSearchFocus}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  handleCollapseSearch();
+                }
+              }}
+              placeholder={language === 'vi' ? 'Bạn muốn nghe gì?' : 'What do you want to play?'}
+              tabIndex={isSearchActive ? 0 : -1}
+              className={`min-w-[200px] flex-1 h-full text-xs font-medium bg-transparent text-white placeholder-zinc-400 focus:outline-none transition-opacity duration-300 ease-out ${
+                isSearchActive 
+                  ? 'opacity-100 pr-14 pointer-events-auto' 
+                  : 'opacity-0 pr-0 pointer-events-none'
+              }`}
+            />
+
+            {/* Trailing Action Buttons anchored to the moving right edge */}
+            <div 
+              className={`absolute inset-y-0 right-1 flex items-center gap-1 pr-1.5 transition-opacity duration-200 ease-out ${
+                isSearchActive 
+                  ? 'opacity-100 pointer-events-auto delay-100' 
+                  : 'opacity-0 pointer-events-none delay-0'
+              }`}
+            >
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSearchChange('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  title="Xóa tìm kiếm"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCollapseSearch();
+                  }}
+                  className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                  title="Thu gọn ô tìm kiếm"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <div className="w-[1px] h-3.5 bg-white/15 my-auto" />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNavigateView('library');
+                  setIsSearchExpanded(false);
+                }}
+                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                title="Khám phá / Browse"
+              >
+                <Layers className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -489,15 +502,15 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
         data-tauri-drag-region="false"
         style={{ WebkitAppRegion: 'no-drag' } as any}
       >
-        {/* Single Unified Spytify Connect Button on Window Bar */}
+        {/* Single Unified Spytify Connect Button on Window Bar (Pro UI monochrome pill) */}
         {onOpenConnectModal && (
           <button
             type="button"
             onClick={onOpenConnectModal}
-            className={`hidden sm:flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-semibold border transition-all cursor-pointer mr-1 ${
+            className={`hidden sm:flex items-center gap-1.5 h-8 px-3 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer mr-1 ${
               isConnectHostActive || isConnectClientActive
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.3)] hover:bg-emerald-500/25'
-                : 'bg-[#1f1f26] border-white/10 text-zinc-300 hover:text-white hover:bg-[#282832] hover:border-white/20'
+                ? 'bg-white/[0.09] border-white/[0.16] text-white hover:bg-white/[0.14]'
+                : 'bg-[#1f1f26] border-white/[0.08] text-zinc-300 hover:text-white hover:bg-[#282832] hover:border-white/[0.14]'
             }`}
             title={
               isConnectHostActive
@@ -507,11 +520,12 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                 : (language === 'vi' ? 'Spytify Remote: Điều khiển nhạc trên máy tính từ xa bằng điện thoại' : 'Spytify Remote: Control Desktop remotely from phone')
             }
           >
-            <Cast className={`w-3.5 h-3.5 shrink-0 ${isConnectHostActive || isConnectClientActive ? 'text-emerald-400 animate-pulse' : 'text-zinc-400'}`} />
-            <span className="text-[11px] font-semibold">Remote</span>
-            {(isConnectHostActive || isConnectClientActive) && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 animate-ping" />
-            )}
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isConnectHostActive || isConnectClientActive ? 'bg-emerald-400' : 'bg-zinc-600'
+              }`}
+            />
+            <span>Remote</span>
           </button>
         )}
 

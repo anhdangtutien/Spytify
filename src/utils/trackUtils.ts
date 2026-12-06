@@ -156,3 +156,136 @@ export function toPerceptualPlayerPercent(uiVol: number): number {
   if (v <= 0) return 0;
   return Math.max(1, Math.min(100, Math.round(Math.pow(v, 2.2) * 100)));
 }
+
+const NON_MUSIC_TITLE_INDICATORS = [
+  'walking tour', 'food tour', 'solo trip', 'travel vlog', 'city tour', 'street food',
+  'vlog', 'du lịch', 'chợ đồng xuân', 'làm gì bây giờ',
+  'podcast', 'reaction', 'interview', 'phỏng vấn', 'documentary', 'phim tài liệu',
+  'tutorial', 'hướng dẫn', 'unboxing', 'gameplay', 'walkthrough', 'review phim',
+  'tóm tắt phim', 'bản tin', 'thời sự', 'mukbang',
+  'cooking', 'recipe', 'news ',
+];
+
+const CONDITIONAL_NON_MUSIC_INDICATORS = [
+  'livestream', 'trực tiếp', 'asmr',
+];
+
+const NON_MUSIC_ARTIST_INDICATORS = [
+  'solo trip', 'food tour', 'walking', 'travel', 'vlog', 'productions',
+  'thế giới kỳ lạ', 'documentary', 'podcast', 'news', 'gaming',
+];
+
+const MUSIC_SIGNAL_INDICATORS = [
+  'official', 'mv', 'music video', 'lyrics', 'lyric', 'audio', 'topic',
+  'vevo', 'records', 'soundtrack', 'ost', 'acoustic', 'cover', 'remix',
+  'feat', 'ft.',
+];
+
+const LONG_FORM_MUSIC_INDICATORS = [
+  // Ambient / Instrumental / Không lời
+  'ambient', 'soundscape', 'atmospheric', 'drone', 'instrumental', 'không lời', 'khong loi',
+  'hòa tấu', 'hoa tau', 'nhạc thiền', 'nhac thien', 'nhạc ngủ', 'nhac ngu',
+  'nhạc học bài', 'nhac hoc bai', 'nhạc thư giãn', 'nhac thu gian', 'nhạc chill', 'nhac chill',
+  // Lofi / Chill / Study / Sleep / Focus / Relax / Nature
+  'lofi', 'lo-fi', 'lo fi', 'chillhop', 'chillout', 'chill beats', 'chill music',
+  'study music', 'sleep music', 'focus music', 'deep focus', 'relaxing', 'meditation',
+  'healing', 'binaural', '432hz', '528hz', 'zen', 'yoga', 'rain sounds', 'tiếng mưa',
+  'white noise', 'brown noise', 'pink noise', 'beats to', 'coffee shop', 'cafe music', 'cafe jazz',
+  // Classical / Piano / Jazz / Synthwave / OST / Mixes
+  'piano', 'guitar', 'violin', 'cello', 'flute', 'sáo trúc', 'classical', 'symphony',
+  'concerto', 'sonata', 'nocturne', 'orchestra', 'jazz', 'bossa nova', 'synthwave',
+  'retrowave', 'vaporwave', 'cyberpunk', 'dungeon synth', 'post-rock', 'shoegaze',
+  'soundtrack', 'ost', 'bgm', 'dj set', 'boiler room', 'set nhạc', 'nonstop',
+  'vinahouse', 'deep house', 'progressive house', 'techno', 'trance', 'dnb', 'drum and bass',
+  'full album', 'continuous mix', 'megamix', 'mixtape', 'nhạc tuyển chọn', 'tuyển tập',
+  'bolero', 'nhạc xưa', 'extended', '10 hour', '10 hours', '10 tiếng', '12 hour', '24/7', 'radio',
+];
+
+/**
+ * Returns true when a track matches long-form music genres/moods/formats
+ * (ambient, instrumental, lofi, study/sleep, classical, OST, DJ sets, full albums, 10h+ mixes).
+ */
+export function isLongFormMusicTrack(item: {
+  title?: string;
+  artist?: string;
+  album?: string;
+}): boolean {
+  if (!item) return false;
+  const combined = `${item.title || ''} ${item.artist || ''} ${item.album || ''}`.toLowerCase();
+  return LONG_FORM_MUSIC_INDICATORS.some(k => combined.includes(k));
+}
+
+/**
+ * Filters out non-music YouTube videos (travel vlogs, tours, podcasts, etc.)
+ * while allowing long-duration music (including 10h+ ambient, instrumental, lofi, mixes).
+ */
+export function isLikelyMusicTrack(
+  item: {
+    title?: string;
+    artist?: string;
+    album?: string;
+    duration_secs?: number;
+    source?: string;
+  },
+  options?: { allowLongDuration?: boolean }
+): boolean {
+  if (!item) return false;
+  if (item.source === 'local') return true;
+
+  const tLow = (item.title || '').toLowerCase();
+  const aLow = (item.artist || '').toLowerCase();
+
+  if (NON_MUSIC_TITLE_INDICATORS.some(k => tLow.includes(k))) {
+    return false;
+  }
+  if (NON_MUSIC_ARTIST_INDICATORS.some(k => aLow.includes(k))) {
+    return false;
+  }
+  if (tLow.includes('khám phá') && !hasMusicSignal(item) && !isLongFormMusicTrack(item)) {
+    return false;
+  }
+
+  const isLongForm = isLongFormMusicTrack(item);
+  if (CONDITIONAL_NON_MUSIC_INDICATORS.some(k => tLow.includes(k)) && !isLongForm) {
+    return false;
+  }
+
+  const dur = Number(item.duration_secs || 0);
+  if (dur > 0 && dur < 45) return false;
+
+  const longFormAllowed = Boolean(options?.allowLongDuration) || isLongForm;
+  if (dur > 900 && !longFormAllowed) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Returns true if the title or artist contains clear music release markers.
+ */
+export function hasMusicSignal(item: { title?: string; artist?: string }): boolean {
+  const combined = `${item.title || ''} ${item.artist || ''}`.toLowerCase();
+  return MUSIC_SIGNAL_INDICATORS.some(k => combined.includes(k));
+}
+
+function normalizeArtistName(artist?: string): string {
+  return (artist || '')
+    .toLowerCase()
+    .replace(/\s*-\s*topic\b/gi, '')
+    .replace(/\b(official|vevo|music|records|channel|entertainment)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Checks whether two artist names represent the same artist after stripping channel suffixes.
+ */
+export function isSameArtistName(a?: string, b?: string): boolean {
+  const normA = normalizeArtistName(a);
+  const normB = normalizeArtistName(b);
+  if (normA.length < 2 || normB.length < 2 || normA === 'unknown' || normB === 'unknown') {
+    return false;
+  }
+  return normA === normB || normA.includes(normB) || normB.includes(normA);
+}

@@ -49,6 +49,7 @@ fn open_mini_player_window(app: tauri::AppHandle) -> Result<(), String> {
     .inner_size(500.0, 130.0)
     .min_inner_size(480.0, 120.0)
     .decorations(false)
+    .background_color(tauri::window::Color(6, 6, 8, 255))
     .always_on_top(true)
     .resizable(true)
     .shadow(true)
@@ -534,7 +535,11 @@ async fn get_artist_album_mix(
     if let Ok(Ok(yt_tracks)) = yt_res {
         for t in yt_tracks {
             let norm_title = t.title.to_lowercase().trim().to_string();
-            if t.duration_secs > 0 && t.duration_secs < 900 {
+            let allow_long = is_long_form_music(&t.title, &t.artist) || is_long_form_music(&clean_artist, "");
+            if !is_non_music_video(&t.title, &t.artist)
+                && (t.duration_secs >= 45 || (t.duration_secs == 0 && allow_long))
+                && (t.duration_secs <= 900 || allow_long)
+            {
                 if seen_titles.insert(norm_title) {
                     if found_cover.is_none() && t.thumbnail.is_some() {
                         found_cover = t.thumbnail.clone();
@@ -764,12 +769,73 @@ fn extract_core_song_title(raw_title: &str, artist: &str) -> String {
     }
 }
 
+fn is_long_form_music(title: &str, artist: &str) -> bool {
+    let combined = format!("{} {}", title, artist).to_lowercase();
+    const LONG_FORM_INDICATORS: &[&str] = &[
+        // Ambient / Instrumental / Không lời
+        "ambient", "soundscape", "atmospheric", "drone", "instrumental", "không lời", "khong loi",
+        "hòa tấu", "hoa tau", "nhạc thiền", "nhac thien", "nhạc ngủ", "nhac ngu",
+        "nhạc học bài", "nhac hoc bai", "nhạc thư giãn", "nhac thu gian", "nhạc chill", "nhac chill",
+        // Lofi / Chill / Study / Sleep / Focus / Relax / Nature
+        "lofi", "lo-fi", "lo fi", "chillhop", "chillout", "chill beats", "chill music",
+        "study music", "sleep music", "focus music", "deep focus", "relaxing", "meditation",
+        "healing", "binaural", "432hz", "528hz", "zen", "yoga", "rain sounds", "tiếng mưa",
+        "white noise", "brown noise", "pink noise", "beats to", "coffee shop", "cafe music", "cafe jazz",
+        // Classical / Piano / Jazz / Synthwave / OST / Mixes
+        "piano", "guitar", "violin", "cello", "flute", "sáo trúc", "classical", "symphony",
+        "concerto", "sonata", "nocturne", "orchestra", "jazz", "bossa nova", "synthwave",
+        "retrowave", "vaporwave", "cyberpunk", "dungeon synth", "post-rock", "shoegaze",
+        "soundtrack", "ost", "bgm", "dj set", "boiler room", "set nhạc", "nonstop",
+        "vinahouse", "deep house", "progressive house", "techno", "trance", "dnb", "drum and bass",
+        "full album", "continuous mix", "megamix", "mixtape", "nhạc tuyển chọn", "tuyển tập",
+        "bolero", "nhạc xưa", "extended", "10 hour", "10 hours", "10 tiếng", "12 hour", "24/7", "radio",
+    ];
+    LONG_FORM_INDICATORS.iter().any(|&k| combined.contains(k))
+}
+
+fn is_non_music_video(title: &str, artist: &str) -> bool {
+    let t = title.to_lowercase();
+    let a = artist.to_lowercase();
+    const NON_MUSIC_TITLE_INDICATORS: &[&str] = &[
+        "walking tour", "food tour", "solo trip", "travel vlog", "city tour", "street food",
+        "vlog", "du lịch", "chợ đồng xuân", "làm gì bây giờ",
+        "podcast", "reaction", "interview", "phỏng vấn", "documentary", "phim tài liệu",
+        "tutorial", "hướng dẫn", "unboxing", "gameplay", "walkthrough", "review phim",
+        "tóm tắt phim", "bản tin", "thời sự", "mukbang",
+        "cooking", "recipe", "news ",
+    ];
+    if NON_MUSIC_TITLE_INDICATORS.iter().any(|&k| t.contains(k)) {
+        return true;
+    }
+    const NON_MUSIC_ARTIST_INDICATORS: &[&str] = &[
+        "solo trip", "food tour", "walking", "travel", "vlog", "productions",
+        "thế giới kỳ lạ", "documentary", "podcast", "news", "gaming",
+    ];
+    if NON_MUSIC_ARTIST_INDICATORS.iter().any(|&k| a.contains(k)) {
+        return true;
+    }
+    let long_form = is_long_form_music(title, artist);
+    const MUSIC_SIGNAL_INDICATORS: &[&str] = &[
+        "official", "mv", "music video", "lyrics", "lyric", "audio", "topic",
+        "vevo", "records", "soundtrack", "ost", "acoustic", "cover", "remix", "feat", "ft.",
+    ];
+    if t.contains("khám phá") && !long_form && !MUSIC_SIGNAL_INDICATORS.iter().any(|&k| t.contains(k) || a.contains(k)) {
+        return true;
+    }
+    const CONDITIONAL_INDICATORS: &[&str] = &["livestream", "trực tiếp", "asmr"];
+    if CONDITIONAL_INDICATORS.iter().any(|&k| t.contains(k)) && !long_form {
+        return true;
+    }
+    false
+}
+
 #[tauri::command]
 async fn get_related_tracks(title: String, artist: String) -> Result<Vec<SearchResult>, String> {
     let clean_artist = artist.trim();
     let clean_title = title.trim();
     let core_title = extract_core_song_title(clean_title, clean_artist);
     let core_lower = core_title.to_lowercase();
+    let seed_is_long_form = is_long_form_music(clean_title, clean_artist);
 
     // 0. Instant in-memory cache check (0ms response)
     let cache_key = format!("{}::{}", clean_artist.to_lowercase(), core_lower);
@@ -790,15 +856,23 @@ async fn get_related_tracks(title: String, artist: String) -> Result<Vec<SearchR
         && !clean_artist.to_lowercase().contains("vevo")
         && !clean_artist.to_lowercase().contains("records");
 
-    // Query 1: Other top tracks by the SAME ARTIST (User priority: same artist!)
-    let yt_query_artist = if has_valid_artist {
+    // Query 1: Other top tracks by the SAME ARTIST or ambient/lofi mood
+    let yt_query_artist = if seed_is_long_form {
+        if has_valid_artist {
+            format!("{} {} music", clean_artist, core_title)
+        } else {
+            format!("{} music", core_title)
+        }
+    } else if has_valid_artist {
         format!("{} songs official audio", clean_artist)
     } else {
         format!("{} songs official audio", core_title)
     };
 
     // Query 2: YouTube Music song radio / similar genre tracks
-    let yt_query_genre = if has_valid_artist {
+    let yt_query_genre = if seed_is_long_form {
+        format!("{} mix", core_title)
+    } else if has_valid_artist {
         format!("{} {} radio mix official", clean_artist, core_title)
     } else {
         format!("{} song radio official audio", core_title)
@@ -828,23 +902,21 @@ async fn get_related_tracks(title: String, artist: String) -> Result<Vec<SearchR
         _ => Vec::new(),
     };
 
-    // 2. Strict Duration and Same-Song Filter:
-    let long_indicators = [
-        "1 hour", "1hour", "1 hr", "2 hour", "2hour", "3 hour", "10 hour",
-        "full album", "compilation", "mixtape", "nonstop", "continuous mix",
-        "podcast", "livestream", "24/7", "trực tiếp"
-    ];
-
+    // 2. Duration and Non-Music Filter (allowing 10h+ ambient/instrumental/lofi mixes):
     let filter_track = |r: &SearchResult| -> bool {
         let t = r.title.to_lowercase();
         // Skip if exact same title as current playing song
         if core_lower.len() >= 3 && t == core_lower {
             return false;
         }
-        if r.duration_secs > 600 || r.duration_secs < 45 {
+        if is_non_music_video(&r.title, &r.artist) {
             return false;
         }
-        if long_indicators.iter().any(|&k| t.contains(k)) {
+        if r.duration_secs > 0 && r.duration_secs < 45 {
+            return false;
+        }
+        let allow_long = seed_is_long_form || is_long_form_music(&r.title, &r.artist);
+        if r.duration_secs > 900 && !allow_long {
             return false;
         }
         true
@@ -1981,6 +2053,7 @@ pub fn run() {
             proxy::start_audio_proxy();
 
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_background_color(Some(tauri::window::Color(6, 6, 8, 255)));
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();

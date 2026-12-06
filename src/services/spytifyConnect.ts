@@ -50,6 +50,7 @@ class SpytifyConnectService {
   private clientChannelSubscribed = false;
   private hostChannelSubscribed = false;
   private lastHostBroadcastAt = 0;
+  private lastClientActivityAt = 0;
 
   private hostCommandHandler: CommandCallback | null = null;
   private pendingClientCommands: ConnectCommand[] = [];
@@ -154,6 +155,7 @@ class SpytifyConnectService {
       ch
         .on('broadcast', { event: 'remote_cmd' }, ({ payload }: { payload: ConnectCommand }) => {
           if (!payload) return;
+          this.lastClientActivityAt = Date.now();
           console.log(`[Spytify Connect] Host (${userId}) received command:`, payload);
           if (payload.type === 'REQUEST_STATE') {
             ch.send({
@@ -175,6 +177,7 @@ class SpytifyConnectService {
         .on('presence', { event: 'join' }, ({ newPresences }: { newPresences?: any[] }) => {
           const hasClient = Array.isArray(newPresences) && newPresences.some((p: any) => p?.role === 'client');
           if (!hasClient || !this.hostChannelSubscribed) return;
+          this.lastClientActivityAt = Date.now();
           ch.send({
             type: 'broadcast',
             event: 'host_online',
@@ -261,8 +264,14 @@ class SpytifyConnectService {
     if (!this.isHostRunning || !this.hostChannelSubscribed || !this.realtimeChannel) return;
 
     const now = Date.now();
-    if (!force && (now - this.lastBroadcastTime < 400)) {
-      return;
+    if (!force) {
+      // Skip continuous timer ticks when no Remote client was recently active (saves Supabase Realtime egress)
+      if (this.lastClientActivityAt === 0 || now - this.lastClientActivityAt > 120_000) {
+        return;
+      }
+      if (now - this.lastBroadcastTime < 5000) {
+        return;
+      }
     }
     this.lastBroadcastTime = now;
 

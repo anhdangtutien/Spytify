@@ -17,6 +17,7 @@ import {
   fetchArtistPortraitOnline 
 } from '../utils/artistAvatars';
 import { LanguageCode, getTranslation } from '../locales/i18n';
+import { ArtistMixModal } from './ArtistMixModal';
 
 interface HomeTrendingViewProps {
   currentUser?: User | null;
@@ -1678,7 +1679,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                         e.stopPropagation();
                         handleOpenArtistMix(artistItem);
                       }}
-                      className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 text-[8.5px] font-mono font-bold text-cyan-300 uppercase opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black"
+                      className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 text-[8.5px] font-mono font-bold text-zinc-200 uppercase opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black"
                     >
                       Mix
                     </div>
@@ -1868,52 +1869,43 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
               return (
                 <div
                   onClick={() => onPlaySearchResult(rank1, top10)}
-                  className="relative w-full lg:w-[350px] xl:w-[380px] rounded-2xl overflow-hidden border border-white/10 p-5 flex flex-col justify-between group cursor-pointer shadow-xl transition-all duration-300 hover:border-white/30 hover:shadow-2xl flex-shrink-0"
+                  className="relative w-full lg:w-[320px] xl:w-[340px] rounded-2xl overflow-hidden bg-[#0c0c10] border p-4 sm:p-5 flex flex-col justify-between group cursor-pointer transition-colors hover:border-white/[0.15] flex-shrink-0"
                   style={{
-                    backgroundColor: '#111116',
-                    borderColor: isCurrent ? accentColor : 'rgba(255,255,255,0.1)',
+                    borderColor: isCurrent ? accentColor : 'rgba(255,255,255,0.08)',
                   }}
                 >
-                  {/* Clean Modern Card Surface — No blur slop */}
-                  <div className="absolute inset-0 bg-zinc-900/40 pointer-events-none" />
-
                   {/* Top Header inside Card */}
-                  <div className="relative z-10 flex items-center justify-between">
-                    <div 
-                      className="px-2.5 py-1 rounded-md border border-white/10 bg-white/5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-200"
-                    >
-                      <Crown className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                      <Crown className="w-3.5 h-3.5 text-amber-400/90" />
                       <span>{language === 'vi' ? 'Top 1 Thịnh Hành' : 'Top 1 Trending'}</span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      {getSourceBadge(rank1.source)}
-                      {(!rank1.duration_secs || rank1.duration_secs <= 0) ? (
-                        <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/30 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
-                          LIVE
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-mono text-zinc-400 font-medium">
-                          {formatTime(rank1.duration_secs)}
-                        </span>
-                      )}
-                    </div>
+                    {(!rank1.duration_secs || rank1.duration_secs <= 0) ? (
+                      <span className="text-[10px] font-mono font-semibold uppercase px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
+                        LIVE
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                        {formatTime(rank1.duration_secs)}
+                      </span>
+                    )}
                   </div>
 
-                  {/* Middle: Artwork with Vinyl Disc feel */}
-                  <div className="relative z-10 my-4 flex items-center justify-center">
-                    <div className="relative w-44 h-44 sm:w-48 sm:h-48 rounded-2xl overflow-hidden shadow-2xl border-2 border-white/15 group-hover:scale-105 transition-transform duration-500">
+                  {/* Middle: Artwork */}
+                  <div className="my-4 flex items-center justify-center">
+                    <div className="relative w-44 h-44 sm:w-48 sm:h-48 rounded-xl overflow-hidden shadow-xl border border-white/[0.08] bg-zinc-900">
                       {rank1.thumbnail ? (
                         <img
                           src={optimizeThumbnailUrl(rank1.thumbnail || undefined, rank1.url_or_id)}
                           alt={rank1.title}
                           referrerPolicy="no-referrer"
                           onError={(e) => handleImageError(e, rank1.url_or_id)}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
                         />
                       ) : (
-                        <div className="w-full h-full bg-[#14141c] flex items-center justify-center text-white">
+                        <div className="w-full h-full bg-[#14141c] flex items-center justify-center text-zinc-500">
                           <Disc className="w-12 h-12" />
                         </div>
                       )}
@@ -1921,11 +1913,10 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                       {/* Play Button Overlay */}
                       <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <div
-                          className="w-12 h-12 rounded-full flex items-center justify-center shadow-2xl transform scale-90 group-hover:scale-100 transition-all"
+                          className="w-11 h-11 rounded-full flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-105"
                           style={{
                             backgroundColor: accentColor,
                             color: getContrastTextColor(accentColor),
-                            boxShadow: `0 0 20px ${accentColor}80`,
                           }}
                         >
                           <Play className="w-5 h-5 fill-current ml-0.5" />
@@ -1935,47 +1926,44 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                   </div>
 
                   {/* Bottom: Info and CTA */}
-                  <div className="relative z-10 space-y-2.5">
-                    <div>
-                      <h3 
-                        className="text-base sm:text-lg font-black text-white line-clamp-1 group-hover:text-cyan-300 transition-colors drop-shadow"
+                  <div className="space-y-3">
+                    <div className="min-w-0">
+                      <h3
+                        className="text-base sm:text-lg font-bold text-white tracking-tight truncate transition-colors"
                         style={{ color: isCurrent ? accentColor : undefined }}
                       >
                         {sanitizeTrackTitle(rank1.title)}
                       </h3>
-                      <p className="text-xs text-zinc-300 line-clamp-1 font-medium mt-0.5">
-                        {rank1.artist} {rank1.album ? `• ${rank1.album}` : ''}
+                      <p className="text-xs text-zinc-400 truncate mt-0.5">
+                        {rank1.artist} {rank1.album ? `· ${rank1.album}` : ''}
                       </p>
                     </div>
 
-                    <div className="pt-1 flex items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onPlaySearchResult(rank1, top10);
-                        }}
-                        className="flex-1 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all shadow-md hover:scale-[1.02] active:scale-95 cursor-pointer"
-                        style={{
-                          backgroundColor: accentColor,
-                          color: getContrastTextColor(accentColor),
-                        }}
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                        <span>{language === 'vi' ? 'Phát Quán Quân' : 'Play #1 Track'}</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onPlaySearchResult(rank1, top10);
+                      }}
+                      className="h-9 w-full rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-90 cursor-pointer"
+                      style={{
+                        backgroundColor: accentColor,
+                        color: getContrastTextColor(accentColor),
+                      }}
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                      <span>{language === 'vi' ? 'Phát Top 1' : 'Play #1 Track'}</span>
+                    </button>
                   </div>
                 </div>
               );
             })()}
 
             {/* ─── RIGHT: RUNNER-UPS (RANKS 2 TO 10) ─── */}
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-2 content-start">
+            <div className="flex-1 min-w-0 rounded-2xl bg-[#0c0c10] border border-white/[0.08] p-2 sm:p-2.5 grid grid-cols-1 2xl:grid-cols-2 gap-x-2 gap-y-0.5 content-start">
               {top10.slice(1).map((item, idx) => {
                 const rank = idx + 2;
-                const isRank2 = rank === 2;
-                const isRank3 = rank === 3;
+                const isTopTier = rank === 2 || rank === 3;
                 const isCurrent = currentTrack && (
                   item.url_or_id === currentTrack.id ||
                   item.url_or_id === currentTrack.path_or_url ||
@@ -1986,31 +1974,25 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                   <div
                     key={idx}
                     onClick={() => onPlaySearchResult(item, top10)}
-                    style={{
-                      borderColor: isCurrent ? accentColor : undefined,
-                      backgroundColor: isCurrent ? `${accentColor}18` : undefined,
-                      // clean border, no glow
-                    }}
-                    className={`p-2.5 rounded-xl bg-[#09090d] hover:bg-[#13131c] border transition-all flex items-center justify-between gap-2.5 group cursor-pointer shadow-sm ${
-                      isCurrent ? '' : 'border-[#171722] hover:border-white/20'
+                    className={`px-2.5 py-2 rounded-lg transition-colors flex items-center justify-between gap-3 group cursor-pointer ${
+                      isCurrent ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
+                    <div className="flex items-center gap-3 overflow-hidden flex-1 min-w-0">
                       {/* Rank Numeral */}
-                      <span 
-                        className={`w-6 text-center font-mono font-black text-xs flex-shrink-0 ${
-                          isRank2
-                            ? 'text-slate-200'
-                            : isRank3
-                            ? 'text-amber-400'
-                            : 'text-zinc-600 group-hover:text-zinc-400'
+                      <span
+                        className={`w-6 text-center font-mono tabular-nums text-xs flex-shrink-0 ${
+                          isTopTier
+                            ? 'text-zinc-300 font-semibold'
+                            : 'text-zinc-500 group-hover:text-zinc-300'
                         }`}
+                        style={isCurrent ? { color: accentColor } : undefined}
                       >
                         {rank < 10 ? `0${rank}` : rank}
                       </span>
 
                       {/* Thumbnail */}
-                      <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#14141c] border border-white/10">
+                      <div className="relative w-9 h-9 rounded-md overflow-hidden flex-shrink-0 bg-zinc-900 border border-white/[0.06]">
                         {item.thumbnail ? (
                           <img
                             src={optimizeThumbnailUrl(item.thumbnail || undefined, item.url_or_id)}
@@ -2019,34 +2001,36 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                             onError={(e) => handleImageError(e, item.url_or_id)}
                             loading="lazy"
                             decoding="async"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[#555]">
+                          <div className="w-full h-full flex items-center justify-center text-zinc-500">
                             <Music className="w-4 h-4" />
                           </div>
                         )}
-                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                           <Play className="w-3.5 h-3.5 fill-current text-white ml-0.5" />
                         </div>
                       </div>
 
                       {/* Song Title & Artist */}
                       <div className="overflow-hidden min-w-0 flex-1">
-                        <p 
-                          className="text-xs font-bold text-white truncate transition-colors group-hover:text-cyan-200" 
+                        <p
+                          className={`text-[13px] font-medium truncate transition-colors ${
+                            isCurrent ? '' : 'text-zinc-100 group-hover:text-white'
+                          }`}
                           style={{ color: isCurrent ? accentColor : undefined }}
                         >
                           {sanitizeTrackTitle(item.title)}
                         </p>
-                        <p className="text-[11px] text-zinc-400 truncate font-mono mt-0.5">
+                        <p className="text-[11px] text-zinc-500 truncate mt-0.5">
                           {item.artist}
                         </p>
                       </div>
                     </div>
 
                     {/* Metadata Right */}
-                    <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
                       {onAddToAlbum && (
                         <button
                           type="button"
@@ -2063,14 +2047,13 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                               source: item.source || 'youtube',
                             });
                           }}
-                          className="p-1 rounded-md text-zinc-500 hover:text-white transition-colors cursor-pointer"
+                          className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
                           title={language === 'vi' ? 'Thêm vào Album' : 'Add to Album'}
                         >
                           <FolderPlus className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      {getSourceBadge(item.source)}
-                      <span className="text-[11px] font-mono text-zinc-500">
+                      <span className="text-xs font-mono tabular-nums text-zinc-500 w-10 text-right">
                         {item.duration_secs && item.duration_secs > 0 ? formatTime(item.duration_secs) : 'LIVE'}
                       </span>
                     </div>
@@ -2147,7 +2130,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <h3 className="text-sm font-black text-white group-hover:text-cyan-200 transition-colors leading-snug drop-shadow-md">
+                  <h3 className="text-sm font-bold text-white leading-snug">
                     {col.title}
                   </h3>
                   <p className="text-[11px] text-zinc-300 line-clamp-1 drop-shadow-sm font-sans">
@@ -2224,278 +2207,24 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
 
 
       {/* ─── ARTIST ALBUM MIX MODAL (POWERED BY RUST BACKEND) ──────────────── */}
-      {activeArtistMix && (() => {
-        const isArtistMixSaved = Boolean(
-          albums && activeArtistMix && albums.some(a => 
-            a.title.trim().toLowerCase() === (activeArtistMix.title || `${activeArtistMix.artist} Album Mix`).trim().toLowerCase() ||
-            a.title.trim().toLowerCase() === `${activeArtistMix.artist} Mix`.toLowerCase()
-          )
-        );
-
-        return (
-        <div 
-          onClick={() => setActiveArtistMix(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
-        >
-          <div 
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl sm:max-w-4xl max-h-[90dvh] sm:max-h-[88vh] bg-[#0c0c14] border border-cyan-500/30 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 md:p-7 shadow-2xl flex flex-col space-y-3 sm:space-y-4 relative overflow-hidden animate-in zoom-in-95 duration-200"
-          >
-            {/* Ambient backlight */}
-            <div 
-              className="absolute -top-24 -right-24 w-72 h-72 rounded-full blur-3xl opacity-20 pointer-events-none"
-              style={{ backgroundColor: accentColor }}
-            />
-
-            {/* Close Button */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setActiveArtistMix(null);
-              }}
-              className="absolute top-3 right-3 sm:top-5 sm:right-5 w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white transition-all cursor-pointer z-50 shadow-md active:scale-90"
-              title={getTranslation(language, 'home.close')}
-            >
-              <X className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-
-            {/* Album Mix Header */}
-            <div className="flex flex-row items-center sm:items-end gap-3 sm:gap-5 pt-0.5 pr-9 sm:pr-10 relative z-10">
-              <div className="w-16 h-16 sm:w-36 sm:h-36 rounded-xl sm:rounded-2xl overflow-hidden bg-[#181824] border-2 border-white/10 shadow-2xl flex-shrink-0 group relative">
-                <img
-                  src={activeArtistMix.cover_art || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80'}
-                  alt={activeArtistMix.artist}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-                <span className="hidden sm:inline-block absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-cyan-500 text-black font-black text-[9px] uppercase tracking-wider font-mono">
-                  ALBUM MIX
-                </span>
-              </div>
-
-              <div className="flex-1 text-left min-w-0 space-y-1 sm:space-y-2">
-                <span className="inline-block text-[9px] sm:text-[10px] font-mono uppercase font-bold text-cyan-400 tracking-wider sm:tracking-widest px-1.5 sm:px-2 py-0.5 rounded bg-cyan-950/60 border border-cyan-500/30 max-w-full truncate">
-                  {getTranslation(language, 'home.artistMix', { artist: activeArtistMix.artist })}
-                </span>
-                <h2 className="text-base sm:text-2xl font-black text-white tracking-tight truncate">
-                  {activeArtistMix.title}
-                </h2>
-                <p className="hidden sm:line-clamp-2 text-xs text-zinc-400 leading-relaxed">
-                  {activeArtistMix.description}
-                </p>
-                <div className="flex flex-wrap items-center justify-start gap-x-2 gap-y-0.5 sm:gap-3 text-[11px] sm:text-xs text-zinc-400 font-mono pt-0.5">
-                  <span className="text-white font-bold truncate max-w-[140px] sm:max-w-none">{activeArtistMix.artist}</span>
-                  <span>•</span>
-                  <span>{activeArtistMix.track_count} {getTranslation(language, 'home.tracks')}</span>
-                  {isArtistMixSaved && (
-                    <>
-                      <span>•</span>
-                      <span className="text-cyan-400 flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold">
-                        <FolderCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                        <span>{getTranslation(language, 'home.inAlbums')}</span>
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Action Buttons: Play All, Shuffle, Add to Album */}
-            <div className="flex items-center gap-2 sm:gap-2.5 pt-2 sm:pt-1 border-t border-white/5 relative z-10 flex-wrap">
-              <button
-                type="button"
-                onClick={() => {
-                  if (onPlayArtistMix) {
-                    onPlayArtistMix(activeArtistMix, 0);
-                  } else if (activeArtistMix.tracks.length > 0) {
-                    onPlaySearchResult(activeArtistMix.tracks[0], activeArtistMix.tracks);
-                  }
-                }}
-                className="px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider flex items-center gap-1.5 sm:gap-2 cursor-pointer shadow-lg transition-all hover:scale-105 active:scale-95"
-                style={{
-                  backgroundColor: accentColor,
-                  color: getContrastTextColor(accentColor),
-                }}
-              >
-                <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" />
-                <span>{getTranslation(language, 'home.playAllMix')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeArtistMix.tracks.length > 0) {
-                    const shuffledTracks = [...activeArtistMix.tracks].sort(() => Math.random() - 0.5);
-                    const shuffledMix: ArtistMix = { ...activeArtistMix, tracks: shuffledTracks };
-                    if (onPlayArtistMix) {
-                      onPlayArtistMix(shuffledMix, 0);
-                    } else {
-                      onPlaySearchResult(shuffledTracks[0], shuffledTracks);
-                    }
-                  }
-                }}
-                className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white font-semibold text-[11px] sm:text-xs transition-colors cursor-pointer border border-white/10 flex items-center gap-1.5 sm:gap-2"
-              >
-                <Shuffle className="w-3.5 h-3.5" />
-                <span>{getTranslation(language, 'home.shuffle')}</span>
-              </button>
-
-              {/* Nút Thêm vào Album / Đã lưu vào Album */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (onSaveArtistMixAsAlbum && activeArtistMix) {
-                    onSaveArtistMixAsAlbum(activeArtistMix);
-                  }
-                }}
-                className={`px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl font-semibold text-[11px] sm:text-xs transition-all cursor-pointer border flex items-center gap-1.5 sm:gap-2 active:scale-95 shadow-md ${
-                  isArtistMixSaved
-                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/30'
-                    : 'bg-white/5 hover:bg-white/10 text-white border-white/10 hover:border-cyan-500/30'
-                }`}
-                title={isArtistMixSaved ? getTranslation(language, 'home.inAlbums') : getTranslation(language, 'home.addToAlbums')}
-              >
-                {isArtistMixSaved ? (
-                  <>
-                    <FolderCheck className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>{getTranslation(language, 'home.inAlbums')}</span>
-                  </>
-                ) : (
-                  <>
-                    <FolderPlus className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>{getTranslation(language, 'home.addToAlbums')}</span>
-                  </>
-                )}
-              </button>
-
-              {/* Nút xem trong mục Album khi đã lưu */}
-              {isArtistMixSaved && onNavigateToAlbums && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveArtistMix(null);
-                    onNavigateToAlbums();
-                  }}
-                  className="px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/60 text-cyan-400 border border-cyan-500/30 font-semibold text-[11px] sm:text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-                  title="Mở thư mục Album để nghe hoặc chỉnh sửa"
-                >
-                  <Library className="w-3.5 h-3.5" />
-                  <span>{getTranslation(language, 'home.viewInAlbums')}</span>
-                </button>
-              )}
-            </div>
-
-            {/* Tracklist List View */}
-            <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5 sm:pr-1 no-scrollbar relative z-10">
-              {activeArtistMix.tracks.map((track, idx) => {
-                const isThisPlaying = currentTrack?.path_or_url === track.url_or_id || currentTrack?.title === track.title;
-                const isFav = favorites.has(track.url_or_id);
-                return (
-                  <div
-                    key={idx}
-                    onClick={() => {
-                      if (onPlayArtistMix) {
-                        onPlayArtistMix(activeArtistMix, track);
-                      } else {
-                        onPlaySearchResult(track, activeArtistMix.tracks);
-                      }
-                    }}
-                    className={`p-2 sm:p-2.5 rounded-xl border flex items-center justify-between gap-2 sm:gap-3 group transition-all cursor-pointer overflow-hidden ${
-                      isThisPlaying
-                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                        : 'bg-[#101018] hover:bg-[#181824] border-white/5 hover:border-white/15 text-zinc-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                      {/* Track Index / Play status */}
-                      <span className="w-5 sm:w-6 text-center text-[11px] sm:text-xs font-mono font-bold text-zinc-500 group-hover:text-cyan-400 flex-shrink-0">
-                        {isThisPlaying && isPlaying ? (
-                          <div className="flex items-end justify-center gap-0.5 h-3.5">
-                            <span className="w-0.5 h-full bg-cyan-400 animate-pulse" />
-                            <span className="w-0.5 h-2/3 bg-cyan-400 animate-pulse delay-75" />
-                            <span className="w-0.5 h-4/5 bg-cyan-400 animate-pulse delay-150" />
-                          </div>
-                        ) : (
-                          <span>{(idx + 1).toString().padStart(2, '0')}</span>
-                        )}
-                      </span>
-
-                      {/* Track Thumbnail */}
-                      <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg overflow-hidden bg-zinc-800 flex-shrink-0 border border-white/10 relative">
-                        <img
-                          src={track.thumbnail || activeArtistMix.cover_art || ''}
-                          alt={track.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                          <Play className="w-3.5 h-3.5 fill-white text-white ml-0.5" />
-                        </div>
-                      </div>
-
-                      {/* Title & Artist */}
-                      <div className="min-w-0 flex-1">
-                        <p className={`text-xs font-bold truncate ${isThisPlaying ? 'text-cyan-300' : 'text-white group-hover:text-cyan-300'}`}>
-                          {track.title}
-                        </p>
-                        <p className="text-[11px] text-zinc-500 truncate font-mono">
-                          {track.artist}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Duration & Actions */}
-                    <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
-                      {onAddToAlbum && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAddToAlbum({
-                              id: track.url_or_id,
-                              title: track.title,
-                              artist: track.artist,
-                              album: track.album || 'Spytify',
-                              duration_secs: track.duration_secs,
-                              path_or_url: track.url_or_id,
-                              cover_art: track.thumbnail,
-                              source: 'youtube',
-                            });
-                          }}
-                          className="p-1 sm:p-1.5 rounded-lg text-zinc-500 hover:text-white transition-colors cursor-pointer"
-                          title={language === 'vi' ? 'Thêm bài hát vào Album' : 'Add to Album'}
-                        >
-                          <FolderPlus className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleFavorite(track.url_or_id);
-                        }}
-                        className={`p-1 sm:p-1.5 rounded-lg transition-colors cursor-pointer ${
-                          isFav ? 'text-rose-500 hover:text-rose-400' : 'text-zinc-500 hover:text-white'
-                        }`}
-                      >
-                        <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
-                      </button>
-
-                      <span className="text-[10px] sm:text-[11px] font-mono text-zinc-400 w-8 sm:w-10 text-right">
-                        {Math.floor(track.duration_secs / 60)}:{(track.duration_secs % 60).toString().padStart(2, '0')}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-        );
-      })()}
+      {activeArtistMix && (
+        <ArtistMixModal
+          mix={activeArtistMix}
+          onClose={() => setActiveArtistMix(null)}
+          language={language}
+          accentColor={accentColor}
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
+          favorites={favorites}
+          albums={albums}
+          onPlayArtistMix={onPlayArtistMix}
+          onPlaySearchResult={onPlaySearchResult}
+          onSaveArtistMixAsAlbum={onSaveArtistMixAsAlbum}
+          onNavigateToAlbums={onNavigateToAlbums}
+          onAddToAlbum={onAddToAlbum}
+          onToggleFavorite={onToggleFavorite}
+        />
+      )}
     </div>
   );
 };
