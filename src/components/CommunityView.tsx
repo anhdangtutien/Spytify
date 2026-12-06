@@ -2561,8 +2561,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           restore: true,
         };
         handleVoiceBotKickSignal(restorePayload);
-        activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
-        globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+        if (!livekitVoice.publishData('voice_kick', restorePayload, { reliable: true })) {
+          activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+          globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+        }
       }
       showVoiceToast(
         language === 'vi'
@@ -2583,8 +2585,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         restore: true,
       };
       handleVoiceBotKickSignal(restorePayload);
-      activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
-      globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+      if (!livekitVoice.publishData('voice_kick', restorePayload, { reliable: true })) {
+        activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+        globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+      }
     }
     if (!isBotTarget) {
       const now = Date.now();
@@ -2729,16 +2733,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         ))
       );
     }
-    activeChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'voice_kick',
-      payload: kickPayload,
-    });
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'voice_kick',
-      payload: kickPayload,
-    });
+    const sentKickViaLk = livekitVoice.publishData('voice_kick', kickPayload, { reliable: true });
+    if (!sentKickViaLk || !isBotTarget) {
+      activeChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'voice_kick',
+        payload: kickPayload,
+      });
+      globalSocialChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'voice_kick',
+        payload: kickPayload,
+      });
+    }
     playAudioChime('leave');
     setMemberMenu(null);
   };
@@ -3849,20 +3856,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const finalVSrvId = vSrvId !== undefined && vSrvId !== null ? vSrvId : selectedServer.id;
     const currentBotState = getServerRythmBotFromRecord(serverRythmBotsRef.current, finalVSrvId, botId);
     const finalVChId = vChId !== undefined ? vChId : currentBotState.voiceChannelId;
+    const syncPayload = {
+      serverId: finalVSrvId,
+      botId,
+      currentTrack: cur,
+      queue: q,
+      isPlaying: playing,
+      isLooping: looping !== undefined ? looping : currentBotState.isLooping,
+      voiceChannelId: finalVChId,
+      voiceServerId: finalVSrvId,
+      startedAt: startedAt !== undefined ? startedAt : currentBotState.startedAt,
+    };
+    livekitVoice.publishData('request_bot_sync', syncPayload, { reliable: true });
+    // Chỉ gửi qua Supabase khi thay đổi trạng thái bài/hàng đợi để người ngoài phòng vẫn thấy bot đang phát gì
     activeChannelRef.current?.send({
       type: 'broadcast',
       event: 'request_bot_sync',
-      payload: {
-        serverId: finalVSrvId,
-        botId,
-        currentTrack: cur,
-        queue: q,
-        isPlaying: playing,
-        isLooping: looping !== undefined ? looping : currentBotState.isLooping,
-        voiceChannelId: finalVChId,
-        voiceServerId: finalVSrvId,
-        startedAt: startedAt !== undefined ? startedAt : currentBotState.startedAt,
-      },
+      payload: syncPayload,
     });
   };
 
@@ -4174,8 +4184,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         restore: true,
       };
       handleVoiceBotKickSignal(restorePayload);
-      activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
-      globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+      if (!livekitVoice.publishData('voice_kick', restorePayload, { reliable: true })) {
+        activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+        globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+      }
     }
 
     // 0. Lệnh Lặp bài hát hiện hành (/l hoặc /loop)
@@ -8409,8 +8421,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }
         return prev;
       });
-      // Còn heartbeat mà chưa có kết nối WebRTC -> kết nối lại để nghe được tiếng
-      if (payload.id !== myId && myVoiceParticipantRef.current && !peersRef.current.has(payload.id)) {
+      // Còn heartbeat mà chưa có kết nối WebRTC -> chỉ fallback P2P nếu LiveKit không hoạt động
+      if (!livekitVoice.isConnectingOrConnected() && payload.id !== myId && myVoiceParticipantRef.current && !peersRef.current.has(payload.id)) {
         scheduleReconnect(payload.id, 500);
       }
     });
@@ -8546,7 +8558,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     ch.subscribe((status: string) => {
       if (status === 'SUBSCRIBED') {
-        send('rtc_hello', { from: myId });
+        if (!livekitVoice.isConnectingOrConnected()) {
+          send('rtc_hello', { from: myId });
+        }
         if (myVoiceParticipantRef.current) {
           send('voice_presence', { action: 'join', participant: myVoiceParticipantRef.current });
         }
@@ -8631,12 +8645,290 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     return () => livekitVoice.setRemoteVideoListener(undefined);
   });
 
+  // ──────── KÊNH DỮ LIỆU LIVEKIT (THAY SUPABASE CHO CÁC GÓI TIN TẦN SUẤT CAO TRONG VOICE) ────────
+  useEffect(() => {
+    livekitVoice.setDataListener((packet, senderId) => {
+      if (!packet || !packet.event) return;
+      const myId = myParticipantIdRef.current;
+      const payload = packet.payload;
+      if (!payload) return;
+      if (senderId && senderId === myId && packet.event !== 'voice_kick') return;
+
+      const now = Date.now();
+      switch (packet.event) {
+        case 'voice_speaking': {
+          setVoiceParticipants(prev =>
+            prev.map(p => (p.id === payload.userId ? { ...p, isSpeaking: Boolean(payload.isSpeaking), lastSeen: now } : p))
+          );
+          break;
+        }
+        case 'voice_mute': {
+          setVoiceParticipants(prev =>
+            prev.map(p => (p.id === payload.userId ? { ...p, isMuted: Boolean(payload.isMuted), lastSeen: now } : p))
+          );
+          break;
+        }
+        case 'voice_heartbeat': {
+          if (!payload.id) break;
+          if (payload.sessionId && payload.sessionId === voiceSessionIdRef.current) break;
+          if (!payload.sessionId && payload.id === myId) break;
+          setVoiceParticipants(prev => {
+            const exists = prev.some(p => p.id === payload.id);
+            if (exists) {
+              return prev.map(p =>
+                p.id === payload.id
+                  ? {
+                      ...p,
+                      sessionId: payload.sessionId || p.sessionId,
+                      deviceType: payload.deviceType || p.deviceType,
+                      channelId: payload.channelId || p.channelId,
+                      lastSeen: now,
+                    }
+                  : p
+              );
+            }
+            if (payload.participant && payload.participant.id === payload.id) {
+              return [
+                ...prev,
+                {
+                  ...payload.participant,
+                  sessionId: payload.sessionId || payload.participant.sessionId,
+                  deviceType: payload.deviceType || payload.participant.deviceType,
+                  serverId: payload.participant.serverId || voiceServerIdRef.current || connectedVoiceServerIdRef.current,
+                  lastSeen: now,
+                } as VoiceParticipant,
+              ];
+            }
+            return prev;
+          });
+          break;
+        }
+        case 'voice_presence': {
+          const fallbackSrvId = voiceServerIdRef.current || connectedVoiceServerIdRef.current;
+          if ((payload.action === 'join' || payload.action === 'here') && payload.participant) {
+            if (payload.participant.sessionId && payload.participant.sessionId === voiceSessionIdRef.current) break;
+            if (
+              payload.action === 'join' &&
+              (payload.participant.id === myId || (currentUser?.id && payload.participant.id === currentUser.id)) &&
+              payload.participant.sessionId &&
+              payload.participant.sessionId !== voiceSessionIdRef.current &&
+              connectedVoiceChannelRef.current
+            ) {
+              handleLeaveVoiceCallRef.current(false, true);
+            }
+            const incomingVp: VoiceParticipant = {
+              ...payload.participant,
+              serverId: payload.participant.serverId || fallbackSrvId,
+              lastSeen: now,
+            };
+            setVoiceParticipants(prev => {
+              const exists = prev.some(
+                p => p.id === incomingVp.id && (p.serverId || fallbackSrvId) === incomingVp.serverId
+              );
+              if (exists) {
+                return prev.map(p =>
+                  p.id === incomingVp.id && (p.serverId || fallbackSrvId) === incomingVp.serverId
+                    ? { ...p, ...incomingVp, lastSeen: now }
+                    : p
+                );
+              }
+              return [...prev, incomingVp];
+            });
+            if (
+              payload.action === 'join' &&
+              myVoiceParticipantRef.current &&
+              payload.participant.sessionId !== voiceSessionIdRef.current &&
+              payload.participant.id !== myId
+            ) {
+              livekitVoice.publishData(
+                'voice_presence',
+                { action: 'here', participant: myVoiceParticipantRef.current },
+                { reliable: true, destinationIdentities: senderId ? [senderId] : undefined }
+              );
+            }
+          } else if (payload.action === 'leave' && payload.userId) {
+            setVoiceParticipants(prev =>
+              prev.filter(
+                p =>
+                  !(
+                    p.id === payload.userId &&
+                    (!p.serverId || p.serverId === fallbackSrvId) &&
+                    (!payload.sessionId || !p.sessionId || p.sessionId === payload.sessionId)
+                  )
+              )
+            );
+            closePeer(payload.userId);
+            removeScreenShare(payload.userId);
+          } else if (payload.action === 'screen_share' && payload.userId) {
+            setVoiceParticipants(prev =>
+              prev.map(p => (p.id === payload.userId ? { ...p, isScreenSharing: Boolean(payload.isScreenSharing) } : p))
+            );
+            if (!payload.isScreenSharing) {
+              removeScreenShare(payload.userId);
+            }
+          }
+          break;
+        }
+        case 'voice_kick': {
+          if (payload?.isBot || payload?.restore) {
+            handleVoiceBotKickSignalRef.current(payload);
+          }
+          if (payload && (payload.targetUserId === myId || (currentUser?.id && payload.targetUserId === currentUser.id))) {
+            handleLeaveVoiceCallRef.current();
+            playAudioChime('leave');
+          }
+          break;
+        }
+        case 'request_bot_sync': {
+          const srvId = payload.serverId || payload.voiceServerId || connectedVoiceServerIdRef.current || voiceServerIdRef.current;
+          if (!srvId) break;
+          const bId = payload.botId || 'usr_music_bot';
+          updateServerRythmBot(srvId, bId, () => ({
+            currentTrack: payload.currentTrack || null,
+            queue: Array.isArray(payload.queue) ? payload.queue : [],
+            isPlaying: Boolean(payload.isPlaying),
+            isLooping: Boolean(payload.isLooping),
+            voiceChannelId: payload.voiceChannelId || null,
+            startedAt: payload.startedAt,
+          }));
+          setTimeout(() => {
+            syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: Boolean(payload.isPlaying) });
+          }, 120);
+          break;
+        }
+        case 'bot_playback_tick': {
+          const srvId = payload.serverId || connectedVoiceServerIdRef.current || voiceServerIdRef.current;
+          const bId = payload.botId || 'usr_music_bot';
+          if (!srvId || !payload.trackId || typeof payload.startedAt !== 'number') break;
+          const localSt = getServerRythmBotFromRecord(serverRythmBotsRef.current, srvId, bId);
+          if (localSt.currentTrack?.id === payload.trackId) {
+            if (Math.abs((localSt.startedAt || 0) - payload.startedAt) > 1800) {
+              updateServerRythmBot(srvId, bId, prev => ({
+                ...prev,
+                startedAt: payload.startedAt,
+                isPlaying: Boolean(payload.isPlaying),
+              }));
+              syncDemandBotAudioNowRef.current({ forcePlayInActiveRoom: Boolean(payload.isPlaying) });
+            }
+          }
+          break;
+        }
+        case 'stage_sync': {
+          setStageSession(payload);
+          break;
+        }
+      }
+    });
+
+    livekitVoice.setActiveSpeakersListener(activeIds => {
+      const activeSet = new Set(activeIds);
+      const myId = myParticipantIdRef.current;
+      const now = Date.now();
+      setVoiceParticipants(prev => {
+        let changed = false;
+        const next = prev.map(p => {
+          if (p.id === myId || p.id === 'usr_me' || ACTIVE_BOT_IDS.has(p.id) || p.isBot || p.isHost) {
+            return p;
+          }
+          const speaking = activeSet.has(p.id);
+          if (Boolean(p.isSpeaking) !== speaking) {
+            changed = true;
+            return { ...p, isSpeaking: speaking, ...(speaking ? { lastSeen: now } : {}) };
+          }
+          return p;
+        });
+        return changed ? next : prev;
+      });
+    });
+
+    livekitVoice.setParticipantConnectedListener(participant => {
+      if (connectedVoiceServerIdRef.current === 'dm_private') {
+        setDmCallConnected(true);
+      }
+      if (myVoiceParticipantRef.current) {
+        livekitVoice.publishData(
+          'voice_presence',
+          { action: 'here', participant: myVoiceParticipantRef.current },
+          { reliable: true, destinationIdentities: [participant.identity] }
+        );
+      }
+      const curSrvId = connectedVoiceServerIdRef.current;
+      const curChId = connectedVoiceChannelRef.current;
+      if (curSrvId && curChId) {
+        Object.entries(serverRythmBotsRef.current).forEach(([key, st]) => {
+          const parsed = parseDemandBotKey(key);
+          if (parsed.srvId === curSrvId && st?.voiceChannelId === curChId && st.currentTrack) {
+            livekitVoice.publishData(
+              'request_bot_sync',
+              {
+                serverId: curSrvId,
+                botId: parsed.botId,
+                currentTrack: st.currentTrack,
+                queue: st.queue,
+                isPlaying: st.isPlaying,
+                isLooping: st.isLooping,
+                voiceChannelId: st.voiceChannelId,
+                voiceServerId: curSrvId,
+                startedAt: st.startedAt,
+              },
+              { reliable: true, destinationIdentities: [participant.identity] }
+            );
+          }
+        });
+      }
+    });
+
+    return () => {
+      livekitVoice.setDataListener(undefined);
+      livekitVoice.setActiveSpeakersListener(undefined);
+      livekitVoice.setParticipantConnectedListener(undefined);
+    };
+  }, [currentUser?.id]);
+
+  // ──────── ĐỒNG BỘ GIÂY PHÁT NHẠC BOT ĐỊNH KỲ (CHỈ QUA LIVEKIT DATA CHANNEL, 0 SUPABASE) ────────
+  useEffect(() => {
+    if (!connectedVoiceChannel) return;
+    const tickTimer = setInterval(() => {
+      if (!livekitVoice.isConnected()) return;
+      const curSrvId = connectedVoiceServerIdRef.current;
+      const curChId = connectedVoiceChannelRef.current;
+      if (!curSrvId || !curChId) return;
+
+      const myId = myParticipantIdRef.current;
+      const allPeers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
+      const amLeader = allPeers[0] === myId;
+
+      Object.entries(serverRythmBotsRef.current).forEach(([key, st]) => {
+        const parsed = parseDemandBotKey(key);
+        if (parsed.srvId !== curSrvId || st?.voiceChannelId !== curChId || !st.currentTrack || !st.isPlaying) return;
+        const isRequester = Boolean(currentUser?.id && st.currentTrack.requestedBy?.id === currentUser.id);
+        if (!isRequester && !amLeader) return;
+        livekitVoice.publishData(
+          'bot_playback_tick',
+          {
+            serverId: curSrvId,
+            botId: parsed.botId,
+            trackId: st.currentTrack.id,
+            startedAt: st.startedAt,
+            isPlaying: st.isPlaying,
+          },
+          { reliable: false }
+        );
+      });
+    }, 5000);
+    return () => clearInterval(tickTimer);
+  }, [connectedVoiceChannel, currentUser?.id]);
+
   // ──────── ĐỊNH KỲ PHÁT HEARTBEAT XÁC NHẬN ĐANG HOẠT ĐỘNG VÀ TRONG VOICE ────────
   useEffect(() => {
     if (!currentUser) return;
+    let lastSupabaseHeartbeatAt = 0;
     const heartbeatTimer = setInterval(() => {
+      const now = Date.now();
       const myId = currentUser.id || myParticipantIdRef.current;
-      if (activeChannelRef.current && myPresencePayloadRef.current && myStatus !== 'invisible') {
+      const shouldSendSupabaseHeartbeat = now - lastSupabaseHeartbeatAt >= 28000;
+
+      if (shouldSendSupabaseHeartbeat && activeChannelRef.current && myPresencePayloadRef.current && myStatus !== 'invisible') {
         activeChannelRef.current.send({
           type: 'broadcast',
           event: 'user_presence_heartbeat',
@@ -8651,13 +8943,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           channelId: connectedVoiceChannel,
           participant: myVoiceParticipantRef.current,
         };
-        rtcSendRef.current?.('voice_heartbeat', hbPayload);
-        // Phát thêm trên kênh server để người đang xem server (hoặc thiết bị khác cùng tài khoản) giữ đúng danh sách
-        activeChannelRef.current?.send({
-          type: 'broadcast',
-          event: 'voice_heartbeat',
-          payload: hbPayload,
-        });
+        const sentViaLk = livekitVoice.publishData('voice_heartbeat', hbPayload, { reliable: false });
+        const lkPeers = livekitVoice.getConnectedParticipantIds();
+        if (lkPeers.length > 0) {
+          const lkSet = new Set(lkPeers);
+          setVoiceParticipants(prev => {
+            let changed = false;
+            const next = prev.map(p => {
+              if (lkSet.has(p.id)) {
+                changed = true;
+                return { ...p, lastSeen: now };
+              }
+              return p;
+            });
+            return changed ? next : prev;
+          });
+        }
+        if (!sentViaLk) {
+          rtcSendRef.current?.('voice_heartbeat', hbPayload);
+        }
+        // Giảm tải Supabase Broadcast: chỉ phát heartbeat phòng voice toàn server mỗi ~30s
+        if (shouldSendSupabaseHeartbeat) {
+          activeChannelRef.current?.send({
+            type: 'broadcast',
+            event: 'voice_heartbeat',
+            payload: hbPayload,
+          });
+        }
+      }
+      if (shouldSendSupabaseHeartbeat) {
+        lastSupabaseHeartbeatAt = now;
       }
     }, 12000);
 
@@ -8668,7 +8983,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useEffect(() => {
     const staleInterval = setInterval(() => {
       const now = Date.now();
-      const STALE_TIMEOUT_MS = 60_000; // 60s không có heartbeat coi như đã shutdown máy
+      const STALE_TIMEOUT_MS = 90_000; // 90s không có heartbeat coi như đã shutdown máy
 
       // 1. Dọn dẹp người trong phòng thoại khi quá hạn heartbeat (bao gồm cả phiên từ thiết bị khác cùng tài khoản)
       const myVoiceChannelId = connectedVoiceChannelRef.current;
@@ -11293,14 +11608,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           wasSpeaking = nowSpeaking;
           setIsUserSpeaking(nowSpeaking);
 
-          // Phát sóng trạng thái nói Realtime qua Supabase!
-          rtcSendRef.current?.('voice_speaking', { userId: myId, isSpeaking: nowSpeaking });
-          if (activeChannelRef.current) {
-            activeChannelRef.current.send({
-              type: 'broadcast',
-              event: 'voice_speaking',
-              payload: { userId: myId, isSpeaking: nowSpeaking },
-            });
+          // Phát sóng trạng thái nói Realtime qua LiveKit DataChannel (fallback Supabase nếu chưa vào LiveKit)
+          const sentSpeakingViaLk = livekitVoice.publishData(
+            'voice_speaking',
+            { userId: myId, isSpeaking: nowSpeaking },
+            { reliable: false }
+          );
+          if (!sentSpeakingViaLk) {
+            rtcSendRef.current?.('voice_speaking', { userId: myId, isSpeaking: nowSpeaking });
+            if (activeChannelRef.current) {
+              activeChannelRef.current.send({
+                type: 'broadcast',
+                event: 'voice_speaking',
+                payload: { userId: myId, isSpeaking: nowSpeaking },
+              });
+            }
           }
         }
 
@@ -11328,7 +11650,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         myId,
         myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Spy',
         { micEnabled: !isMuted, cameraEnabled: hasLiveCamera }
-      ).catch(() => {});
+      ).then(ok => {
+        if (ok) {
+          if (myVoiceParticipantRef.current) {
+            livekitVoice.publishData('voice_presence', { action: 'join', participant: myVoiceParticipantRef.current }, { reliable: true });
+          }
+        } else {
+          rtcSendRef.current?.('rtc_hello', { from: myId });
+        }
+      }).catch(() => {
+        rtcSendRef.current?.('rtc_hello', { from: myId });
+      });
 
       // Phát sóng trạng thái tham gia cuộc gọi qua Supabase & yêu cầu thiết bị cũ cùng tài khoản rời phòng thoại
       setVoiceParticipants(prev =>
@@ -11407,7 +11739,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         myId,
         myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Spy',
         { micEnabled: false, cameraEnabled: hasLiveCamera }
-      ).catch(() => {});
+      ).then(ok => {
+        if (ok) {
+          if (myVoiceParticipantRef.current) {
+            livekitVoice.publishData('voice_presence', { action: 'join', participant: myVoiceParticipantRef.current }, { reliable: true });
+          }
+        } else {
+          rtcSendRef.current?.('rtc_hello', { from: myId });
+        }
+      }).catch(() => {
+        rtcSendRef.current?.('rtc_hello', { from: myId });
+      });
 
       myVoiceParticipantRef.current = { ...myParticipant, isMuted: true };
       setIsWebBotAudioBlocked(false);
@@ -11802,13 +12144,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           t.enabled = !next;
         });
       }
-      rtcSendRef.current?.('voice_mute', { userId: myId, isMuted: next });
-      if (activeChannelRef.current) {
-        activeChannelRef.current.send({
-          type: 'broadcast',
-          event: 'voice_mute',
-          payload: { userId: myId, isMuted: next },
-        });
+      const sentMuteViaLk = livekitVoice.publishData('voice_mute', { userId: myId, isMuted: next }, { reliable: true });
+      if (!sentMuteViaLk) {
+        rtcSendRef.current?.('voice_mute', { userId: myId, isMuted: next });
+        if (activeChannelRef.current) {
+          activeChannelRef.current.send({
+            type: 'broadcast',
+            event: 'voice_mute',
+            payload: { userId: myId, isMuted: next },
+          });
+        }
       }
       return next;
     });
@@ -12767,7 +13112,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       currentUser.id,
       currentUser.display_name || currentUser.username || 'Spy',
       { micEnabled: !isMuted, cameraEnabled: isCameraOn }
-    ).catch(() => {});
+    ).then(ok => {
+      if (ok) {
+        if (livekitVoice.getConnectedParticipantIds().length > 0) {
+          setDmCallConnected(true);
+        }
+        if (myVoiceParticipantRef.current) {
+          livekitVoice.publishData('voice_presence', { action: 'join', participant: myVoiceParticipantRef.current }, { reliable: true });
+        }
+      } else {
+        rtcSendRef.current?.('rtc_hello', { from: myParticipantIdRef.current });
+      }
+    }).catch(() => {
+      rtcSendRef.current?.('rtc_hello', { from: myParticipantIdRef.current });
+    });
 
     // Phát tín hiệu cuộc gọi đến / xác nhận bắt máy qua kênh Realtime toàn cục cho bạn bè (trừ AI Bot)
     if (!ACTIVE_BOT_IDS.has(friend.id)) {
@@ -12902,7 +13260,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
     setStageSession(newSession);
 
-    if (activeChannelRef.current) {
+    if (!livekitVoice.publishData('stage_sync', newSession, { reliable: true }) && activeChannelRef.current) {
       activeChannelRef.current.send({
         type: 'broadcast',
         event: 'stage_sync',
@@ -18700,8 +19058,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           restore: true,
                         };
                         handleVoiceBotKickSignal(restorePayload);
-                        activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
-                        globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+                        if (!livekitVoice.publishData('voice_kick', restorePayload, { reliable: true })) {
+                          activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+                          globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+                        }
                         setMemberMenu(null);
                       }}
                       className="w-full px-2.5 py-1.5 rounded-lg hover:bg-emerald-950/40 text-emerald-400 flex items-center gap-2 text-left cursor-pointer transition-colors"

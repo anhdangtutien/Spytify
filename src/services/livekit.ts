@@ -8,6 +8,7 @@ import {
   RemoteParticipant,
   LocalParticipant,
   Participant,
+  TrackPublication,
   VideoPresets,
 } from 'livekit-client';
 import { AccessToken } from 'livekit-server-sdk';
@@ -86,9 +87,33 @@ export type RemoteVideoListener = (
   track: MediaStreamTrack | null
 ) => void;
 
+export type LiveKitDataEventType =
+  | 'voice_speaking'
+  | 'voice_mute'
+  | 'voice_heartbeat'
+  | 'voice_presence'
+  | 'voice_kick'
+  | 'request_bot_sync'
+  | 'bot_playback_tick'
+  | 'stage_sync';
+
+export interface LiveKitDataPacket<T = any> {
+  event: LiveKitDataEventType;
+  payload: T;
+  ts?: number;
+}
+
+export type LiveKitDataListener = (
+  packet: LiveKitDataPacket,
+  senderIdentity?: string
+) => void;
+
 export class LiveKitVoiceEngine {
   private room: Room | null = null;
   private currentRoomName: string | null = null;
+  private isJoining: boolean = false;
+  private textEncoder = new TextEncoder();
+  private textDecoder = new TextDecoder();
   private remoteAudioTracks: Map<string, Set<RemoteAudioTrack>> = new Map();
   private remoteAudioElements: Map<string, Set<HTMLAudioElement>> = new Map();
   private speakerVolume: number = 1.0;
@@ -104,6 +129,9 @@ export class LiveKitVoiceEngine {
   private videoSyncEpoch: number = 0;
   private remoteVideoListener?: RemoteVideoListener;
   private remoteAudioPresenceListener?: (participantId: string, hasAudio: boolean) => void;
+  private dataListener?: LiveKitDataListener;
+  private activeSpeakersListener?: SpeakerChangeCallback;
+  private participantConnectedListener?: (participant: RemoteParticipant) => void;
 
   private onActiveSpeakersChanged?: SpeakerChangeCallback;
   private onTrackSubscribed?: RemoteTrackCallback;
@@ -137,53 +165,58 @@ export class LiveKitVoiceEngine {
     }
   ): Promise<boolean> {
     await this.leaveRoom();
+    this.isJoining = true;
 
-    for (let i = 0; i < LIVEKIT_CONFIGS.length; i++) {
-      try {
-        const { token, serverUrl } = await createLiveKitToken(roomName, participantId, participantName, i);
-        console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Pool #${i + 1})...`);
+    try {
+      for (let i = 0; i < LIVEKIT_CONFIGS.length; i++) {
+        try {
+          const { token, serverUrl } = await createLiveKitToken(roomName, participantId, participantName, i);
+          console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Pool #${i + 1})...`);
 
-        const room = new Room({
-          adaptiveStream: true,
-          dynacast: true,
-          audioCaptureDefaults: {
-            autoGainControl: true,
-            echoCancellation: true,
-            noiseSuppression: true,
-          },
-          videoCaptureDefaults: {
-            resolution: VideoPresets.h720.resolution,
-          },
-        });
-
-        this.setupRoomListeners(room);
-
-        await room.connect(serverUrl, token);
-        this.room = room;
-        this.currentRoomName = roomName;
-
-        if (options?.micEnabled ?? true) {
-          await room.localParticipant.setMicrophoneEnabled(true).catch(err => {
-            console.warn('[LiveKit SFU] Local mic init warning:', err);
+          const room = new Room({
+            adaptiveStream: true,
+            dynacast: true,
+            audioCaptureDefaults: {
+              autoGainControl: true,
+              echoCancellation: true,
+              noiseSuppression: true,
+            },
+            videoCaptureDefaults: {
+              resolution: VideoPresets.h720.resolution,
+            },
           });
-        }
 
-        await this.syncLocalVideo();
+          this.setupRoomListeners(room);
 
-        console.log(`[LiveKit SFU] Successfully joined room: ${roomName} via Pool #${i + 1}`);
-        return true;
-      } catch (err) {
-        console.warn(`[LiveKit SFU] Failed connecting to Pool #${i + 1}:`, err);
-        if (this.room) {
-          await this.detachLocalVideo(this.room);
-          await this.room.disconnect().catch(() => {});
-          this.room = null;
+          await room.connect(serverUrl, token);
+          this.room = room;
+          this.currentRoomName = roomName;
+
+          if (options?.micEnabled ?? true) {
+            await room.localParticipant.setMicrophoneEnabled(true).catch(err => {
+              console.warn('[LiveKit SFU] Local mic init warning:', err);
+            });
+          }
+
+          await this.syncLocalVideo();
+
+          console.log(`[LiveKit SFU] Successfully joined room: ${roomName} via Pool #${i + 1}`);
+          return true;
+        } catch (err) {
+          console.warn(`[LiveKit SFU] Failed connecting to Pool #${i + 1}:`, err);
+          if (this.room) {
+            await this.detachLocalVideo(this.room);
+            await this.room.disconnect().catch(() => {});
+            this.room = null;
+          }
         }
       }
-    }
 
-    console.error('[LiveKit SFU] All LiveKit server pools failed.');
-    return false;
+      console.error('[LiveKit SFU] All LiveKit server pools failed.');
+      return false;
+    } finally {
+      this.isJoining = false;
+    }
   }
 
   private setupRoomListeners(room: Room) {
@@ -256,6 +289,45 @@ export class LiveKitVoiceEngine {
     room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
       const activeIds = speakers.map(s => s.identity);
       this.onActiveSpeakersChanged?.(activeIds);
+      this.activeSpeakersListener?.(activeIds);
+    });
+
+    room.on(RoomEvent.DataReceived, (payload: Uint8Array, participant?: RemoteParticipant) => {
+      try {
+        const decoded = this.textDecoder.decode(payload);
+        const parsed = JSON.parse(decoded) as LiveKitDataPacket;
+        if (parsed && parsed.event) {
+          this.dataListener?.(parsed, participant?.identity);
+        }
+      } catch {}
+    });
+
+    room.on(RoomEvent.ParticipantConnected, (participant: RemoteParticipant) => {
+      this.participantConnectedListener?.(participant);
+    });
+
+    room.on(RoomEvent.TrackMuted, (publication: TrackPublication, participant: Participant) => {
+      if (
+        publication.source === Track.Source.Microphone &&
+        (participant instanceof RemoteParticipant || participant.identity !== room.localParticipant.identity)
+      ) {
+        this.dataListener?.(
+          { event: 'voice_mute', payload: { userId: participant.identity, isMuted: true }, ts: Date.now() },
+          participant.identity
+        );
+      }
+    });
+
+    room.on(RoomEvent.TrackUnmuted, (publication: TrackPublication, participant: Participant) => {
+      if (
+        publication.source === Track.Source.Microphone &&
+        (participant instanceof RemoteParticipant || participant.identity !== room.localParticipant.identity)
+      ) {
+        this.dataListener?.(
+          { event: 'voice_mute', payload: { userId: participant.identity, isMuted: false }, ts: Date.now() },
+          participant.identity
+        );
+      }
     });
 
     room.on(RoomEvent.ParticipantDisconnected, (participant: RemoteParticipant) => {
@@ -287,9 +359,48 @@ export class LiveKitVoiceEngine {
       if (this.room === room) {
         this.room = null;
         this.currentRoomName = null;
+        this.isJoining = false;
         this.publishedOriginals.clear();
       }
     });
+  }
+
+  setDataListener(listener: LiveKitDataListener | undefined) {
+    this.dataListener = listener;
+  }
+
+  setActiveSpeakersListener(listener: SpeakerChangeCallback | undefined) {
+    this.activeSpeakersListener = listener;
+  }
+
+  setParticipantConnectedListener(listener: ((participant: RemoteParticipant) => void) | undefined) {
+    this.participantConnectedListener = listener;
+  }
+
+  publishData(
+    event: LiveKitDataEventType,
+    payload: any,
+    options?: { reliable?: boolean; destinationIdentities?: string[] }
+  ): boolean {
+    if (!this.room || this.room.state !== 'connected') return false;
+    try {
+      const bytes = this.textEncoder.encode(
+        JSON.stringify({
+          event,
+          payload,
+          ts: Date.now(),
+        })
+      );
+      this.room.localParticipant
+        .publishData(bytes, {
+          reliable: options?.reliable ?? true,
+          destinationIdentities: options?.destinationIdentities,
+        })
+        .catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   setRemoteVideoListener(listener: RemoteVideoListener | undefined) {
@@ -491,6 +602,7 @@ export class LiveKitVoiceEngine {
   }
 
   async leaveRoom() {
+    this.isJoining = false;
     if (this.room) {
       const room = this.room;
       await this.detachLocalVideo(room);
@@ -511,6 +623,14 @@ export class LiveKitVoiceEngine {
 
   isConnected(): boolean {
     return this.room !== null && this.room.state === 'connected';
+  }
+
+  isConnectingOrConnected(): boolean {
+    return this.isJoining || this.isConnected();
+  }
+
+  getConnectedParticipantIds(): string[] {
+    return this.room ? Array.from(this.room.remoteParticipants.keys()) : [];
   }
 
   getRoomName(): string | null {
