@@ -2677,8 +2677,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   const handleRemoveMemberFromVoice = (memberId: string) => {
-    // Chỉ Chủ Server (Owner) hoặc Điều hành viên (Mod) mới có quyền kick thành viên khỏi voice
-    if (!isServerOwner && !isServerMod && !canManageServer) return;
+    const isDemandTarget = isDemandBotId(memberId);
+    // Chủ Server / Mod có quyền kick mọi thành viên; riêng Bot Yêu Cầu (Rythm) mọi thành viên đều có quyền ngang nhau
+    if (!isDemandTarget && !isServerOwner && !isServerMod && !canManageServer) return;
     const targetParticipant =
       (selectedChannel.type === 'voice' ? getEffectiveVoiceParticipants(selectedChannel).find(p => p.id === memberId) : undefined) ||
       voiceParticipants.find(p => p.id === memberId && p.channelId === connectedVoiceChannel) ||
@@ -2687,7 +2688,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const isBotTarget =
       Boolean(targetParticipant?.isBot || targetParticipant?.isHost) ||
       ACTIVE_BOT_IDS.has(memberId) ||
-      isDemandBotId(memberId) ||
+      isDemandTarget ||
       memberId === 'custom' ||
       selectedServer.channels.some(
         c => c.type === 'voice' && c.is_radio && (c.dj_bot_id === memberId || (!c.dj_bot_id && memberId === 'usr_host'))
@@ -2709,10 +2710,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       serverId: selectedServer.id,
       channelId,
       isBot: isBotTarget,
-      kickedBy: currentUser?.display_name || 'Quản trị viên',
+      kickedBy: currentUser?.display_name || 'Thành viên',
     };
     if (isBotTarget) {
       handleVoiceBotKickSignal(kickPayload);
+      if (isDemandTarget) {
+        const kickBotKey = getDemandBotKey(selectedServer.id, memberId);
+        delete lastEndedBotTrackRef.current[kickBotKey];
+        updateServerRythmBot(selectedServer.id, memberId, () => ({ ...EMPTY_DEMAND_BOT_STATE }));
+        syncBotState(null, [], false, null, selectedServer.id, memberId, false, undefined);
+      }
     } else {
       setVoiceParticipants(prev =>
         prev.filter(p => !(
@@ -4137,13 +4144,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const botState = getServerRythmBot(selectedServer.id, targetBotId);
     const syntaxPrefix = targetBotId === firstDemandBot.id ? '/play' : `/play @${targetBotId}`;
 
-    // 2. Bắt buộc người dùng phải tham gia một phòng thoại trước khi yêu cầu nhạc
+    // 2. Bắt buộc người dùng phải tham gia phòng thoại khi gọi lệnh phát nhạc (/p, /play, /pa, /playalbum)
     const isSenderInVoice =
       (sender.id === currentUser?.id || sender.id === 'usr_me' || (!currentUser?.id && sender.id === 'guest'))
         ? Boolean(connectedVoiceChannel)
         : voiceParticipants.some(vp => vp.id === sender.id || vp.name === sender.name);
 
-    if (!isSenderInVoice) {
+    if ((isPlayCmd || isPlayAlbumCmd) && !isSenderInVoice) {
       sendBotChatMessage(
         language === 'vi'
           ? `⚠️ **@${sender.name}**, vui lòng tham gia một phòng thoại (Voice Channel) trước khi yêu cầu bot phát nhạc!`
@@ -4153,29 +4160,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return;
     }
 
-    // Kiểm tra quyền điều khiển bot đối với các lệnh can thiệp (skip, stop, pause, resume, loop)
-    const isControlCmd = ['st', 'stop', 'sk', 'skip', 'pause', 'resume', 'l', 'loop'].includes(cmdName);
-    if (isControlCmd) {
-      const isRequester = botState.currentTrack?.requestedBy?.id === sender.id;
-      const isInSameVoiceRoom = Boolean(
-        connectedVoiceChannel &&
-        (!botState.voiceChannelId || botState.voiceChannelId === connectedVoiceChannel)
-      );
-      if (cmdName === 'st' || cmdName === 'stop') {
-        const requesterStillInVoice = Boolean(
-          botState.currentTrack?.requestedBy?.id &&
-          voiceParticipants.some(
-            vp => vp.channelId === connectedVoiceChannel && vp.id === botState.currentTrack?.requestedBy?.id
-          )
-        );
-        if (!canManageServer && !isRequester && !(isInSameVoiceRoom && !requesterStillInVoice)) {
-          sendBotChatMessage(`⚠️ Chỉ Chủ Server, Mod hoặc người đã yêu cầu bài hát này mới có quyền dừng **${targetBotName}**.`, selectedBot);
-          return;
-        }
-      } else if (!canManageServer && !isRequester && !isInSameVoiceRoom) {
-        sendBotChatMessage(`⚠️ Vui lòng tham gia đúng phòng thoại với **${targetBotName}** để điều khiển phát nhạc.`, selectedBot);
-        return;
-      }
+    // Nếu bot vừa bị kick khỏi phòng thoại trước đó và có người gọi lại bằng /play -> tự động khôi phục vào phòng
+    if (
+      (isPlayCmd || isPlayAlbumCmd) &&
+      connectedVoiceChannel &&
+      isVoiceBotKicked(selectedServer.id, connectedVoiceChannel, targetBotId)
+    ) {
+      const restorePayload = {
+        targetUserId: targetBotId,
+        serverId: selectedServer.id,
+        channelId: connectedVoiceChannel,
+        isBot: true,
+        restore: true,
+      };
+      handleVoiceBotKickSignal(restorePayload);
+      activeChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
+      globalSocialChannelRef.current?.send({ type: 'broadcast', event: 'voice_kick', payload: restorePayload });
     }
 
     // 0. Lệnh Lặp bài hát hiện hành (/l hoặc /loop)
@@ -6141,14 +6141,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
     broadcastAndPersistServerUpdate(updatedSrv);
 
-    // 2. Cập nhật registeredUsers
-    setRegisteredUsers(prev => {
-      const next = prev.filter(u => u.id !== botId);
-      try {
-        localStorage.setItem('spytify_registered_users', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    // 2. Cập nhật registeredUsers (chỉ xóa bot tùy biến; giữ nguyên bot hệ thống để không ẩn khỏi các server khác)
+    if (!BASE_BOT_IDS.has(botId)) {
+      setRegisteredUsers(prev => {
+        const next = prev.filter(u => u.id !== botId);
+        try {
+          localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    }
 
     // 3. Dọn dẹp trạng thái voice và queue
     setVoiceParticipants(prev => prev.filter(p => p.id !== botId));
@@ -6812,6 +6814,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (srv.owner_id === userId) return true;
     if (Array.isArray(srv.moderator_ids) && srv.moderator_ids.includes(userId)) return true;
     if (Array.isArray(srv.kicked_ids) && srv.kicked_ids.includes(userId)) return false;
+    if (userId === 'usr_music_bot') return true;
+    if (Array.isArray(srv.custom_bots) && srv.custom_bots.some(b => b.id === userId)) return true;
+    if (Array.isArray(srv.channels) && srv.channels.some(c => c.is_radio && c.dj_bot_id === userId)) return true;
     if (Array.isArray(srv.member_ids) && srv.member_ids.includes(userId)) return true;
     // Nếu người dùng đã có tin nhắn chào mừng hoặc trò chuyện trong Server này (và chưa bị kick) thì chắc chắn là thành viên
     if (messages.some(m => m.server_id === srv.id && m.user_id === userId)) return true;
@@ -7518,8 +7523,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     return Array.from(map.values());
   })();
 
+  const memberSourceUsers = (() => {
+    const byId = new Map<string, CommunityUserProfile>();
+    registeredUsers.forEach(u => {
+      if (u?.id) byId.set(u.id, u);
+    });
+    const rythmBase = INITIAL_USERS.find(u => u.id === 'usr_music_bot');
+    if (rythmBase && !byId.has('usr_music_bot')) {
+      byId.set('usr_music_bot', rythmBase);
+    }
+    if (Array.isArray(selectedServer.custom_bots)) {
+      selectedServer.custom_bots.forEach(bot => {
+        if (!bot?.id) return;
+        const existing = byId.get(bot.id);
+        byId.set(bot.id, {
+          ...existing,
+          ...bot,
+          status: 'online',
+          isHost: true,
+        });
+      });
+    }
+    return Array.from(byId.values());
+  })();
+
   const rawMembers = [
-    ...registeredUsers
+    ...memberSourceUsers
       .filter(u => isMemberInServer(u.id))
       .filter(u => !currentUser || (u.id !== currentUser.id && u.username.toLowerCase() !== (currentUser.username || '').toLowerCase()))
       .map(u => {
@@ -7917,16 +7946,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   // Phân chia thành viên cho cột danh sách bên phải:
   // 1. Bot phát nhạc (Resident DJ Bots) được nhóm riêng ở phần trên cùng
   const botMembers = onlineMembers.filter(m =>
-    ACTIVE_BOT_IDS.has(m.id) || m.isHost || m.id === 'usr_host' || m.id === 'usr_agent_01' || m.id === 'usr_luna_lofi'
+    ACTIVE_BOT_IDS.has(m.id) || isDemandBotId(m.id) || m.isHost || m.id === 'usr_host' || m.id === 'usr_agent_01' || m.id === 'usr_luna_lofi'
   );
   // 2. Thành viên người dùng đang trực tuyến
   const humanOnlineMembers = onlineMembers.filter(m =>
-    !ACTIVE_BOT_IDS.has(m.id) && !m.isHost && m.id !== 'usr_host' && m.id !== 'usr_agent_01' && m.id !== 'usr_luna_lofi' &&
+    !ACTIVE_BOT_IDS.has(m.id) && !isDemandBotId(m.id) && !m.isHost && m.id !== 'usr_host' && m.id !== 'usr_agent_01' && m.id !== 'usr_luna_lofi' &&
     (m.status === 'online' || m.status === 'dnd')
   );
   // 3. Thành viên người dùng ngoại tuyến
   const humanOfflineMembers = onlineMembers.filter(m =>
-    !ACTIVE_BOT_IDS.has(m.id) && !m.isHost && m.id !== 'usr_host' && m.id !== 'usr_agent_01' && m.id !== 'usr_luna_lofi' &&
+    !ACTIVE_BOT_IDS.has(m.id) && !isDemandBotId(m.id) && !m.isHost && m.id !== 'usr_host' && m.id !== 'usr_agent_01' && m.id !== 'usr_luna_lofi' &&
     m.status === 'offline'
   );
 
@@ -11950,7 +11979,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       owner_id: currentUser?.id || 'usr_me',
       is_custom: true,
       max_members: 50,
-      member_ids: currentUser?.id ? [currentUser.id] : ['usr_me'],
+      member_ids: currentUser?.id ? [currentUser.id, 'usr_music_bot'] : ['usr_me', 'usr_music_bot'],
       moderator_ids: [],
     };
 
@@ -16628,9 +16657,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               const activeBotSrvId = connectedVoiceServerId || selectedServer.id;
                               const curBotState = getServerRythmBot(activeBotSrvId, vp.id);
                               const curBotTrack = curBotState.currentTrack;
-                              const canSkipBot = canManageServer || Boolean(connectedVoiceChannel);
-                              const canStopBot = canManageServer || Boolean(currentUser?.id && curBotTrack?.requestedBy?.id === currentUser.id);
-                              if (!canSkipBot && !canStopBot && !(onAddToAlbum && curBotTrack)) return null;
+                              const canSkipBot = true;
+                              const canStopBot = true;
                               return (
                                 <div className="flex items-center gap-0.5 ml-0.5">
                                   {onAddToAlbum && curBotTrack && (
@@ -18473,8 +18501,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
             {/* User / Bot Volume Slider (0% - 100%) */}
             {(() => {
+              const isTargetDemandBot = isDemandBotId(memberMenu.member.id);
               const isTargetBot =
                 ACTIVE_BOT_IDS.has(memberMenu.member.id) ||
+                isTargetDemandBot ||
                 memberMenu.member.isHost ||
                 currentVoiceDjBot?.id === memberMenu.member.id ||
                 connectedVoiceChannelObj?.dj_bot_id === memberMenu.member.id;
@@ -18483,7 +18513,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 voiceParticipants.some(p => p.id === memberMenu.member.id) ||
                 getEffectiveVoiceParticipants(selectedChannel).some(p => p.id === memberMenu.member.id);
 
-              if ((!memberMenu.fromVoice && !(connectedVoiceChannel && isInVoice)) || !isInVoice || memberMenu.member.id === 'usr_me' || memberMenu.member.id === currentUser?.id) {
+              if ((!isTargetDemandBot && !memberMenu.fromVoice && !(connectedVoiceChannel && isInVoice)) || !isInVoice || memberMenu.member.id === 'usr_me' || memberMenu.member.id === currentUser?.id) {
                 return null;
               }
 
@@ -18516,9 +18546,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     className="w-full h-1 bg-[#262638] rounded-lg appearance-none cursor-pointer"
                     style={{ accentColor }}
                   />
-                  {isTargetBot && (canManageServer || (isDemandBotId(memberMenu.member.id) && Boolean(connectedVoiceChannel))) && (() => {
+                  {isTargetBot && (canManageServer || isTargetDemandBot) && (() => {
                     const targetMenuDemandState = getServerRythmBot(selectedServer.id, memberMenu.member.id);
-                    return isDemandBotId(memberMenu.member.id) ? (
+                    return isTargetDemandBot ? (
                       <div className="flex flex-col gap-1.5 mt-2">
                         {targetMenuDemandState.currentTrack && (
                           <div className="flex items-center gap-1.5">
@@ -18538,24 +18568,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               <SkipForward className="w-3 h-3" />
                               <span>Skip</span>
                             </button>
-                            {(canManageServer || targetMenuDemandState.currentTrack?.requestedBy?.id === currentUser?.id) && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  processBotMusicCommand(`/st @${memberMenu.member.id}`, {
-                                    id: currentUser?.id || 'guest',
-                                    name: myServerDisplayName,
-                                    username: currentUser?.username || 'operative',
-                                  });
-                                  setMemberMenu(null);
-                                }}
-                                className="py-1 px-2 rounded bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-300 font-mono text-[10px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                                title="Dừng phát và xóa hàng đợi"
-                              >
-                                <Square className="w-3 h-3" />
-                                <span>{language === 'vi' ? 'Dừng' : 'Stop'}</span>
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                processBotMusicCommand(`/st @${memberMenu.member.id}`, {
+                                  id: currentUser?.id || 'guest',
+                                  name: myServerDisplayName,
+                                  username: currentUser?.username || 'operative',
+                                });
+                                setMemberMenu(null);
+                              }}
+                              className="py-1 px-2 rounded bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-300 font-mono text-[10px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                              title="Dừng phát và xóa hàng đợi"
+                            >
+                              <Square className="w-3 h-3" />
+                              <span>{language === 'vi' ? 'Dừng' : 'Stop'}</span>
+                            </button>
                           </div>
                         )}
                         <button
@@ -18622,9 +18650,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </button>
             )}
 
-            {/* Voice kick (Chỉ Chủ Server hoặc Mod) or invite */}
+            {/* Voice kick (Chỉ Chủ Server hoặc Mod; riêng Rythm bot mọi thành viên dùng chung quyền) or invite */}
             {(() => {
-              const isTargetBot = ACTIVE_BOT_IDS.has(memberMenu.member.id) || isDemandBotId(memberMenu.member.id) || memberMenu.member.isHost || memberMenu.member.id === 'usr_host' || memberMenu.member.id === 'usr_agent_01' || memberMenu.member.id === 'usr_luna_lofi' || memberMenu.member.id === 'usr_music_bot' || memberMenu.member.id === 'custom';
+              const isTargetDemandBot = isDemandBotId(memberMenu.member.id);
+              const isTargetBot = ACTIVE_BOT_IDS.has(memberMenu.member.id) || isTargetDemandBot || memberMenu.member.isHost || memberMenu.member.id === 'usr_host' || memberMenu.member.id === 'usr_agent_01' || memberMenu.member.id === 'usr_luna_lofi' || memberMenu.member.id === 'usr_music_bot' || memberMenu.member.id === 'custom';
               const isAlreadyInRoom =
                 voiceParticipants.some(p =>
                   p.id === memberMenu.member.id &&
@@ -18634,16 +18663,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 (connectedVoiceChannelObj && getEffectiveVoiceParticipants(connectedVoiceChannelObj).some(p => p.id === memberMenu.member.id)) ||
                 (selectedChannel && selectedChannel.type === 'voice' && getEffectiveVoiceParticipants(selectedChannel).some(p => p.id === memberMenu.member.id)) ||
                 (connectedVoiceChannelObj?.is_radio && (connectedVoiceChannelObj?.dj_bot_id === memberMenu.member.id || (!connectedVoiceChannelObj?.dj_bot_id && memberMenu.member.id === 'usr_host'))) ||
-                (isDemandBotId(memberMenu.member.id) && (() => { const dSt = getServerRythmBot(selectedServer.id, memberMenu.member.id); return Boolean(dSt.voiceChannelId && dSt.voiceChannelId === connectedVoiceChannel); })());
+                (isTargetDemandBot && (() => { const dSt = getServerRythmBot(selectedServer.id, memberMenu.member.id); return Boolean(dSt.voiceChannelId && (!connectedVoiceChannel || dSt.voiceChannelId === connectedVoiceChannel)); })());
 
               if (isTargetBot) {
                 // "các bot live stream nếu đã được phân vào live station thì nếu mời thì sẽ không hợp lệ" (Bot Yêu Cầu không phải station bot)
-                const isStationBot = !isDemandBotId(memberMenu.member.id);
+                const isStationBot = !isTargetDemandBot;
                 const assignedLiveStation = isStationBot ? selectedServer.channels.find(
                   c => c.type === 'voice' && c.is_radio && (c.dj_bot_id === memberMenu.member.id || (!c.dj_bot_id && memberMenu.member.id === 'usr_host'))
                 ) : null;
                 const kickChannelId = assignedLiveStation?.id || connectedVoiceChannel || selectedChannel.id;
-                const canManageVoice = isServerOwner || isServerMod;
+                const canManageVoice = isTargetDemandBot || isServerOwner || isServerMod;
 
                 if (assignedLiveStation) {
                   return (
@@ -18687,7 +18716,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               }
 
               if (isAlreadyInRoom) {
-                return (isServerOwner || isServerMod) ? (
+                return (isTargetDemandBot || isServerOwner || isServerMod) ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -18697,7 +18726,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     className="w-full px-2.5 py-1.5 rounded-lg hover:bg-red-950/40 text-red-400 flex items-center gap-2 text-left cursor-pointer transition-colors"
                   >
                     <PhoneOff className="w-3.5 h-3.5 text-red-400" />
-                    <span>{language === 'vi' ? 'Kick khỏi phòng thoại (Chủ/Mod)' : 'Kick from Voice (Owner/Mod)'}</span>
+                    <span>
+                      {isTargetDemandBot
+                        ? (language === 'vi' ? 'Kick khỏi phòng thoại' : 'Kick from Voice')
+                        : (language === 'vi' ? 'Kick khỏi phòng thoại (Chủ/Mod)' : 'Kick from Voice (Owner/Mod)')}
+                    </span>
                   </button>
                 ) : null;
               }
