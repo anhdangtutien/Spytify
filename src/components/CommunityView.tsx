@@ -19,7 +19,8 @@ import {
   cloudSyncPush,
   cloudSyncPull,
   MAX_CHAT_MESSAGES_LIMIT,
-  fetchCloudDirectMessages,
+  fetchCloudDirectMessagesAuthoritative,
+  fetchCloudDmPartners,
   fetchIncomingCloudDirectMessages,
   pushCloudDirectMessage,
   uploadChatFile,
@@ -49,6 +50,7 @@ import {
   pushCloudDmAutoDelete,
   fetchCloudDmAutoDelete,
   deleteCloudDirectMessage,
+  deleteCloudServerMessage,
   editCloudDirectMessage,
   clearCloudDirectMessages,
   isSupabaseConfigured,
@@ -1464,8 +1466,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     return persistence;
   };
 
+  const cloudReconciledServersRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!currentUser?.id || selectedServer.id === 'srv_none' || !isTauriRuntime()) return;
+    if (cloudReconciledServersRef.current.has(selectedServer.id)) return;
     let active = true;
     const serverId = selectedServer.id;
 
@@ -1473,7 +1478,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       serverId,
       maxMessages: MAX_CHAT_MESSAGES_LIMIT,
     }).then(rows => {
-      if (!active) return;
+      if (!active || cloudReconciledServersRef.current.has(serverId)) return;
       const persistedMessages = rows.flatMap(row => {
         try {
           const message = JSON.parse(row) as CommunityMessage;
@@ -1520,8 +1525,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       invoke('db_purge_expired_server_messages', { serverId: srv.id, hours }).catch(() => {});
     }
     purgeCloudExpiredMessages(srv.id, hours).catch(() => {});
-    setMessages(prev => prev.filter(m => m.server_id !== srv.id || parseMsgTimestamp(m.created_at, m.id) >= thresholdMs));
-  }, [selectedServer]);
+    setMessages(prev => {
+      const next = prev.filter(m => m.server_id !== srv.id || parseMsgTimestamp(m.created_at, m.id) >= thresholdMs);
+      persistServerMessagesCache(currentUser?.id, next);
+      return next;
+    });
+  }, [selectedServer, currentUser?.id]);
 
   // Kích hoạt dọn dẹp tin nhắn định kỳ mỗi 60 giây và khi chuyển server
   useEffect(() => {
@@ -1539,6 +1548,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         console.error('Failed to delete server chat message from SQLite:', error);
       });
     }
+    deleteCloudServerMessage(msgId).catch(() => {});
     setMessages(prev => {
       const next = sortMessagesChronologically(prev.filter(m => m.id !== msgId));
       persistServerMessagesCache(currentUser?.id, next);
@@ -4951,6 +4961,81 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return [];
     }
   });
+
+  // Danh sách ID người dùng đã từng nhắn tin DM để giữ vĩnh viễn ở sidebar (ngay cả khi hết badge hoặc đổi thiết bị)
+  const [chattedDmUserIds, setChattedDmUserIds] = useState<string[]>(() => {
+    if (!currentUser?.id) return [];
+    const seeded = new Set<string>();
+    try {
+      const raw = localStorage.getItem(`spytify_chatted_dm_users_${currentUser.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) parsed.forEach(id => id && seeded.add(String(id)));
+      }
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith('spytify_dm_messages_dm_')) continue;
+        const val = localStorage.getItem(key);
+        if (!val || val === '[]') continue;
+        const parts = key.replace('spytify_dm_messages_dm_', '').split('__');
+        if (parts.length === 2) {
+          if (parts[0] === currentUser.id && parts[1]) seeded.add(parts[1]);
+          else if (parts[1] === currentUser.id && parts[0]) seeded.add(parts[0]);
+        }
+      }
+    } catch {}
+    return Array.from(seeded);
+  });
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setChattedDmUserIds([]);
+      return;
+    }
+    const seeded = new Set<string>();
+    try {
+      const raw = localStorage.getItem(`spytify_chatted_dm_users_${currentUser.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) parsed.forEach(id => id && seeded.add(String(id)));
+      }
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith('spytify_dm_messages_dm_')) continue;
+        const val = localStorage.getItem(key);
+        if (!val || val === '[]') continue;
+        const parts = key.replace('spytify_dm_messages_dm_', '').split('__');
+        if (parts.length === 2) {
+          if (parts[0] === currentUser.id && parts[1]) seeded.add(parts[1]);
+          else if (parts[1] === currentUser.id && parts[0]) seeded.add(parts[0]);
+        }
+      }
+    } catch {}
+    setChattedDmUserIds(Array.from(seeded));
+  }, [currentUser?.id]);
+
+  const rememberChattedDmPartner = useCallback((partnerIds: string | string[]) => {
+    if (!currentUser?.id) return;
+    const incoming = (Array.isArray(partnerIds) ? partnerIds : [partnerIds])
+      .filter((id): id is string => Boolean(id) && id !== currentUser.id);
+    if (incoming.length === 0) return;
+    setChattedDmUserIds(prev => {
+      const prevSet = new Set(prev);
+      let changed = false;
+      incoming.forEach(id => {
+        if (!prevSet.has(id)) {
+          prevSet.add(id);
+          changed = true;
+        }
+      });
+      if (!changed) return prev;
+      const next = Array.from(prevSet);
+      try {
+        localStorage.setItem(`spytify_chatted_dm_users_${currentUser.id}`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [currentUser?.id]);
 
   const [showClearDmModal, setShowClearDmModal] = useState(false);
   const [activeMessageMenuId, setActiveMessageMenuId] = useState<string | null>(null);
@@ -8958,6 +9043,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   ) => {
     if (!currentUser?.id || !msg?.id || !senderId || senderId === currentUser.id) return;
 
+    rememberChattedDmPartner(senderId);
+
     // Lưu tin nhắn vào bộ nhớ cục bộ của phòng DM đó
     const storageKey = `spytify_dm_messages_${roomId}`;
     try {
@@ -9038,8 +9125,44 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const syncIncomingCloudDms = async (isFirstSync = false) => {
       try {
         const dmSyncSince = localStorage.getItem(dmSyncCursorKey) || undefined;
-        const incomingRows = await fetchIncomingCloudDirectMessages(currentUser.id, dmSyncSince);
+        const [incomingRows, partnerIds] = await Promise.all([
+          fetchIncomingCloudDirectMessages(currentUser.id, dmSyncSince),
+          isFirstSync ? fetchCloudDmPartners(currentUser.id) : Promise.resolve([] as string[]),
+        ]);
         if (!isMounted) return;
+        if (partnerIds.length > 0) {
+          rememberChattedDmPartner(partnerIds);
+          fetchCloudProfilesByIds(partnerIds)
+            .then(profiles => {
+              if (!isMounted || profiles.length === 0) return;
+              setRegisteredUsers(prev => {
+                const byId = new Map(prev.map(u => [u.id, u]));
+                let added = false;
+                profiles.forEach(profile => {
+                  if (!profile.id || profile.id === currentUser.id || byId.has(profile.id)) return;
+                  added = true;
+                  byId.set(profile.id, {
+                    id: profile.id,
+                    username: profile.username || 'operative',
+                    display_name: profile.display_name || profile.username || 'Operative',
+                    avatar: profile.avatar || null,
+                    role: 'AGENT' as const,
+                    status: 'offline' as const,
+                    listening: null,
+                    listeningTrack: null,
+                    isHost: false,
+                    followsCurrentUser: Boolean(followersOfMeMap[profile.id]),
+                    bio: profile.bio ?? 'Thành viên Spytify từ hệ thống cộng đồng.',
+                    thought: profile.thought,
+                    custom_status: profile.thought ?? undefined,
+                    joinedAt: new Date().toISOString().split('T')[0],
+                  });
+                });
+                return added ? Array.from(byId.values()) : prev;
+              });
+            })
+            .catch(() => {});
+        }
         const initFlagKey = `spytify_seen_dm_init_${currentUser.id}`;
         const isAlreadyInitialized = Boolean(localStorage.getItem(initFlagKey));
         if (!incomingRows.length) {
@@ -10390,11 +10513,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     const currentSrvId = selectedServer.id;
 
-    // Tải cấu hình Server mới nhất trên Cloud + lịch sử tin nhắn để gộp đầy đủ danh sách member_ids trước khi đồng bộ ngược
+    // Tải cấu hình Server mới nhất trên Cloud + lịch sử tin nhắn để đối chiếu 1 chiều Cloud -> Cache cục bộ
     Promise.all([
       fetchCloudServerById(currentSrvId),
-      fetchCloudDirectMessages(`spytify_srv_chat_${currentSrvId}`),
-    ]).then(([cloudSrv, cloudRows]) => {
+      fetchCloudDirectMessagesAuthoritative(`spytify_srv_chat_${currentSrvId}`),
+    ]).then(([cloudSrv, cloudMsgRes]) => {
       // Nếu server này đã bị xóa hoặc không còn tồn tại trên Cloud -> Trục xuất và dọn dẹp ngay
       if (!cloudSrv || isServerDeleted(currentSrvId, currentUser.id)) {
         recordDeletedServerId(currentSrvId, currentUser.id);
@@ -10426,89 +10549,99 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         Array.isArray(cloudSrv?.kicked_ids) ? cloudSrv.kicked_ids : []
       );
       const chatSenders = new Map<string, { id: string; username: string; display_name: string; avatar: string | null }>();
+      const cloudRows = cloudMsgRes.rows;
 
-      if (cloudRows && cloudRows.length > 0) {
-        const locallyKnownIds = new Set(messagesRef.current.map(m => m.id));
-        const latestOwnByChannel = new Map<string, number>();
-        messagesRef.current.forEach(m => {
-          if (m.user_id === currentUser.id || m.user_id === 'usr_me') {
-            const ts = parseMsgTimestamp(m.created_at, m.id);
-            if (ts > (latestOwnByChannel.get(m.channel_id) || 0)) {
-              latestOwnByChannel.set(m.channel_id, ts);
+      if (cloudMsgRes.ok) {
+        cloudReconciledServersRef.current.add(currentSrvId);
+
+        if (cloudRows.length > 0) {
+          const locallyKnownIds = new Set(messagesRef.current.map(m => m.id));
+          const latestOwnByChannel = new Map<string, number>();
+          messagesRef.current.forEach(m => {
+            if (m.user_id === currentUser.id || m.user_id === 'usr_me') {
+              const ts = parseMsgTimestamp(m.created_at, m.id);
+              if (ts > (latestOwnByChannel.get(m.channel_id) || 0)) {
+                latestOwnByChannel.set(m.channel_id, ts);
+              }
             }
-          }
-        });
-        cloudRows.forEach(row => {
-          if (row.sender_id === currentUser.id && row.receiver_id) {
-            const ts = parseMsgTimestamp(row.created_at, row.id);
-            if (ts > (latestOwnByChannel.get(row.receiver_id) || 0)) {
-              latestOwnByChannel.set(row.receiver_id, ts);
-            }
-          }
-        });
-        const viewingChannelId =
-          !viewStateRef.current.isFriendsTabActive && viewStateRef.current.selectedServerId === currentSrvId
-            ? viewStateRef.current.selectedChannelId
-            : null;
-        cloudRows.forEach(row => {
-          if (
-            !row.id ||
-            row.sender_id === currentUser.id ||
-            row.sender_id === 'usr_me' ||
-            seenMessageIdsRef.current.has(row.id)
-          ) {
-            return;
-          }
-
-          const message: CommunityMessage = {
-            id: row.id,
-            server_id: currentSrvId,
-            channel_id: row.receiver_id || selectedServer.channels.find(channel => channel.type === 'text')?.id || '',
-            user_id: row.sender_id,
-            username: row.sender_username || 'operative',
-            display_name: row.sender_display_name || row.sender_username || 'Operative',
-            avatar: row.sender_avatar || null,
-            content: row.content,
-            track_embed: row.track_embed || null,
-            image_url: row.image_url || null,
-            file_attachment: row.file_attachment || null,
-            created_at: row.created_at || '',
-          };
-          seenMessageIdsRef.current.add(row.id);
-          const ownCutoffTs = latestOwnByChannel.get(message.channel_id) || 0;
-          const msgTs = parseMsgTimestamp(message.created_at, message.id);
-          // Tin nhắn đã có sẵn trên máy, thuộc kênh đang mở, hoặc cũ hơn tin nhắn cuối cùng bạn đã trả lời -> không tính là chưa đọc
-          if (
-            locallyKnownIds.has(row.id) ||
-            (viewingChannelId && message.channel_id === viewingChannelId) ||
-            (ownCutoffTs > 0 && msgTs > 0 && msgTs <= ownCutoffTs)
-          ) {
-            return;
-          }
-          trackUnreadServerMessage(currentSrvId, message);
-        });
-        persistSeenMessageIds();
-
-        cloudRows.forEach(r => {
-          if (r.sender_id && r.sender_id !== 'usr_me') {
-            const known = registeredUsers.find(
-              u => u.id === r.sender_id || (u.username && r.sender_username && u.username.toLowerCase() === r.sender_username.toLowerCase())
-            );
-            chatSenders.set(r.sender_id, {
-              id: r.sender_id,
-              username: known?.username || r.sender_username || 'operative',
-              display_name: known?.display_name || r.sender_display_name || r.sender_username || 'Operative',
-              avatar: known?.avatar || r.sender_avatar || null,
-            });
-          }
-        });
-
-        setMessages(prev => {
-          const map = new Map<string, CommunityMessage>();
-          prev.forEach(m => map.set(m.id, m));
+          });
           cloudRows.forEach(row => {
-            const existing = map.get(row.id);
-            map.set(row.id, {
+            if (row.sender_id === currentUser.id && row.receiver_id) {
+              const ts = parseMsgTimestamp(row.created_at, row.id);
+              if (ts > (latestOwnByChannel.get(row.receiver_id) || 0)) {
+                latestOwnByChannel.set(row.receiver_id, ts);
+              }
+            }
+          });
+          const viewingChannelId =
+            !viewStateRef.current.isFriendsTabActive && viewStateRef.current.selectedServerId === currentSrvId
+              ? viewStateRef.current.selectedChannelId
+              : null;
+          cloudRows.forEach(row => {
+            if (
+              !row.id ||
+              row.sender_id === currentUser.id ||
+              row.sender_id === 'usr_me' ||
+              seenMessageIdsRef.current.has(row.id)
+            ) {
+              return;
+            }
+
+            const message: CommunityMessage = {
+              id: row.id,
+              server_id: currentSrvId,
+              channel_id: row.receiver_id || selectedServer.channels.find(channel => channel.type === 'text')?.id || '',
+              user_id: row.sender_id,
+              username: row.sender_username || 'operative',
+              display_name: row.sender_display_name || row.sender_username || 'Operative',
+              avatar: row.sender_avatar || null,
+              content: row.content,
+              track_embed: row.track_embed || null,
+              image_url: row.image_url || null,
+              file_attachment: row.file_attachment || null,
+              created_at: row.created_at || '',
+            };
+            seenMessageIdsRef.current.add(row.id);
+            const ownCutoffTs = latestOwnByChannel.get(message.channel_id) || 0;
+            const msgTs = parseMsgTimestamp(message.created_at, message.id);
+            // Tin nhắn đã có sẵn trên máy, thuộc kênh đang mở, hoặc cũ hơn tin nhắn cuối cùng bạn đã trả lời -> không tính là chưa đọc
+            if (
+              locallyKnownIds.has(row.id) ||
+              (viewingChannelId && message.channel_id === viewingChannelId) ||
+              (ownCutoffTs > 0 && msgTs > 0 && msgTs <= ownCutoffTs)
+            ) {
+              return;
+            }
+            trackUnreadServerMessage(currentSrvId, message);
+          });
+          persistSeenMessageIds();
+
+          cloudRows.forEach(r => {
+            if (r.sender_id && r.sender_id !== 'usr_me') {
+              const known = registeredUsers.find(
+                u => u.id === r.sender_id || (u.username && r.sender_username && u.username.toLowerCase() === r.sender_username.toLowerCase())
+              );
+              chatSenders.set(r.sender_id, {
+                id: r.sender_id,
+                username: known?.username || r.sender_username || 'operative',
+                display_name: known?.display_name || r.sender_display_name || r.sender_username || 'Operative',
+                avatar: known?.avatar || r.sender_avatar || null,
+              });
+            }
+          });
+        }
+
+        // Đối chiếu 1 chiều Cloud -> Cache cục bộ (kể cả khi Cloud trả về mảng rỗng -> xóa sạch zombie cũ)
+        const nowMs = Date.now();
+        const prunedSqliteIds: string[] = [];
+        setMessages(prev => {
+          const prevThisSrv = prev.filter(m => (m.server_id || selectedServer.id) === currentSrvId);
+          const prevById = new Map(prevThisSrv.map(m => [m.id, m]));
+          const cloudMap = new Map<string, CommunityMessage>();
+
+          cloudRows.forEach(row => {
+            const existing = prevById.get(row.id);
+            cloudMap.set(row.id, {
               id: row.id,
               server_id: currentSrvId,
               channel_id: row.receiver_id || getPreferredServerChannel(selectedServer, currentUser.id).id,
@@ -10523,17 +10656,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               created_at: row.created_at || '',
             });
           });
-          const allMsgs = Array.from(map.values());
-          const thisSrvMsgs = allMsgs
-            .filter(m => (m.server_id || selectedServer.id) === currentSrvId)
+
+          // Chỉ giữ tạm tin nhắn vừa mới gửi (<12s) hoặc phản hồi cục bộ ngắn hạn của bot (<30 phút) chưa kịp lên Cloud
+          prevThisSrv.forEach(m => {
+            if (cloudMap.has(m.id)) return;
+            const ts = parseMsgTimestamp(m.created_at, m.id);
+            const ageMs = ts > 0 ? nowMs - ts : Infinity;
+            const isRecentOptimisticOwn = (m.user_id === currentUser.id || m.user_id === 'usr_me') && ageMs < 12000;
+            const isRecentLocalBot = m.id.startsWith('msg_bot_') && ageMs < 30 * 60 * 1000;
+            if (isRecentOptimisticOwn || isRecentLocalBot) {
+              cloudMap.set(m.id, m);
+            } else {
+              prunedSqliteIds.push(m.id);
+            }
+          });
+
+          const thisSrvMsgs = Array.from(cloudMap.values())
             .sort((a, b) => parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id))
             .slice(-MAX_CHAT_MESSAGES_LIMIT);
-          const otherSrvMsgs = allMsgs.filter(m => (m.server_id || selectedServer.id) !== currentSrvId);
+          const otherSrvMsgs = prev.filter(m => (m.server_id || selectedServer.id) !== currentSrvId);
 
           const merged = sortMessagesChronologically([...otherSrvMsgs, ...thisSrvMsgs]);
           persistServerMessagesCache(currentUser.id, merged);
           return merged;
         });
+
+        if (isTauriRuntime() && prunedSqliteIds.length > 0) {
+          prunedSqliteIds.forEach(staleId => {
+            invoke('db_delete_server_chat_message', { id: staleId }).catch(() => {});
+          });
+        }
 
         chatSenders.forEach(sender => {
           if (!cloudKickedSet.has(sender.id)) {
@@ -12123,6 +12275,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return;
     }
 
+    let isActiveRoom = true;
     const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
     let localLoaded: CommunityMessage[] = [];
     const localVal = Number(localStorage.getItem(`spytify_dm_auto_delete_${currentDmRoomId}`)) || 0;
@@ -12143,41 +12296,54 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setDmMessages(localLoaded);
     markDmAsRead(activeDmFriend.id, localLoaded);
 
-    // Tải đồng bộ tối đa 80 tin nhắn gần nhất từ Supabase Cloud (nếu có bảng spytify_direct_messages)
-    fetchCloudDirectMessages(currentDmRoomId).then(cloudRows => {
-      if (cloudRows && cloudRows.length > 0) {
-        setDmMessages(prev => {
-          const hours = currentDmAutoDeleteHoursRef.current;
-          const curThresholdMs = hours > 0 ? Date.now() - hours * 3600 * 1000 : 0;
-          const map = new Map<string, CommunityMessage>();
-          prev
-            .filter(m => !curThresholdMs || parseMsgTimestamp(m.created_at, m.id) >= curThresholdMs)
-            .forEach(m => map.set(m.id, m));
-          cloudRows
-            .filter(r => !curThresholdMs || parseMsgTimestamp(r.created_at, r.id) >= curThresholdMs)
-            .forEach(r => {
-              map.set(r.id, {
-                id: r.id,
-                server_id: 'dm_private',
-                channel_id: r.room_id,
-                user_id: r.sender_id,
-                username: r.sender_username || 'operative',
-                display_name: r.sender_display_name || r.sender_username || 'Operative',
-                avatar: r.sender_avatar || null,
-                content: r.content,
-                track_embed: r.track_embed || null,
-                image_url: r.image_url || null,
-                created_at: r.created_at || '',
-              });
-            });
-          const merged = Array.from(map.values()).slice(-MAX_CHAT_MESSAGES_LIMIT);
-          try {
-            localStorage.setItem(storageKey, JSON.stringify(merged));
-          } catch {}
-          markDmAsRead(activeDmFriend.id, merged);
-          return merged;
-        });
+    // Tải đối chiếu 1 chiều từ Supabase Cloud (kể cả khi rỗng -> ghi đè cache để không còn tin nhắn zombie)
+    fetchCloudDirectMessagesAuthoritative(currentDmRoomId).then(({ ok, rows: cloudRows }) => {
+      if (!isActiveRoom || !ok) return;
+      if (cloudRows.length > 0) {
+        rememberChattedDmPartner(activeDmFriend.id);
       }
+      setDmMessages(prev => {
+        const hours = currentDmAutoDeleteHoursRef.current;
+        const curThresholdMs = hours > 0 ? Date.now() - hours * 3600 * 1000 : 0;
+        const nowMs = Date.now();
+        const map = new Map<string, CommunityMessage>();
+        cloudRows
+          .filter(r => !curThresholdMs || parseMsgTimestamp(r.created_at, r.id) >= curThresholdMs)
+          .forEach(r => {
+            map.set(r.id, {
+              id: r.id,
+              server_id: 'dm_private',
+              channel_id: r.room_id,
+              user_id: r.sender_id,
+              username: r.sender_username || 'operative',
+              display_name: r.sender_display_name || r.sender_username || 'Operative',
+              avatar: r.sender_avatar || null,
+              content: r.content,
+              track_embed: r.track_embed || null,
+              image_url: r.image_url || null,
+              created_at: r.created_at || '',
+            });
+          });
+        // Chỉ giữ tin nhắn lạc quan do chính mình vừa gửi (<12s) chưa kịp lên Cloud
+        prev.forEach(m => {
+          if (map.has(m.id)) return;
+          if (m.user_id !== currentUser.id) return;
+          const ts = parseMsgTimestamp(m.created_at, m.id);
+          if (ts > 0 && nowMs - ts < 12000) {
+            map.set(m.id, m);
+          }
+        });
+        const merged = Array.from(map.values()).slice(-MAX_CHAT_MESSAGES_LIMIT);
+        try {
+          if (merged.length > 0) {
+            localStorage.setItem(storageKey, JSON.stringify(merged));
+          } else {
+            localStorage.removeItem(storageKey);
+          }
+        } catch {}
+        markDmAsRead(activeDmFriend.id, merged);
+        return merged;
+      });
     });
 
     const client = getSupabaseClient();
@@ -12262,6 +12428,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     dmChannel.subscribe();
 
     return () => {
+      isActiveRoom = false;
       client.removeChannel(dmChannel).catch(() => {
         try { dmChannel.unsubscribe(); } catch {}
       });
@@ -12397,6 +12564,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       ) || friend;
     setActiveDmFriend(latestProfile);
     markDmAsRead(latestProfile.id);
+    rememberChattedDmPartner(latestProfile.id);
     setHiddenDmUserIds(prev => {
       if (!prev.includes(latestProfile.id)) return prev;
       const next = prev.filter(id => id !== latestProfile.id);
@@ -12616,6 +12784,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!currentUser || !activeDmFriend || !currentDmRoomId) return;
     const clean = dmInputText.trim();
     if (!clean && !dmAttachTrack && !pendingDmImage) return;
+
+    rememberChattedDmPartner(activeDmFriend.id);
 
     const createdAtStr = new Date().toISOString();
     const newMsg: CommunityMessage = {
@@ -13459,7 +13629,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   if (hiddenDmUserIds.includes(u.id) && activeDmFriend?.id !== u.id && (unreadDmCounts[u.id] || 0) === 0) {
                     return false;
                   }
-                  if (isMutualFriend(u) || (unreadDmCounts[u.id] || 0) > 0 || activeDmFriend?.id === u.id) return true;
+                  if (isMutualFriend(u) || chattedDmUserIds.includes(u.id) || (unreadDmCounts[u.id] || 0) > 0 || activeDmFriend?.id === u.id) return true;
                   if (currentUser) {
                     const roomId = getDmRoomId(currentUser.id, u.id);
                     const raw = localStorage.getItem(`spytify_dm_messages_${roomId}`);

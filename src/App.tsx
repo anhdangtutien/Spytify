@@ -1560,6 +1560,7 @@ export default function App() {
   const ytMusicFallbackActiveRef = useRef(false);
   const ytMusicFallbackTriedRef = useRef(false);
   const playSessionIdRef = useRef(0);
+  const lastEndedSessionIdRef = useRef(-1);
   const originalYtVideoIdRef = useRef<string | null>(null);
   const triedYtVideoIdsRef = useRef<Set<string>>(new Set());
   const blockedYtVideoIdsRef = useRef<Set<string>>(new Set());
@@ -2453,6 +2454,8 @@ export default function App() {
 
       // 1. Repeat single track mode (only when track ends naturally, not on manual skip)
       if (!isManualSkip && repeatModeRef.current === 'one' && cur) {
+        crossfadeActiveRef.current = false;
+        setIsCrossfading(false);
         playTrackInternal(cur, false, false);
         return;
       }
@@ -2591,12 +2594,25 @@ export default function App() {
     } finally {
       setTimeout(() => {
         isSkippingRef.current = false;
-      }, 300);
+      }, 450);
     }
   }, [language]);
 
   const handleNextRef = useRef(handleNext);
   handleNextRef.current = handleNext;
+
+  const triggerTrackEndedOnce = useCallback(() => {
+    const sessionId = playSessionIdRef.current;
+    if (lastEndedSessionIdRef.current === sessionId) return;
+    lastEndedSessionIdRef.current = sessionId;
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+    playStartTimestampRef.current = null;
+    accumulatedTimeRef.current = 0;
+    handleNextRef.current?.();
+  }, []);
+  const triggerTrackEndedOnceRef = useRef(triggerTrackEndedOnce);
+  triggerTrackEndedOnceRef.current = triggerTrackEndedOnce;
 
   const [isTrayMode, setIsTrayMode] = useState(false);
   const isTrayModeRef = useRef(false);
@@ -2693,6 +2709,10 @@ export default function App() {
             if (!isTrayModeRef.current) setDuration(audio.duration);
           }
         } else {
+          if (audio && audio.ended && audio.currentTime > 3 && !crossfadeActiveRef.current) {
+            triggerTrackEndedOnceRef.current();
+            return;
+          }
           curTime = currentTimeRef.current || 0;
         }
       } else if (track.source === 'youtube' || track.source === 'soundcloud') {
@@ -2707,11 +2727,9 @@ export default function App() {
             setCurrentTime(elapsed);
           }
 
-          // Safety fallback: only auto-skip if elapsed well exceeds true duration (+8s grace period)
-          if (trueDur > 0 && elapsed >= (trueDur + 8)) {
-            playStartTimestampRef.current = null;
-            accumulatedTimeRef.current = 0;
-            handleNextRef.current?.();
+          // Safety fallback: auto-skip cleanly when elapsed exceeds true duration (+2.0s grace period)
+          if (trueDur > 0 && elapsed >= (trueDur + 2.0)) {
+            triggerTrackEndedOnceRef.current();
             return;
           }
         }
@@ -2990,7 +3008,7 @@ export default function App() {
                     console.warn('[YouTube Watchdog] Buffering timed out after 4s. Triggering recovery...');
                     handleYouTubeBlockedOrStalledRef.current(currentTrackRef.current);
                   }
-                }, 4000);
+                }, 3200);
               }
             } else if (data.info === 2) {
               // State 2: PAUSED
@@ -2999,6 +3017,20 @@ export default function App() {
                 return;
               }
               if (tryRecoverBackgroundPause()) return;
+
+              // If YouTube pauses right at the last 2.5s of the track (e.g. 4:17/4:18 freeze), treat as ended
+              const nearEndCur = currentTimeRef.current;
+              const nearEndDur = Math.max(durationRef.current || 0, currentTrackRef.current?.duration_secs || 0);
+              if (
+                !userInitiatedPauseRef.current &&
+                !crossfadeActiveRef.current &&
+                nearEndDur > 5 &&
+                nearEndCur >= nearEndDur - 2.5 &&
+                (Date.now() - ytLastSwitchAtRef.current) > 1200
+              ) {
+                triggerTrackEndedOnceRef.current();
+                return;
+              }
 
               // If YouTube self-paused right after mount without user action and video has not played:
               // this means YouTube halted due to embed-restriction (101/150) or playback failure!
@@ -3019,15 +3051,11 @@ export default function App() {
               if (!crossfadeActiveRef.current && (Date.now() - ytLastSwitchAtRef.current) > 1200) {
                 const cur = currentTimeRef.current;
                 const dur = durationRef.current;
-                if (dur > 5 && dur - cur > 4) {
+                if (dur > 8 && dur - cur > 6) {
                   console.warn('[YouTube] info=0 fired prematurely before finish. Ignoring.');
                   return;
                 }
-                isPlayingRef.current = false;
-                setIsPlaying(false);
-                playStartTimestampRef.current = null;
-                accumulatedTimeRef.current = 0;
-                handleNext();
+                triggerTrackEndedOnceRef.current();
               }
             }
           }
@@ -3100,8 +3128,31 @@ export default function App() {
                 sendYtCmd('setVolume', [volPct], ytChannel);
               }
             }
+            if (data.info.playerState === 0) {
+              if (!crossfadeActiveRef.current && (Date.now() - ytLastSwitchAtRef.current) > 1200) {
+                const cur = currentTimeRef.current;
+                const dur = durationRef.current;
+                if (dur > 8 && dur - cur > 6) {
+                  console.warn('[YouTube infoDelivery] playerState=0 fired prematurely before finish. Ignoring.');
+                  return;
+                }
+                triggerTrackEndedOnceRef.current();
+              }
+            }
             if (data.info.playerState === 2) {
               if (tryRecoverBackgroundPause()) return;
+              const nearEndCur = currentTimeRef.current;
+              const nearEndDur = Math.max(durationRef.current || 0, currentTrackRef.current?.duration_secs || 0);
+              if (
+                !userInitiatedPauseRef.current &&
+                !crossfadeActiveRef.current &&
+                nearEndDur > 5 &&
+                nearEndCur >= nearEndDur - 2.5 &&
+                (Date.now() - ytLastSwitchAtRef.current) > 1200
+              ) {
+                triggerTrackEndedOnceRef.current();
+                return;
+              }
               isPlayingRef.current = false;
               if (playStartTimestampRef.current) {
                 accumulatedTimeRef.current += (Date.now() - playStartTimestampRef.current) / 1000;
@@ -3300,18 +3351,16 @@ export default function App() {
         if (activeAudioChannelRef.current !== channel) return;
         const cur = audio.currentTime;
         const dur = audio.duration;
-        // Strict guard: only consider ended if audio actually played and reached near the end!
-        const isActuallyFinished = cur > 3 && dur > 5 && (Math.abs(cur - dur) < 4 || cur >= dur - 1.5);
+        // Consider naturally ended when browser reports audio.ended past intro or within 5s of metadata duration
+        const isActuallyFinished =
+          (audio.ended && cur > 3) ||
+          (cur > 3 && dur > 5 && (Math.abs(cur - dur) < 6 || cur >= dur - 5));
         if (!isActuallyFinished) {
           console.warn(`[Audio Ch${channel}] premature onEnded ignored: currentTime=${cur}, duration=${dur}`);
           return;
         }
         if (!crossfadeActiveRef.current) {
-          isPlayingRef.current = false;
-          setIsPlaying(false);
-          playStartTimestampRef.current = null;
-          accumulatedTimeRef.current = 0;
-          handleNextRef.current?.();
+          triggerTrackEndedOnceRef.current();
         }
       };
 
@@ -3390,12 +3439,10 @@ export default function App() {
         // Auto-play next track when local audio finishes
         if (
           status.duration_secs > 0 &&
-          status.current_time_secs >= (status.duration_secs - 0.5) &&
+          status.current_time_secs >= (status.duration_secs - 2.0) &&
           !status.is_playing
         ) {
-          playStartTimestampRef.current = null;
-          accumulatedTimeRef.current = 0;
-          handleNext();
+          triggerTrackEndedOnceRef.current();
         }
       } catch (e) { console.error(e); }
     }, 250);
@@ -5378,7 +5425,7 @@ export default function App() {
           }
         }, 1000);
 
-        const fallbackDelayMs = isWebShim ? 5000 : 4500;
+        const fallbackDelayMs = isWebShim ? 3800 : 3200;
         ytUnavailableTimerRef.current = setTimeout(() => {
           if (
             playSessionIdRef.current === myPlaySession &&
@@ -5642,7 +5689,7 @@ export default function App() {
             console.warn('[YouTube Crossfade Watchdog] Video has not started playing after 4.5s. Triggering recovery...');
             handleYouTubeBlockedOrStalled(currentTrackRef.current);
           }
-        }, 4500);
+        }, 3500);
       }
 
     } else if (track.source === 'audius') {

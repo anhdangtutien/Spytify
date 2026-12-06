@@ -1497,10 +1497,123 @@ export async function fetchCloudDirectMessages(roomId: string): Promise<CloudDir
       });
     });
 
-    return Array.from(mergedById.values())
+    const rows = Array.from(mergedById.values())
       .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
       .slice(-MAX_CHAT_MESSAGES_LIMIT);
+    return rows;
   } catch {
+    return [];
+  }
+}
+
+/**
+ * Authoritative cloud fetch distinguishing network/query failure (`ok: false`)
+ * from an empty cloud history (`ok: true, rows: []`), so local caches can
+ * reconcile 1-way with Supabase without zombie resurrection.
+ */
+export async function fetchCloudDirectMessagesAuthoritative(
+  roomId: string
+): Promise<{ ok: boolean; rows: CloudDirectMessageRow[] }> {
+  const client = getSupabaseClient();
+  if (!client || !roomId) return { ok: false, rows: [] };
+  try {
+    const { data: legacyData, error: legacyError } = await client
+      .from('spytify_direct_messages')
+      .select('id, room_id, sender_id, receiver_id, sender_username, sender_display_name, content, track_embed, image_url, created_at, sent_at')
+      .eq('room_id', roomId)
+      .order('sent_at', { ascending: false })
+      .limit(MAX_CHAT_MESSAGES_LIMIT);
+
+    const legacyRows = ((legacyData || []) as CloudDirectMessageRow[]).map(decodeCloudMessage);
+    const serverId = getServerIdFromChatRoom(roomId);
+    if (!serverId) {
+      if (legacyError) {
+        console.warn('Authoritative DM fetch failed:', legacyError);
+        return { ok: false, rows: [] };
+      }
+      return { ok: true, rows: legacyRows.reverse() };
+    }
+
+    const { data: communityData, error: communityError } = await client
+      .from('spytify_community_messages')
+      .select('id, server_id, channel_id, sender_id, sender_username, sender_display_name, content, track_embed, image_url, file_attachment, created_at, sent_at')
+      .eq('server_id', serverId)
+      .order('sent_at', { ascending: false })
+      .limit(MAX_CHAT_MESSAGES_LIMIT);
+
+    if (legacyError && communityError) {
+      console.warn('Authoritative server chat fetch failed:', legacyError, communityError);
+      return { ok: false, rows: [] };
+    }
+
+    const mergedById = new Map<string, CloudDirectMessageRow>();
+    legacyRows.forEach(row => mergedById.set(row.id, row));
+    (communityData || []).forEach((row: any) => {
+      mergedById.set(row.id, {
+        id: row.id,
+        room_id: roomId,
+        sender_id: row.sender_id,
+        receiver_id: row.channel_id,
+        sender_username: row.sender_username || 'operative',
+        sender_display_name: row.sender_display_name || row.sender_username || 'Operative',
+        sender_avatar: row.sender_avatar || null,
+        content: row.content,
+        track_embed: row.track_embed || null,
+        image_url: row.image_url || null,
+        file_attachment: row.file_attachment || null,
+        created_at: row.created_at || '',
+        sent_at: row.sent_at || undefined,
+      });
+    });
+
+    const rows = Array.from(mergedById.values())
+      .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
+      .slice(-MAX_CHAT_MESSAGES_LIMIT);
+    return { ok: true, rows };
+  } catch (err) {
+    console.warn('Authoritative chat fetch exception:', err);
+    return { ok: false, rows: [] };
+  }
+}
+
+/**
+ * Fetches distinct peer user IDs that `userId` has ever sent or received a 1-on-1 DM with,
+ * so non-mutual DM threads stay visible in the sidebar across reloads and devices.
+ */
+export async function fetchCloudDmPartners(userId: string): Promise<string[]> {
+  const client = getSupabaseClient();
+  if (!client || !userId) return [];
+  try {
+    const [incomingRes, outgoingRes] = await Promise.all([
+      client
+        .from('spytify_direct_messages')
+        .select('sender_id')
+        .eq('receiver_id', userId)
+        .like('room_id', 'dm_%')
+        .order('sent_at', { ascending: false })
+        .limit(200),
+      client
+        .from('spytify_direct_messages')
+        .select('receiver_id')
+        .eq('sender_id', userId)
+        .like('room_id', 'dm_%')
+        .order('sent_at', { ascending: false })
+        .limit(200),
+    ]);
+    const partnerIds = new Set<string>();
+    (incomingRes.data || []).forEach((row: any) => {
+      if (row?.sender_id && row.sender_id !== userId) {
+        partnerIds.add(String(row.sender_id));
+      }
+    });
+    (outgoingRes.data || []).forEach((row: any) => {
+      if (row?.receiver_id && row.receiver_id !== userId) {
+        partnerIds.add(String(row.receiver_id));
+      }
+    });
+    return Array.from(partnerIds);
+  } catch (err) {
+    console.warn('Could not fetch cloud DM partners:', err);
     return [];
   }
 }
@@ -2286,11 +2399,18 @@ export async function deleteCloudChannelMessages(serverId: string, channelId: st
   const client = getSupabaseClient();
   if (!client) return;
   try {
-    await client
-      .from('spytify_community_messages')
-      .delete()
-      .eq('server_id', serverId)
-      .eq('channel_id', channelId);
+    await Promise.all([
+      client
+        .from('spytify_community_messages')
+        .delete()
+        .eq('server_id', serverId)
+        .eq('channel_id', channelId),
+      client
+        .from('spytify_direct_messages')
+        .delete()
+        .eq('room_id', `spytify_srv_chat_${serverId}`)
+        .eq('receiver_id', channelId),
+    ]);
   } catch (err) {
     console.warn('Could not delete cloud channel messages:', err);
   }
@@ -2304,11 +2424,18 @@ export async function purgeCloudExpiredMessages(serverId: string, hours: number)
   if (!client || !serverId || hours <= 0) return;
   try {
     const thresholdIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
-    await client
-      .from('spytify_community_messages')
-      .delete()
-      .eq('server_id', serverId)
-      .lt('created_at', thresholdIso);
+    await Promise.all([
+      client
+        .from('spytify_community_messages')
+        .delete()
+        .eq('server_id', serverId)
+        .lt('created_at', thresholdIso),
+      client
+        .from('spytify_direct_messages')
+        .delete()
+        .eq('room_id', `spytify_srv_chat_${serverId}`)
+        .lt('sent_at', thresholdIso),
+    ]);
   } catch (err) {
     console.warn('Could not purge cloud expired messages:', err);
   }
@@ -2383,6 +2510,19 @@ export async function deleteCloudDirectMessage(messageId: string): Promise<void>
     await client.from('spytify_direct_messages').delete().eq('id', messageId);
   } catch (err) {
     console.warn('Could not delete cloud direct message:', err);
+  }
+}
+
+export async function deleteCloudServerMessage(messageId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client || !messageId) return;
+  try {
+    await Promise.all([
+      client.from('spytify_community_messages').delete().eq('id', messageId),
+      client.from('spytify_direct_messages').delete().eq('id', messageId),
+    ]);
+  } catch (err) {
+    console.warn('Could not delete cloud server message:', err);
   }
 }
 
