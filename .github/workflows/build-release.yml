@@ -64,7 +64,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.1: Cập nhật logo SPYTIFY mới đồng bộ cho Desktop, đồng bộ phòng thoại đa thiết bị (Web ↔ PC) hiển thị nhãn thiết bị và tự chuyển cuộc gọi, tối ưu RAM bằng tách chunk & chế độ lazy 30s tự hủy iframe YouTube nhàn rỗi, cùng hệ thống thông báo góc, badge đỏ Sidebar và Dynamic Island trực tiếp trên thanh Ghim.'
+          releaseBody: 'Spytify v1.2.2: Đồng bộ Spy Jam Cloud-First (hết tin nhắn zombie & giữ vĩnh viễn lịch sử DM), chuyển sự kiện Voice & đồng bộ giây bot sang LiveKit Data Channels để giảm tải Supabase, đồng nhất giao diện & phân quyền Bot Rythm cho mọi thành viên kèm nghe bot trên Spy Jam Web, và khắc phục triệt để lỗi đứng nhạc giây cuối / khựng 10s khi chuyển bài.'
           releaseDraft: false
           prerelease: false
 
@@ -128,7 +128,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.1: Cập nhật logo SPYTIFY mới đồng bộ cho Desktop, đồng bộ phòng thoại đa thiết bị (Web ↔ PC) hiển thị nhãn thiết bị và tự chuyển cuộc gọi, tối ưu RAM bằng tách chunk & chế độ lazy 30s tự hủy iframe YouTube nhàn rỗi, cùng hệ thống thông báo góc, badge đỏ Sidebar và Dynamic Island trực tiếp trên thanh Ghim. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.2: Đồng bộ Spy Jam Cloud-First (hết tin nhắn zombie & giữ vĩnh viễn lịch sử DM), chuyển sự kiện Voice & đồng bộ giây bot sang LiveKit Data Channels để giảm tải Supabase, đồng nhất giao diện & phân quyền Bot Rythm cho mọi thành viên kèm nghe bot trên Spy Jam Web, và khắc phục triệt để lỗi đứng nhạc giây cuối / khựng 10s khi chuyển bài. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

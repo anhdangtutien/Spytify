@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Sparkles className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Thương hiệu • Giao diện' : 'Brand • Icon',
-      title: isVi ? 'Logo Spytify & Spy Jam mới đồng bộ toàn hệ thống' : 'Refreshed Spytify & Spy Jam Brand Icons',
+      icon: <ShieldCheck className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Spy Jam • Cloud-First' : 'Spy Jam • Cloud-First',
+      title: isVi ? 'Chống tin nhắn zombie & Giữ danh sách DM vĩnh viễn' : 'Zero Zombie Messages & Persistent DM Threads',
       desc: isVi
-        ? 'Cập nhật bộ nhận diện SPYTIFY bo góc bạc + biểu tượng điệp viên crimson mới cho icon app (.exe/.dmg), Taskbar, màn hình khởi động và hộp thoại đăng nhập.'
-        : 'Updated the crisp rounded silver & crimson SPYTIFY app icon across the Desktop installer (.exe/.dmg), Taskbar/Dock, Splash Screen, and Auth Modal.',
+        ? 'Supabase là nguồn chuẩn duy nhất giúp xóa sạch tin nhắn cũ/đã thu hồi khi tải lại và tự động giữ những người bạn từng nhắn tin DM qua nhiều thiết bị.'
+        : 'Authoritative 1-way Cloud reconciliation eliminates zombie messages across reloads and keeps everyone you have ever messaged in your DM sidebar across devices.',
     },
     {
       icon: <Radio className="w-5 h-5 text-cyan-400" />,
-      tag: isVi ? 'Spy Jam • Đa thiết bị' : 'Spy Jam • Voice Sync',
-      title: isVi ? 'Đồng bộ phòng thoại Web ↔ Desktop & Nhãn thiết bị' : 'Cross-Device Voice Presence (Web ↔ PC)',
+      tag: isVi ? 'Voice • LiveKit Data' : 'Voice • LiveKit Data',
+      title: isVi ? 'Đồng bộ Voice siêu mượt qua LiveKit Data Channels' : 'Low-Latency Voice Sync via LiveKit Data Channels',
       desc: isVi
-        ? 'Dùng chung 1 tài khoản trên Web và Desktop vẫn nhìn thấy nhau đang ở trong phòng thoại kèm nhãn Web / PC rõ ràng và hỗ trợ chuyển cuộc gọi mượt.'
-        : 'See your active voice presence across Web and Desktop under the same account with clear Web / PC badges and seamless voice session handoff.',
+        ? 'Chuyển trạng thái nói/mic, heartbeat phòng thoại và đồng bộ giây phát nhạc Bot sang LiveKit Data Channels để giảm tải Supabase Realtime và tăng độ ổn định.'
+        : 'Offloaded speaking indicators, mic mute state, voice heartbeats, and periodic bot playback sync onto LiveKit Data Channels for lower latency and lighter Supabase usage.',
     },
     {
-      icon: <Volume2 className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Hiệu năng • Tối ưu RAM' : 'Performance • Memory',
-      title: isVi ? 'Tách code Lazy 30s & Tự giải phóng tiến trình ẩn' : 'Code-Splitting, 30s Idle Unmount & Lean RAM',
+      icon: <Sparkles className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Rythm Bot • Spy Jam Web' : 'Rythm Bot • Web App',
+      title: isVi ? 'Đồng nhất quyền Bot Rythm & Nghe nhạc Bot trên Web' : 'Unified Rythm Controls & Spy Jam Web Bot Audio',
       desc: isVi
-        ? 'Tải riêng từng màn hình/modal theo nhu cầu, tự giải phóng Spy Jam sau 30 giây nếu không gọi thoại và tự hủy iframe YouTube nhàn rỗi để giữ mức RAM nhẹ hơn.'
-        : 'Lazy-loaded heavy views & modals, automatic 30s idle Community unmount when not in a voice call, and immediate teardown of unused YouTube iframes.',
+        ? 'Bot luôn hiển thị trong server, mọi vai trò Thành viên / Mod / Chủ đều dùng chung menu Skip, Dừng, Hàng đợi, Kick/Mời bot và hỗ trợ nghe trực tiếp, thêm Album trên Spy Jam Web.'
+        : 'Ensured Rythm & custom bots always appear in servers with unified Member/Mod/Owner controls, plus direct bot audio streaming, album saving & mobile-friendly Voice bar on Spy Jam Web.',
     },
     {
-      icon: <ShieldCheck className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Thông báo • Chế độ Ghim' : 'Alerts • Mini Bar',
-      title: isVi ? 'Popup góc, Badge đỏ & Dynamic Island trên thanh Ghim' : 'Corner Alerts, Red Badge & Dynamic Island Mini Bar',
+      icon: <Volume2 className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Trình phát • Ổn định' : 'Playback • Stability',
+      title: isVi ? 'Khắc phục đứng nhạc giây cuối & khựng khi chuyển bài' : 'Fixed End-of-Track Freeze & Transition Stalls',
       desc: isVi
-        ? 'Listener nền siêu nhẹ vẫn nhận lời mời thoại, DM, @tag, kết bạn ngay cả khi Spy Jam đang ngủ — hiện thông báo góc ở cửa sổ chính hoặc Dynamic Island ngay trên thanh Ghim 500×80px.'
-        : 'Lightweight background listener keeps delivering voice invites, DMs, mentions & friend requests even while Spy Jam sleeps — via corner popups, Sidebar badges, or Dynamic Island Mini Bar.',
+        ? 'Xử lý triệt để lỗi nhạc dừng ở giây cuối (4:17 / 4:18), loại bỏ độ trễ ~10s trước khi tự chuyển bài tiếp theo và chống nhảy bài kép.'
+        : 'Resolved end-of-track freezes, eliminated 10s stalls before auto-advancing, and added per-session deduplication to prevent duplicate track skips.',
     },
   ];
 
