@@ -15543,25 +15543,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 >
                   {/* Watch Party YouTube Stage trong cuộc gọi riêng 1-1 */}
                   {watchPartyState?.isOpen && watchPartyState.serverId === 'dm_private' && watchPartyState.channelId === connectedVoiceChannel && (
-                    <WatchPartyStage
-                      state={watchPartyState}
-                      syncTick={watchPartyTick}
-                      currentUser={{
-                        id: currentUser?.id || myParticipantIdRef.current,
-                        name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
-                      }}
-                      isRoomLeader={(() => {
-                        const myId = myParticipantIdRef.current;
-                        const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
-                        return peers.length === 0 || peers[0] === myId;
-                      })()}
-                      isDeafened={isDeafened}
-                      isLight={isLight}
-                      accentColor={accentColor}
-                      language={language}
-                      onBroadcastState={broadcastWatchPartyState}
-                      onClose={handleToggleWatchParty}
-                    />
+                    <div className="w-full h-[420px] sm:h-[460px] flex-shrink-0">
+                      <WatchPartyStage
+                        state={watchPartyState}
+                        syncTick={watchPartyTick}
+                        currentUser={{
+                          id: currentUser?.id || myParticipantIdRef.current,
+                          name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
+                        }}
+                        isRoomLeader={(() => {
+                          const myId = myParticipantIdRef.current;
+                          const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
+                          return peers.length === 0 || peers[0] === myId;
+                        })()}
+                        isDeafened={isDeafened}
+                        isLight={isLight}
+                        accentColor={accentColor}
+                        language={language}
+                        onBroadcastState={broadcastWatchPartyState}
+                        onClose={handleToggleWatchParty}
+                      />
+                    </div>
                   )}
 
                   {/* Discord-style Screen Share Stage trong cuộc gọi riêng 1-1 */}
@@ -16933,38 +16935,50 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         </div>
 
         {/* ──────── 3A. DISCORD VOICE CALL ROOM VIEW ──────── */}
-        {isVoice ? (
-          <div className={`flex-1 flex flex-col px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:p-6 items-center justify-between overflow-y-auto ${
+        {isVoice ? (() => {
+          const isWatchPartyOpenInCurrentRoom = Boolean(
+            isConnectedToCurrentVoice && watchPartyState?.isOpen && watchPartyState.channelId === selectedChannel.id
+          );
+          return (
+          <div className={`flex-1 flex flex-col ${
+            isWatchPartyOpenInCurrentRoom
+              ? 'px-2.5 pt-2.5 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] sm:px-4 sm:pt-3 sm:pb-3 items-center gap-2.5 overflow-y-auto lg:overflow-hidden'
+              : 'px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:p-6 items-center justify-between overflow-y-auto'
+          } ${
             isLight ? 'bg-gradient-to-b from-[#f8fafc] to-[#f1f5f9]' : 'bg-gradient-to-b from-[#09090b] to-[#09090b]'
           }`}>
             {/* Discord-style Multi-Screen Share Stage View (Chia Tab chọn từng màn hình đang phát) */}
             {renderScreenShareStage()}
 
             {/* Discord-style YouTube Watch Party Stage */}
-            {isConnectedToCurrentVoice && watchPartyState?.isOpen && watchPartyState.channelId === selectedChannel.id && (
-              <WatchPartyStage
-                state={watchPartyState}
-                syncTick={watchPartyTick}
-                currentUser={{
-                  id: currentUser?.id || myParticipantIdRef.current,
-                  name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
-                }}
-                isRoomLeader={(() => {
-                  const myId = myParticipantIdRef.current;
-                  const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
-                  return peers.length === 0 || peers[0] === myId;
-                })()}
-                isDeafened={isDeafened}
-                isLight={isLight}
-                accentColor={accentColor}
-                language={language}
-                onBroadcastState={broadcastWatchPartyState}
-                onClose={handleToggleWatchParty}
-              />
+            {isWatchPartyOpenInCurrentRoom && watchPartyState && (
+              <div className="w-full flex-1 min-h-[400px] lg:min-h-0 flex flex-col">
+                <WatchPartyStage
+                  state={watchPartyState}
+                  syncTick={watchPartyTick}
+                  currentUser={{
+                    id: currentUser?.id || myParticipantIdRef.current,
+                    name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
+                  }}
+                  isRoomLeader={(() => {
+                    const myId = myParticipantIdRef.current;
+                    const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
+                    return peers.length === 0 || peers[0] === myId;
+                  })()}
+                  isDeafened={isDeafened}
+                  isLight={isLight}
+                  accentColor={accentColor}
+                  language={language}
+                  onBroadcastState={broadcastWatchPartyState}
+                  onClose={handleToggleWatchParty}
+                />
+              </div>
             )}
 
-            {/* Participants Grid (Luôn căn giữa ngang) */}
-            <div className="w-full max-w-5xl flex flex-col items-center pt-2 pb-6">
+            {/* Participants Grid (gọn thành dải chip ngang khi Watch Party đang mở) */}
+            <div className={`w-full flex flex-col items-center ${
+              isWatchPartyOpenInCurrentRoom ? 'flex-shrink-0 max-w-none pt-0 pb-1' : 'max-w-5xl pt-2 pb-6'
+            }`}>
               {!isDesktopDevice && isWebBotAudioBlocked && isConnectedToCurrentVoice && (
                 <button
                   type="button"
@@ -17003,6 +17017,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   <span>Kéo thả thành viên vào đây để Kick khỏi phòng thoại</span>
                 </div>
               )}
+              {isWatchPartyOpenInCurrentRoom ? (
+                <div className="w-full flex items-center justify-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                  <div
+                    className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 ${
+                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/10 text-zinc-100'
+                    }`}
+                    style={isUserSpeaking ? { borderColor: accentColor } : undefined}
+                  >
+                    <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold">
+                      {renderAvatarContent(myServerDisplayName, currentUser?.avatar)}
+                    </div>
+                    <span className="font-medium max-w-[110px] truncate">{myServerDisplayName}</span>
+                    {isMuted && <MicOff className="w-3 h-3 text-red-400 shrink-0" />}
+                  </div>
+                  {getEffectiveVoiceParticipants(selectedChannel).map(vp => (
+                    <div
+                      key={vp.id}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setMemberMenu({
+                          x: Math.min(e.clientX, window.innerWidth - 240),
+                          y: Math.min(e.clientY, window.innerHeight - 300),
+                          member: {
+                            id: vp.id,
+                            name: vp.name,
+                            avatar: resolveUserAvatar(vp.id, vp.avatar),
+                            role: (ACTIVE_BOT_IDS.has(vp.id) || vp.isBot) ? 'DJ' : (vp.isHost ? 'HOST' : 'MEMBER'),
+                            isHost: vp.isHost,
+                            status: 'online',
+                            listening: vp.listeningTrack ? `${vp.listeningTrack.title} - ${vp.listeningTrack.artist}` : (vp.listening || null),
+                            listeningTrack: vp.listeningTrack || null,
+                            listeningAlbumId: vp.listeningAlbumId ?? null,
+                          },
+                          fromVoice: true,
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 cursor-pointer transition-colors ${
+                        isLight ? 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50' : 'bg-[#15151b] border-white/10 text-zinc-200 hover:bg-white/[0.06]'
+                      }`}
+                      style={vp.isSpeaking ? { borderColor: accentColor } : undefined}
+                    >
+                      <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center text-[9px] font-bold">
+                        {renderAvatarContent(vp.name, resolveUserAvatar(vp.id, vp.avatar))}
+                      </div>
+                      <span className="font-medium max-w-[110px] truncate">{vp.name}</span>
+                      {vp.isMuted && <MicOff className="w-3 h-3 text-red-400 shrink-0" />}
+                    </div>
+                  ))}
+                </div>
+              ) : (
               <div className="w-full flex flex-wrap items-center justify-center gap-4">
                 {/* Current User Card */}
                 {isConnectedToCurrentVoice && (
@@ -17425,6 +17489,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 ))}
               </div>
+              )}
             </div>
 
             {/* In-Call Controls Bottom Dock — Discord Signature Floating Dock */}
@@ -17590,7 +17655,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               )}
             </div>
           </div>
-        ) : (
+          );
+        })() : (
           /* ──────── 3B. TEXT CHAT OR STAGE CHANNEL ──────── */
           <>
             {/* Live Stage DJ Booth Banner */}

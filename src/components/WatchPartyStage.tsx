@@ -170,9 +170,12 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
 
   const lastAutoEndedIdRef = useRef<string | null>(null);
 
-  const [isSidePanelOpen, setIsSidePanelOpen] = useState(true);
+  const [containerWidth, setContainerWidth] = useState<number>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1200 ? 960 : 720
+  );
+  const hasAutoInitPanelRef = useRef(false);
+  const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
   const [sideTab, setSideTab] = useState<'search' | 'queue'>('search');
-  const [isCompactMode, setIsCompactMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -200,6 +203,29 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
   volumeRef.current = volume;
   const isLocalMutedRef = useRef(isLocalMuted);
   isLocalMutedRef.current = isLocalMuted;
+
+  // Observe wrapper width so video never clips horizontally
+  useEffect(() => {
+    const el = stageWrapperRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth || 0;
+      if (w > 0) {
+        setContainerWidth(w);
+        if (!hasAutoInitPanelRef.current) {
+          hasAutoInitPanelRef.current = true;
+          if (w >= 920) setIsSidePanelOpen(true);
+        }
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const isDockedLayout = containerWidth >= 920 && !isFullscreen;
 
   const getProjectedTime = useCallback((s: WatchPartyState): number => {
     if (!s.isPlaying) return Math.max(0, s.playbackTime || 0);
@@ -284,6 +310,9 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
         : cur.queue;
       setEmbedErrorCode(null);
       setNeedsTapToUnmute(false);
+      if (!isDockedLayout) {
+        setIsSidePanelOpen(false);
+      }
       emitNextState({
         isOpen: true,
         currentVideo: item,
@@ -293,7 +322,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
         playbackRate: cur.playbackRate || 1,
       });
     },
-    [emitNextState]
+    [emitNextState, isDockedLayout]
   );
 
   const handleSkipNext = useCallback(() => {
@@ -408,7 +437,6 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
               const dur = ev.target?.getDuration?.();
               if (typeof dur === 'number' && dur > 0) setLocalDuration(dur);
             } else if (code === 0) {
-              // ENDED: advance once via room leader (or latest updater)
               const curState = stateRef.current;
               const curVid = curState.currentVideo;
               if (!curVid) return;
@@ -577,12 +605,11 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
     }
   };
 
-  const runSearch = async (queryText: string) => {
+  const runSearch = async (queryText: string, autoPlayDirectUrl = false) => {
     const q = queryText.trim();
     if (!q) return;
     setIsSearching(true);
     setSearchError(null);
-    setSideTab('search');
 
     try {
       const directId = extractWatchPartyVideoId(q);
@@ -597,9 +624,17 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
           addedBy: currentUser,
         };
         setSearchResults([item]);
+        if (autoPlayDirectUrl && !stateRef.current.currentVideo) {
+          handlePlayVideoNow(item);
+        } else {
+          setSideTab('search');
+          setIsSidePanelOpen(true);
+        }
         return;
       }
 
+      setSideTab('search');
+      setIsSidePanelOpen(true);
       const res = await invoke<SearchResult[]>('search_online', {
         query: q,
         source: 'youtube',
@@ -656,121 +691,167 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
 
   const effectiveDuration = localDuration || state.currentVideo?.durationSecs || 0;
   const displayedTime = isSeeking ? seekPreviewTime : localTime;
+  const progressPct = effectiveDuration > 0 ? Math.min(100, Math.max(0, (displayedTime / effectiveDuration) * 100)) : 0;
 
   return (
     <div
       ref={stageWrapperRef}
-      className={`w-full max-w-5xl mb-5 rounded-2xl border overflow-hidden shadow-2xl transition-all ${
+      className={`w-full h-full min-h-[380px] flex flex-col rounded-xl border overflow-hidden shadow-2xl transition-colors ${
         isLight
           ? 'bg-white border-slate-200 text-slate-900'
-          : 'bg-[#0d0d14] border-white/10 text-white'
-      } ${isFullscreen ? 'max-w-none mb-0 rounded-none h-screen flex flex-col justify-between bg-black' : ''}`}
+          : 'bg-[#0a0a0d] border-white/[0.08] text-white'
+      } ${isFullscreen ? 'rounded-none border-0 h-screen' : ''}`}
     >
-      {/* Header Bar */}
+      {/* Minimal 44px Header */}
       <div
-        className={`px-3.5 py-2.5 border-b flex items-center justify-between gap-2 flex-wrap ${
-          isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#12121b] border-white/10'
+        className={`h-11 shrink-0 px-3.5 border-b flex items-center justify-between gap-3 ${
+          isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-white/[0.08]'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/40 text-rose-400 text-[10px] font-mono font-bold shrink-0">
-            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-            <Tv className="w-3 h-3" />
-            <span>WATCH PARTY</span>
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="w-2 h-2 rounded-full bg-red-500" />
+            <Tv className={`w-3.5 h-3.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`} />
+            <span className={`text-xs font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+              Watch Party
+            </span>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold truncate">
-              {state.currentVideo ? state.currentVideo.title : isVi ? 'Chưa chọn video — tìm hoặc dán link YouTube' : 'No video selected — search or paste YouTube URL'}
-            </p>
-            <p className={`text-[10px] font-mono truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-              {isVi ? 'Đồng bộ bởi' : 'Synced by'} @{state.updatedBy.name}
-            </p>
-          </div>
+          {state.currentVideo && (
+            <>
+              <span className={isLight ? 'text-slate-300' : 'text-zinc-700'}>/</span>
+              <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
+                {state.currentVideo.title}
+              </span>
+              <span className={`text-[11px] shrink-0 hidden sm:inline ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                · @{state.updatedBy.name}
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {!isCompactMode && (
-            <button
-              type="button"
-              onClick={() => setIsSidePanelOpen(prev => !prev)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                isSidePanelOpen
-                  ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400'
-                  : isLight
-                  ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
-              }`}
-              title={isVi ? 'Hiện/Ẩn Tìm kiếm & Hàng đợi' : 'Toggle Search & Queue'}
-            >
-              <ListVideo className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isVi ? 'Tìm & Hàng đợi' : 'Search & Queue'}</span>
-              {state.queue.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-cyan-500/25 text-cyan-300 text-[10px] font-bold">
-                  {state.queue.length}
-                </span>
-              )}
-            </button>
-          )}
           <button
             type="button"
-            onClick={() => setIsCompactMode(prev => !prev)}
-            className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
-              isLight ? 'bg-white border-slate-300 text-slate-600 hover:bg-slate-100' : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white hover:bg-white/10'
+            onClick={() => setIsSidePanelOpen(prev => !prev)}
+            className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+              isSidePanelOpen
+                ? isLight
+                  ? 'bg-slate-900 border-slate-900 text-white'
+                  : 'bg-white/[0.12] border-white/20 text-white'
+                : isLight
+                ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
             }`}
-            title={isCompactMode ? (isVi ? 'Mở rộng trình phát' : 'Expand player') : (isVi ? 'Thu gọn trình phát' : 'Minimize player')}
+            title={isVi ? 'Tìm kiếm & Hàng đợi' : 'Search & Queue'}
           >
-            {isCompactMode ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
+            <ListVideo className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isVi ? 'Tìm & Hàng đợi' : 'Queue'}</span>
+            {state.queue.length > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded text-[10px] font-semibold tabular-nums ${
+                  isLight ? 'bg-slate-200 text-slate-800' : 'bg-white/15 text-zinc-200'
+                }`}
+              >
+                {state.queue.length}
+              </span>
+            )}
           </button>
+
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+              isLight
+                ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.09]'
+            }`}
+            title={isFullscreen ? (isVi ? 'Thoát toàn màn hình' : 'Exit Fullscreen') : (isVi ? 'Toàn màn hình' : 'Fullscreen')}
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-400 hover:text-red-300 cursor-pointer transition-colors"
-            title={isVi ? 'Đóng Watch Party cho cả phòng' : 'Close Watch Party for room'}
+            className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+              isLight
+                ? 'bg-white border-slate-200 text-slate-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
+                : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:bg-red-500/15 hover:text-red-400 hover:border-red-500/30'
+            }`}
+            title={isVi ? 'Đóng Watch Party cho cả phòng' : 'Close Watch Party'}
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Main Content Area (keep mounted in DOM with hidden height in compact mode so audio/sync continues) */}
-      <div className={isCompactMode ? 'h-0 overflow-hidden' : `flex flex-col lg:flex-row ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
-        {/* Left: Video Player + Synced Controls */}
-        <div className="flex-1 min-w-0 flex flex-col bg-black">
-          <div className={`relative w-full ${isFullscreen ? 'flex-1 min-h-0' : 'aspect-video'} bg-black overflow-hidden`}>
-            {/* YT.Player target (owned strictly by imperative DOM manipulation) */}
-            <div ref={playerContainerRef} className="w-full h-full" />
+      {/* Main Body */}
+      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+        {/* Video Column */}
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-black">
+          {/* Cinema Canvas */}
+          <div className="flex-1 min-h-[210px] relative w-full bg-black overflow-hidden">
+            {/* YT.Player target */}
+            <div ref={playerContainerRef} className="absolute inset-0 w-full h-full" />
 
-            {/* Transparent click-catcher overlay to avoid drift from direct YT iframe clicks */}
+            {/* Transparent click overlay + subtle paused indicator */}
             {state.currentVideo && !embedErrorCode && (
               <div
                 onClick={handleTogglePlayPause}
                 onDoubleClick={handleToggleFullscreen}
-                className="absolute inset-0 z-10 cursor-pointer"
+                className="absolute inset-0 z-10 cursor-pointer flex items-center justify-center group"
                 title={isVi ? 'Nhấn để Phát/Tạm dừng · Nhấn đúp để Toàn màn hình' : 'Click to Play/Pause · Double-click Fullscreen'}
-              />
+              >
+                {!state.isPlaying && !needsTapToUnmute && (
+                  <div className="w-14 h-14 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center justify-center text-white shadow-xl group-hover:scale-105 transition-transform">
+                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                  </div>
+                )}
+              </div>
             )}
 
-            {/* Empty State Welcome Card */}
+            {/* Empty State with Built-in Centered Search/URL Input */}
             {!state.currentVideo && (
-              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center bg-gradient-to-br from-[#0e0e18] via-[#111322] to-[#090910]">
-                <div
-                  className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3 border shadow-lg"
-                  style={{
-                    backgroundColor: `${accentColor}20`,
-                    borderColor: `${accentColor}50`,
-                    color: accentColor,
-                  }}
-                >
-                  <Tv className="w-7 h-7" />
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center bg-[#0c0c10]">
+                <div className="w-12 h-12 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center mb-3 text-zinc-200">
+                  <Tv className="w-6 h-6" />
                 </div>
-                <h4 className="text-sm sm:text-base font-bold text-white mb-1">
-                  {isVi ? 'Xem YouTube cùng nhau (Watch Party)' : 'Watch YouTube Together'}
+                <h4 className="text-sm sm:text-base font-semibold text-white mb-1">
+                  {isVi ? 'Xem YouTube cùng nhau' : 'Watch YouTube Together'}
                 </h4>
-                <p className="text-[11px] sm:text-xs text-zinc-400 max-w-md mb-4">
+                <p className="text-xs text-zinc-400 max-w-md mb-4">
                   {isVi
-                    ? 'Tìm kiếm video hoặc dán link YouTube ở khung bên cạnh. Mọi người trong phòng thoại đều có quyền chọn, tua và điều khiển phát chung.'
-                    : 'Search videos or paste a YouTube link in the panel. Everyone in voice has equal control over playback and the shared queue.'}
+                    ? 'Tìm video hoặc dán link YouTube bên dưới. Mọi người trong phòng đều có quyền phát, tua và thêm vào hàng đợi.'
+                    : 'Search videos or paste a YouTube link below. Everyone in voice shares full playback control.'}
                 </p>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runSearch(searchQuery, true);
+                  }}
+                  className="w-full max-w-md flex items-center gap-2 mb-3.5"
+                >
+                  <div className="relative flex-1 min-w-0">
+                    <LinkIcon className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={isVi ? 'Nhập tên video hoặc dán link YouTube...' : 'Search video or paste YouTube URL...'}
+                      className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#16161d] border border-white/10 focus:border-white/30 text-xs text-white placeholder:text-zinc-500 outline-none transition-colors"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isSearching}
+                    className="h-9 px-3.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 disabled:opacity-60"
+                  >
+                    {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                    <span>{isVi ? 'Tìm' : 'Find'}</span>
+                  </button>
+                </form>
+
                 <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-md">
                   {QUICK_SUGGESTIONS.map(topic => (
                     <button
@@ -778,21 +859,20 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                       type="button"
                       onClick={() => {
                         setSearchQuery(topic);
-                        setIsSidePanelOpen(true);
                         runSearch(topic);
                       }}
-                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-mono text-zinc-200 cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-300 cursor-pointer transition-colors"
                     >
-                      + {topic}
+                      {topic}
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Mobile/Web Autoplay Tap Prompt */}
+            {/* Mobile/Web Autoplay Prompt */}
             {state.currentVideo && needsTapToUnmute && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-[2px]">
+              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 backdrop-blur-[2px]">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -806,10 +886,9 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                       ytPlayerRef.current?.playVideo?.();
                     } catch {}
                   }}
-                  style={{ borderColor: `${accentColor}80`, boxShadow: `0 0 24px ${accentColor}40` }}
-                  className="px-4 py-2.5 rounded-full bg-black/90 border text-xs font-mono font-bold text-white flex items-center gap-2 cursor-pointer hover:scale-105 transition-transform"
+                  className="px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-2 shadow-xl cursor-pointer transition-colors"
                 >
-                  <Volume2 className="w-4 h-4" style={{ color: accentColor }} />
+                  <Volume2 className="w-4 h-4" />
                   <span>{isVi ? 'Chạm để bật tiếng & đồng bộ Watch Party' : 'Tap to unmute & sync Watch Party'}</span>
                 </button>
               </div>
@@ -817,14 +896,14 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
 
             {/* Embed Error Banner */}
             {state.currentVideo && embedErrorCode !== null && (
-              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-4 text-center bg-black/90">
-                <AlertCircle className="w-9 h-9 text-amber-400 mb-2" />
-                <p className="text-xs sm:text-sm font-bold text-white mb-1">
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-4 text-center bg-black/92">
+                <AlertCircle className="w-8 h-8 text-amber-400 mb-2" />
+                <p className="text-xs sm:text-sm font-semibold text-white mb-1">
                   {isVi
                     ? `Video này bị chủ kênh tắt quyền nhúng (Lỗi ${embedErrorCode})`
                     : `This video cannot be embedded (Error ${embedErrorCode})`}
                 </p>
-                <p className="text-[11px] text-zinc-400 mb-3 max-w-sm">
+                <p className="text-xs text-zinc-400 mb-3 max-w-sm truncate">
                   {state.currentVideo.title}
                 </p>
                 <div className="flex items-center gap-2">
@@ -833,10 +912,9 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                     onClick={() => {
                       const fallbackTitle = state.currentVideo?.title || '';
                       setSearchQuery(fallbackTitle);
-                      setIsSidePanelOpen(true);
                       runSearch(fallbackTitle);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-mono font-semibold cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-black text-xs font-semibold cursor-pointer transition-colors"
                   >
                     {isVi ? 'Tìm bản thay thế' : 'Find alternative'}
                   </button>
@@ -844,9 +922,9 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                     <button
                       type="button"
                       onClick={handleSkipNext}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-mono font-semibold cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold cursor-pointer transition-colors"
                     >
-                      {isVi ? 'Chuyển video tiếp theo' : 'Skip to next'}
+                      {isVi ? 'Video tiếp theo' : 'Skip next'}
                     </button>
                   )}
                 </div>
@@ -854,14 +932,17 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
             )}
           </div>
 
-          {/* Synchronized Control Bar */}
+          {/* Pinned Bottom Transport Bar */}
           {state.currentVideo && (
-            <div className="px-3 py-2 bg-[#0a0a10] border-t border-white/10 space-y-1.5">
-              {/* Seek Bar */}
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono text-zinc-400 w-10 text-right tabular-nums">
-                  {formatDuration(displayedTime)}
-                </span>
+            <div className="shrink-0 bg-[#111115] border-t border-white/[0.08] px-3.5 py-2 select-none">
+              {/* Custom Seek Track */}
+              <div className="relative h-4 flex items-center group mb-1">
+                <div className="w-full h-1 bg-white/15 rounded-full overflow-hidden group-hover:h-1.5 transition-all">
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${progressPct}%`, backgroundColor: accentColor }}
+                  />
+                </div>
                 <input
                   type="range"
                   min={0}
@@ -875,52 +956,51 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                   }}
                   onMouseUp={(e) => handleSeekCommit(Number((e.target as HTMLInputElement).value))}
                   onTouchEnd={(e) => handleSeekCommit(Number((e.target as HTMLInputElement).value))}
-                  className="flex-1 h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer"
-                  style={{ accentColor }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                 />
-                <span className="text-[10px] font-mono text-zinc-400 w-10 tabular-nums">
-                  {formatDuration(effectiveDuration)}
-                </span>
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5">
+              {/* Action Row */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={handleTogglePlayPause}
-                    className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
-                    title={state.isPlaying ? (isVi ? 'Tạm dừng cho cả phòng' : 'Pause for room') : (isVi ? 'Phát cho cả phòng' : 'Play for room')}
+                    className="w-8 h-8 rounded-lg bg-white hover:bg-zinc-200 text-black flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    title={state.isPlaying ? (isVi ? 'Tạm dừng' : 'Pause') : (isVi ? 'Phát' : 'Play')}
                   >
-                    {state.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                    {state.isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
                   </button>
                   <button
                     type="button"
                     onClick={handleSkipNext}
                     disabled={state.queue.length === 0}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors shrink-0 ${
                       state.queue.length > 0
-                        ? 'bg-white/10 hover:bg-white/20 text-white cursor-pointer'
-                        : 'bg-white/5 text-zinc-600 cursor-not-allowed'
+                        ? 'bg-white/[0.07] hover:bg-white/[0.14] text-white cursor-pointer'
+                        : 'bg-white/[0.03] text-zinc-600 cursor-not-allowed'
                     }`}
-                    title={isVi ? 'Chuyển video tiếp theo trong hàng đợi' : 'Play next queued video'}
+                    title={isVi ? 'Video tiếp theo' : 'Next video'}
                   >
                     <SkipForward className="w-4 h-4" />
                   </button>
+                  <span className="text-xs font-medium text-zinc-300 tabular-nums whitespace-nowrap ml-1">
+                    {formatDuration(displayedTime)} <span className="text-zinc-600">/</span> {formatDuration(effectiveDuration)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={handleCycleSpeed}
-                    className="px-2 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                    title={isVi ? 'Đổi tốc độ phát đồng bộ' : 'Cycle synced playback speed'}
+                    className="px-2 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.06] text-zinc-200 text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors tabular-nums"
+                    title={isVi ? 'Tốc độ phát' : 'Playback speed'}
                   >
-                    <Gauge className="w-3.5 h-3.5 text-cyan-400" />
+                    <Gauge className="w-3.5 h-3.5 text-zinc-400" />
                     <span>{state.playbackRate || 1}x</span>
                   </button>
-                </div>
 
-                {/* Right: Local Volume + Fullscreen */}
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-2 py-1">
+                  <div className="flex items-center gap-1.5 bg-white/[0.05] border border-white/[0.06] rounded-lg px-2 h-8">
                     <button
                       type="button"
                       onClick={() => setIsLocalMuted(prev => !prev)}
@@ -930,7 +1010,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                       {isLocalMuted || isDeafened || volume <= 0 ? (
                         <VolumeX className="w-3.5 h-3.5 text-red-400" />
                       ) : (
-                        <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <Volume2 className="w-3.5 h-3.5 text-zinc-200" />
                       )}
                     </button>
                     <input
@@ -946,58 +1026,78 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                           localStorage.setItem('spytify_watch_party_volume', String(val));
                         } catch {}
                       }}
-                      className="w-16 sm:w-20 h-1 bg-white/20 rounded-lg appearance-none cursor-pointer"
+                      className="w-14 sm:w-20 h-1 bg-white/20 rounded-lg appearance-none cursor-pointer"
                       style={{ accentColor }}
-                      title={isVi ? 'Âm lượng Watch Party (riêng máy bạn)' : 'Watch Party volume (local)'}
+                      title={isVi ? 'Âm lượng riêng máy bạn' : 'Local volume'}
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleFullscreen}
-                    className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 flex items-center justify-center cursor-pointer transition-colors"
-                    title={isFullscreen ? (isVi ? 'Thoát toàn màn hình' : 'Exit Fullscreen') : (isVi ? 'Toàn màn hình' : 'Fullscreen')}
-                  >
-                    {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                  </button>
                 </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* Right / Bottom Side Panel: Search + Queue */}
-        {isSidePanelOpen && !isFullscreen && (
+        {/* Search & Queue Side Panel: Docked when wide, Slide-Over Drawer when compact */}
+        {isSidePanelOpen && (
           <div
-            className={`w-full lg:w-80 border-t lg:border-t-0 lg:border-l flex flex-col max-h-[340px] lg:max-h-[460px] ${
-              isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#101019] border-white/10'
-            }`}
+            className={
+              isDockedLayout
+                ? `w-[320px] shrink-0 border-l flex flex-col min-h-0 ${
+                    isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-white/[0.08]'
+                  }`
+                : `absolute inset-y-0 right-0 z-30 w-full sm:w-[330px] border-l flex flex-col min-h-0 backdrop-blur-xl shadow-2xl ${
+                    isLight ? 'bg-white/95 border-slate-200' : 'bg-[#111115]/95 border-white/[0.1]'
+                  }`
+            }
           >
-            {/* Tabs */}
-            <div className={`grid grid-cols-2 border-b text-[11px] font-mono font-bold ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-              <button
-                type="button"
-                onClick={() => setSideTab('search')}
-                className={`py-2 flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  sideTab === 'search'
-                    ? 'border-b-2 text-cyan-400 border-cyan-400 bg-cyan-500/10'
-                    : isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5'
-                }`}
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>{isVi ? 'Tìm YouTube' : 'Search'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSideTab('queue')}
-                className={`py-2 flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  sideTab === 'queue'
-                    ? 'border-b-2 text-cyan-400 border-cyan-400 bg-cyan-500/10'
-                    : isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5'
-                }`}
-              >
-                <ListVideo className="w-3.5 h-3.5" />
-                <span>{isVi ? `Hàng đợi (${state.queue.length})` : `Queue (${state.queue.length})`}</span>
-              </button>
+            {/* Segmented Control + Drawer Close */}
+            <div className={`p-2 border-b flex items-center gap-2 shrink-0 ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
+              <div className={`flex-1 p-0.5 rounded-lg grid grid-cols-2 gap-1 ${isLight ? 'bg-slate-200/70' : 'bg-white/[0.05]'}`}>
+                <button
+                  type="button"
+                  onClick={() => setSideTab('search')}
+                  className={`py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    sideTab === 'search'
+                      ? isLight
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'bg-white/[0.12] text-white'
+                      : isLight
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{isVi ? 'Tìm kiếm' : 'Search'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSideTab('queue')}
+                  className={`py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    sideTab === 'queue'
+                      ? isLight
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'bg-white/[0.12] text-white'
+                      : isLight
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <ListVideo className="w-3.5 h-3.5" />
+                  <span>{isVi ? `Hàng đợi (${state.queue.length})` : `Queue (${state.queue.length})`}</span>
+                </button>
+              </div>
+              {!isDockedLayout && (
+                <button
+                  type="button"
+                  onClick={() => setIsSidePanelOpen(false)}
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                    isLight ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-white/10 text-zinc-400 hover:text-white'
+                  }`}
+                  title={isVi ? 'Đóng bảng tìm kiếm' : 'Close panel'}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {sideTab === 'search' ? (
@@ -1007,7 +1107,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                     e.preventDefault();
                     runSearch(searchQuery);
                   }}
-                  className="flex items-center gap-1.5"
+                  className="flex items-center gap-1.5 shrink-0"
                 >
                   <div className="relative flex-1 min-w-0">
                     <LinkIcon className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1015,32 +1115,34 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={isVi ? 'Tìm video hoặc dán link YouTube...' : 'Search or paste YouTube URL...'}
-                      className={`w-full pl-8 pr-2.5 py-1.5 rounded-lg border text-xs outline-none ${
+                      placeholder={isVi ? 'Tìm hoặc dán link YouTube...' : 'Search or paste YouTube URL...'}
+                      className={`w-full pl-8 pr-2.5 py-1.5 rounded-lg border text-xs outline-none transition-colors ${
                         isLight
-                          ? 'bg-white border-slate-300 text-slate-900 focus:border-cyan-500'
-                          : 'bg-[#171724] border-white/10 text-white placeholder:text-zinc-500 focus:border-cyan-400'
+                          ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-white/[0.05] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/25'
                       }`}
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={isSearching}
-                    className="px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs flex items-center justify-center cursor-pointer transition-colors shrink-0 disabled:opacity-60"
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0 disabled:opacity-60 ${
+                      isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                    }`}
                   >
                     {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
                   </button>
                 </form>
 
                 {searchError && (
-                  <p className="text-[11px] text-amber-400 font-mono px-1">{searchError}</p>
+                  <p className="text-xs text-amber-400 px-1 shrink-0">{searchError}</p>
                 )}
 
-                <div className="flex-1 overflow-y-auto space-y-2 custom-scrollbar pr-0.5">
+                <div className="flex-1 overflow-y-auto space-y-1.5 custom-scrollbar pr-0.5">
                   {searchResults.length === 0 && !isSearching && !searchError && (
-                    <div className="py-6 text-center space-y-2">
-                      <p className={`text-[11px] font-mono ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
-                        {isVi ? 'Gợi ý nhanh:' : 'Quick picks:'}
+                    <div className="py-6 text-center space-y-2.5">
+                      <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                        {isVi ? 'Gợi ý tìm kiếm nhanh:' : 'Quick picks:'}
                       </p>
                       <div className="flex flex-wrap justify-center gap-1.5">
                         {QUICK_SUGGESTIONS.map(topic => (
@@ -1051,10 +1153,10 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                               setSearchQuery(topic);
                               runSearch(topic);
                             }}
-                            className={`px-2 py-1 rounded-md border text-[10px] font-mono cursor-pointer transition-colors ${
+                            className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors ${
                               isLight
                                 ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                                : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
+                                : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.1]'
                             }`}
                           >
                             {topic}
@@ -1067,40 +1169,52 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                   {searchResults.map(item => (
                     <div
                       key={item.id}
-                      className={`p-2 rounded-xl border flex flex-col gap-1.5 ${
-                        isLight ? 'bg-white border-slate-200' : 'bg-[#161623] border-white/10'
+                      className={`p-1.5 rounded-lg flex items-center gap-2.5 transition-colors ${
+                        isLight ? 'hover:bg-slate-200/70' : 'hover:bg-white/[0.05]'
                       }`}
                     >
-                      <div className="flex items-start gap-2">
+                      <div className="relative w-24 aspect-video rounded-md overflow-hidden bg-zinc-900 shrink-0">
                         <img
                           src={item.thumbnail}
                           alt={item.title}
-                          className="w-16 h-10 rounded-md object-cover bg-black shrink-0"
+                          className="w-full h-full object-cover"
                         />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[11px] font-bold line-clamp-2 leading-tight">{item.title}</p>
-                          <p className={`text-[10px] font-mono truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                            {item.author}
-                            {item.durationSecs ? ` · ${formatDuration(item.durationSecs)}` : ''}
-                          </p>
-                        </div>
+                        {item.durationSecs ? (
+                          <span className="absolute bottom-1 right-1 px-1 py-0.2 rounded bg-black/80 text-[10px] font-medium text-white tabular-nums leading-tight">
+                            {formatDuration(item.durationSecs)}
+                          </span>
+                        ) : null}
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-xs font-medium line-clamp-2 leading-snug ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+                          {item.title}
+                        </p>
+                        <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                          {item.author}
+                        </p>
+                      </div>
+                      <div className="flex flex-col gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => handlePlayVideoNow(item)}
-                          className="flex-1 py-1 px-2 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-400 text-[10px] font-mono font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                          className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                            isLight ? 'bg-slate-900 hover:bg-slate-700 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                          }`}
+                          title={isVi ? 'Phát ngay' : 'Play now'}
                         >
-                          <Play className="w-3 h-3 fill-current" />
-                          <span>{isVi ? 'Phát ngay' : 'Play Now'}</span>
+                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAddToQueue(item)}
-                          className="py-1 px-2 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-400 text-[10px] font-mono font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                          className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                            isLight
+                              ? 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                              : 'bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200'
+                          }`}
+                          title={isVi ? 'Thêm vào hàng đợi' : 'Add to queue'}
                         >
-                          <Plus className="w-3 h-3" />
-                          <span>{isVi ? '+ Hàng đợi' : '+ Queue'}</span>
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -1110,19 +1224,23 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
             ) : (
               <div className="flex-1 overflow-y-auto p-2.5 space-y-2 custom-scrollbar">
                 {state.currentVideo && (
-                  <div className="p-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10">
-                    <p className="text-[9px] font-mono font-bold text-emerald-400 uppercase mb-1">
+                  <div
+                    className={`p-2 rounded-lg border ${
+                      isLight ? 'bg-white border-slate-200' : 'bg-white/[0.05] border-white/[0.1]'
+                    }`}
+                  >
+                    <p className="text-[10px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: accentColor }}>
                       {isVi ? 'Đang phát' : 'Now Playing'}
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <img
                         src={state.currentVideo.thumbnail}
                         alt={state.currentVideo.title}
-                        className="w-12 h-8 rounded object-cover bg-black shrink-0"
+                        className="w-16 aspect-video rounded object-cover bg-black shrink-0"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-bold truncate">{state.currentVideo.title}</p>
-                        <p className="text-[10px] font-mono text-zinc-400 truncate">
+                        <p className="text-xs font-medium truncate">{state.currentVideo.title}</p>
+                        <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                           @{state.currentVideo.addedBy.name}
                         </p>
                       </div>
@@ -1131,43 +1249,43 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                 )}
 
                 {state.queue.length === 0 ? (
-                  <div className="py-8 text-center">
-                    <p className={`text-[11px] font-mono ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
-                      {isVi ? 'Hàng đợi đang trống. Tìm video để thêm vào!' : 'Queue is empty. Search to add videos!'}
+                  <div className="py-10 text-center">
+                    <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                      {isVi ? 'Hàng đợi đang trống.' : 'Queue is empty.'}
                     </p>
                   </div>
                 ) : (
                   state.queue.map((qItem, idx) => (
                     <div
                       key={qItem.id}
-                      className={`p-2 rounded-xl border flex items-center gap-2 group ${
-                        isLight ? 'bg-white border-slate-200' : 'bg-[#161623] border-white/10'
+                      className={`p-1.5 rounded-lg flex items-center gap-2 group transition-colors ${
+                        isLight ? 'hover:bg-slate-200/70' : 'hover:bg-white/[0.05]'
                       }`}
                     >
-                      <span className="text-[10px] font-mono font-bold text-zinc-500 w-4 text-center shrink-0">
+                      <span className="text-[11px] font-medium text-zinc-500 w-4 text-center tabular-nums shrink-0">
                         {idx + 1}
                       </span>
                       <img
                         src={qItem.thumbnail}
                         alt={qItem.title}
                         onClick={() => handlePlayVideoNow(qItem, qItem.id)}
-                        className="w-12 h-8 rounded object-cover bg-black shrink-0 cursor-pointer"
+                        className="w-16 aspect-video rounded object-cover bg-black shrink-0 cursor-pointer"
                         title={isVi ? 'Bấm để phát ngay' : 'Click to play now'}
                       />
                       <div
                         onClick={() => handlePlayVideoNow(qItem, qItem.id)}
                         className="min-w-0 flex-1 cursor-pointer"
                       >
-                        <p className="text-[11px] font-bold truncate">{qItem.title}</p>
-                        <p className={`text-[10px] font-mono truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                          {isVi ? 'Thêm bởi' : 'Added by'} @{qItem.addedBy.name}
+                        <p className="text-xs font-medium truncate">{qItem.title}</p>
+                        <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                          @{qItem.addedBy.name}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleRemoveFromQueue(qItem.id)}
-                        className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400 cursor-pointer transition-colors shrink-0"
-                        title={isVi ? 'Xóa khỏi hàng đợi' : 'Remove from queue'}
+                        className="p-1.5 rounded-md opacity-70 group-hover:opacity-100 hover:bg-red-500/15 text-zinc-400 hover:text-red-400 cursor-pointer transition-all shrink-0"
+                        title={isVi ? 'Xóa khỏi hàng đợi' : 'Remove'}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
