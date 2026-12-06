@@ -95,7 +95,9 @@ export type LiveKitDataEventType =
   | 'voice_kick'
   | 'request_bot_sync'
   | 'bot_playback_tick'
-  | 'stage_sync';
+  | 'stage_sync'
+  | 'watch_party_sync'
+  | 'watch_party_tick';
 
 export interface LiveKitDataPacket<T = any> {
   event: LiveKitDataEventType;

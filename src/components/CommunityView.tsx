@@ -11,7 +11,7 @@ import {
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
   Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
-  Sun, Moon, Globe, Laptop, Home, FolderPlus
+  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv
 } from 'lucide-react';
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
@@ -62,6 +62,7 @@ import { resolveUnblockedAudioVideoId } from '../services/sevenCloudsResolver';
 import { SpyJamIcon } from './Icons';
 import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
+import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
 
 const isTauriRuntime = () =>
   typeof window !== 'undefined' &&
@@ -1642,6 +1643,61 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const remoteScreenStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const remoteCameraStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const [isScreenFullscreen, setIsScreenFullscreen] = useState(false);
+
+  // ──────── DISCORD-STYLE YOUTUBE WATCH PARTY (ĐỒNG BỘ LIVEKIT DATA CHANNELS) ────────
+  const [watchPartyState, setWatchPartyState] = useState<WatchPartyState | null>(null);
+  const watchPartyStateRef = useRef<WatchPartyState | null>(null);
+  watchPartyStateRef.current = watchPartyState;
+  const [watchPartyTick, setWatchPartyTick] = useState<WatchPartyTickPayload | null>(null);
+
+  const broadcastWatchPartyState = (next: WatchPartyState) => {
+    watchPartyStateRef.current = next;
+    setWatchPartyState(next);
+    const sentViaLk = livekitVoice.publishData('watch_party_sync', next, { reliable: true });
+    if (!sentViaLk) {
+      activeChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'watch_party_sync',
+        payload: next,
+      });
+    }
+  };
+
+  const handleToggleWatchParty = () => {
+    if (!connectedVoiceChannel) return;
+    const srvId = connectedVoiceServerId || selectedServer.id;
+    const chId = connectedVoiceChannel;
+    const actor = {
+      id: currentUser?.id || myParticipantIdRef.current,
+      name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
+    };
+    const now = Date.now();
+    const cur = watchPartyStateRef.current;
+    if (cur?.isOpen && cur.channelId === chId) {
+      broadcastWatchPartyState({
+        ...cur,
+        isOpen: false,
+        isPlaying: false,
+        updatedAt: now,
+        revision: Math.max((cur.revision || 0) + 1, now),
+        updatedBy: actor,
+      });
+    } else {
+      broadcastWatchPartyState({
+        isOpen: true,
+        serverId: srvId,
+        channelId: chId,
+        currentVideo: null,
+        queue: [],
+        isPlaying: false,
+        playbackTime: 0,
+        playbackRate: 1,
+        updatedAt: now,
+        revision: Math.max((cur?.revision || 0) + 1, now),
+        updatedBy: actor,
+      });
+    }
+  };
 
   const handleToggleScreenFullscreen = () => {
     setIsScreenFullscreen(prev => {
@@ -8817,6 +8873,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           setStageSession(payload);
           break;
         }
+        case 'watch_party_sync': {
+          if (payload && payload.channelId && payload.channelId === connectedVoiceChannelRef.current) {
+            setWatchPartyState(prev =>
+              !prev || (payload.revision || 0) >= prev.revision ? payload : prev
+            );
+          }
+          break;
+        }
+        case 'watch_party_tick': {
+          if (payload && payload.channelId && payload.channelId === connectedVoiceChannelRef.current) {
+            setWatchPartyTick(payload);
+          }
+          break;
+        }
       }
     });
 
@@ -8876,6 +8946,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           }
         });
       }
+      const curWp = watchPartyStateRef.current;
+      if (curWp?.isOpen && curWp.channelId === curChId) {
+        const projectedTime = curWp.isPlaying
+          ? (curWp.playbackTime || 0) +
+            Math.max(0, (Date.now() - (curWp.updatedAt || Date.now())) / 1000) * (curWp.playbackRate || 1)
+          : curWp.playbackTime || 0;
+        livekitVoice.publishData(
+          'watch_party_sync',
+          {
+            ...curWp,
+            playbackTime: projectedTime,
+            updatedAt: Date.now(),
+          },
+          { reliable: true, destinationIdentities: [participant.identity] }
+        );
+      }
     });
 
     return () => {
@@ -8915,7 +9001,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           { reliable: false }
         );
       });
-    }, 5000);
+
+      const curWp = watchPartyStateRef.current;
+      if (curWp?.isOpen && curWp.channelId === curChId && curWp.currentVideo && curWp.isPlaying) {
+        const isWpOwner = Boolean(currentUser?.id && curWp.updatedBy.id === currentUser.id);
+        if (isWpOwner || amLeader) {
+          const projectedWpTime =
+            (curWp.playbackTime || 0) +
+            Math.max(0, (Date.now() - (curWp.updatedAt || Date.now())) / 1000) * (curWp.playbackRate || 1);
+          livekitVoice.publishData(
+            'watch_party_tick',
+            {
+              serverId: curWp.serverId,
+              channelId: curWp.channelId,
+              videoId: curWp.currentVideo.videoId,
+              playbackTime: projectedWpTime,
+              playbackRate: curWp.playbackRate || 1,
+              isPlaying: true,
+              updatedAt: Date.now(),
+            },
+            { reliable: false }
+          );
+        }
+      }
+    }, 4000);
     return () => clearInterval(tickTimer);
   }, [connectedVoiceChannel, currentUser?.id]);
 
@@ -11196,6 +11305,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
     });
 
+    // 2a. Fallback Watch Party qua Supabase nếu LiveKit chưa sẵn sàng
+    channel.on('broadcast', { event: 'watch_party_sync' }, ({ payload }) => {
+      if (payload && payload.channelId && payload.channelId === connectedVoiceChannelRef.current) {
+        setWatchPartyState(prev =>
+          !prev || (payload.revision || 0) >= prev.revision ? payload : prev
+        );
+      }
+    });
+
     // 2b. Đồng bộ trạng thái và hàng đợi phát nhạc của On-Demand Bot (hỗ trợ đa bot theo botId)
     channel.on('broadcast', { event: 'request_bot_sync' }, ({ payload }) => {
       if (payload) {
@@ -12022,6 +12140,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     handleStopScreenShare();
     clearAllScreenShares();
+    setWatchPartyState(null);
+    watchPartyStateRef.current = null;
+    setWatchPartyTick(null);
     if (!preserveCamera) {
       stopLocalCameraHardware();
       setIsCameraOn(false);
@@ -15420,6 +15541,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       : 'bg-zinc-900/60 border-white/10'
                   }`}
                 >
+                  {/* Watch Party YouTube Stage trong cuộc gọi riêng 1-1 */}
+                  {watchPartyState?.isOpen && watchPartyState.serverId === 'dm_private' && watchPartyState.channelId === connectedVoiceChannel && (
+                    <WatchPartyStage
+                      state={watchPartyState}
+                      syncTick={watchPartyTick}
+                      currentUser={{
+                        id: currentUser?.id || myParticipantIdRef.current,
+                        name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
+                      }}
+                      isRoomLeader={(() => {
+                        const myId = myParticipantIdRef.current;
+                        const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
+                        return peers.length === 0 || peers[0] === myId;
+                      })()}
+                      isDeafened={isDeafened}
+                      isLight={isLight}
+                      accentColor={accentColor}
+                      language={language}
+                      onBroadcastState={broadcastWatchPartyState}
+                      onClose={handleToggleWatchParty}
+                    />
+                  )}
+
                   {/* Discord-style Screen Share Stage trong cuộc gọi riêng 1-1 */}
                   {activeScreenShare && (
                     <div className="w-full flex justify-center">
@@ -15535,6 +15679,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <span className="hidden sm:inline">{isScreenSharing ? 'Dừng Share' : 'Share màn hình'}</span>
                       </button>
                     )}
+
+                    {/* Nút Watch Party YouTube trong cuộc gọi riêng 1-1 */}
+                    <button
+                      type="button"
+                      onClick={handleToggleWatchParty}
+                      className={`w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full sm:rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer border transition-all flex-shrink-0 ${
+                        watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
+                          ? 'bg-rose-500/20 border-rose-500/40 text-rose-400'
+                          : 'bg-[#161624] hover:bg-[#1f1f32] border-white/15 text-white'
+                      }`}
+                      title={
+                        watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
+                          ? (language === 'vi' ? 'Đóng Watch Party' : 'Close Watch Party')
+                          : (language === 'vi' ? 'Xem YouTube chung (Watch Party)' : 'Watch YouTube Together')
+                      }
+                    >
+                      <Tv className="w-4 h-4 text-rose-400" />
+                      <span className="hidden sm:inline">Watch Party</span>
+                    </button>
 
                     <button
                       type="button"
@@ -16777,6 +16940,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             {/* Discord-style Multi-Screen Share Stage View (Chia Tab chọn từng màn hình đang phát) */}
             {renderScreenShareStage()}
 
+            {/* Discord-style YouTube Watch Party Stage */}
+            {isConnectedToCurrentVoice && watchPartyState?.isOpen && watchPartyState.channelId === selectedChannel.id && (
+              <WatchPartyStage
+                state={watchPartyState}
+                syncTick={watchPartyTick}
+                currentUser={{
+                  id: currentUser?.id || myParticipantIdRef.current,
+                  name: myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên',
+                }}
+                isRoomLeader={(() => {
+                  const myId = myParticipantIdRef.current;
+                  const peers = [myId, ...livekitVoice.getConnectedParticipantIds()].filter(Boolean).sort();
+                  return peers.length === 0 || peers[0] === myId;
+                })()}
+                isDeafened={isDeafened}
+                isLight={isLight}
+                accentColor={accentColor}
+                language={language}
+                onBroadcastState={broadcastWatchPartyState}
+                onClose={handleToggleWatchParty}
+              />
+            )}
+
             {/* Participants Grid (Luôn căn giữa ngang) */}
             <div className="w-full max-w-5xl flex flex-col items-center pt-2 pb-6">
               {!isDesktopDevice && isWebBotAudioBlocked && isConnectedToCurrentVoice && (
@@ -17339,6 +17525,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         {isScreenSharing ? <MonitorOff className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-black" /> : <Monitor className="w-[18px] h-[18px] sm:w-5 sm:h-5" />}
                       </button>
                     )}
+
+                    {/* YouTube Watch Party Toggle Button (Discord Watch Together) */}
+                    <button
+                      type="button"
+                      onClick={handleToggleWatchParty}
+                      title={
+                        watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
+                          ? (language === 'vi' ? 'Đóng Watch Party' : 'Close Watch Party')
+                          : (language === 'vi' ? 'Xem YouTube chung (Watch Party)' : 'Watch YouTube Together')
+                      }
+                      className={`w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md flex-shrink-0 ${
+                        watchPartyState?.isOpen && watchPartyState.channelId === connectedVoiceChannel
+                          ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-sm'
+                          : 'bg-[#2b2d31] hover:bg-[#35373c] text-white hover:text-rose-400'
+                      }`}
+                    >
+                      <Tv className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
+                    </button>
 
                     {/* Audio Settings Button */}
                     <button
