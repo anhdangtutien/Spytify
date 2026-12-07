@@ -68,6 +68,16 @@ import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './Watch
 import { startIncomingRingtone, stopIncomingRingtone } from '../utils/ringtone';
 import { normalizeAvatarImage, normalizeBannerImage, normalizeChatImage, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
 import {
+  ferrumSaveDmMessage,
+  ferrumGetDmMessages,
+  ferrumDeleteDmMessage,
+  ferrumClearDmRoom,
+  ferrumPurgeExpiredDmMessages,
+  ferrumKvSet,
+  ferrumMediaCachePut,
+  ferrumMediaCacheListKind,
+} from '../services/ferrumBridge';
+import {
   SlashCommandItem,
   BOT_SLASH_COMMANDS,
   filterSlashCommands,
@@ -939,6 +949,8 @@ const saveAvatarToPersistentCache = (key?: string | null, avatar?: string | null
   const normKey = key.toLowerCase();
   if (AVATAR_PERSISTENT_CACHE.get(normKey) === avatar) return;
   AVATAR_PERSISTENT_CACHE.set(normKey, avatar);
+  void ferrumMediaCachePut(normKey, 'avatar', avatar, 250);
+  if (isTauriRuntime()) return;
   try {
     const obj: Record<string, string> = {};
     let count = 0;
@@ -948,6 +960,17 @@ const saveAvatarToPersistentCache = (key?: string | null, avatar?: string | null
     localStorage.setItem('spytify_avatar_cache', JSON.stringify(obj));
   } catch {}
 };
+
+// Hydrate avatar cache asynchronously from Rust SQLite on Desktop
+if (typeof window !== 'undefined') {
+  void ferrumMediaCacheListKind('avatar', 250).then(entries => {
+    entries.forEach(([k, v]) => {
+      if (k && v && !AVATAR_PERSISTENT_CACHE.has(k.toLowerCase())) {
+        AVATAR_PERSISTENT_CACHE.set(k.toLowerCase(), v);
+      }
+    });
+  });
+}
 
 const PROFILE_BANNER_COLORS = [
   '#27252a',
@@ -1065,8 +1088,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const persistServers = (nextServers: CommunityServer[]) => {
     if (!currentUser?.id) return;
+    const deduped = dedupeServersById(nextServers);
+    void ferrumKvSet(currentUser.id, 'user_servers', deduped);
     try {
-      localStorage.setItem(`spytify_user_servers_${currentUser.id}`, JSON.stringify(dedupeServersById(nextServers)));
+      localStorage.setItem(`spytify_user_servers_${currentUser.id}`, JSON.stringify(deduped));
       localStorage.removeItem('spytify_user_servers');
     } catch {}
   };
@@ -5596,6 +5621,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
       if (!changed) return prev;
       const next = Array.from(prevSet);
+      void ferrumKvSet(currentUser.id, 'chatted_dm_users', next);
       try {
         localStorage.setItem(`spytify_chatted_dm_users_${currentUser.id}`, JSON.stringify(next));
       } catch {}
@@ -7656,7 +7682,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       created_at: createdAtStr,
     };
 
-    // Lưu vào bộ nhớ cục bộ phía người gửi để hiển thị ngay trong cuộc hội thoại DM
+    // Lưu vào SQLite (Ferrum) và bộ nhớ cục bộ phía người gửi để hiển thị ngay trong cuộc hội thoại DM
+    void ferrumSaveDmMessage(dmRoom, dmInviteMsg, Date.now(), MAX_CHAT_MESSAGES_LIMIT);
     const dmStorageKey = `spytify_dm_messages_${dmRoom}`;
     try {
       const raw = localStorage.getItem(dmStorageKey);
@@ -11221,6 +11248,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     socialCh.on('broadcast', { event: 'delete_dm_message' }, ({ payload }) => {
       if (!payload?.messageId || !payload?.roomId) return;
+      void ferrumDeleteDmMessage(payload.messageId);
       try {
         const storageKey = `spytify_dm_messages_${payload.roomId}`;
         const raw = localStorage.getItem(storageKey);
@@ -11257,6 +11285,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     socialCh.on('broadcast', { event: 'clear_dm_messages' }, ({ payload }) => {
       if (!payload?.roomId) return;
+      void ferrumClearDmRoom(payload.roomId);
       try {
         localStorage.removeItem(`spytify_dm_messages_${payload.roomId}`);
       } catch {}
@@ -13450,6 +13479,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!roomId || hours === 0) return;
     const durationMs = hours === -1 ? 30 * 1000 : hours * 3600 * 1000;
     const thresholdMs = Date.now() - durationMs;
+    void ferrumPurgeExpiredDmMessages(roomId, hours);
     purgeCloudExpiredDirectMessages(roomId, hours).catch(() => {});
     setDmMessages(prev => {
       const next = prev.filter(m => parseMsgTimestamp(m.created_at, m.id) >= thresholdMs);
@@ -13562,6 +13592,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setDmMessages(localLoaded);
     markDmAsRead(activeDmFriend.id, localLoaded);
 
+    if (isTauriRuntime()) {
+      void ferrumGetDmMessages(currentDmRoomId, MAX_CHAT_MESSAGES_LIMIT).then(sqliteMsgs => {
+        if (!isActiveRoom || sqliteMsgs.length === 0) return;
+        const filteredSqlite = thresholdMs
+          ? sqliteMsgs.filter(m => parseMsgTimestamp(m.created_at, m.id) >= thresholdMs)
+          : sqliteMsgs;
+        if (filteredSqlite.length === 0) return;
+        setDmMessages(prev => {
+          const map = new Map<string, CommunityMessage>();
+          prev.forEach(m => map.set(m.id, m));
+          filteredSqlite.forEach(m => map.set(m.id, m));
+          const next = Array.from(map.values()).slice(-MAX_CHAT_MESSAGES_LIMIT);
+          markDmAsRead(activeDmFriend.id, next);
+          return next;
+        });
+      });
+    }
+
     // Tải đối chiếu 1 chiều từ Supabase Cloud (kể cả khi rỗng -> ghi đè cache để không còn tin nhắn zombie)
     fetchCloudDirectMessagesAuthoritative(currentDmRoomId).then(({ ok, rows: cloudRows }) => {
       if (!isActiveRoom || !ok) return;
@@ -13635,6 +13683,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     dmChannel.on('broadcast', { event: 'delete_dm_message' }, ({ payload }) => {
       if (!payload?.messageId || payload.roomId !== currentDmRoomId) return;
+      void ferrumDeleteDmMessage(payload.messageId);
       setDmMessages(prev => prev.filter(m => m.id !== payload.messageId));
       try {
         const raw = localStorage.getItem(storageKey);
@@ -13665,6 +13714,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     dmChannel.on('broadcast', { event: 'clear_dm_messages' }, ({ payload }) => {
       if (payload?.roomId !== currentDmRoomId) return;
+      void ferrumClearDmRoom(currentDmRoomId);
       setDmMessages([]);
       try {
         localStorage.removeItem(storageKey);
@@ -13680,6 +13730,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (curThresholdMs && parseMsgTimestamp(payload.created_at, payload.id) < curThresholdMs) {
           return;
         }
+        void ferrumSaveDmMessage(
+          currentDmRoomId,
+          payload,
+          parseMsgTimestamp(payload.created_at, payload.id) || Date.now(),
+          MAX_CHAT_MESSAGES_LIMIT
+        );
         setDmMessages(prev => {
           if (prev.some(m => m.id === payload.id)) return prev;
           const next = [...prev, payload].slice(-MAX_CHAT_MESSAGES_LIMIT);
@@ -13724,6 +13780,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const handleDeleteDmMessage = (msgId: string) => {
     if (!currentDmRoomId) return;
+    void ferrumDeleteDmMessage(msgId);
     const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
     setDmMessages(prev => {
       const next = prev.filter(m => m.id !== msgId);
@@ -13796,6 +13853,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!currentDmRoomId) return;
     setShowClearDmModal(false);
     setDmMessages([]);
+    void ferrumClearDmRoom(currentDmRoomId);
     try {
       localStorage.removeItem(`spytify_dm_messages_${currentDmRoomId}`);
     } catch {}
@@ -14085,6 +14143,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
 
     const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
+    void ferrumSaveDmMessage(
+      currentDmRoomId,
+      newMsg,
+      parseMsgTimestamp(newMsg.created_at, newMsg.id) || Date.now(),
+      MAX_CHAT_MESSAGES_LIMIT
+    );
     setDmMessages(prev => {
       const next = [...prev.slice(-(MAX_CHAT_MESSAGES_LIMIT - 1)), newMsg];
       try {

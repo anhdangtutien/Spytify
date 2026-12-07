@@ -1359,6 +1359,129 @@ fn db_purge_expired_server_messages(
     db.purge_expired_server_messages(&server_id, hours)
 }
 
+// ──────── FERRUM ALPHA STORAGE COMMANDS ────────
+
+#[tauri::command]
+fn ferrum_dm_save_message(
+    id: String,
+    room_id: String,
+    created_order: i64,
+    message_json: String,
+    max_messages: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.save_dm_message(
+        &id,
+        &room_id,
+        created_order,
+        &message_json,
+        max_messages.unwrap_or(120),
+    )
+}
+
+#[tauri::command]
+fn ferrum_dm_get_messages(
+    room_id: String,
+    max_messages: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<Vec<String>, String> {
+    db.get_dm_messages(&room_id, max_messages.unwrap_or(120))
+}
+
+#[tauri::command]
+fn ferrum_dm_delete_message(
+    id: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.delete_dm_message(&id)
+}
+
+#[tauri::command]
+fn ferrum_dm_clear_room(
+    room_id: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.clear_dm_room(&room_id)
+}
+
+#[tauri::command]
+fn ferrum_dm_purge_expired(
+    room_id: String,
+    ttl_secs: u64,
+    db: State<'_, DatabaseManager>,
+) -> Result<usize, String> {
+    db.purge_expired_dm_messages(&room_id, ttl_secs)
+}
+
+#[tauri::command]
+fn ferrum_dm_list_rooms(db: State<'_, DatabaseManager>) -> Result<Vec<String>, String> {
+    db.list_dm_rooms()
+}
+
+#[tauri::command]
+fn ferrum_kv_set(
+    scope: String,
+    key: String,
+    value_json: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.kv_set(&scope, &key, &value_json)
+}
+
+#[tauri::command]
+fn ferrum_kv_get(
+    scope: String,
+    key: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<Option<String>, String> {
+    db.kv_get(&scope, &key)
+}
+
+#[tauri::command]
+fn ferrum_kv_delete(
+    scope: String,
+    key: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.kv_delete(&scope, &key)
+}
+
+#[tauri::command]
+fn ferrum_kv_get_scope(
+    scope: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<Vec<(String, String)>, String> {
+    db.kv_get_scope(&scope)
+}
+
+#[tauri::command]
+fn ferrum_media_cache_put(
+    cache_key: String,
+    kind: String,
+    data_url: String,
+    max_entries: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.media_cache_put(&cache_key, &kind, &data_url, max_entries.unwrap_or(250))
+}
+
+#[tauri::command]
+fn ferrum_media_cache_get(
+    cache_key: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<Option<String>, String> {
+    db.media_cache_get(&cache_key)
+}
+
+#[tauri::command]
+fn ferrum_media_cache_list_kind(
+    kind: String,
+    limit: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<Vec<(String, String)>, String> {
+    db.media_cache_list_kind(&kind, limit.unwrap_or(250))
+}
+
 #[cfg(target_os = "windows")]
 fn hide_screen_capture_bar() {
     use std::ffi::c_void;
@@ -2341,6 +2464,19 @@ pub fn run() {
             db_delete_channel_messages,
             db_delete_server_messages,
             db_purge_expired_server_messages,
+            ferrum_dm_save_message,
+            ferrum_dm_get_messages,
+            ferrum_dm_delete_message,
+            ferrum_dm_clear_room,
+            ferrum_dm_purge_expired,
+            ferrum_dm_list_rooms,
+            ferrum_kv_set,
+            ferrum_kv_get,
+            ferrum_kv_delete,
+            ferrum_kv_get_scope,
+            ferrum_media_cache_put,
+            ferrum_media_cache_get,
+            ferrum_media_cache_list_kind,
             hide_screen_share_notification
         ])
         .run(tauri::generate_context!())

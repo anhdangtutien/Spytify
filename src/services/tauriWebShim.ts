@@ -1417,6 +1417,110 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
     case 'db_purge_expired_server_messages':
       return 0;
 
+    // ── Ferrum Alpha Storage Fallbacks (Web PWA) ──
+    case 'ferrum_dm_save_message': {
+      const key = `spytify_dm_messages_${args.roomId}`;
+      const list = readJson<any[]>(key, []);
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(String(args.messageJson || '{}'));
+      } catch {}
+      if (!parsed || !parsed.id) return null;
+      const limit = Math.max(1, Math.min(500, Number(args.maxMessages) || 120));
+      const next = [...list.filter(m => m?.id !== parsed.id), parsed].slice(-limit);
+      writeJson(key, next);
+      return null;
+    }
+
+    case 'ferrum_dm_get_messages': {
+      const key = `spytify_dm_messages_${args.roomId}`;
+      const list = readJson<any[]>(key, []);
+      const limit = Math.max(1, Math.min(500, Number(args.maxMessages) || 120));
+      return list.slice(-limit).map(m => JSON.stringify(m));
+    }
+
+    case 'ferrum_dm_delete_message': {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('spytify_dm_messages_')) {
+          const list = readJson<any[]>(k, []);
+          const next = list.filter(m => m?.id !== args.id);
+          if (next.length !== list.length) writeJson(k, next);
+        }
+      }
+      return null;
+    }
+
+    case 'ferrum_dm_clear_room':
+      localStorage.removeItem(`spytify_dm_messages_${args.roomId}`);
+      return null;
+
+    case 'ferrum_dm_purge_expired': {
+      const ttlSecs = Number(args.ttlSecs) || 0;
+      if (ttlSecs <= 0) return 0;
+      const key = `spytify_dm_messages_${args.roomId}`;
+      const list = readJson<any[]>(key, []);
+      const thresholdMs = Date.now() - ttlSecs * 1000;
+      const next = list.filter(m => {
+        const ts = m?.created_at ? Date.parse(m.created_at) : Date.now();
+        return (Number.isFinite(ts) ? ts : Date.now()) >= thresholdMs;
+      });
+      if (next.length !== list.length) writeJson(key, next);
+      return list.length - next.length;
+    }
+
+    case 'ferrum_dm_list_rooms': {
+      const rooms: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('spytify_dm_messages_')) {
+          rooms.push(k.replace('spytify_dm_messages_', ''));
+        }
+      }
+      return rooms;
+    }
+
+    case 'ferrum_kv_set':
+      localStorage.setItem(`spytify_ferrum_kv_${args.scope}_${args.key}`, String(args.valueJson ?? 'null'));
+      return null;
+
+    case 'ferrum_kv_get':
+      return localStorage.getItem(`spytify_ferrum_kv_${args.scope}_${args.key}`);
+
+    case 'ferrum_kv_delete':
+      localStorage.removeItem(`spytify_ferrum_kv_${args.scope}_${args.key}`);
+      return null;
+
+    case 'ferrum_kv_get_scope': {
+      const prefix = `spytify_ferrum_kv_${args.scope}_`;
+      const pairs: Array<[string, string]> = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) {
+          const val = localStorage.getItem(k);
+          if (val !== null) pairs.push([k.slice(prefix.length), val]);
+        }
+      }
+      return pairs;
+    }
+
+    case 'ferrum_media_cache_put': {
+      const map = readJson<Record<string, string>>('spytify_avatar_cache', {});
+      map[String(args.cacheKey || '')] = String(args.dataUrl || '');
+      writeJson('spytify_avatar_cache', map);
+      return null;
+    }
+
+    case 'ferrum_media_cache_get': {
+      const map = readJson<Record<string, string>>('spytify_avatar_cache', {});
+      return map[String(args.cacheKey || '')] ?? null;
+    }
+
+    case 'ferrum_media_cache_list_kind': {
+      const map = readJson<Record<string, string>>('spytify_avatar_cache', {});
+      return Object.entries(map).slice(0, Number(args.limit) || 250);
+    }
+
     // ── Online Search & Trending ──
     case 'search_online': {
       const query = String(args.query || '').trim();

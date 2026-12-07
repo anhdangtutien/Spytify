@@ -87,6 +87,36 @@ impl DatabaseManager {
             );
             CREATE INDEX IF NOT EXISTS idx_server_chat_messages_order
                 ON server_chat_messages(server_id, created_order DESC, id DESC);
+
+            CREATE TABLE IF NOT EXISTS dm_messages (
+                id TEXT PRIMARY KEY,
+                room_id TEXT NOT NULL,
+                created_order INTEGER NOT NULL,
+                message_json TEXT NOT NULL,
+                saved_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_dm_messages_room_order
+                ON dm_messages(room_id, created_order DESC, id DESC);
+
+            CREATE TABLE IF NOT EXISTS community_kv (
+                scope TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (scope, key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_community_kv_scope
+                ON community_kv(scope, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS media_cache (
+                cache_key TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                data_url TEXT NOT NULL,
+                byte_size INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_media_cache_kind_updated
+                ON media_cache(kind, updated_at DESC);
             ",
         )
         .map_err(|e| e.to_string())?;
@@ -915,7 +945,7 @@ impl DatabaseManager {
         max_messages: usize,
     ) -> Result<(), String> {
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let max_messages = max_messages.max(1).min(80) as i64;
+        let max_messages = max_messages.max(1).min(500) as i64;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT OR REPLACE INTO server_chat_messages
@@ -946,7 +976,7 @@ impl DatabaseManager {
         max_messages: usize,
     ) -> Result<Vec<String>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let max_messages = max_messages.max(1).min(80) as i64;
+        let max_messages = max_messages.max(1).min(500) as i64;
         let mut stmt = conn
             .prepare(
                 "SELECT message_json FROM server_chat_messages
@@ -1010,6 +1040,233 @@ impl DatabaseManager {
 
         Ok(deleted)
     }
+
+    // ──────── FERRUM ALPHA: DM MESSAGES, KV STORE & MEDIA CACHE ────────
+
+    pub fn save_dm_message(
+        &self,
+        id: &str,
+        room_id: &str,
+        created_order: i64,
+        message_json: &str,
+        max_messages: usize,
+    ) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let limit = max_messages.max(1).min(500) as i64;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO dm_messages
+                (id, room_id, created_order, message_json, saved_at)
+             VALUES (?1, ?2, ?3, ?4, CURRENT_TIMESTAMP)",
+            params![id, room_id, created_order, message_json],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM dm_messages
+             WHERE room_id = ?1
+               AND id NOT IN (
+                   SELECT id FROM dm_messages
+                   WHERE room_id = ?1
+                   ORDER BY created_order DESC, id DESC
+                   LIMIT ?2
+               )",
+            params![room_id, limit],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get_dm_messages(
+        &self,
+        room_id: &str,
+        max_messages: usize,
+    ) -> Result<Vec<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let limit = max_messages.max(1).min(500) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT message_json FROM dm_messages
+                 WHERE room_id = ?1
+                 ORDER BY created_order DESC, id DESC
+                 LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![room_id, limit], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut messages: Vec<String> = rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+        messages.reverse();
+        Ok(messages)
+    }
+
+    pub fn delete_dm_message(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM dm_messages WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn clear_dm_room(&self, room_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM dm_messages WHERE room_id = ?1", params![room_id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn purge_expired_dm_messages(&self, room_id: &str, ttl_secs: u64) -> Result<usize, String> {
+        if ttl_secs == 0 {
+            return Ok(0);
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let threshold_ms = now_ms - (ttl_secs as i64 * 1000);
+        let deleted = conn
+            .execute(
+                "DELETE FROM dm_messages WHERE room_id = ?1 AND created_order < ?2",
+                params![room_id, threshold_ms],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(deleted)
+    }
+
+    pub fn list_dm_rooms(&self) -> Result<Vec<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT room_id FROM dm_messages ORDER BY room_id ASC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn kv_set(&self, scope: &str, key: &str, value_json: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        conn.execute(
+            "INSERT OR REPLACE INTO community_kv (scope, key, value_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![scope, key, value_json, now_ms],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn kv_get(&self, scope: &str, key: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT value_json FROM community_kv WHERE scope = ?1 AND key = ?2 LIMIT 1")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query(params![scope, key]).map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            Ok(Some(row.get(0).map_err(|e| e.to_string())?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn kv_delete(&self, scope: &str, key: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM community_kv WHERE scope = ?1 AND key = ?2",
+            params![scope, key],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn kv_get_scope(&self, scope: &str) -> Result<Vec<(String, String)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT key, value_json FROM community_kv WHERE scope = ?1 ORDER BY updated_at DESC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![scope], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn media_cache_put(
+        &self,
+        cache_key: &str,
+        kind: &str,
+        data_url: &str,
+        max_entries: usize,
+    ) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let limit = max_entries.max(1).min(500) as i64;
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let byte_size = data_url.len() as i64;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO media_cache (cache_key, kind, data_url, byte_size, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![cache_key, kind, data_url, byte_size, now_ms],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM media_cache
+             WHERE kind = ?1
+               AND cache_key NOT IN (
+                   SELECT cache_key FROM media_cache
+                   WHERE kind = ?1
+                   ORDER BY updated_at DESC
+                   LIMIT ?2
+               )",
+            params![kind, limit],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn media_cache_get(&self, cache_key: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT data_url FROM media_cache WHERE cache_key = ?1 LIMIT 1")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query(params![cache_key]).map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            Ok(Some(row.get(0).map_err(|e| e.to_string())?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn media_cache_list_kind(
+        &self,
+        kind: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let capped = limit.max(1).min(500) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT cache_key, data_url FROM media_cache
+                 WHERE kind = ?1
+                 ORDER BY updated_at DESC
+                 LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![kind, capped], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -1038,14 +1295,103 @@ mod tests {
             let id = format!("msg_{order}");
             let message =
                 format!(r#"{{"id":"{id}","image_url":"data:image/png;base64,abc"}}"#);
-            db.save_server_chat_message(&id, "server", "channel", order, &message, 200)
+            db.save_server_chat_message(&id, "server", "channel", order, &message, 80)
                 .unwrap();
         }
 
-        let messages = db.get_server_chat_messages("server", 200).unwrap();
+        let messages = db.get_server_chat_messages("server", 80).unwrap();
         assert_eq!(messages.len(), 80);
         assert!(messages[0].contains("\"id\":\"msg_1\""));
         assert!(messages[0].contains("\"image_url\""));
         assert!(messages[79].contains("\"id\":\"msg_80\""));
+    }
+
+    #[test]
+    fn dm_messages_crud_and_expiration_work() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE dm_messages (
+                id TEXT PRIMARY KEY,
+                room_id TEXT NOT NULL,
+                created_order INTEGER NOT NULL,
+                message_json TEXT NOT NULL,
+                saved_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );",
+        )
+        .unwrap();
+        let db = DatabaseManager {
+            conn: Mutex::new(conn),
+        };
+
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        db.save_dm_message("dm_old", "dm_a__b", now_ms - 120_000, r#"{"id":"dm_old"}"#, 100)
+            .unwrap();
+        db.save_dm_message("dm_new", "dm_a__b", now_ms - 2_000, r#"{"id":"dm_new"}"#, 100)
+            .unwrap();
+
+        assert_eq!(db.list_dm_rooms().unwrap(), vec!["dm_a__b".to_string()]);
+        let purged = db.purge_expired_dm_messages("dm_a__b", 30).unwrap();
+        assert_eq!(purged, 1);
+
+        let left = db.get_dm_messages("dm_a__b", 100).unwrap();
+        assert_eq!(left.len(), 1);
+        assert!(left[0].contains("dm_new"));
+
+        db.delete_dm_message("dm_new").unwrap();
+        assert!(db.get_dm_messages("dm_a__b", 100).unwrap().is_empty());
+
+        db.save_dm_message("dm_x", "dm_a__b", now_ms, r#"{"id":"dm_x"}"#, 100)
+            .unwrap();
+        db.clear_dm_room("dm_a__b").unwrap();
+        assert!(db.list_dm_rooms().unwrap().is_empty());
+    }
+
+    #[test]
+    fn community_kv_and_media_cache_lru_work() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE community_kv (
+                scope TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (scope, key)
+            );
+            CREATE TABLE media_cache (
+                cache_key TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                data_url TEXT NOT NULL,
+                byte_size INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );",
+        )
+        .unwrap();
+        let db = DatabaseManager {
+            conn: Mutex::new(conn),
+        };
+
+        db.kv_set("usr_1", "servers", "[{\"id\":\"srv_1\"}]").unwrap();
+        assert_eq!(
+            db.kv_get("usr_1", "servers").unwrap(),
+            Some("[{\"id\":\"srv_1\"}]".to_string())
+        );
+        assert_eq!(db.kv_get_scope("usr_1").unwrap().len(), 1);
+        db.kv_delete("usr_1", "servers").unwrap();
+        assert_eq!(db.kv_get("usr_1", "servers").unwrap(), None);
+
+        db.media_cache_put("avt_1", "avatar", "data:image/webp;base64,1", 2)
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        db.media_cache_put("avt_2", "avatar", "data:image/webp;base64,2", 2)
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        db.media_cache_put("avt_3", "avatar", "data:image/webp;base64,3", 2)
+            .unwrap();
+
+        assert_eq!(db.media_cache_get("avt_1").unwrap(), None);
+        assert_eq!(db.media_cache_list_kind("avatar", 10).unwrap().len(), 2);
     }
 }
