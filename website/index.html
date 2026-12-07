@@ -4,392 +4,538 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Spytify — Trình phát nhạc Hi-Fi lõi Rust & Trạm sóng cộng đồng Spy Jam</title>
-  <meta name="description" content="Spytify là trình phát nhạc siêu nhẹ viết bằng Rust và React, tích hợp trạm thoại Spy Jam, chia sẻ màn hình 90 FPS và phát nhạc đa nguồn YouTube, SoundCloud, Audius.">
+  <meta name="description" content="Spytify là trình phát nhạc siêu nhẹ viết bằng Rust và React, tích hợp trạm thoại Spy Jam, chia sẻ màn hình 90 FPS, Spytify Remote và phát nhạc đa nguồn YouTube, SoundCloud, Audius.">
   <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            brand: { DEFAULT:'#FF2A55', dark:'#E01E45', glow:'rgba(255,42,85,0.35)', dim:'rgba(255,42,85,0.12)' },
-            surface: { DEFAULT:'#0B0D13', card:'#121620', border:'#1F2636', hover:'#19202E' }
+            brand: { DEFAULT:'#FF2A55', dark:'#E01E45', glow:'rgba(255,42,85,0.32)', dim:'rgba(255,42,85,0.12)' },
+            surface: { DEFAULT:'#060608', raised:'#0A0A0F', card:'#0E0E15', border:'rgba(255,255,255,0.08)', hover:'#14141D' }
           },
-          fontFamily: { sans:['"Plus Jakarta Sans"','sans-serif'], mono:['"JetBrains Mono"','monospace'] }
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', '"Be Vietnam Pro"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          }
         }
       }
     }
   </script>
   <style>
-    body { background:#07090E; color:#E2E8F0; font-family:'Plus Jakarta Sans',sans-serif; overflow-x:hidden; }
-    .neon-glow { box-shadow:0 0 35px rgba(255,42,85,0.35); }
-    .neon-text-glow { text-shadow:0 0 20px rgba(255,42,85,0.5); }
-    .glass-panel { background:rgba(18,22,32,0.75); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); border:1px solid rgba(255,255,255,0.08); }
-    .glass-panel-hover:hover { border-color:rgba(255,42,85,0.4); background:rgba(25,32,46,0.85); transition:all .3s cubic-bezier(.4,0,.2,1); }
-    .bg-grid { background-size:40px 40px; background-image:linear-gradient(to right,rgba(255,255,255,0.03) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,0.03) 1px,transparent 1px); }
-    .no-scrollbar::-webkit-scrollbar{display:none} .no-scrollbar{-ms-overflow-style:none;scrollbar-width:none;}
-    @keyframes pulse-slow{0%,100%{opacity:.3;transform:scale(1)}50%{opacity:.6;transform:scale(1.08)}}
-    .animate-pulse-slow{animation:pulse-slow 8s infinite ease-in-out}
+    :root {
+      color-scheme: dark;
+      --accent: #FF2A55;
+    }
+    html, body {
+      background-color: #060608;
+      color: #D4D4D8;
+      font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: -0.015em;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+      overflow-x: hidden;
+    }
     * { -webkit-tap-highlight-color: transparent; }
-    .pwa-tab-btn { color: #94a3b8; border: 1px solid transparent; transition: all .2s ease; }
-    .pwa-tab-btn:hover { color: #ffffff; background: rgba(255,255,255,0.05); }
-    .pwa-tab-active { background: rgba(255,42,85,0.16) !important; color: #ffffff !important; border-color: rgba(255,42,85,0.45) !important; box-shadow: 0 4px 16px rgba(255,42,85,0.2); }
+    .neon-glow { box-shadow: 0 0 36px rgba(255,42,85,0.28), inset 0 1px 0 rgba(255,255,255,0.12); }
+    .neon-text-glow { text-shadow: 0 0 28px rgba(255,42,85,0.42); }
+    .studio-panel {
+      background: rgba(12, 12, 18, 0.84);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .studio-panel-hover {
+      transition: border-color .22s cubic-bezier(.4,0,.2,1), background-color .22s cubic-bezier(.4,0,.2,1), transform .22s cubic-bezier(.4,0,.2,1);
+    }
+    .studio-panel-hover:hover {
+      border-color: rgba(255, 42, 85, 0.36);
+      background: rgba(20, 20, 28, 0.94);
+    }
+    .glass-panel {
+      background: rgba(12, 12, 18, 0.84);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .bg-studio-grid {
+      background-size: 44px 44px;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes pulse-slow {
+      0%, 100% { opacity: .24; transform: scale(1); }
+      50% { opacity: .44; transform: scale(1.06); }
+    }
+    .animate-pulse-slow { animation: pulse-slow 9s infinite ease-in-out; }
+    .pwa-tab-btn {
+      color: #A1A1AA;
+      border: 1px solid transparent;
+      transition: all .2s ease;
+    }
+    .pwa-tab-btn:hover {
+      color: #FFFFFF;
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .pwa-tab-active {
+      background: rgba(255, 42, 85, 0.16) !important;
+      color: #FFFFFF !important;
+      border-color: rgba(255, 42, 85, 0.45) !important;
+      box-shadow: 0 4px 18px rgba(255, 42, 85, 0.18);
+    }
   </style>
 </head>
 <body class="selection:bg-brand selection:text-white">
 
-  <!-- Glow Background -->
+  <!-- Subtle Obsidian Ambient Lighting -->
   <div class="fixed inset-0 pointer-events-none overflow-hidden -z-10">
-    <div class="absolute -top-40 left-1/2 -translate-x-1/2 w-[700px] h-[500px] bg-brand/15 rounded-full blur-[130px] animate-pulse-slow"></div>
-    <div class="absolute top-[40%] -left-32 w-[500px] h-[500px] bg-purple-600/10 rounded-full blur-[140px]"></div>
-    <div class="absolute top-[65%] -right-32 w-[550px] h-[550px] bg-brand/10 rounded-full blur-[140px]"></div>
+    <div class="absolute -top-48 left-1/2 -translate-x-1/2 w-[780px] h-[520px] bg-brand/[0.11] rounded-full blur-[150px] animate-pulse-slow"></div>
+    <div class="absolute top-[42%] -left-40 w-[520px] h-[520px] bg-white/[0.03] rounded-full blur-[160px]"></div>
+    <div class="absolute top-[70%] -right-40 w-[540px] h-[540px] bg-brand/[0.07] rounded-full blur-[150px]"></div>
   </div>
 
   <!-- NAVBAR -->
-  <header class="sticky top-0 z-50 glass-panel border-b border-surface-border/60">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-      <a href="#" class="flex items-center gap-3 group">
-        <div class="relative w-11 h-11 rounded-xl bg-brand/10 border border-brand/30 flex items-center justify-center overflow-hidden group-hover:scale-105 transition-transform">
-          <img src="assets/spytify-logo.png" alt="Spytify Logo" class="w-8 h-8 object-contain">
+  <header class="sticky top-0 z-50 bg-[#060608]/85 backdrop-blur-xl border-b border-white/[0.08]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[72px] flex items-center justify-between gap-3">
+      <a href="#" class="flex items-center gap-3 group shrink-0">
+        <div class="w-10 h-10 rounded-xl bg-[#14141e] border border-[#ff2a55]/45 flex items-center justify-center overflow-hidden shadow-[0_0_16px_rgba(255,42,85,0.22)] group-hover:scale-105 transition-transform">
+          <img src="assets/spytify-logo.png" alt="Spytify Logo" class="w-7 h-7 object-contain">
         </div>
         <div>
-          <span class="text-xl font-extrabold tracking-tight text-white flex items-center gap-1.5">
-            SPYTIFY
-            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand/20 text-brand border border-brand/40 uppercase tracking-widest">Alpha</span>
+          <span class="text-base sm:text-lg font-extrabold tracking-tight text-white flex items-center gap-1.5">
+            <span>Spytify</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-brand"></span>
+            <span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-brand/15 text-brand border border-brand/35 uppercase tracking-widest">Studio</span>
           </span>
-          <span class="text-xs text-slate-400 block -mt-0.5">Spy Music & Spy Jam</span>
+          <span class="text-[10px] font-mono tracking-wider text-zinc-400 block -mt-0.5 uppercase">Spy Music &amp; Spy Jam</span>
         </div>
       </a>
-      <nav class="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-medium text-slate-300">
+
+      <nav class="hidden lg:flex items-center gap-6 xl:gap-7 text-xs font-semibold text-zinc-400">
         <a href="#home-preview" class="hover:text-white transition-colors">Trang chủ App</a>
-        <a href="#jam-preview" class="hover:text-white transition-colors">Server Spy Jam</a>
+        <a href="#jam-preview" class="hover:text-white transition-colors">Spy Jam &amp; Remote</a>
         <a href="#install-pwa" class="hover:text-white transition-colors">Cài trên Mobile / iPad</a>
         <a href="#compare" class="hover:text-white transition-colors">So sánh hiệu năng</a>
-        <a href="#faq" class="hover:text-white transition-colors">Hướng dẫn & FAQ</a>
+        <a href="#faq" class="hover:text-white transition-colors">Hướng dẫn &amp; FAQ</a>
       </nav>
-      <div class="flex items-center gap-2.5 sm:gap-3">
-        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="p-2.5 rounded-xl border border-surface-border text-slate-300 hover:text-white hover:border-slate-500 transition-colors" title="GitHub">
-          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+
+      <div class="flex items-center gap-2 sm:gap-2.5">
+        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="p-2 rounded-xl bg-[#0e0e15] border border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/25 transition-colors" title="GitHub Repository">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
         </a>
-        <a href="app/" class="px-3.5 py-2 rounded-xl bg-brand/20 text-brand border border-brand/40 hover:bg-brand hover:text-white text-xs font-bold transition-all flex items-center gap-2">
+        <a href="app/" class="px-3 py-2 rounded-xl bg-[#111118] hover:bg-[#181822] text-white border border-white/15 hover:border-brand/50 text-xs font-bold transition-all flex items-center gap-2">
           <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover">
           <span>Spy Jam Web</span>
         </a>
-        <a href="#download" class="hidden sm:inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-bold shadow-lg shadow-brand/25 transition-all btn-dl">
+        <a href="#download" class="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs sm:text-sm font-bold shadow-lg shadow-brand/25 transition-all btn-dl">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-          Tải Spytify
+          <span>Tải Spytify</span>
         </a>
       </div>
     </div>
+
     <!-- Quick-Nav Strip optimized for iPad Portrait & Mobile -->
-    <div class="lg:hidden border-t border-white/5 px-4 py-2 flex items-center justify-start md:justify-center gap-2 overflow-x-auto no-scrollbar text-xs text-slate-300">
-      <a href="#home-preview" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/10 whitespace-nowrap transition-colors">Trang chủ App</a>
-      <a href="#jam-preview" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/10 whitespace-nowrap transition-colors">Spy Jam</a>
-      <a href="#install-pwa" class="px-3 py-1 rounded-lg bg-brand/15 text-rose-200 border border-brand/30 hover:bg-brand/25 whitespace-nowrap font-semibold transition-colors">📱 Thêm vào Màn hình chính</a>
-      <a href="#compare" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/10 whitespace-nowrap transition-colors">Hiệu năng</a>
-      <a href="#faq" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/10 whitespace-nowrap transition-colors">FAQ</a>
+    <div class="lg:hidden border-t border-white/[0.06] px-4 py-2 flex items-center justify-start md:justify-center gap-2 overflow-x-auto no-scrollbar text-xs text-zinc-400">
+      <a href="#home-preview" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Trang chủ App</a>
+      <a href="#jam-preview" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Spy Jam &amp; Remote</a>
+      <a href="#install-pwa" class="px-3 py-1 rounded-lg bg-brand/15 text-rose-200 border border-brand/35 hover:bg-brand/25 whitespace-nowrap font-semibold transition-colors flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <span>Thêm vào Màn hình chính</span>
+      </a>
+      <a href="#compare" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Hiệu năng</a>
+      <a href="#faq" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">FAQ</a>
     </div>
   </header>
 
   <!-- HERO -->
-  <section class="relative pt-16 pb-24 md:pt-24 md:pb-32 overflow-hidden bg-grid">
+  <section class="relative pt-14 pb-20 md:pt-24 md:pb-28 overflow-hidden bg-studio-grid">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
-      <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full glass-panel border border-brand/30 text-xs font-semibold text-brand mb-8 shadow-sm">
-        <span class="w-2 h-2 rounded-full bg-brand animate-ping"></span>
-        <span id="hero-tag-text">Phiên bản mới: v1.2.5</span>
-        <span class="text-slate-500">•</span>
-        <span class="text-slate-300">Lõi Rust Native & Spy Jam 90 FPS</span>
+      <div class="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#0d0d13] border border-white/10 text-xs font-mono font-semibold text-zinc-200 mb-7 shadow-lg">
+        <span class="w-2 h-2 rounded-full bg-brand animate-pulse"></span>
+        <span id="hero-tag-text" class="text-white">Phiên bản mới: v1.2.5</span>
+        <span class="text-zinc-600">•</span>
+        <span class="text-zinc-400">Rust Core + Spy Jam 90 FPS</span>
       </div>
-      <h1 class="text-4xl sm:text-6xl lg:text-7xl font-extrabold text-white tracking-tight leading-[1.1] max-w-4xl mx-auto">
-        Trình phát nhạc <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand via-rose-400 to-amber-300 neon-text-glow">Hi-Fi siêu nhẹ</span> & Trạm sóng <span class="text-white">Spy Jam</span>
+
+      <h1 class="text-4xl sm:text-6xl lg:text-[68px] font-extrabold text-white tracking-tight leading-[1.06] max-w-4xl mx-auto">
+        Âm thanh <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand via-rose-400 to-white neon-text-glow">Hi-Fi siêu nhẹ</span> &amp; Trạm sóng <span class="text-white">Spy Jam</span>
       </h1>
-      <p class="mt-6 text-lg sm:text-xl text-slate-300 max-w-2xl mx-auto font-normal leading-relaxed">
-        Giải phóng bộ nhớ máy tính. Tận hưởng âm thanh nguyên bản với lõi Rust, tải nhạc đa nguồn, gọi thoại voice chat và chia sẻ màn hình 90 FPS mượt mà cùng bạn bè.
+
+      <p class="mt-6 text-base sm:text-lg text-zinc-400 max-w-2xl mx-auto font-normal leading-relaxed">
+        Tối giản nhưng toàn diện. Giải phóng RAM với lõi Rust Native, nghe nhạc đa nguồn không quảng cáo, gọi thoại WebRTC, chia sẻ màn hình 90 FPS và điều khiển từ xa qua <span class="text-zinc-200 font-semibold">Spytify Remote</span>.
       </p>
-      <div id="download" class="mt-10 flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3.5 max-w-3xl mx-auto">
-        <a id="btn-download-primary" href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl w-full sm:w-auto px-8 py-4 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-base flex items-center justify-center gap-3 shadow-xl neon-glow transition-all hover:scale-[1.02] active:scale-[0.98]">
-          <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.901-1.799"/></svg>
+
+      <div id="download" class="mt-9 flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3.5 max-w-3xl mx-auto">
+        <a id="btn-download-primary" href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-sm sm:text-base flex items-center justify-center gap-3 shadow-xl neon-glow transition-all hover:scale-[1.02] active:scale-[0.98]">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.901-1.799"/></svg>
           <div class="text-left">
-            <div class="leading-none text-xs text-rose-100 font-medium">Tải xuống miễn phí</div>
-            <div class="leading-tight text-base font-extrabold">Cài đặt cho Windows</div>
+            <div class="leading-none text-[11px] text-rose-100 font-medium">Tải miễn phí</div>
+            <div class="leading-tight text-sm sm:text-base font-extrabold">Windows Installer</div>
           </div>
-          <span class="text-xs px-2 py-0.5 rounded bg-black/30 text-rose-200 border border-white/10 font-mono ml-1" id="file-size-badge">~15 MB</span>
+          <span class="text-[11px] px-2 py-0.5 rounded-lg bg-black/30 text-rose-100 border border-white/15 font-mono ml-1" id="file-size-badge">~15 MB</span>
         </a>
-        <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases" target="_blank" class="w-full sm:w-auto px-6 py-4 rounded-2xl glass-panel glass-panel-hover text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-all">
-          <svg class="w-5 h-5 text-slate-300" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
-          <span>Tải cho macOS (.dmg)</span>
+
+        <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases" target="_blank" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl studio-panel studio-panel-hover text-white font-semibold text-sm flex items-center justify-center gap-2.5">
+          <svg class="w-5 h-5 text-zinc-300" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
+          <span>macOS (.dmg)</span>
         </a>
-        <a href="app/" class="w-full sm:w-auto px-6 py-4 rounded-2xl glass-panel glass-panel-hover text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-all border border-brand/30 hover:border-brand">
+
+        <a href="app/" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-[#101018] hover:bg-[#171724] border border-white/15 hover:border-brand/50 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-all shadow-lg">
           <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-5 h-5 rounded-md object-cover">
           <span>Mở Spy Jam Web</span>
         </a>
       </div>
-      <div class="mt-4 flex flex-col items-center gap-2">
-        <a href="#install-pwa" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-brand/40 text-xs text-slate-300 hover:text-white transition-all">
-          <span>📱</span>
+
+      <div class="mt-5 flex flex-col items-center gap-2.5">
+        <a href="#install-pwa" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#0d0d14] hover:bg-[#14141f] border border-white/10 hover:border-brand/40 text-xs text-zinc-300 hover:text-white transition-all">
+          <svg class="w-3.5 h-3.5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
           <span>Hướng dẫn thêm Spy Jam vào Màn hình chính (iPhone • iPad • Android) ↓</span>
         </a>
-        <p class="text-xs text-slate-500 font-mono">Windows 10/11 64-bit • macOS Universal • Web PWA cho iPhone, iPad &amp; Android</p>
+        <p class="text-[11px] text-zinc-500 font-mono">Windows 10/11 64-bit • macOS Universal • Web PWA cho iPhone, iPad &amp; Android</p>
+      </div>
+
+      <!-- Studio Telemetry Badges -->
+      <div class="mt-10 max-w-3xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
+        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
+          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Memory Footprint</div>
+          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">~68 MB <span class="text-xs text-brand">RAM</span></div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
+          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Audio Engine</div>
+          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">48kHz <span class="text-xs text-emerald-400">Hi-Fi</span></div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
+          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Screen Share</div>
+          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">90 <span class="text-xs text-purple-400">FPS</span></div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
+          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Control Sync</div>
+          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">Remote <span class="text-xs text-cyan-400">Live</span></div>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- ═══════════ TRANG CHỦ SPYTIFY ═══════════ -->
-  <section id="home-preview" class="py-20 md:py-28 relative border-t border-surface-border">
+  <!-- ═══════════ TRANG CHỦ SPYTIFY (OBSIDIAN STUDIO MOCKUP) ═══════════ -->
+  <section id="home-preview" class="py-20 md:py-24 relative border-t border-white/[0.07]">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-14">
-        <h2 class="text-xs font-mono font-bold text-brand uppercase tracking-widest mb-3">Giao diện trang chủ</h2>
-        <p class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-          Khám phá âm nhạc <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-400">Hi-Fi</span> đa nguồn
-        </p>
-        <p class="mt-4 text-slate-400 text-base sm:text-lg">Phát trực tiếp từ YouTube, SoundCloud, Audius hoặc kho nhạc trên máy. Lõi giải mã Rust — không qua trình duyệt.</p>
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Desktop App Experience</span>
+        <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">
+          Không gian âm nhạc <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Obsidian Studio</span>
+        </h2>
+        <p class="mt-4 text-zinc-400 text-base sm:text-lg">Phát trực tiếp từ YouTube, SoundCloud, Audius hoặc kho nhạc trên máy với Smart DJ, Equalizer 10 băng tần và chế độ Karaoke tách lời.</p>
       </div>
 
-      <!-- Window Mockup -->
-      <div class="glass-panel rounded-2xl md:rounded-3xl p-2 sm:p-3 shadow-2xl border border-white/10 overflow-hidden">
-        <div class="bg-[#0D1017] rounded-xl md:rounded-2xl border border-white/5 overflow-hidden">
-          <!-- Topbar -->
-          <div class="h-10 bg-[#141824] px-4 flex items-center justify-between border-b border-white/5 select-none">
+      <!-- Desktop Window Mockup matching actual Sidebar + HomeTrendingView + PlayerBar -->
+      <div class="rounded-2xl md:rounded-3xl p-1.5 sm:p-2.5 bg-[#0b0b10] border border-white/10 shadow-[0_25px_70px_rgba(0,0,0,0.85)] overflow-hidden">
+        <div class="bg-[#000000] rounded-xl md:rounded-2xl border border-[#141418] overflow-hidden">
+          <!-- Custom TitleBar -->
+          <div class="h-10 bg-[#07070a] px-4 flex items-center justify-between border-b border-[#141418] select-none">
             <div class="flex items-center gap-2">
-              <div class="w-3 h-3 rounded-full bg-[#FF5F56]"></div>
-              <div class="w-3 h-3 rounded-full bg-[#FFBD2E]"></div>
-              <div class="w-3 h-3 rounded-full bg-[#27C93F]"></div>
-              <span class="ml-3 text-xs font-mono text-slate-400 font-semibold flex items-center gap-1.5">
-                <img src="assets/spytify-logo.png" class="w-4 h-4 object-contain">
-                Spytify — Trang chủ Khám phá
+              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
+              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
+              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
+              <span class="ml-3 text-[11px] font-mono text-zinc-400 font-semibold flex items-center gap-2">
+                <img src="assets/spytify-logo.png" alt="Spytify" class="w-3.5 h-3.5 object-contain">
+                <span>Spytify Studio — Trang chủ &amp; Smart DJ</span>
               </span>
             </div>
-            <div class="text-[11px] font-mono text-slate-500 hidden sm:block">Rodio 0.20 · Stereo 48kHz · Local SQLite</div>
+            <div class="hidden sm:flex items-center gap-2 text-[10px] font-mono text-zinc-500">
+              <span class="px-2 py-0.5 rounded bg-[#111118] border border-white/[0.06] text-emerald-400">Connect Host Online</span>
+              <span>Rust Rodio · SQLite</span>
+            </div>
           </div>
 
           <!-- App Body -->
-          <div class="flex min-h-[420px] sm:min-h-[480px]">
-            <!-- Sidebar -->
-            <div class="hidden lg:flex flex-col justify-between w-[210px] bg-[#0F131D] p-4 border-r border-white/5 flex-shrink-0">
-              <div class="space-y-5">
-                <div class="flex items-center gap-2.5 px-2"><img src="assets/spytify-logo.png" class="w-6 h-6 object-contain"><span class="font-extrabold text-white text-sm tracking-wider">SPYTIFY</span></div>
+          <div class="flex min-h-[420px] sm:min-h-[470px]">
+            <!-- Sidebar (matches Sidebar.tsx) -->
+            <div class="hidden lg:flex flex-col justify-between w-[224px] bg-black p-3 border-r border-[#141418] flex-shrink-0">
+              <div class="space-y-4">
+                <div class="flex items-center gap-3 px-2 py-1.5 border-b border-[#141418]">
+                  <div class="w-8 h-8 rounded-xl bg-[#14141e] border border-brand/45 flex items-center justify-center shadow-[0_0_12px_rgba(255,42,85,0.25)]">
+                    <img src="assets/spytify-logo.png" alt="Spytify" class="w-5 h-5 object-contain">
+                  </div>
+                  <div>
+                    <div class="text-xs font-bold text-white flex items-center gap-1.5">Spytify <span class="w-1.5 h-1.5 rounded-full bg-brand"></span></div>
+                    <div class="text-[9px] font-mono font-bold text-brand tracking-wider">SPY MUSIC</div>
+                  </div>
+                </div>
+
                 <div class="space-y-1 text-xs">
-                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-brand text-white font-bold shadow-md shadow-brand/30">
-                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-                    Trang chủ & Xu hướng
+                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[#14141a] text-white font-semibold border-l-2 border-brand">
+                    <svg class="w-4 h-4 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 12h3m3-5v10m4-14v18m4-12v6m3-3h3"/></svg>
+                    <span>Trang chủ &amp; Smart DJ</span>
                   </div>
-                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/5">
-                    <img src="assets/spy-jam-icon.png" class="w-4 h-4 object-contain opacity-70"> Spy Jam
+                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-zinc-400 hover:bg-[#0e0e12]">
+                    <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    <span>Tìm kiếm đa nguồn</span>
                   </div>
-                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/5">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
-                    Yêu thích
+                  <div class="flex items-center justify-between px-3 py-2 rounded-lg text-zinc-400 hover:bg-[#0e0e12]">
+                    <span class="flex items-center gap-2.5">
+                      <img src="assets/spy-jam-icon.png" alt="Spy Jam" class="w-4 h-4 object-contain opacity-80">
+                      <span>Spy Jam</span>
+                    </span>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-bold">3</span>
                   </div>
-                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/5">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
-                    Album
+                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-zinc-400 hover:bg-[#0e0e12]">
+                    <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                    <span>Album của tôi</span>
                   </div>
                 </div>
               </div>
-              <div class="p-3 rounded-xl bg-white/5 border border-white/5 text-[11px] text-slate-400">
-                <div class="flex justify-between mb-1"><span class="text-slate-300 font-semibold">RAM</span><span class="text-brand font-mono font-bold">68 MB</span></div>
-                <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="w-[18%] h-full bg-brand rounded-full"></div></div>
+
+              <div class="p-3 rounded-xl bg-[#0c0c10] border border-[#1e1e26] text-[11px] text-zinc-400">
+                <div class="flex justify-between mb-1.5"><span class="text-zinc-300 font-semibold">RAM Desktop</span><span class="text-brand font-mono font-bold">68 MB</span></div>
+                <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="w-[18%] h-full bg-brand rounded-full"></div></div>
               </div>
             </div>
 
             <!-- Main Content -->
-            <div class="flex-1 p-4 sm:p-6 flex flex-col">
-              <!-- Search -->
-              <div class="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-white/[0.03] border border-white/[0.06] text-xs text-slate-400 mb-5">
-                <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                <span class="truncate">Tìm bài hát, nghệ sĩ, dán link YouTube / SoundCloud...</span>
-                <div class="hidden sm:flex items-center gap-1.5 ml-auto text-[10px] font-semibold">
-                  <span class="px-2 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/20">YouTube</span>
-                  <span class="px-2 py-0.5 rounded bg-orange-500/10 text-orange-400 border border-orange-500/20">SoundCloud</span>
-                  <span class="px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">Audius</span>
+            <div class="flex-1 bg-[#060608] p-4 sm:p-6 flex flex-col">
+              <!-- Category Filter Pills matching HomeTrendingView -->
+              <div class="flex items-center gap-2 overflow-x-auto no-scrollbar mb-5 text-[11px] font-semibold">
+                <span class="px-3 py-1.5 rounded-full bg-white text-black whitespace-nowrap">Tất cả Top Hits</span>
+                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Low Cortisol &amp; Chill</span>
+                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Deep Focus</span>
+                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Late Night Drive</span>
+                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Audius 320K</span>
+              </div>
+
+              <!-- Hero Mix Banner -->
+              <div class="rounded-2xl bg-gradient-to-r from-[#1a0b12] via-[#101018] to-[#0a0a0f] p-4 sm:p-5 border border-brand/25 mb-5 flex items-center gap-4">
+                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-brand flex items-center justify-center text-white shadow-[0_0_24px_rgba(255,42,85,0.4)] flex-shrink-0">
+                  <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                </div>
+                <div class="min-w-0">
+                  <span class="text-[10px] font-mono tracking-widest text-brand font-bold uppercase">SMART DJ MIX • OBSIDIAN</span>
+                  <h3 class="text-base sm:text-xl font-extrabold text-white truncate mt-0.5">Midnight Neon &amp; Synthwave Studio</h3>
+                  <p class="text-xs text-zinc-400 mt-0.5 truncate">14 tracks · YouTube Topic / Audius 320kbps · Auto Crossfade 5s</p>
                 </div>
               </div>
 
-              <!-- Featured -->
-              <div class="rounded-2xl bg-gradient-to-r from-brand/20 via-purple-900/20 to-transparent p-5 border border-brand/15 mb-5 relative overflow-hidden">
-                <div class="flex items-center gap-5 relative z-10">
-                  <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-brand to-rose-400 flex items-center justify-center text-white shadow-xl flex-shrink-0">
-                    <svg class="w-8 h-8 sm:w-10 sm:h-10" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                  </div>
-                  <div>
-                    <span class="text-[10px] font-mono tracking-widest text-brand font-bold uppercase">ALBUM ĐỀ XUẤT</span>
-                    <h3 class="text-lg sm:text-2xl font-extrabold text-white mt-0.5">Midnight Neon Collection</h3>
-                    <p class="text-xs text-slate-300 mt-1">14 bài · Synthwave · Hi-Fi Lossless 320kbps</p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Track List -->
+              <!-- Track Rows -->
               <div class="space-y-1 text-xs flex-1">
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-brand/[0.08] border border-brand/20 text-white font-medium">
+                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#14141c] border border-brand/30 text-white font-medium">
                   <span class="w-6 font-mono text-brand font-bold text-center">▶</span>
                   <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 text-[9px] font-bold">YT</span>
-                    <span class="truncate font-semibold">Cyber City Echoes (Original Mix)</span>
+                    <span class="px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/25 text-[9px] font-mono font-bold">YT</span>
+                    <span class="truncate font-semibold">Cyber City Echoes (Studio Mix)</span>
                   </div>
-                  <span class="w-28 text-slate-400 hidden sm:block truncate">Neon Dreams</span>
-                  <span class="w-12 text-right font-mono text-slate-300">3:45</span>
+                  <span class="w-28 text-zinc-400 hidden sm:block truncate">Neon Dreams</span>
+                  <span class="w-12 text-right font-mono text-zinc-300">3:45</span>
                 </div>
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-slate-300 transition-colors">
-                  <span class="w-6 font-mono text-slate-500 text-center">2</span>
+                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-zinc-300 transition-colors">
+                  <span class="w-6 font-mono text-zinc-600 text-center">2</span>
                   <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-400 text-[9px] font-bold">SC</span>
+                    <span class="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-400 border border-orange-500/25 text-[9px] font-mono font-bold">SC</span>
                     <span class="truncate">Rainy Rooftop Synthwave</span>
                   </div>
-                  <span class="w-28 text-slate-500 hidden sm:block truncate">Lofi Spytify</span>
-                  <span class="w-12 text-right font-mono text-slate-400">4:12</span>
+                  <span class="w-28 text-zinc-500 hidden sm:block truncate">Lofi Spytify</span>
+                  <span class="w-12 text-right font-mono text-zinc-400">4:12</span>
                 </div>
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-slate-300 transition-colors">
-                  <span class="w-6 font-mono text-slate-500 text-center">3</span>
+                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-zinc-300 transition-colors">
+                  <span class="w-6 font-mono text-zinc-600 text-center">3</span>
                   <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-400 text-[9px] font-bold">AD</span>
+                    <span class="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/25 text-[9px] font-mono font-bold">320K</span>
                     <span class="truncate">Deep Space Radio Ambient</span>
                   </div>
-                  <span class="w-28 text-slate-500 hidden sm:block truncate">Starlight Orbit</span>
-                  <span class="w-12 text-right font-mono text-slate-400">5:30</span>
+                  <span class="w-28 text-zinc-500 hidden sm:block truncate">Starlight Orbit</span>
+                  <span class="w-12 text-right font-mono text-zinc-400">5:30</span>
                 </div>
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-slate-300 transition-colors">
-                  <span class="w-6 font-mono text-slate-500 text-center">4</span>
+                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-zinc-300 transition-colors">
+                  <span class="w-6 font-mono text-zinc-600 text-center">4</span>
                   <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 text-[9px] font-bold">YT</span>
+                    <span class="px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/25 text-[9px] font-mono font-bold">YT</span>
                     <span class="truncate">Tokyo Drift Phonk Bass</span>
                   </div>
-                  <span class="w-28 text-slate-500 hidden sm:block truncate">DVRST Remix</span>
-                  <span class="w-12 text-right font-mono text-slate-400">2:58</span>
+                  <span class="w-28 text-zinc-500 hidden sm:block truncate">DVRST Remix</span>
+                  <span class="w-12 text-right font-mono text-zinc-400">2:58</span>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Player Bar -->
-          <div class="h-14 bg-[#101420] border-t border-white/5 px-4 sm:px-6 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-black text-sm shadow-md shadow-brand/40">▶</div>
-              <div><div class="text-xs font-bold text-white">Cyber City Echoes</div><div class="text-[10px] text-slate-500 font-mono">01:14 / 03:45</div></div>
+          <!-- Compact PlayerBar -->
+          <div class="h-14 bg-[#07070a] border-t border-[#141418] px-4 sm:px-6 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center font-black text-xs shadow-md shrink-0">▶</div>
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-white truncate">Cyber City Echoes</div>
+                <div class="text-[10px] text-zinc-500 font-mono">01:14 / 03:45</div>
+              </div>
             </div>
-            <div class="hidden md:block flex-1 max-w-sm mx-6"><div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="w-[62%] h-full bg-brand rounded-full"></div></div></div>
-            <div class="text-[11px] font-mono text-emerald-400 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 hidden sm:block">Hi-Fi Stereo Active</div>
+            <div class="hidden md:block flex-1 max-w-sm"><div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden"><div class="w-[62%] h-full bg-brand rounded-full"></div></div></div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-[10px] font-mono text-emerald-400 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 hidden sm:inline-flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                Remote Linked
+              </span>
+              <span class="text-[10px] font-mono text-zinc-400 px-2 py-1 rounded-full bg-[#111118] border border-white/[0.08]">EQ Studio</span>
+            </div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ═══════════ SERVER SPY JAM ═══════════ -->
-  <section id="jam-preview" class="py-20 md:py-28 relative border-t border-surface-border bg-surface/30">
+  <!-- ═══════════ SERVER SPY JAM & SPYTIFY REMOTE ═══════════ -->
+  <section id="jam-preview" class="py-20 md:py-24 relative border-t border-white/[0.07] bg-[#08080c]">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-14">
-        <h2 class="text-xs font-mono font-bold text-purple-400 uppercase tracking-widest mb-3">Trạm sóng cộng đồng</h2>
-        <p class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-          Server <span class="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-brand">Spy Jam</span> — Voice & Screen 90 FPS
-        </p>
-        <p class="mt-4 text-slate-400 text-base sm:text-lg">Tạo server riêng, gọi thoại WebRTC, chia sẻ màn hình không giới hạn FPS và bot nhạc nghe chung — tất cả tích hợp sẵn.</p>
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <span class="text-[11px] font-mono font-bold text-zinc-400 uppercase tracking-widest">Community Hub • Web &amp; Desktop</span>
+        <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">
+          <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spy Jam</span> &amp; <span class="text-white">Spytify Remote</span>
+        </h2>
+        <p class="mt-4 text-zinc-400 text-base sm:text-lg">Phòng thoại LiveKit WebRTC, chia sẻ màn hình 90 FPS, Bot Rythm nghe nhạc chung qua lệnh <code class="px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-200 font-mono text-sm">/play</code> và điều khiển nhạc máy tính ngay từ điện thoại/iPad.</p>
       </div>
 
-      <div class="glass-panel rounded-2xl md:rounded-3xl p-2 sm:p-3 shadow-2xl border border-purple-500/15 overflow-hidden">
-        <div class="bg-[#0A0D15] rounded-xl md:rounded-2xl border border-white/5 overflow-hidden">
-          <div class="h-10 bg-[#141926] px-4 flex items-center justify-between border-b border-white/5 select-none">
+      <!-- Spy Jam Standalone Web Mockup -->
+      <div class="rounded-2xl md:rounded-3xl p-1.5 sm:p-2.5 bg-[#0b0b10] border border-white/10 shadow-[0_25px_70px_rgba(0,0,0,0.85)] overflow-hidden">
+        <div class="bg-[#09090e] rounded-xl md:rounded-2xl border border-white/[0.06] overflow-hidden">
+          <div class="h-10 bg-[#0d0d14] px-4 flex items-center justify-between border-b border-white/[0.07] select-none">
             <div class="flex items-center gap-2">
-              <div class="w-3 h-3 rounded-full bg-[#FF5F56]"></div>
-              <div class="w-3 h-3 rounded-full bg-[#FFBD2E]"></div>
-              <div class="w-3 h-3 rounded-full bg-[#27C93F]"></div>
-              <span class="ml-3 text-xs font-mono text-purple-300 font-semibold flex items-center gap-2">
-                <img src="assets/spy-jam-icon.png" class="w-4 h-4 object-contain"> Spy Jam — Server: Cyber Điệp Viên
+              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
+              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
+              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
+              <span class="ml-3 text-[11px] font-mono text-zinc-300 font-semibold flex items-center gap-2">
+                <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover">
+                <span>Spy Jam — Server: Cyber Điệp Viên</span>
               </span>
             </div>
-            <div class="text-[11px] font-mono text-emerald-400 hidden sm:block">🟢 WebRTC Realtime (12ms)</div>
+            <div class="hidden sm:flex items-center gap-2 text-[10px] font-mono text-emerald-400">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>LiveKit SFU · 12ms</span>
+            </div>
           </div>
 
-          <div class="flex min-h-[420px] sm:min-h-[500px]">
-            <!-- Server Icons -->
-            <div class="hidden sm:flex flex-col items-center py-4 gap-3 w-16 bg-[#080A10] border-r border-white/5 flex-shrink-0">
-              <div class="w-10 h-10 rounded-2xl overflow-hidden shadow-md"><img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-full h-full object-cover"></div>
-              <div class="w-6 h-0.5 bg-white/10 rounded-full"></div>
-              <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-brand flex items-center justify-center text-white font-bold text-[10px] ring-2 ring-brand">JAM</div>
-              <div class="w-10 h-10 rounded-2xl bg-[#181E2C] text-slate-400 flex items-center justify-center font-bold text-[10px]">LOFI</div>
-              <div class="w-10 h-10 rounded-2xl bg-[#181E2C] border border-dashed border-white/15 text-slate-500 flex items-center justify-center text-base">+</div>
+          <div class="flex min-h-[430px] sm:min-h-[500px]">
+            <!-- Server Rail with new Sample 4 Logo & Bottom Pinned Tools -->
+            <div class="hidden sm:flex flex-col items-center justify-between py-3.5 w-16 bg-[#060609] border-r border-white/[0.07] flex-shrink-0">
+              <div class="flex flex-col items-center gap-2.5">
+                <div class="w-11 h-11 rounded-2xl overflow-hidden shadow-md border border-white/15" title="Spy Jam — Bạn bè &amp; DM">
+                  <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-full h-full object-cover">
+                </div>
+                <div class="w-7 h-[1px] bg-white/10"></div>
+                <div class="w-11 h-11 rounded-xl bg-brand/20 border border-brand text-white flex items-center justify-center font-bold text-[10px] shadow-[0_0_14px_rgba(255,42,85,0.28)]">JAM</div>
+                <div class="w-11 h-11 rounded-2xl bg-[#111118] border border-white/[0.08] text-zinc-400 flex items-center justify-center font-bold text-[10px]">LOFI</div>
+                <div class="w-11 h-11 rounded-2xl bg-[#111118] border border-dashed border-white/15 text-zinc-500 flex items-center justify-center text-base">+</div>
+              </div>
+
+              <!-- Bottom Pinned Tools: Remote, Settings, Home -->
+              <div class="flex flex-col items-center gap-2 pt-2 border-t border-white/[0.08] w-full">
+                <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center relative" title="Spytify Remote Connected">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" stroke-width="2"/><path d="M2 20h20" stroke-width="2" stroke-linecap="round"/></svg>
+                  <span class="w-2 h-2 rounded-full bg-emerald-400 absolute -top-0.5 -right-0.5 border border-[#060609]"></span>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-[#111118] border border-white/[0.08] text-zinc-400 flex items-center justify-center" title="Cài đặt hồ sơ">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+                </div>
+              </div>
             </div>
 
-            <!-- Channels -->
-            <div class="hidden md:flex flex-col justify-between w-[220px] bg-[#0E121B] p-3 border-r border-white/5 flex-shrink-0">
+            <!-- Channels Column -->
+            <div class="hidden md:flex flex-col justify-between w-[212px] bg-[#09090e] p-3 border-r border-white/[0.07] flex-shrink-0">
               <div>
-                <div class="font-bold text-xs text-white px-2 mb-4">Cyber Điệp Viên</div>
-                <div class="text-[10px] font-mono uppercase text-slate-500 px-2 font-bold mb-1.5">💬 Kênh văn bản</div>
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-400"># thảo-luận-chung</div>
+                <div class="font-bold text-xs text-white px-2 mb-4 flex items-center justify-between">
+                  <span>Cyber Điệp Viên</span>
+                  <span class="text-[10px] font-mono text-zinc-500">v2</span>
+                </div>
+                <div class="text-[10px] font-mono uppercase text-zinc-500 px-2 font-bold mb-1.5">Kênh văn bản</div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-400"># thảo-luận-chung</div>
                 <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs bg-brand/15 text-brand font-bold"># phòng-nghe-nhạc</div>
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-400"># lệnh-bot-rythm</div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-400"># lệnh-bot-rythm</div>
 
-                <div class="text-[10px] font-mono uppercase text-slate-500 px-2 font-bold mt-4 mb-1.5">🔊 Phòng thoại</div>
-                <div class="p-2.5 rounded-xl bg-purple-500/[0.07] border border-purple-500/20 space-y-2">
-                  <div class="flex justify-between text-purple-300 font-bold text-[11px]">
-                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Voice & Screen</span>
-                    <span class="text-[10px] bg-purple-500/15 px-1.5 rounded">3</span>
+                <div class="text-[10px] font-mono uppercase text-zinc-500 px-2 font-bold mt-4 mb-1.5">Phòng thoại</div>
+                <div class="p-2.5 rounded-xl bg-[#111118] border border-white/[0.08] space-y-2">
+                  <div class="flex justify-between text-white font-bold text-[11px]">
+                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Voice &amp; Screen</span>
+                    <span class="text-[10px] font-mono bg-white/[0.07] px-1.5 rounded text-zinc-300">3</span>
                   </div>
                   <div class="pl-1 space-y-1.5 text-[11px]">
-                    <div class="flex items-center gap-2 text-white"><div class="w-4 h-4 rounded-full bg-emerald-500 flex items-center justify-center text-[8px] font-bold">A</div><span class="font-medium">AnhDang</span><span class="text-[9px] text-emerald-400">🎙️</span></div>
-                    <div class="flex items-center gap-2 text-slate-300"><div class="w-4 h-4 rounded-full bg-purple-500 flex items-center justify-center text-[8px] font-bold">S</div><span>Scout</span><span class="text-[9px] text-purple-400">📺 90fps</span></div>
-                    <div class="flex items-center gap-2 text-slate-400"><div class="w-4 h-4 rounded-full bg-rose-500 flex items-center justify-center text-[8px] font-bold">R</div><span>Rythm Bot</span><span class="text-[9px] text-brand">🎵</span></div>
+                    <div class="flex items-center justify-between text-zinc-200">
+                      <span class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-emerald-600 flex items-center justify-center text-[8px] font-bold text-white">A</span>AnhDang</span>
+                      <span class="text-[9px] font-mono text-emerald-400">MIC</span>
+                    </div>
+                    <div class="flex items-center justify-between text-zinc-300">
+                      <span class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-brand flex items-center justify-center text-[8px] font-bold text-white">S</span>Scout</span>
+                      <span class="text-[9px] font-mono text-purple-300">90fps</span>
+                    </div>
+                    <div class="flex items-center justify-between text-zinc-300">
+                      <span class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-rose-600 flex items-center justify-center text-[8px] font-bold text-white">R</span>Rythm</span>
+                      <span class="text-[9px] font-mono text-brand">BOT</span>
+                    </div>
                   </div>
                 </div>
               </div>
-              <div class="p-2 rounded-xl bg-[#161C2A] border border-white/10 flex items-center justify-between">
-                <div class="flex items-center gap-1">
-                  <button class="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 text-xs">🎙️</button>
-                  <button class="p-1.5 rounded-lg bg-white/10 text-slate-300 text-xs">🎧</button>
-                  <button class="p-1.5 rounded-lg bg-purple-500/20 text-purple-400 text-xs">📺</button>
+
+              <div class="p-2 rounded-xl bg-[#111118] border border-white/[0.08] flex items-center justify-between">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-[10px] font-mono font-bold">M</span>
+                  <span class="w-7 h-7 rounded-lg bg-white/[0.06] text-zinc-300 flex items-center justify-center text-[10px] font-mono font-bold">H</span>
+                  <span class="w-7 h-7 rounded-lg bg-purple-500/15 text-purple-300 flex items-center justify-center text-[10px] font-mono font-bold">TV</span>
                 </div>
-                <button class="px-2 py-1 rounded-lg bg-red-500/20 text-red-400 text-[10px] font-bold">Rời phòng</button>
+                <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-500/25 text-[10px] font-bold">Rời</span>
               </div>
             </div>
 
-            <!-- Chat Area -->
-            <div class="flex-1 p-4 sm:p-5 flex flex-col justify-between">
-              <!-- Stream Banner -->
-              <div class="rounded-xl bg-gradient-to-tr from-[#121724] to-[#1C152B] p-4 border border-purple-500/20 mb-4 relative overflow-hidden">
-                <div class="flex items-center justify-between text-xs mb-3">
-                  <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20 font-mono text-[10px] font-bold flex items-center gap-1.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> ĐANG STREAM · 90 FPS
-                  </span>
-                  <span class="text-[10px] text-slate-500 font-mono">1080p · WebRTC P2P</span>
+            <!-- Chat & Stage Area -->
+            <div class="flex-1 bg-[#0a0a0f] p-4 sm:p-5 flex flex-col justify-between">
+              <!-- Stream & Remote Banner -->
+              <div class="rounded-xl bg-[#101018] p-4 border border-white/[0.08] mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="flex items-center gap-2 mb-1">
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 font-mono text-[10px] font-bold inline-flex items-center gap-1.5">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> STREAM · 90 FPS
+                    </span>
+                    <span class="text-[10px] text-zinc-500 font-mono">1080p · WebRTC SFU</span>
+                  </div>
+                  <div class="text-sm font-bold text-white">Game Stream &amp; On-Demand Rythm Bot</div>
+                  <div class="text-[11px] text-zinc-400 mt-0.5">Streamer: @Scout • Bot Rythm phát đồng bộ trong phòng thoại</div>
                 </div>
-                <div class="text-sm font-bold text-white">🎮 Game Stream & Audio Jam</div>
-                <div class="text-[11px] text-slate-400 mt-1">Streamer: @Scout · Bot Rythm đang phát nhạc đồng bộ cho cả phòng</div>
+                <div class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono text-emerald-300">
+                  Remote: Đang phát trên PC
+                </div>
               </div>
 
               <!-- Messages -->
               <div class="space-y-4 text-xs flex-1">
                 <div class="flex items-start gap-3">
-                  <div class="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">AD</div>
+                  <div class="w-8 h-8 rounded-full bg-zinc-800 border border-white/10 flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">AD</div>
                   <div>
-                    <div class="flex items-center gap-2"><span class="font-bold text-emerald-300">AnhDang</span><span class="text-[10px] text-slate-500 font-mono">23:45</span></div>
-                    <p class="text-slate-300 mt-0.5">Mọi người test thử share màn hình 90 FPS bản v1.0.9 nhé, mượt lắm! 🚀</p>
+                    <div class="flex items-center gap-2"><span class="font-bold text-white">AnhDang</span><span class="text-[10px] text-zinc-500 font-mono">23:45</span></div>
+                    <p class="text-zinc-300 mt-0.5"><code class="px-1.5 py-0.5 rounded bg-brand/15 text-brand font-mono">/play</code> Chúng ta của tương lai — Sơn Tùng M-TP</p>
                   </div>
                 </div>
+
                 <div class="flex items-start gap-3">
-                  <div class="w-8 h-8 rounded-full bg-rose-500 flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">RB</div>
-                  <div>
+                  <div class="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">RB</div>
+                  <div class="min-w-0">
                     <div class="flex items-center gap-2">
-                      <span class="font-bold text-brand">Rythm Bot</span>
-                      <span class="text-[9px] px-1.5 py-0.5 rounded bg-brand/15 text-brand font-mono font-bold">BOT</span>
+                      <span class="font-bold text-brand">Rythm</span>
+                      <span class="text-[9px] px-1.5 py-0.5 rounded bg-brand/15 text-brand border border-brand/30 font-mono font-bold">BOT</span>
                     </div>
-                    <div class="mt-1 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center gap-3 max-w-xs">
-                      <div class="w-8 h-8 rounded-lg bg-brand/20 flex items-center justify-center text-sm flex-shrink-0">🎵</div>
-                      <div class="overflow-hidden">
-                        <div class="font-bold text-white truncate">Synthwave Hi-Fi Collection</div>
-                        <div class="text-[10px] text-slate-400 truncate">Đang phát đồng bộ · 320kbps</div>
+                    <div class="mt-1.5 p-2.5 rounded-xl bg-[#111119] border border-white/[0.08] flex items-center gap-3 max-w-sm">
+                      <div class="w-9 h-9 rounded-lg bg-brand/15 border border-brand/30 text-brand flex items-center justify-center font-bold text-xs flex-shrink-0">▶</div>
+                      <div class="min-w-0">
+                        <div class="font-bold text-white truncate">CHÚNG TA CỦA TƯƠNG LAI</div>
+                        <div class="text-[10px] text-zinc-400 truncate">Sơn Tùng M-TP Official · Hàng đợi: 3 bài</div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- Input -->
-              <div class="bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-2.5 flex items-center justify-between text-xs text-slate-400 mt-4">
-                <div class="flex items-center gap-2 flex-1">💬 <span class="truncate">Gửi tin nhắn tới #phòng-nghe-nhạc...</span></div>
-                <div class="flex items-center gap-2">🎵 📷 <span class="text-brand font-bold">Gửi</span></div>
+              <!-- Chat Input -->
+              <div class="bg-[#111116] border border-white/[0.08] rounded-xl px-4 py-2.5 flex items-center justify-between text-xs text-zinc-400 mt-4">
+                <span class="truncate font-mono text-[11px]">Gửi tin nhắn hoặc gõ <span class="text-brand font-bold">/play</span>, <span class="text-zinc-200">/pa</span> tới #phòng-nghe-nhạc...</span>
+                <span class="px-2.5 py-1 rounded-lg bg-white text-black font-bold text-[11px] shrink-0">Gửi</span>
               </div>
             </div>
           </div>
@@ -399,64 +545,70 @@
   </section>
 
   <!-- ═══════════ HƯỚNG DẪN THÊM APP VÀO MÀN HÌNH CHÍNH (IPHONE / IPAD / ANDROID) ═══════════ -->
-  <section id="install-pwa" class="py-20 md:py-28 relative border-t border-surface-border">
+  <section id="install-pwa" class="py-20 md:py-24 relative border-t border-white/[0.07]">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-12 md:mb-14">
-        <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-brand/15 border border-brand/30 text-[11px] font-mono font-bold text-brand uppercase tracking-widest mb-4">
-          <span>📲 WEB APP PWA • KHÔNG CẦN APP STORE / CH PLAY</span>
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#101018] border border-brand/35 text-[11px] font-mono font-bold text-brand uppercase tracking-widest mb-4">
+          <span>WEB APP PWA • KHÔNG CẦN APP STORE / CH PLAY</span>
         </div>
         <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-          Thêm <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-400">Spy Jam</span> vào Màn hình chính
+          Thêm <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spy Jam</span> vào Màn hình chính
         </h2>
-        <p class="mt-4 text-slate-400 text-base sm:text-lg">
-          Cài trực tiếp lên màn hình chính trên <b>iPhone</b>, <b>iPad</b> và <b>Android</b> để mở toàn màn hình như ứng dụng thật và điều khiển nhạc qua Spytify Remote.
+        <p class="mt-4 text-zinc-400 text-base sm:text-lg">
+          Cài trực tiếp lên màn hình chính trên <b class="text-zinc-200">iPhone</b>, <b class="text-zinc-200">iPad</b> và <b class="text-zinc-200">Android</b> để mở toàn màn hình, giữ cài đặt hồ sơ và điều khiển Spytify Remote mọi lúc.
         </p>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-stretch">
         <!-- Cột trái: Xem trước Icon trên Màn hình chính & Nút mở App -->
-        <div class="md:col-span-5 glass-panel rounded-3xl p-6 sm:p-7 border border-white/10 flex flex-col justify-between relative overflow-hidden">
+        <div class="md:col-span-5 studio-panel rounded-3xl p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden">
           <div>
-            <div class="text-[11px] font-mono uppercase tracking-widest text-slate-400 font-bold mb-4 flex items-center justify-between">
+            <div class="text-[11px] font-mono uppercase tracking-widest text-zinc-400 font-bold mb-4 flex items-center justify-between">
               <span>Biểu tượng ứng dụng</span>
               <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 text-[10px]">Sẵn sàng cài đặt</span>
             </div>
 
             <!-- Dock & Home Screen Mockup -->
-            <div class="rounded-2xl bg-gradient-to-br from-[#0d111a] to-[#171224] border border-white/10 p-5 flex flex-col items-center text-center shadow-inner">
+            <div class="rounded-2xl bg-[#08080c] border border-white/[0.08] p-5 flex flex-col items-center text-center shadow-inner">
               <div class="relative group">
-                <div class="absolute -inset-2 rounded-3xl bg-brand/25 blur-xl opacity-70 group-hover:opacity-100 transition-opacity"></div>
+                <div class="absolute -inset-2 rounded-3xl bg-brand/20 blur-xl opacity-60 group-hover:opacity-100 transition-opacity"></div>
                 <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam Icon" class="relative w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] object-cover shadow-2xl border border-white/20">
               </div>
               <span class="mt-3 text-sm font-bold text-white tracking-wide">Spy Jam</span>
-              <span class="text-[11px] font-mono text-slate-400 mt-0.5">spytify-website-rho.vercel.app/app/</span>
+              <span class="text-[11px] font-mono text-zinc-500 mt-0.5">spytify-website-rho.vercel.app/app/</span>
 
               <!-- Mini Home Screen Dock Bar -->
-              <div class="mt-5 w-full max-w-[260px] px-4 py-2.5 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-around backdrop-blur-md">
-                <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sm" title="Safari / Chrome">🌐</div>
-                <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam Dock" class="w-10 h-10 rounded-xl object-cover ring-2 ring-brand/60 shadow-lg">
-                <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-sm" title="Voice & Chat">🎙️</div>
-                <div class="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-400/30 flex items-center justify-center text-sm" title="Spytify Remote">📱</div>
+              <div class="mt-5 w-full max-w-[260px] px-4 py-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-around backdrop-blur-md">
+                <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 text-sky-300 flex items-center justify-center" title="Safari / Chrome">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="2"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" stroke-width="1.5"/></svg>
+                </div>
+                <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam Dock" class="w-10 h-10 rounded-xl object-cover ring-2 ring-brand/70 shadow-lg">
+                <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center justify-center" title="Voice &amp; Chat">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center" title="Spytify Remote">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" stroke-width="2"/><path d="M2 20h20" stroke-width="2" stroke-linecap="round"/></svg>
+                </div>
               </div>
             </div>
 
-            <ul class="mt-5 space-y-2.5 text-xs sm:text-sm text-slate-300">
+            <ul class="mt-5 space-y-2.5 text-xs sm:text-sm text-zinc-300">
               <li class="flex items-start gap-2.5">
                 <span class="text-emerald-400 font-bold mt-0.5">✓</span>
                 <span>Chạy toàn màn hình (Standalone PWA), ẩn thanh địa chỉ trình duyệt.</span>
               </li>
               <li class="flex items-start gap-2.5">
                 <span class="text-emerald-400 font-bold mt-0.5">✓</span>
-                <span>Tối ưu giao diện cảm ứng cho <b>iPhone</b>, <b>iPad</b> (ngang/dọc/Split View) và <b>Android</b>.</span>
+                <span>Tối ưu giao diện cảm ứng cho <b class="text-white">iPhone</b>, <b class="text-white">iPad</b> (ngang/dọc/Split View) và <b class="text-white">Android</b>.</span>
               </li>
               <li class="flex items-start gap-2.5">
                 <span class="text-emerald-400 font-bold mt-0.5">✓</span>
-                <span>Tự động cập nhật phiên bản mới, giữ nguyên cài đặt cá nhân và Spytify Remote.</span>
+                <span>Điều khiển nhạc trên Desktop qua <b class="text-white">Spytify Remote</b> (3 tab: Điều khiển, Tìm nhạc, Album).</span>
               </li>
             </ul>
           </div>
 
-          <div class="mt-6 pt-5 border-t border-white/10">
+          <div class="mt-6 pt-5 border-t border-white/[0.08]">
             <a href="app/" class="w-full py-3.5 px-5 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-brand/25 transition-all hover:scale-[1.01] active:scale-[0.99]">
               <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-5 h-5 rounded-md object-cover">
               <span>Mở Spy Jam Web ngay</span>
@@ -465,134 +617,134 @@
         </div>
 
         <!-- Cột phải: Bảng hướng dẫn chi tiết theo 3 thiết bị (iPhone / iPad / Android) -->
-        <div class="md:col-span-7 glass-panel rounded-3xl p-5 sm:p-7 border border-white/10 flex flex-col justify-between">
+        <div class="md:col-span-7 studio-panel rounded-3xl p-5 sm:p-7 flex flex-col justify-between">
           <div>
             <!-- 3 Tab Chọn Thiết Bị -->
-            <div class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#090c14] border border-white/10 mb-6" role="tablist" aria-label="Chọn thiết bị cài đặt PWA">
+            <div class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#07070b] border border-white/[0.08] mb-6" role="tablist" aria-label="Chọn thiết bị cài đặt PWA">
               <button type="button" data-pwa-tab="iphone" onclick="setActivePwaTab('iphone')" class="pwa-tab-btn pwa-tab-active py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
-                <span>📱</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
                 <span>iPhone</span>
               </button>
               <button type="button" data-pwa-tab="ipad" onclick="setActivePwaTab('ipad')" class="pwa-tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
-                <span>📲</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
                 <span>iPad</span>
               </button>
               <button type="button" data-pwa-tab="android" onclick="setActivePwaTab('android')" class="pwa-tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
-                <span>🤖</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2" stroke-width="2"/><path d="M9 9h.01M15 9h.01M9 14h6" stroke-width="2" stroke-linecap="round"/></svg>
                 <span>Android</span>
               </button>
             </div>
 
             <!-- Panel 1: iPhone (Safari) -->
             <div id="pwa-panel-iphone" data-pwa-panel="iphone" class="space-y-4">
-              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
                 <div>
                   <h3 class="text-base sm:text-lg font-extrabold text-white">Cài đặt trên iPhone (Safari)</h3>
-                  <p class="text-xs text-slate-400 mt-0.5">Hỗ trợ iOS 15 trở lên · Mở bằng trình duyệt Safari</p>
+                  <p class="text-xs text-zinc-400 mt-0.5">Hỗ trợ iOS 15 trở lên · Mở bằng trình duyệt Safari</p>
                 </div>
                 <span class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[11px] font-mono font-bold shrink-0">iOS Safari</span>
               </div>
 
               <div class="space-y-3">
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/30 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Mở địa chỉ <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">spytify-website-rho.vercel.app/app/</a> bằng trình duyệt <b>Safari</b> trên iPhone.
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    Mở địa chỉ <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">spytify-website-rho.vercel.app/app/</a> bằng trình duyệt <b class="text-white">Safari</b> trên iPhone.
                   </div>
                 </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/30 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Chạm nút <b>Chia sẻ (Share)</b> <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[11px]">⬆️ ô vuông mũi tên lên</span> ở <b>thanh công cụ dưới cùng</b> màn hình.
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    Chạm nút <b class="text-white">Chia sẻ (Share)</b> <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[11px]">⬆️ ô vuông mũi tên lên</span> ở <b class="text-white">thanh công cụ dưới cùng</b> màn hình.
                   </div>
                 </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
                     Cuộn xuống chọn <strong class="text-white">"Thêm vào MH chính"</strong> <i>(Add to Home Screen)</i> → nhấn <strong class="text-emerald-400">Thêm</strong> ở góc trên bên phải.
                   </div>
                 </div>
               </div>
 
               <div class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 leading-relaxed">
-                💡 <b>Mẹo nhỏ:</b> Nếu bạn mở link từ Zalo, Messenger hoặc TikTok, hãy bấm biểu tượng <b>Mở bằng Safari</b> trước thì mới thấy nút <i>"Thêm vào MH chính"</i>.
+                <b>Mẹo nhỏ:</b> Nếu bạn mở link từ Zalo, Messenger hoặc TikTok, hãy bấm biểu tượng <b>Mở bằng Safari</b> trước thì mới thấy nút <i>"Thêm vào MH chính"</i>.
               </div>
             </div>
 
             <!-- Panel 2: iPad (iPadOS Safari) -->
             <div id="pwa-panel-ipad" data-pwa-panel="ipad" class="space-y-4 hidden">
-              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
                 <div>
                   <h3 class="text-base sm:text-lg font-extrabold text-white">Cài đặt trên iPad (iPadOS Safari)</h3>
-                  <p class="text-xs text-slate-400 mt-0.5">Tối ưu màn hình ngang, màn hình dọc &amp; đa nhiệm Split View</p>
+                  <p class="text-xs text-zinc-400 mt-0.5">Tối ưu màn hình ngang, màn hình dọc &amp; đa nhiệm Split View</p>
                 </div>
                 <span class="px-2.5 py-1 rounded-lg bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[11px] font-mono font-bold shrink-0">iPadOS</span>
               </div>
 
               <div class="space-y-3">
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/30 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Mở <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">spytify-website-rho.vercel.app/app/</a> bằng <b>Safari trên iPad</b>.
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    Mở <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">spytify-website-rho.vercel.app/app/</a> bằng <b class="text-white">Safari trên iPad</b>.
                   </div>
                 </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/30 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Chạm biểu tượng <b>Chia sẻ (Share ⬆️)</b> nằm ở <b>góc trên bên phải thanh địa chỉ</b> <i>(trên iPad nút Chia sẻ nằm phía trên, khác với iPhone)</i>.
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    Chạm biểu tượng <b class="text-white">Chia sẻ (Share ⬆️)</b> nằm ở <b class="text-white">góc trên bên phải thanh địa chỉ</b> <i>(trên iPad nút Chia sẻ nằm phía trên, khác với iPhone)</i>.
                   </div>
                 </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Chọn <strong class="text-white">"Thêm vào MH chính"</strong> <i>(Add to Home Screen)</i> → xác nhận tên <b>Spy Jam</b> và bấm <strong class="text-emerald-400">Thêm</strong>.
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    Chọn <strong class="text-white">"Thêm vào MH chính"</strong> <i>(Add to Home Screen)</i> → xác nhận tên <b class="text-white">Spy Jam</b> và bấm <strong class="text-emerald-400">Thêm</strong>.
                   </div>
                 </div>
               </div>
 
               <div class="p-3.5 rounded-2xl bg-purple-500/10 border border-purple-500/25 text-xs text-purple-200 leading-relaxed">
-                ✨ <b>Tối ưu riêng cho iPad:</b> Bố cục Spy Jam tự co gọn cột kênh và mở bảng Thành viên dạng nổi ở chế độ dọc/Split View, giúp khung chat &amp; stage luôn rộng rãi.
+                <b>Tối ưu riêng cho iPad:</b> Bố cục Spy Jam tự co gọn cột kênh và mở bảng Thành viên dạng nổi ở chế độ dọc/Split View, giúp khung chat &amp; stage luôn rộng rãi.
               </div>
             </div>
 
             <!-- Panel 3: Android (Chrome / Edge / Samsung Internet) -->
             <div id="pwa-panel-android" data-pwa-panel="android" class="space-y-4 hidden">
-              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
                 <div>
                   <h3 class="text-base sm:text-lg font-extrabold text-white">Cài đặt trên Android (Chrome / Edge)</h3>
-                  <p class="text-xs text-slate-400 mt-0.5">Hỗ trợ Chrome, Microsoft Edge &amp; Samsung Internet</p>
+                  <p class="text-xs text-zinc-400 mt-0.5">Hỗ trợ Chrome, Microsoft Edge &amp; Samsung Internet</p>
                 </div>
                 <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-mono font-bold shrink-0">Android PWA</span>
               </div>
 
               <div class="space-y-3">
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/30 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Truy cập <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">spytify-website-rho.vercel.app/app/</a> bằng <b>Google Chrome</b> (hoặc Edge) trên điện thoại/tablet Android.
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    Truy cập <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">spytify-website-rho.vercel.app/app/</a> bằng <b class="text-white">Google Chrome</b> (hoặc Edge) trên điện thoại/tablet Android.
                   </div>
                 </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/30 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Chạm biểu tượng <b>Menu 3 chấm dọc (<span class="font-mono text-white">⋮</span>)</b> ở <b>góc trên bên phải</b> trình duyệt.
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    Chạm biểu tượng <b class="text-white">Menu 3 chấm dọc (<span class="font-mono text-white">⋮</span>)</b> ở <b class="text-white">góc trên bên phải</b> trình duyệt.
                   </div>
                 </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/5">
-                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
-                  <div class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
+                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
+                  <div class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
                     Chọn <strong class="text-white">"Cài đặt ứng dụng"</strong> <i>(Install app)</i> hoặc <strong class="text-white">"Thêm vào màn hình chính"</strong> → bấm <strong class="text-emerald-400">Cài đặt / Thêm</strong>.
                   </div>
                 </div>
               </div>
 
               <div class="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-200 leading-relaxed">
-                ⚡ <b>Cài nhanh 1 chạm:</b> Trên Chrome Android, thanh thông báo <i>"Thêm Spy Jam vào Màn hình chính"</i> có thể tự bật ở cạnh dưới — bạn chỉ cần bấm <b>Cài đặt</b>.
+                <b>Cài nhanh 1 chạm:</b> Trên Chrome Android, thanh thông báo <i>"Thêm Spy Jam vào Màn hình chính"</i> có thể tự bật ở cạnh dưới — bạn chỉ cần bấm <b>Cài đặt</b>.
               </div>
             </div>
           </div>
 
-          <div class="mt-6 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+          <div class="mt-6 pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
             <span>Sau khi thêm, mở trực tiếp từ biểu tượng <b class="text-white">Spy Jam</b> trên màn hình chính.</span>
             <a href="app/" class="text-brand hover:text-rose-300 font-bold flex items-center gap-1 transition-colors">
               <span>Đi tới trang App</span>
@@ -604,61 +756,61 @@
     </div>
   </section>
 
-  <!-- ═══════════ SO SÁNH HIỆU NĂNG (THEO CHIỀU DỌC NHƯ BẢN ĐẦU) ═══════════ -->
-  <section id="compare" class="py-20 md:py-28 relative border-t border-surface-border">
+  <!-- ═══════════ SO SÁNH HIỆU NĂNG ═══════════ -->
+  <section id="compare" class="py-20 md:py-24 relative border-t border-white/[0.07] bg-[#08080c]">
     <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center mb-14">
-        <h2 class="text-xs font-mono font-bold text-brand uppercase tracking-widest mb-3">Hiệu năng thực tế</h2>
-        <p class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Tại sao nên chọn Spytify?</p>
-        <p class="text-slate-400 mt-4 text-base sm:text-lg">So sánh trực tiếp giữa Spytify với các trình phát nhạc và ứng dụng giao tiếp phổ biến.</p>
+      <div class="text-center mb-12">
+        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Benchmarks &amp; Architecture</span>
+        <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">Tại sao nên chọn Spytify?</h2>
+        <p class="text-zinc-400 mt-4 text-base sm:text-lg">So sánh trực tiếp giữa Spytify với các trình phát nhạc và ứng dụng giao tiếp phổ biến.</p>
       </div>
 
       <div class="overflow-x-auto">
-        <table class="w-full text-left border-collapse glass-panel rounded-2xl overflow-hidden text-sm">
+        <table class="w-full text-left border-collapse studio-panel rounded-2xl overflow-hidden text-sm">
           <thead>
-            <tr class="border-b border-white/10 bg-white/5 text-slate-300 font-mono text-xs uppercase">
-              <th class="py-4 px-6">Tiêu chí so sánh</th>
-              <th class="py-4 px-6 text-brand font-bold">Spytify (Rust + Tauri)</th>
-              <th class="py-4 px-6">Spotify (CEF / C++)</th>
-              <th class="py-4 px-6">Discord (Electron)</th>
+            <tr class="border-b border-white/[0.08] bg-white/[0.03] text-zinc-400 font-mono text-xs uppercase">
+              <th class="py-4 px-5 sm:px-6">Tiêu chí so sánh</th>
+              <th class="py-4 px-5 sm:px-6 text-brand font-bold">Spytify (Rust + Tauri)</th>
+              <th class="py-4 px-5 sm:px-6">Spotify (CEF / C++)</th>
+              <th class="py-4 px-5 sm:px-6">Discord (Electron)</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-white/5 text-slate-300">
+          <tbody class="divide-y divide-white/[0.05] text-zinc-300">
             <tr>
-              <td class="py-4 px-6 font-semibold text-white">Dung lượng RAM khi chạy</td>
-              <td class="py-4 px-6 text-brand font-bold font-mono">~60 - 100 MB 🚀</td>
-              <td class="py-4 px-6 font-mono text-slate-400">~300 - 500 MB</td>
-              <td class="py-4 px-6 font-mono text-slate-400">~350 - 600 MB</td>
+              <td class="py-4 px-5 sm:px-6 font-semibold text-white">Dung lượng RAM khi chạy</td>
+              <td class="py-4 px-5 sm:px-6 text-brand font-bold font-mono">~60 - 100 MB</td>
+              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~300 - 500 MB</td>
+              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~350 - 600 MB</td>
             </tr>
             <tr>
-              <td class="py-4 px-6 font-semibold text-white">Kích thước bộ cài</td>
-              <td class="py-4 px-6 text-brand font-bold font-mono">Chỉ ~15 MB</td>
-              <td class="py-4 px-6 font-mono text-slate-400">~90 MB</td>
-              <td class="py-4 px-6 font-mono text-slate-400">~110 MB</td>
+              <td class="py-4 px-5 sm:px-6 font-semibold text-white">Kích thước bộ cài</td>
+              <td class="py-4 px-5 sm:px-6 text-brand font-bold font-mono">Chỉ ~15 MB</td>
+              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~90 MB</td>
+              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~110 MB</td>
             </tr>
             <tr>
-              <td class="py-4 px-6 font-semibold text-white">Tốc độ khởi động</td>
-              <td class="py-4 px-6 text-brand font-bold">Tức thì (&lt; 0.5s)</td>
-              <td class="py-4 px-6 text-slate-400">2 - 4 giây</td>
-              <td class="py-4 px-6 text-slate-400">3 - 6 giây</td>
+              <td class="py-4 px-5 sm:px-6 font-semibold text-white">Tốc độ khởi động</td>
+              <td class="py-4 px-5 sm:px-6 text-brand font-bold">Tức thì (&lt; 0.5s)</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">2 - 4 giây</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">3 - 6 giây</td>
             </tr>
             <tr>
-              <td class="py-4 px-6 font-semibold text-white">Gọi thoại &amp; Chia sẻ màn hình</td>
-              <td class="py-4 px-6 text-emerald-400 font-bold">Lên đến 90 FPS</td>
-              <td class="py-4 px-6 text-slate-400">Không có</td>
-              <td class="py-4 px-6 text-slate-400">Giới hạn 30 FPS (Cần Nitro)</td>
+              <td class="py-4 px-5 sm:px-6 font-semibold text-white">Gọi thoại &amp; Chia sẻ màn hình</td>
+              <td class="py-4 px-5 sm:px-6 text-emerald-400 font-bold">Lên đến 90 FPS</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">Không có</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">Giới hạn 30 FPS (Cần Nitro)</td>
             </tr>
             <tr>
-              <td class="py-4 px-6 font-semibold text-white">Bảo mật &amp; Dữ liệu cá nhân</td>
-              <td class="py-4 px-6 text-emerald-400 font-bold">Local-First (SQLite trên máy)</td>
-              <td class="py-4 px-6 text-slate-400">Thu thập &amp; Theo dõi hành vi</td>
-              <td class="py-4 px-6 text-slate-400">Lưu trữ máy chủ đám mây</td>
+              <td class="py-4 px-5 sm:px-6 font-semibold text-white">Bảo mật &amp; Dữ liệu cá nhân</td>
+              <td class="py-4 px-5 sm:px-6 text-emerald-400 font-bold">Local-First (SQLite trên máy)</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">Thu thập &amp; Theo dõi hành vi</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">Lưu trữ máy chủ đám mây</td>
             </tr>
             <tr>
-              <td class="py-4 px-6 font-semibold text-white">Quảng cáo làm phiền</td>
-              <td class="py-4 px-6 text-emerald-400 font-bold">100% Không quảng cáo</td>
-              <td class="py-4 px-6 text-slate-400">Có quảng cáo âm thanh &amp; banner</td>
-              <td class="py-4 px-6 text-slate-400">Gợi ý Nitro &amp; In-app Ads</td>
+              <td class="py-4 px-5 sm:px-6 font-semibold text-white">Quảng cáo làm phiền</td>
+              <td class="py-4 px-5 sm:px-6 text-emerald-400 font-bold">100% Không quảng cáo</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">Có quảng cáo âm thanh &amp; banner</td>
+              <td class="py-4 px-5 sm:px-6 text-zinc-500">Gợi ý Nitro &amp; In-app Ads</td>
             </tr>
           </tbody>
         </table>
@@ -666,51 +818,55 @@
     </div>
   </section>
 
-  <!-- ═══════════ HƯỚNG DẪN CÀI ĐẶT & BẢO MẬT (XẾP DỌC NHƯ BẢN ĐẦU) ═══════════ -->
-  <section id="faq" class="py-20 md:py-28 relative border-t border-surface-border bg-surface/30">
+  <!-- ═══════════ HƯỚNG DẪN CÀI ĐẶT & BẢO MẬT ═══════════ -->
+  <section id="faq" class="py-20 md:py-24 relative border-t border-white/[0.07]">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center mb-14">
-        <h2 class="text-xs font-mono font-bold text-brand uppercase tracking-widest mb-3">Hướng dẫn &amp; Giải đáp</h2>
-        <p class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Cài đặt, Bảo mật &amp; Hỏi đáp</p>
-        <p class="text-slate-400 mt-4 text-base sm:text-lg">Các thắc mắc phổ biến nhất khi sử dụng Spytify.</p>
+      <div class="text-center mb-12">
+        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Setup &amp; Privacy</span>
+        <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">Cài đặt, Bảo mật &amp; Hỏi đáp</h2>
+        <p class="text-zinc-400 mt-4 text-base sm:text-lg">Các thắc mắc phổ biến nhất khi sử dụng Spytify.</p>
       </div>
 
-      <div class="space-y-5">
+      <div class="space-y-4">
         <!-- Card Hướng dẫn Windows SmartScreen -->
-        <div class="glass-panel glass-panel-hover rounded-2xl p-6 sm:p-7 border border-white/5 transition-all">
+        <div class="studio-panel studio-panel-hover rounded-2xl p-6 sm:p-7">
           <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-3">
-            <span class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/25 flex items-center justify-center text-base flex-shrink-0">🛡️</span>
+            <span class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/25 flex items-center justify-center flex-shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3l8 4v5c0 5.25-3.5 9.74-8 11-4.5-1.26-8-5.75-8-11V7l8-4z"/></svg>
+            </span>
             <span>Windows Defender báo "Windows protected your PC" khi cài đặt?</span>
           </h3>
-          <div class="mt-4 sm:pl-12 text-sm text-slate-300 leading-relaxed">
+          <div class="mt-4 sm:pl-12 text-sm text-zinc-300 leading-relaxed">
             <p>
-              Đây là cảnh báo tự động của <b>Windows SmartScreen</b> đối với các phần mềm mã nguồn mở mới phát hành chưa mua chứng chỉ số doanh nghiệp từ Microsoft.
+              Đây là cảnh báo tự động của <b class="text-white">Windows SmartScreen</b> đối với các phần mềm mã nguồn mở mới phát hành chưa mua chứng chỉ số doanh nghiệp từ Microsoft.
             </p>
             <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="flex items-center gap-3 p-3.5 rounded-xl bg-white/[0.03] border border-white/5">
+              <div class="flex items-center gap-3 p-3.5 rounded-xl bg-[#09090e] border border-white/[0.06]">
                 <span class="w-7 h-7 rounded-lg bg-brand/15 text-brand flex items-center justify-center font-bold text-xs flex-shrink-0">1</span>
                 <span class="text-white text-xs sm:text-sm">Bấm chữ <strong class="text-amber-300 underline">"More info"</strong> (Xem thêm)</span>
               </div>
-              <div class="flex items-center gap-3 p-3.5 rounded-xl bg-white/[0.03] border border-white/5">
+              <div class="flex items-center gap-3 p-3.5 rounded-xl bg-[#09090e] border border-white/[0.06]">
                 <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center font-bold text-xs flex-shrink-0">2</span>
                 <span class="text-white text-xs sm:text-sm">Chọn nút <strong class="text-emerald-400 underline">"Run anyway"</strong> (Vẫn chạy)</span>
               </div>
             </div>
-            <p class="mt-3 text-xs text-slate-400">Ứng dụng hoàn toàn sạch 100%, không chứa mã độc và mã nguồn mở công khai trên GitHub.</p>
+            <p class="mt-3 text-xs text-zinc-400">Ứng dụng hoàn toàn sạch 100%, không chứa mã độc và mã nguồn mở công khai trên GitHub.</p>
           </div>
         </div>
 
         <!-- Card Bảo mật & Local-First SQLite -->
-        <div class="glass-panel glass-panel-hover rounded-2xl p-6 sm:p-7 border border-white/5 transition-all">
+        <div class="studio-panel studio-panel-hover rounded-2xl p-6 sm:p-7">
           <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-3">
-            <span class="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/25 flex items-center justify-center text-base flex-shrink-0">🔒</span>
+            <span class="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/25 flex items-center justify-center flex-shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" stroke-width="2"/><path d="M7 11V7a5 5 0 0110 0v4" stroke-width="2"/></svg>
+            </span>
             <span>Dữ liệu cá nhân và danh sách bài hát được bảo mật như thế nào?</span>
           </h3>
-          <div class="mt-4 sm:pl-12 text-sm text-slate-300 leading-relaxed">
+          <div class="mt-4 sm:pl-12 text-sm text-zinc-300 leading-relaxed">
             <p>
-              Spytify tuân thủ nguyên tắc <b>Local-First</b>: Mọi dữ liệu (danh sách yêu thích, playlist, lịch sử nghe nhạc) được lưu trữ ngay trên máy tính của bạn trong cơ sở dữ liệu SQLite (<code class="text-cyan-300 font-mono text-xs">spytify.db</code>).
+              Spytify tuân thủ nguyên tắc <b class="text-white">Local-First</b>: Mọi dữ liệu (danh sách yêu thích, playlist, lịch sử nghe nhạc) được lưu trữ ngay trên máy tính của bạn trong cơ sở dữ liệu SQLite (<code class="text-cyan-300 font-mono text-xs">spytify.db</code>).
             </p>
-            <ul class="mt-3 space-y-1.5 text-xs sm:text-sm text-slate-300">
+            <ul class="mt-3 space-y-1.5 text-xs sm:text-sm text-zinc-300">
               <li class="flex items-center gap-2"><span class="text-cyan-400 font-bold">✓</span> Hoạt động offline mượt mà ngay cả khi không có kết nối internet.</li>
               <li class="flex items-center gap-2"><span class="text-cyan-400 font-bold">✓</span> Không theo dõi hành vi, không gửi telemetry hay bán dữ liệu người dùng.</li>
               <li class="flex items-center gap-2"><span class="text-cyan-400 font-bold">✓</span> Tích hợp tùy chọn đồng bộ hóa đám mây Supabase hoặc tự host riêng cho quản trị viên.</li>
@@ -719,14 +875,16 @@
         </div>
 
         <!-- Card Spy Jam WebRTC P2P -->
-        <div class="glass-panel glass-panel-hover rounded-2xl p-6 sm:p-7 border border-white/5 transition-all">
+        <div class="studio-panel studio-panel-hover rounded-2xl p-6 sm:p-7">
           <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-3">
-            <span class="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 border border-purple-500/25 flex items-center justify-center text-base flex-shrink-0">🌐</span>
+            <span class="w-9 h-9 rounded-xl bg-brand/15 text-brand border border-brand/25 flex items-center justify-center flex-shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="2"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" stroke-width="1.5"/></svg>
+            </span>
             <span>Trạm thoại Spy Jam có yêu cầu mở cổng mạng (Port Forwarding) không?</span>
           </h3>
-          <div class="mt-4 sm:pl-12 text-sm text-slate-300 leading-relaxed">
+          <div class="mt-4 sm:pl-12 text-sm text-zinc-300 leading-relaxed">
             <p>
-              <b>Hoàn toàn không cần.</b> Spy Jam ứng dụng giao thức WebRTC tiêu chuẩn kết hợp máy chủ STUN/TURN, cho phép bạn gọi thoại và chia sẻ màn hình 90 FPS sắc nét với bạn bè thông qua mạng Wifi, LAN hay mạng di động mà không cần mở bất kỳ cổng router nào.
+              <b class="text-white">Hoàn toàn không cần.</b> Spy Jam ứng dụng giao thức WebRTC tiêu chuẩn kết hợp máy chủ SFU/TURN, cho phép bạn gọi thoại và chia sẻ màn hình 90 FPS sắc nét với bạn bè thông qua mạng Wifi, LAN hay mạng di động mà không cần mở bất kỳ cổng router nào.
             </p>
           </div>
         </div>
@@ -735,30 +893,38 @@
   </section>
 
   <!-- CTA -->
-  <section class="py-20 relative overflow-hidden">
+  <section class="py-20 relative overflow-hidden border-t border-white/[0.07]">
     <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="glass-panel rounded-3xl p-8 sm:p-14 text-center relative border border-brand/30 neon-glow">
+      <div class="studio-panel rounded-3xl p-8 sm:p-14 text-center relative border border-brand/30 neon-glow">
         <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Sẵn sàng nâng cấp trải nghiệm?</h2>
-        <p class="mt-4 text-slate-300 text-base sm:text-lg max-w-xl mx-auto">Tải Spytify ngay. Miễn phí, không quảng cáo, mã nguồn mở 100%.</p>
-        <div class="mt-8 flex flex-wrap items-center justify-center gap-4">
-          <a href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl px-8 py-4 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-base shadow-xl neon-glow transition-transform hover:scale-105 active:scale-95 flex items-center gap-2">
+        <p class="mt-4 text-zinc-400 text-base sm:text-lg max-w-xl mx-auto">Tải Spytify cho Desktop hoặc mở Spy Jam Web trên iPhone, iPad và Android. Miễn phí, không quảng cáo.</p>
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+          <a href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl px-7 py-3.5 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-sm sm:text-base shadow-xl neon-glow transition-transform hover:scale-[1.02] active:scale-[0.98] flex items-center gap-2">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-            Tải Spytify cho Windows
+            <span>Tải Spytify cho Windows</span>
           </a>
-          <a href="https://github.com/anhdangtutien/Spytify" target="_blank" class="px-6 py-4 rounded-2xl glass-panel text-white font-semibold text-base hover:bg-white/10 transition-colors flex items-center gap-2">⭐ Star trên GitHub</a>
+          <a href="app/" class="px-6 py-3.5 rounded-2xl bg-[#101018] hover:bg-[#171724] border border-white/15 text-white font-semibold text-sm sm:text-base transition-colors flex items-center gap-2">
+            <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-5 h-5 rounded-md object-cover">
+            <span>Mở Spy Jam Web</span>
+          </a>
+          <a href="https://github.com/anhdangtutien/Spytify" target="_blank" class="px-6 py-3.5 rounded-2xl studio-panel studio-panel-hover text-zinc-200 hover:text-white font-semibold text-sm sm:text-base flex items-center gap-2">★ Star trên GitHub</a>
         </div>
       </div>
     </div>
   </section>
 
   <!-- FOOTER -->
-  <footer class="border-t border-surface-border py-12 text-slate-500 text-xs">
+  <footer class="border-t border-white/[0.07] py-10 text-zinc-500 text-xs bg-[#050507]">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-      <div class="flex items-center gap-3"><img src="assets/spytify-logo.png" class="w-6 h-6 object-contain opacity-70"><span>© 2026 Spytify Team & anhdangtutien. MIT License.</span></div>
+      <div class="flex items-center gap-3">
+        <img src="assets/spytify-logo.png" alt="Spytify" class="w-6 h-6 object-contain opacity-80">
+        <span>© 2026 Spytify Team &amp; anhdangtutien. MIT License.</span>
+      </div>
       <div class="flex items-center gap-6">
-        <a href="https://github.com/anhdangtutien/Spytify/releases" target="_blank" class="hover:text-slate-300">Releases</a>
-        <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" class="hover:text-slate-300">Báo lỗi</a>
-        <a href="https://github.com/anhdangtutien/Spytify/blob/main/LICENSE" target="_blank" class="hover:text-slate-300">License</a>
+        <a href="app/" class="hover:text-zinc-200 transition-colors">Spy Jam Web</a>
+        <a href="https://github.com/anhdangtutien/Spytify/releases" target="_blank" class="hover:text-zinc-200 transition-colors">Releases</a>
+        <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" class="hover:text-zinc-200 transition-colors">Báo lỗi</a>
+        <a href="https://github.com/anhdangtutien/Spytify/blob/main/LICENSE" target="_blank" class="hover:text-zinc-200 transition-colors">License</a>
       </div>
     </div>
   </footer>
