@@ -64,7 +64,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.5 (Bản vá): Khắc phục lỗi kẹt màn hình loading Spy Jam khi quay lại sau 30s tự động giải phóng bộ nhớ; nâng cấp toàn bộ Cài đặt máy chủ thành dạng kéo lướt theo mục có scroll-spy kiểu Discord; giữ trọn các cải tiến kiểm tra nguồn phát trước crossfade 12s bằng Rust Innertube, mở popup video YT STREAM cho nguồn thay thế và đồng bộ Pro UI Max toàn ứng dụng.'
+          releaseBody: 'Spytify v1.2.6: Tự động sửa lỗi không hiện popup cập nhật khi khởi động (bỏ chặn nhầm patchId cũ từ bản trước), đồng bộ tự động kiểm tra và tải trực tiếp bộ cài đặt phù hợp từng hệ điều hành (.exe trên Windows, .dmg Universal trên macOS), và cải tiến tải trực tiếp file .dmg từ trang chủ.'
           releaseDraft: false
           prerelease: false
 
@@ -128,7 +128,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.5 (Bản vá): Khắc phục lỗi kẹt màn hình loading Spy Jam khi quay lại sau 30s tự động giải phóng bộ nhớ; nâng cấp toàn bộ Cài đặt máy chủ thành dạng kéo lướt theo mục có scroll-spy kiểu Discord; giữ trọn các cải tiến kiểm tra nguồn phát trước crossfade 12s bằng Rust Innertube, mở popup video YT STREAM cho nguồn thay thế và đồng bộ Pro UI Max toàn ứng dụng. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.6: Tự động sửa lỗi không hiện popup cập nhật khi khởi động (bỏ chặn nhầm patchId cũ từ bản trước), đồng bộ tự động kiểm tra và tải trực tiếp bộ cài đặt phù hợp từng hệ điều hành (.exe trên Windows, .dmg Universal trên macOS), và cải tiến tải trực tiếp file .dmg từ trang chủ. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

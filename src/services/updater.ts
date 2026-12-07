@@ -20,13 +20,22 @@ export interface UpdatePolicyResult {
 }
 
 // Baseline build timestamp for the current installed client
-export const CURRENT_BUILD_DATE = '2026-12-07T10:28:00Z';
-export const CURRENT_VERSION = '1.2.5';
+export const CURRENT_BUILD_DATE = '2026-12-07T11:00:00Z';
+export const CURRENT_VERSION = '1.2.6';
+
+function isMacOSPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = `${navigator.userAgent || ''} ${navigator.platform || ''}`.toLowerCase();
+  return ua.includes('mac') && !ua.includes('iphone') && !ua.includes('ipad');
+}
 
 export function resolveDirectInstallerUrl(rawUrl: string | undefined, version: string): string {
   const cleanVer = (version || CURRENT_VERSION).replace(/^v/, '').trim();
-  const fallbackExe = `https://github.com/anhdangtutien/Spytify/releases/download/v${cleanVer}/Spytify_${cleanVer}_x64-setup.exe`;
-  if (!rawUrl || !rawUrl.trim()) return fallbackExe;
+  const isMac = isMacOSPlatform();
+  const fallbackUrl = isMac
+    ? `https://github.com/anhdangtutien/Spytify/releases/download/v${cleanVer}/Spytify_${cleanVer}_universal.dmg`
+    : `https://github.com/anhdangtutien/Spytify/releases/download/v${cleanVer}/Spytify_${cleanVer}_x64-setup.exe`;
+  if (!rawUrl || !rawUrl.trim()) return fallbackUrl;
   const trimmed = rawUrl.trim();
   const lower = trimmed.toLowerCase();
 
@@ -34,14 +43,17 @@ export function resolveDirectInstallerUrl(rawUrl: string | undefined, version: s
   if (cleanVer) {
     const versionMatch = trimmed.match(/\/releases\/download\/v?(\d+\.\d+\.\d+)\//i) || trimmed.match(/_(\d+\.\d+\.\d+)[_\.]/i);
     if (versionMatch && versionMatch[1] !== cleanVer) {
-      return fallbackExe;
+      return fallbackUrl;
     }
   }
 
-  if (lower.endsWith('.exe') || lower.endsWith('.msi') || lower.endsWith('.dmg')) {
+  if (isMac && lower.endsWith('.dmg')) {
     return trimmed;
   }
-  return fallbackExe;
+  if (!isMac && (lower.endsWith('.exe') || lower.endsWith('.msi'))) {
+    return trimmed;
+  }
+  return fallbackUrl;
 }
 
 export function compareSemver(v1: string, v2: string): number {
@@ -119,9 +131,13 @@ export async function checkGitHubUpdate(force = false): Promise<{ hasUpdate: boo
     const data = await res.json();
     const publishedAt = data.published_at || '';
     const rawTag = data.tag_name || '';
-    const exeAsset = data.assets?.find((a: any) => (a.name || '').endsWith('.exe'));
-    const downloadUrl = exeAsset?.browser_download_url || data.html_url || 'https://github.com/anhdangtutien/Spytify/releases';
-    const effectiveRemoteDate = exeAsset?.updated_at || exeAsset?.created_at || publishedAt;
+    const isMac = isMacOSPlatform();
+    const targetAsset = isMac
+      ? data.assets?.find((a: any) => (a.name || '').toLowerCase().endsWith('.dmg'))
+      : (data.assets?.find((a: any) => (a.name || '').toLowerCase().endsWith('-setup.exe'))
+          || data.assets?.find((a: any) => (a.name || '').toLowerCase().endsWith('.exe')));
+    const downloadUrl = targetAsset?.browser_download_url || data.html_url || 'https://github.com/anhdangtutien/Spytify/releases';
+    const effectiveRemoteDate = targetAsset?.updated_at || targetAsset?.created_at || publishedAt;
 
     const info: UpdateInfo = {
       version: rawTag || `v${CURRENT_VERSION}`,
@@ -133,7 +149,7 @@ export async function checkGitHubUpdate(force = false): Promise<{ hasUpdate: boo
     };
 
     const isNewerVersion = compareSemver(info.version, CURRENT_VERSION) > 0;
-    if (!isNewerVersion) {
+    if (!isNewerVersion || !targetAsset) {
       return { hasUpdate: false, info };
     }
 
@@ -233,20 +249,28 @@ export async function checkStartupUpdatePolicy(force = false): Promise<UpdatePol
       return null;
     }
 
+    const targetVerClean = targetVersion.replace(/^v/i, '').trim();
+    const isCfgMatchingTarget = Boolean(cfg?.version && compareSemver(cfg.version, targetVerClean) === 0);
+
     if (!force) {
-      if (dismissedVer && dismissedVer === targetVersion && (!cfg?.patchId || dismissedPatchId === cfg.patchId)) {
-        return null;
+      const cleanDismissedVer = dismissedVer ? dismissedVer.replace(/^v/i, '').trim() : '';
+      if (cleanDismissedVer && cleanDismissedVer === targetVerClean) {
+        if (!isHotfix || !cfg?.patchId || dismissedPatchId === cfg.patchId) {
+          return null;
+        }
       }
-      if (cfg?.patchId && (appliedPatchId === cfg.patchId || dismissedPatchId === cfg.patchId)) {
+      // Patch ID suppression must ONLY apply to same-version hotfixes matching cfg.version,
+      // never to a newer GitHub release when Supabase remote_config_current still holds an old patchId.
+      if (!isNewerThanCurrent && isCfgMatchingTarget && cfg?.patchId && (appliedPatchId === cfg.patchId || dismissedPatchId === cfg.patchId)) {
         return null;
       }
     }
 
     const remotePatchTime = cfg?.updatedAt || ghInfo?.publishedAt || '';
-    const effectivePatchId = cfg?.patchId || (isHotfix ? `patch_${remotePatchTime}` : undefined);
+    const effectivePatchId = isCfgMatchingTarget
+      ? (cfg?.patchId || (isHotfix ? `patch_${remotePatchTime}` : undefined))
+      : undefined;
 
-    const targetVerClean = targetVersion.replace(/^v/, '').trim();
-    const isCfgMatchingTarget = Boolean(cfg?.version && compareSemver(cfg.version, targetVerClean) === 0);
     const preferredDownloadUrl = isCfgMatchingTarget
       ? (cfg?.downloadUrl || ghInfo?.downloadUrl)
       : (ghInfo?.downloadUrl || cfg?.downloadUrl);

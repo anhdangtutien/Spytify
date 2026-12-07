@@ -482,19 +482,25 @@ export default function App() {
       const appliedPatchId = localStorage.getItem('spytify_applied_patch_id');
       const dismissedPatchId = localStorage.getItem('spytify_dismissed_patch_id');
       const dismissedVer = localStorage.getItem('spytify_dismissed_update_version');
+      const cleanDismissedVer = dismissedVer ? dismissedVer.replace(/^v/i, '').trim() : '';
+      const cleanConfigVer = config.version.replace(/^v/i, '').trim();
 
-      // If version is not strictly newer, ONLY notify if an unapplied hotfix patchId exists
-      if (!isNewer) {
+      const isBelowMin = config.minSupportedVersion
+        ? compareSemver(CURRENT_VERSION, config.minSupportedVersion) < 0
+        : false;
+
+      // If version is not strictly newer and not below minimum, ONLY notify if an unapplied hotfix patchId exists
+      if (!isNewer && !isBelowMin) {
         if (!config.isHotfix || !config.patchId || config.patchId === appliedPatchId || config.patchId === dismissedPatchId) {
           return;
         }
       }
 
-      if (dismissedVer && dismissedVer === config.version && (!config.patchId || dismissedPatchId === config.patchId)) {
+      if (cleanDismissedVer && cleanDismissedVer === cleanConfigVer && (!config.patchId || dismissedPatchId === config.patchId)) {
         return;
       }
 
-      if (config.patchId && (appliedPatchId === config.patchId || dismissedPatchId === config.patchId)) {
+      if (!isNewer && !isBelowMin && config.patchId && (appliedPatchId === config.patchId || dismissedPatchId === config.patchId)) {
         return;
       }
 
@@ -506,9 +512,6 @@ export default function App() {
         config.patchId !== dismissedPatchId
       );
 
-      const isBelowMin = config.minSupportedVersion
-        ? compareSemver(CURRENT_VERSION, config.minSupportedVersion) < 0
-        : false;
       const isForce = !!config.forceUpdate && (isNewer || isHotfix);
 
       if (isNewer || isHotfix || isBelowMin) {

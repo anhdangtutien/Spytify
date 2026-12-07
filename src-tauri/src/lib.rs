@@ -1737,21 +1737,40 @@ async fn check_for_updates(_current_build_date: Option<String>) -> Result<AppUpd
         .unwrap_or("https://github.com/anhdangtutien/Spytify/releases")
         .to_string();
 
-    let exe_asset = data["assets"].as_array().and_then(|arr| {
-        arr.iter().find(|a| {
-            a["name"]
-                .as_str()
-                .map(|n| n.ends_with(".exe"))
-                .unwrap_or(false)
-        })
+    let is_macos = cfg!(target_os = "macos");
+    let target_asset = data["assets"].as_array().and_then(|arr| {
+        if is_macos {
+            arr.iter().find(|a| {
+                a["name"]
+                    .as_str()
+                    .map(|n| n.to_lowercase().ends_with(".dmg"))
+                    .unwrap_or(false)
+            })
+        } else {
+            arr.iter()
+                .find(|a| {
+                    a["name"]
+                        .as_str()
+                        .map(|n| n.to_lowercase().ends_with("-setup.exe"))
+                        .unwrap_or(false)
+                })
+                .or_else(|| {
+                    arr.iter().find(|a| {
+                        a["name"]
+                            .as_str()
+                            .map(|n| n.to_lowercase().ends_with(".exe"))
+                            .unwrap_or(false)
+                    })
+                })
+        }
     });
 
-    let exe_updated_at = exe_asset
+    let asset_updated_at = target_asset
         .and_then(|a| a["updated_at"].as_str().or_else(|| a["created_at"].as_str()))
         .unwrap_or("")
         .to_string();
 
-    let download_url = exe_asset
+    let download_url = target_asset
         .and_then(|a| a["browser_download_url"].as_str())
         .unwrap_or(&html_url)
         .to_string();
@@ -1759,9 +1778,9 @@ async fn check_for_updates(_current_build_date: Option<String>) -> Result<AppUpd
     let current_version = env!("CARGO_PKG_VERSION");
     let clean_tag = tag_name.trim_start_matches('v').to_string();
 
-    // Prioritize the actual .exe binary asset update timestamp (for patch builds without version bump)
-    let effective_remote_date = if !exe_updated_at.is_empty() {
-        exe_updated_at
+    // Prioritize the actual platform binary asset update timestamp
+    let effective_remote_date = if !asset_updated_at.is_empty() {
+        asset_updated_at
     } else {
         published_at
     };
@@ -1770,7 +1789,8 @@ async fn check_for_updates(_current_build_date: Option<String>) -> Result<AppUpd
     let is_newer_version = cmp == std::cmp::Ordering::Greater;
 
     // Chỉ thông báo có cập nhật khi phiên bản trên GitHub thực sự lớn hơn phiên bản hiện tại
-    let has_update = is_newer_version;
+    // và file cài đặt cho đúng hệ điều hành (.exe trên Windows, .dmg trên macOS) đã sẵn sàng
+    let has_update = is_newer_version && target_asset.is_some();
 
     Ok(AppUpdateInfo {
         has_update,
@@ -1815,11 +1835,17 @@ async fn download_and_install_update(
         .build()
         .map_err(|e| e.to_string())?;
 
-    // If download_url is a GitHub releases webpage instead of a direct .exe/.msi binary,
-    // automatically resolve the direct .exe asset browser_download_url via GitHub API
+    // If download_url is a GitHub releases webpage or wrong-OS extension,
+    // resolve the direct platform installer (.dmg on macOS, .exe/.msi on Windows) via GitHub API
+    let is_macos = cfg!(target_os = "macos");
     let mut resolved_url = download_url.trim().to_string();
     let lower_url = resolved_url.to_lowercase();
-    if !lower_url.ends_with(".exe") && !lower_url.ends_with(".msi") {
+    let matches_platform = if is_macos {
+        lower_url.ends_with(".dmg")
+    } else {
+        lower_url.ends_with(".exe") || lower_url.ends_with(".msi")
+    };
+    if !matches_platform {
         if let Ok(api_res) = client
             .get("https://api.github.com/repos/anhdangtutien/Spytify/releases/latest")
             .header("Accept", "application/vnd.github.v3+json")
@@ -1828,17 +1854,33 @@ async fn download_and_install_update(
         {
             if let Ok(data) = api_res.json::<serde_json::Value>().await {
                 if let Some(assets) = data["assets"].as_array() {
-                    if let Some(exe) = assets
-                        .iter()
-                        .find(|a| {
+                    let found_asset = if is_macos {
+                        assets.iter().find(|a| {
                             a["name"]
                                 .as_str()
-                                .map(|n| n.ends_with("-setup.exe") || n.ends_with(".exe"))
+                                .map(|n| n.to_lowercase().ends_with(".dmg"))
                                 .unwrap_or(false)
                         })
-                        .and_then(|a| a["browser_download_url"].as_str())
-                    {
-                        resolved_url = exe.to_string();
+                    } else {
+                        assets
+                            .iter()
+                            .find(|a| {
+                                a["name"]
+                                    .as_str()
+                                    .map(|n| n.to_lowercase().ends_with("-setup.exe"))
+                                    .unwrap_or(false)
+                            })
+                            .or_else(|| {
+                                assets.iter().find(|a| {
+                                    a["name"]
+                                        .as_str()
+                                        .map(|n| n.to_lowercase().ends_with(".exe"))
+                                        .unwrap_or(false)
+                                })
+                            })
+                    };
+                    if let Some(asset_url) = found_asset.and_then(|a| a["browser_download_url"].as_str()) {
+                        resolved_url = asset_url.to_string();
                     }
                 }
             }
@@ -1858,7 +1900,14 @@ async fn download_and_install_update(
 
     let total_bytes = res.content_length().unwrap_or(0);
     let temp_dir = std::env::temp_dir();
-    let dest_path = temp_dir.join("Spytify_Update_Setup.exe");
+    let dest_filename = if is_macos {
+        "Spytify_Update.dmg"
+    } else if resolved_url.to_lowercase().ends_with(".msi") {
+        "Spytify_Update_Setup.msi"
+    } else {
+        "Spytify_Update_Setup.exe"
+    };
+    let dest_path = temp_dir.join(dest_filename);
 
     let mut file = std::fs::File::create(&dest_path)
         .map_err(|e| format!("Không thể tạo file tạm trong ổ đĩa: {}", e))?;
@@ -1899,10 +1948,19 @@ async fn download_and_install_update(
         .map_err(|e| format!("Lỗi hoàn tất file cập nhật: {}", e))?;
     drop(file);
 
-    // Verify downloaded file is a valid Windows PE executable ("MZ" header)
-    if magic_header.len() < 2 || magic_header[0] != 0x4D || magic_header[1] != 0x5A {
-        let _ = std::fs::remove_file(&dest_path);
-        return Err("Bản cập nhật đang được hệ thống đóng gói trên máy chủ. Vui lòng thử lại sau ít phút!".to_string());
+    // Verify downloaded installer matches target platform format
+    if is_macos {
+        // Reject tiny payloads or HTML error pages instead of a real .dmg image
+        if downloaded < 500_000 || magic_header.starts_with(b"<") {
+            let _ = std::fs::remove_file(&dest_path);
+            return Err("Bản cập nhật macOS (.dmg) đang được hệ thống đóng gói trên máy chủ. Vui lòng thử lại sau ít phút!".to_string());
+        }
+    } else if !resolved_url.to_lowercase().ends_with(".msi") {
+        // Verify Windows PE executable ("MZ" header)
+        if magic_header.len() < 2 || magic_header[0] != 0x4D || magic_header[1] != 0x5A {
+            let _ = std::fs::remove_file(&dest_path);
+            return Err("Bản cập nhật đang được hệ thống đóng gói trên máy chủ. Vui lòng thử lại sau ít phút!".to_string());
+        }
     }
 
     let _ = app.emit("update-download-progress", UpdateProgressPayload {
