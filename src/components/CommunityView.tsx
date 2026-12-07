@@ -108,6 +108,9 @@ import {
   getDemandBotKey,
   parseDemandBotKey,
   getServerRythmBotFromRecord,
+  stripDepartedMemberFromServer,
+  extractDepartedUserIdsFromMessages,
+  reconcileServerMemberIds,
 } from './community/serverHelpers';
 import {
   AVATAR_PERSISTENT_CACHE,
@@ -1224,6 +1227,41 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const handleLeaveVoiceCallRef = useRef<(preserveCamera?: boolean, silentTransfer?: boolean) => void>(() => {});
   const evictSelfFromKickedServerRef = useRef<(serverId: string, toastMsg?: string) => void>(() => {});
   const voluntaryServerLeaveRef = useRef(new Set<string>());
+  // Ghi nhận ngắn hạn (90s) những thành viên vừa rời/bị kick khỏi server để chặn gói sync/presence cũ kéo ngược lại
+  const recentlyDepartedMembersRef = useRef<Map<string, number>>(new Map());
+  const RECENT_DEPARTURE_TTL_MS = 90_000;
+  const markRecentlyDeparted = (serverId: string, userId: string) => {
+    if (!serverId || !userId) return;
+    recentlyDepartedMembersRef.current.set(`${serverId}::${userId}`, Date.now() + RECENT_DEPARTURE_TTL_MS);
+  };
+  const clearRecentlyDeparted = (serverId: string, userId: string) => {
+    if (!serverId || !userId) return;
+    recentlyDepartedMembersRef.current.delete(`${serverId}::${userId}`);
+  };
+  const isRecentlyDeparted = (serverId: string, userId: string): boolean => {
+    if (!serverId || !userId) return false;
+    const key = `${serverId}::${userId}`;
+    const expiresAt = recentlyDepartedMembersRef.current.get(key);
+    if (!expiresAt) return false;
+    if (Date.now() > expiresAt) {
+      recentlyDepartedMembersRef.current.delete(key);
+      return false;
+    }
+    return true;
+  };
+  const getActiveRecentlyDepartedForServer = (serverId: string): Set<string> => {
+    const out = new Set<string>();
+    const prefix = `${serverId}::`;
+    const now = Date.now();
+    recentlyDepartedMembersRef.current.forEach((expiresAt, key) => {
+      if (now > expiresAt) {
+        recentlyDepartedMembersRef.current.delete(key);
+      } else if (key.startsWith(prefix)) {
+        out.add(key.slice(prefix.length));
+      }
+    });
+    return out;
+  };
   const broadcastUserOfflineRef = useRef<() => void>(() => {});
   const broadcastUserOnlineRef = useRef<() => void>(() => {});
   const [isMuted, setIsMuted] = useState(false);
@@ -6343,11 +6381,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     appendServerMessage(noticeMsg);
 
-    activeChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'new_message',
-      payload: noticeMsg,
-    });
+    if (selectedServer.id === srv.id) {
+      activeChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'new_message',
+        payload: noticeMsg,
+      });
+    }
 
     const broadcastNoticeMsg = { ...noticeMsg, avatar: null };
 
@@ -6545,20 +6585,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
     pushCloudServer(updatedServer).catch(() => {});
     try {
-      activeChannelRef.current?.send({
-        type: 'broadcast',
-        event: 'server_updated',
-        payload: updatedServer,
-      });
+      if (selectedServer.id === srvId) {
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'server_updated',
+          payload: updatedServer,
+        });
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'member_left',
+          payload: { serverId: srvId, serverName: serverToLeave.name, memberId: userId, memberName: departingName },
+        });
+      }
       globalSocialChannelRef.current?.send({
         type: 'broadcast',
         event: 'server_updated',
         payload: updatedServer,
-      });
-      activeChannelRef.current?.send({
-        type: 'broadcast',
-        event: 'member_left',
-        payload: { serverId: srvId, serverName: serverToLeave.name, memberId: userId, memberName: departingName },
       });
       globalSocialChannelRef.current?.send({
         type: 'broadcast',
@@ -6586,36 +6628,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const removeDepartedMemberFromServer = (serverId: string, departedUserId: string) => {
     if (!serverId || !departedUserId || departedUserId === 'usr_me' || departedUserId === currentUser?.id) return;
 
+    markRecentlyDeparted(serverId, departedUserId);
+
     setVoiceParticipants(prev =>
       prev.filter(p => !(p.id === departedUserId && (!p.serverId || p.serverId === serverId)))
     );
 
-    const stripMember = (srv: CommunityServer): CommunityServer | null => {
-      if (srv.id !== serverId || srv.owner_id === departedUserId) return null;
-      const hadMember = Array.isArray(srv.member_ids) && srv.member_ids.includes(departedUserId);
-      const hadMod = Array.isArray(srv.moderator_ids) && srv.moderator_ids.includes(departedUserId);
-      if (!hadMember && !hadMod) return null;
-      return {
-        ...srv,
-        member_ids: Array.isArray(srv.member_ids)
-          ? srv.member_ids.filter(id => id !== departedUserId)
-          : srv.member_ids,
-        moderator_ids: Array.isArray(srv.moderator_ids)
-          ? srv.moderator_ids.filter(id => id !== departedUserId)
-          : srv.moderator_ids,
-      };
-    };
+    const existingMatch =
+      serversRef.current.find(s => s.id === serverId) ||
+      (selectedServer.id === serverId ? selectedServer : undefined);
+    const cleanedDeterministic = existingMatch
+      ? stripDepartedMemberFromServer(existingMatch, departedUserId)
+      : null;
 
-    let cloudCleanedSrv: CommunityServer | null = null;
     setServers(prev => {
       let changed = false;
       const next = prev.map(s => {
-        const updated = stripMember(s);
+        const updated = stripDepartedMemberFromServer(s, departedUserId);
         if (!updated) return s;
         changed = true;
-        if (currentUser?.id && updated.owner_id === currentUser.id) {
-          cloudCleanedSrv = updated;
-        }
         return updated;
       });
       if (!changed) return prev;
@@ -6623,16 +6654,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return next;
     });
 
-    setSelectedServer(prev => stripMember(prev) || prev);
+    setSelectedServer(prev => stripDepartedMemberFromServer(prev, departedUserId) || prev);
 
-    if (!cloudCleanedSrv && currentUser?.id) {
-      const refMatch = serversRef.current.find(s => s.id === serverId);
-      if (refMatch && refMatch.owner_id === currentUser.id) {
-        cloudCleanedSrv = stripMember(refMatch);
-      }
-    }
-    if (cloudCleanedSrv) {
-      pushCloudServer(cloudCleanedSrv).catch(() => {});
+    if (cleanedDeterministic && currentUser?.id && cleanedDeterministic.owner_id === currentUser.id) {
+      pushCloudServer(cleanedDeterministic).catch(() => {});
+      try {
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'server_updated',
+          payload: cleanedDeterministic,
+        });
+        if (selectedServer.id === serverId) {
+          activeChannelRef.current?.send({
+            type: 'broadcast',
+            event: 'server_updated',
+            payload: cleanedDeterministic,
+          });
+        }
+      } catch {}
     }
   };
 
@@ -6707,10 +6746,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const ensureMemberSyncedToServer = (
     memberInfo: { id: string; username: string; display_name: string; avatar?: string | null },
     srvId: string,
-    isRejoinWelcome = false
+    isRejoinWelcome = false,
+    registerProfileOnly = false
   ) => {
     if (!memberInfo?.id || memberInfo.id === 'usr_me' || !srvId || srvId === 'srv_none' || srvId === 'dm_private') {
       return;
+    }
+
+    if (isRejoinWelcome) {
+      clearRecentlyDeparted(srvId, memberInfo.id);
     }
 
     if (!currentUser || memberInfo.id !== currentUser.id) {
@@ -6762,6 +6806,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         } catch {}
         return next;
       });
+    }
+
+    if (registerProfileOnly || (!isRejoinWelcome && isRecentlyDeparted(srvId, memberInfo.id))) {
+      return;
     }
 
     setServers(prev => {
@@ -9696,17 +9744,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             const kickedSet = new Set<string>([
               ...(Array.isArray(cs.kicked_ids) ? cs.kicked_ids : []),
             ]);
-            const baseMembers = Array.isArray(cs.member_ids)
-              ? cs.member_ids
-              : Array.isArray(localSrv?.member_ids)
-              ? localSrv!.member_ids!
-              : [];
-            const combinedMembers = Array.from(
-              new Set([
-                ...baseMembers,
-                ...(cs.owner_id ? [cs.owner_id] : []),
-              ])
-            ).filter(id => id && id !== 'usr_me' && (!kickedSet.has(id) || id === cs.owner_id));
+            const recentlyDepartedSet = getActiveRecentlyDepartedForServer(cs.id);
+            const combinedMembers = reconcileServerMemberIds({
+              cloudMemberIds: Array.isArray(cs.member_ids) ? cs.member_ids : null,
+              localMemberIds: localSrv?.member_ids,
+              ownerId: cs.owner_id,
+              currentUserId: currentUser.id,
+              kickedIds: Array.from(kickedSet),
+              departedIds: recentlyDepartedSet,
+            });
             const authoritativeMods = sanitizeModeratorIds(
               cs.moderator_ids,
               cs.owner_id,
@@ -10266,7 +10312,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       notifyForMessageMentions(msg);
       const isWelcomeJoin = String(msg.id || '').startsWith('msg_welcome_');
       const isLeaveNotice = String(msg.id || '').startsWith('msg_leave_');
-      if (msg.user_id && !isLeaveNotice) {
+      if (msg.user_id && isLeaveNotice) {
+        removeDepartedMemberFromServerRef.current(srvId, msg.user_id);
+      } else if (msg.user_id) {
         ensureMemberSyncedToServer(
           {
             id: msg.user_id,
@@ -11137,32 +11185,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
         chatSenders.forEach(sender => {
           if (!cloudKickedSet.has(sender.id)) {
-            ensureMemberSyncedToServer(sender, currentSrvId, false);
+            ensureMemberSyncedToServer(sender, currentSrvId, false, true);
           }
         });
       }
+
+      const departedFromHistory = extractDepartedUserIdsFromMessages(
+        cloudMsgRes.ok
+          ? cloudRows
+          : messagesRef.current.filter(m => (m.server_id || currentSrvId) === currentSrvId)
+      );
+      const departedSet = new Set<string>([
+        ...Array.from(departedFromHistory),
+        ...Array.from(getActiveRecentlyDepartedForServer(currentSrvId)),
+      ]);
 
       const kickedSet = new Set<string>([
         ...(Array.isArray(cloudSrv?.kicked_ids) ? cloudSrv.kicked_ids : []),
         ...(Array.isArray(selectedServer.kicked_ids) ? selectedServer.kicked_ids : []),
       ]);
 
-      const mergedMemberIds = Array.from(
-        new Set([
-          ...(Array.isArray(selectedServer.member_ids) ? selectedServer.member_ids : []),
-          ...(Array.isArray(cloudSrv?.member_ids) ? cloudSrv.member_ids : []),
-          ...Array.from(chatSenders.keys()),
-          ...(selectedServer.owner_id ? [selectedServer.owner_id] : []),
-          ...(cloudSrv?.owner_id ? [cloudSrv.owner_id] : []),
-          currentUser.id,
-        ])
-      ).filter(id => id && id !== 'usr_me' && (!kickedSet.has(id) || id === (cloudSrv?.owner_id || selectedServer.owner_id)));
-
       const effectiveOwnerId = cloudSrv?.owner_id || selectedServer.owner_id;
+      const mergedMemberIds = reconcileServerMemberIds({
+        cloudMemberIds: Array.isArray(cloudSrv?.member_ids) ? cloudSrv.member_ids : null,
+        localMemberIds: selectedServer.member_ids,
+        ownerId: effectiveOwnerId,
+        currentUserId: currentUser.id,
+        kickedIds: Array.from(kickedSet),
+        departedIds: departedSet,
+      });
+
       const mergedModIds = sanitizeModeratorIds(
         cloudSrv ? cloudSrv.moderator_ids : selectedServer.moderator_ids,
         effectiveOwnerId,
-        Array.from(kickedSet),
+        [...Array.from(kickedSet), ...Array.from(departedSet)],
         currentUser.id
       );
 
@@ -11187,10 +11243,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         return next;
       });
       setSelectedServer(prev => (prev.id === currentSrvId ? mergedSrv : prev));
+      const cloudHasStaleDeparted = Boolean(
+        cloudSrv &&
+          effectiveOwnerId === currentUser.id &&
+          Array.isArray(cloudSrv.member_ids) &&
+          cloudSrv.member_ids.some((id: string) => id !== effectiveOwnerId && departedSet.has(id))
+      );
       const cloudNeedsMemberSync =
         cloudSrv &&
-        (effectiveOwnerId !== currentUser.id &&
-          (!Array.isArray(cloudSrv.member_ids) || !cloudSrv.member_ids.includes(currentUser.id)));
+        ((effectiveOwnerId !== currentUser.id &&
+          !departedSet.has(currentUser.id) &&
+          (!Array.isArray(cloudSrv.member_ids) || !cloudSrv.member_ids.includes(currentUser.id))) ||
+          cloudHasStaleDeparted);
       if (cloudNeedsMemberSync) {
         pushCloudServer(mergedSrv).catch(() => {});
       }

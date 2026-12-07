@@ -384,3 +384,122 @@ export const getServerRythmBotFromRecord = (
   }
   return EMPTY_DEMAND_BOT_STATE;
 };
+
+/**
+ * Remove a departed member from server member_ids, moderator_ids, and member_tags.
+ * Returns null if the server does not contain that member (or if target is the server owner).
+ */
+export const stripDepartedMemberFromServer = (
+  srv: CommunityServer,
+  departedUserId: string
+): CommunityServer | null => {
+  if (!srv || srv.id === 'srv_none' || !departedUserId || srv.owner_id === departedUserId) {
+    return null;
+  }
+  const hadMember = Array.isArray(srv.member_ids) && srv.member_ids.includes(departedUserId);
+  const hadMod = Array.isArray(srv.moderator_ids) && srv.moderator_ids.includes(departedUserId);
+  const hadTags = Boolean(srv.member_tags && Object.prototype.hasOwnProperty.call(srv.member_tags, departedUserId));
+  if (!hadMember && !hadMod && !hadTags) {
+    return null;
+  }
+  let nextMemberTags = srv.member_tags;
+  if (hadTags && srv.member_tags) {
+    nextMemberTags = { ...srv.member_tags };
+    delete nextMemberTags[departedUserId];
+  }
+  return {
+    ...srv,
+    member_ids: Array.isArray(srv.member_ids)
+      ? srv.member_ids.filter(id => id !== departedUserId)
+      : srv.member_ids,
+    moderator_ids: Array.isArray(srv.moderator_ids)
+      ? srv.moderator_ids.filter(id => id !== departedUserId)
+      : srv.moderator_ids,
+    ...(nextMemberTags !== srv.member_tags ? { member_tags: nextMemberTags } : {}),
+  };
+};
+
+/**
+ * Inspect system join/leave notices (`msg_welcome_` vs `msg_leave_`) and return user IDs
+ * whose latest leave notice is newer than their latest join notice.
+ */
+export const extractDepartedUserIdsFromMessages = (
+  messages: Array<{ id?: string; sender_id?: string; user_id?: string; created_at?: string }>
+): Set<string> => {
+  const latestLeave = new Map<string, number>();
+  const latestJoin = new Map<string, number>();
+
+  for (const msg of messages) {
+    const id = String(msg?.id || '');
+    const uid = msg?.sender_id || msg?.user_id || '';
+    if (!uid || uid === 'usr_me') continue;
+    const ts = parseMsgTimestamp(msg?.created_at, id);
+
+    if (id.startsWith('msg_leave_')) {
+      const prev = latestLeave.get(uid) ?? -1;
+      if (ts >= prev) latestLeave.set(uid, ts);
+    } else if (id.startsWith('msg_welcome_')) {
+      const prev = latestJoin.get(uid) ?? -1;
+      if (ts >= prev) latestJoin.set(uid, ts);
+    }
+  }
+
+  const departed = new Set<string>();
+  latestLeave.forEach((leaveTs, uid) => {
+    const joinTs = latestJoin.get(uid) ?? -1;
+    if (leaveTs >= 0 && leaveTs > joinTs) {
+      departed.add(uid);
+    }
+  });
+  return departed;
+};
+
+/**
+ * Reconcile authoritative cloud member_ids (when present) without resurrecting stale local
+ * or historical chat authors, filtering out kicked and departed users (except owner).
+ */
+export const reconcileServerMemberIds = (params: {
+  cloudMemberIds?: string[] | null;
+  localMemberIds?: string[] | null;
+  ownerId?: string | null;
+  currentUserId?: string | null;
+  kickedIds?: string[] | null;
+  departedIds?: Iterable<string> | null;
+}): string[] => {
+  const {
+    cloudMemberIds,
+    localMemberIds,
+    ownerId,
+    currentUserId,
+    kickedIds,
+    departedIds,
+  } = params;
+  const hasCloudAuthority = Array.isArray(cloudMemberIds);
+  const baseMembers = hasCloudAuthority
+    ? (cloudMemberIds as string[])
+    : Array.isArray(localMemberIds)
+    ? localMemberIds
+    : [];
+
+  const kickedSet = new Set<string>(Array.isArray(kickedIds) ? kickedIds.filter(Boolean) : []);
+  const departedSet = new Set<string>(departedIds ? Array.from(departedIds).filter(Boolean) : []);
+
+  const combined = new Set<string>(baseMembers);
+  if (ownerId && ownerId !== 'usr_me') {
+    combined.add(ownerId);
+  }
+  if (
+    currentUserId &&
+    currentUserId !== 'usr_me' &&
+    !kickedSet.has(currentUserId) &&
+    !departedSet.has(currentUserId)
+  ) {
+    combined.add(currentUserId);
+  }
+
+  return Array.from(combined).filter(id => {
+    if (!id || id === 'usr_me') return false;
+    if (id === ownerId) return true;
+    return !kickedSet.has(id) && !departedSet.has(id);
+  });
+};
