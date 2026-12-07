@@ -74,9 +74,50 @@ import {
   ferrumClearDmRoom,
   ferrumPurgeExpiredDmMessages,
   ferrumKvSet,
-  ferrumMediaCachePut,
-  ferrumMediaCacheListKind,
 } from '../services/ferrumBridge';
+import {
+  DEFAULT_DJ_TRACK,
+  DJ_BOT_OPTIONS,
+  DEFAULT_SERVER_TAGS,
+  DJ_BOT_TAGS,
+  CAN_FOLLOW_BOT_IDS,
+  INITIAL_USERS,
+  EMPTY_SERVER_FALLBACK,
+  PROFILE_BANNER_COLORS,
+  BASE_BOT_IDS,
+  ServerDemandBotState,
+  EMPTY_DEMAND_BOT_STATE,
+} from './community/constants';
+import {
+  getServerTags,
+  getCleanMemberUsername,
+  getMemberTags,
+  extractYouTubeId,
+  formatChatFileSize,
+  sanitizeModeratorIds,
+  resolveServerRoleFlags,
+  saveServerOrderIds,
+  applySavedServerOrder,
+  dedupeServersById,
+  loadUserServersFromStorage,
+  parseMsgTimestamp,
+  formatMessageTimestamp,
+  sortMessagesChronologically,
+  getDemandBotKey,
+  parseDemandBotKey,
+  getServerRythmBotFromRecord,
+} from './community/serverHelpers';
+import {
+  AVATAR_PERSISTENT_CACHE,
+  saveAvatarToPersistentCache,
+} from './community/avatarCache';
+export {
+  DEFAULT_SERVER_TAGS,
+  DJ_BOT_TAGS,
+  CAN_FOLLOW_BOT_IDS,
+  getCleanMemberUsername,
+  extractYouTubeId,
+};
 import {
   SlashCommandItem,
   BOT_SLASH_COMMANDS,
@@ -167,363 +208,6 @@ interface CommunityViewProps {
   }) => void;
 }
 
-// Default DJ stage track (Cyberpunk Synthwave Radio 24/7)
-const DEFAULT_DJ_TRACK: Track = {
-  id: 'yt_after_dark',
-  title: 'After Dark (Cyberpunk Radio 24/7)',
-  artist: 'Mr.Kitty',
-  album: 'Cyberpunk Synthwave 24/7',
-  duration_secs: 259,
-  path_or_url: 'sVx1mJDeUj8',
-  source: 'youtube',
-  cover_art: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
-};
-
-// Available Resident DJ Bots for 24/7 Radio Voice Channels
-const DJ_BOT_OPTIONS = [
-  {
-    id: 'usr_host',
-    name: 'DJ CyberHawk',
-    genre: 'Cyberpunk & Synthwave Radio 24/7',
-    liveStreamId: '4xDzrJKXOOY',
-    liveStreamTitle: '🔴 Synthwave Radio 24/7 (Lofi Girl)',
-    backupStreams: [
-      { id: '5yx6BWlEVcY', title: '🔴 ChillSynth FM 24/7 (Synthwave Radio)' },
-      { id: '8GW6sLrK40k', title: '🔴 Resonance Retro Synth Radio' },
-      { id: 'MV_3Dpw-BRY', title: '🔴 Kavinsky Nightcall Electro Radio' },
-      { id: 'mky64VkgkME', title: '🔴 Memory Reboot Cyber Radio' },
-    ],
-    trackName: '🔴 Synthwave Radio 24/7 (Lofi Girl)',
-    track: {
-      id: 'yt_live_synthwave',
-      title: 'Synthwave Radio 24/7 (Beats to Chill/Game to)',
-      artist: 'Lofi Girl / CyberHawk',
-      album: 'Synthwave 24/7 Live Radio',
-      duration_secs: 0,
-      path_or_url: '4xDzrJKXOOY',
-      source: 'youtube' as const,
-      cover_art: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
-    },
-    playlist: [
-      DEFAULT_DJ_TRACK,
-      {
-        id: 'yt_resonance_cyber',
-        title: 'Resonance',
-        artist: 'HOME',
-        album: 'Odyssey',
-        duration_secs: 212,
-        path_or_url: '8GW6sLrK40k',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_nightcall',
-        title: 'Nightcall',
-        artist: 'Kavinsky',
-        album: 'OutRun',
-        duration_secs: 256,
-        path_or_url: 'MV_3Dpw-BRY',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_memory_reboot',
-        title: 'Memory Reboot',
-        artist: 'VØJ, Narvent',
-        album: 'Memory Reboot',
-        duration_secs: 184,
-        path_or_url: 'mky64VkgkME',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=60',
-      },
-    ],
-  },
-  {
-    id: 'usr_agent_01',
-    name: 'NeonSamurai',
-    genre: 'Phonk & Dark Bass Radio 24/7',
-    liveStreamId: 'o4JHOGFnl18',
-    liveStreamTitle: '🔴 Phonk Radio 24/7 (Warrior & Drift Phonk)',
-    backupStreams: [
-      { id: 'WbVpY4mR5Yw', title: '🔴 Drift Phonk Live 24/7 (Aggressive Bass)' },
-      { id: 'PTZgxW_3LIQ', title: '🔴 Dxrk Phonk Radio Live' },
-      { id: '8GW6sLrK40k', title: '🔴 Resonance Dark Bass Wave' },
-      { id: 'w-sQRS-Um9k', title: '🔴 Metamorphosis Phonk Live' },
-    ],
-    trackName: '🔴 Phonk Radio 24/7 (Warrior & Drift Phonk)',
-    track: {
-      id: 'yt_live_phonk',
-      title: 'Phonk Radio 24/7 (Warrior & Drift Phonk)',
-      artist: 'Warrior Phonk / NeonSamurai',
-      album: 'Phonk 24/7 Live Radio',
-      duration_secs: 0,
-      path_or_url: 'o4JHOGFnl18',
-      source: 'youtube' as const,
-      cover_art: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=60',
-    },
-    playlist: [
-      {
-        id: 'yt_resonance',
-        title: 'Resonance (Phonk Radio 24/7)',
-        artist: 'HOME',
-        album: 'Odyssey',
-        duration_secs: 212,
-        path_or_url: '8GW6sLrK40k',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_metamorphosis',
-        title: 'Metamorphosis',
-        artist: 'INTERWORLD',
-        album: 'Metamorphosis',
-        duration_secs: 142,
-        path_or_url: 'w-sQRS-Um9k',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_rave_dxrk',
-        title: 'RAVE',
-        artist: 'Dxrk ダーク',
-        album: 'RAVE',
-        duration_secs: 169,
-        path_or_url: 'PTZgxW_3LIQ',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_murder_in_my_mind',
-        title: 'Murder In My Mind',
-        artist: 'Kordhell',
-        album: 'Murder In My Mind',
-        duration_secs: 145,
-        path_or_url: 'w-sQRS-Um9k',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
-      },
-    ],
-  },
-  {
-    id: 'usr_luna_lofi',
-    name: 'Luna Lofi',
-    genre: 'Lofi Girl Chill Radio 24/7',
-    liveStreamId: 'jfKfPfyJRdk',
-    liveStreamTitle: '🔴 Lofi Girl Radio 24/7 (Beats to Relax/Study to)',
-    backupStreams: [
-      { id: '5qap5aO4i9A', title: '🔴 Lofi Girl Radio 24/7 (Beats to Sleep/Chill to)' },
-      { id: 'rFZHOHl-L8A', title: '🔴 Lofi Hip Hop Chillhop Radio' },
-      { id: 'N_7nL37m33s', title: '🔴 WYS Snowman Lofi Chill Session' },
-      { id: '9_gkpYORQLU', title: '🔴 Jinsang Solitude Lofi Beats' },
-    ],
-    trackName: '🔴 Lofi Girl Radio 24/7 (Beats to Relax/Study to)',
-    track: {
-      id: 'yt_live_lofigirl',
-      title: 'Lofi Hip Hop Radio 24/7 (Beats to Relax/Study to)',
-      artist: 'Lofi Girl / Luna Lofi',
-      album: 'Lofi Girl 24/7 Live Radio',
-      duration_secs: 0,
-      path_or_url: 'rFZHOHl-L8A',
-      source: 'youtube' as const,
-      cover_art: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60',
-    },
-    playlist: [
-      {
-        id: 'yt_snowman',
-        title: 'Snowman (Lofi Chill Radio 24/7)',
-        artist: 'WYS',
-        album: '1 Am. Study Session',
-        duration_secs: 184,
-        path_or_url: 'N_7nL37m33s',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_lofi_sleep',
-        title: 'Affection',
-        artist: 'Jinsang',
-        album: 'Solitude',
-        duration_secs: 135,
-        path_or_url: '9_gkpYORQLU',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_lofi_again',
-        title: 'Again',
-        artist: 'Wun Two',
-        album: 'Penthouse',
-        duration_secs: 128,
-        path_or_url: '3L-L_e71618',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60',
-      },
-      {
-        id: 'yt_lofi_eternal',
-        title: 'Eternal Youth',
-        artist: 'RUDE',
-        album: 'Eternal Youth',
-        duration_secs: 204,
-        path_or_url: '1fK3A090rGg',
-        source: 'youtube' as const,
-        cover_art: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60',
-      },
-    ],
-  },
-  {
-    id: 'custom',
-    name: 'Custom Station',
-    genre: 'Custom Stream / Video 24/7',
-    liveStreamId: 'jfKfPfyJRdk',
-    liveStreamTitle: 'Luồng YouTube 24/7 (Lofi Chill)',
-    backupStreams: [
-      { id: '5yx6BWlEVcY', title: '🔴 ChillSynth FM 24/7' },
-      { id: '5qap5aO4i9A', title: '🔴 Lofi Girl Sleep Beats 24/7' },
-    ],
-    trackName: 'Custom Station Bot',
-    track: {
-      id: 'yt_custom_station',
-      title: 'Custom Station Stream',
-      artist: 'Custom Station Bot',
-      album: 'Custom 24/7 Station',
-      duration_secs: 0,
-      path_or_url: 'jfKfPfyJRdk',
-      source: 'youtube' as const,
-      cover_art: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=60',
-    },
-    playlist: [],
-  },
-];
-
-// Các thẻ (tag) sở thích mặc định cho máy chủ (khi chủ server chưa tạo tag riêng)
-export const DEFAULT_SERVER_TAGS: CommunityServerTag[] = [
-  { id: 'tag_music', name: '🎵 Yêu Âm Nhạc', color: '#00E5FF' },
-  { id: 'tag_chill', name: '☕ Chill / Lofi', color: '#10b981' },
-  { id: 'tag_gamer', name: '🎮 Gamer', color: '#8b5cf6' },
-  { id: 'tag_phonk', name: '🔥 Phonk Master', color: '#ef4444' },
-  { id: 'tag_synthwave', name: '⚡ Cyberpunk', color: '#f59e0b' },
-  { id: 'tag_nightowl', name: '🌙 Cú Đêm', color: '#a855f7' },
-  { id: 'tag_audiophile', name: '🎧 Audiophile', color: '#ec4899' },
-  { id: 'tag_beatmaker', name: '🎹 Beatmaker', color: '#3b82f6' },
-];
-
-// Danh sách tag đặc trưng được đánh dấu riêng cho từng DJ bot phát nhạc
-export const DJ_BOT_TAGS: Record<string, CommunityServerTag[]> = {
-  usr_host: [
-    { id: 'bot_tag_radio', name: '📻 24/7 Radio', color: '#00E5FF' },
-    { id: 'bot_tag_synth', name: '⚡ Synthwave', color: '#f59e0b' },
-    { id: 'bot_tag_resident', name: '🎧 Resident DJ', color: '#a855f7' },
-  ],
-  usr_agent_01: [
-    { id: 'bot_tag_radio', name: '📻 24/7 Radio', color: '#00E5FF' },
-    { id: 'bot_tag_phonk', name: '🔥 Phonk Bass', color: '#ef4444' },
-    { id: 'bot_tag_drift', name: '🏎️ Drift Beats', color: '#f97316' },
-  ],
-  usr_luna_lofi: [
-    { id: 'bot_tag_radio', name: '📻 24/7 Radio', color: '#00E5FF' },
-    { id: 'bot_tag_lofi', name: '☕ Lofi Chill', color: '#10b981' },
-    { id: 'bot_tag_study', name: '📚 Relax & Study', color: '#06b6d4' },
-  ],
-  usr_music_bot: [
-    { id: 'bot_tag_ondemand', name: '🎵 On-Demand DJ', color: '#10b981' },
-    { id: 'bot_tag_queue', name: '📑 Music Queue', color: '#00E5FF' },
-    { id: 'bot_tag_commands', name: '⚡ /p /pa /sk /st', color: '#a855f7' },
-  ],
-  custom: [
-    { id: 'bot_tag_custom', name: '🎙️ Custom Station', color: '#f59e0b' },
-    { id: 'bot_tag_youtube', name: '▶️ YouTube Stream', color: '#ef4444' },
-    { id: 'bot_tag_loop', name: '🔁 24/7 Loop/Live', color: '#00E5FF' },
-  ],
-};
-
-const getServerTags = (server: CommunityServer): CommunityServerTag[] => {
-  const custom = server.tags || [];
-  const map = new Map<string, CommunityServerTag>();
-  // Luôn đảm bảo có các tag mặc định
-  DEFAULT_SERVER_TAGS.forEach(t => map.set(t.id, t));
-  // Sau đó ghi đè hoặc bổ sung tag tùy chỉnh của máy chủ
-  custom.forEach(t => map.set(t.id, t));
-  return Array.from(map.values());
-};
-
-export const getCleanMemberUsername = (
-  member: { id: string; name?: string; username?: string; userProfile?: any },
-  registeredUsersList: CommunityUserProfile[] = [],
-  currentLoggedInUser: any = null
-): string => {
-  const raw = member.username || member.userProfile?.username;
-  if (raw && !/^[0-9a-f\-]{12,}$/i.test(raw) && raw !== 'me' && raw !== 'usr_me') {
-    return raw.startsWith('@') ? raw.slice(1) : raw;
-  }
-  const registered = registeredUsersList.find(u => u.id === member.id);
-  if (registered?.username && !/^[0-9a-f\-]{12,}$/i.test(registered.username)) {
-    return registered.username;
-  }
-  const candidateName = member.name || member.userProfile?.display_name || '';
-  const sanitized = candidateName.toLowerCase().replace(/[^a-z0-9_]/g, '');
-  if (sanitized && sanitized.length >= 2) {
-    return sanitized;
-  }
-  if (currentLoggedInUser?.username && (member.id === 'usr_me' || member.id === currentLoggedInUser.id)) {
-    return currentLoggedInUser.username;
-  }
-  return member.id.replace(/^usr_/, '');
-};
-
-// Chỉ 4 bot gốc của hệ thống mới được phép follow / có mối quan hệ bạn bè
-export const CAN_FOLLOW_BOT_IDS = new Set(['usr_host', 'usr_agent_01', 'usr_luna_lofi', 'usr_music_bot']);
-
-const getMemberTags = (
-  userId: string,
-  server: CommunityServer,
-  currentUserId?: string,
-  myParticipantId?: string,
-  userNameOrDisplay?: string,
-  realtimePresences?: Record<string, any>
-): CommunityServerTag[] => {
-  if (DJ_BOT_TAGS[userId]) {
-    return DJ_BOT_TAGS[userId];
-  }
-  const allTags = getServerTags(server);
-  const isMe =
-    userId === 'usr_me' ||
-    Boolean(currentUserId && userId === currentUserId) ||
-    Boolean(myParticipantId && userId === myParticipantId);
-
-  const memberTags = server.member_tags || {};
-  let tagIds: string[] = [];
-  let hasServerTagData = false;
-
-  if (isMe) {
-    const candidateKeys = [currentUserId, myParticipantId, 'usr_me', userId].filter(Boolean) as string[];
-    for (const k of candidateKeys) {
-      if (Array.isArray(memberTags[k])) {
-        tagIds = memberTags[k];
-        hasServerTagData = true;
-        break;
-      }
-    }
-  } else {
-    // Với người khác, chỉ lấy tag của đúng userId đó, tuyệt đối không lấy usr_me của máy mình
-    if (Array.isArray(memberTags[userId])) {
-      tagIds = memberTags[userId];
-      hasServerTagData = true;
-    } else if (userNameOrDisplay && Array.isArray(memberTags[userNameOrDisplay])) {
-      tagIds = memberTags[userNameOrDisplay];
-      hasServerTagData = true;
-    }
-  }
-
-  if (!hasServerTagData) {
-    const rtTags = realtimePresences?.[userId]?.tags || realtimePresences?.[userId]?.tag_ids;
-    if (Array.isArray(rtTags)) {
-      return allTags.filter(t => rtTags.includes(t.id));
-    }
-  }
-
-  return allTags.filter(t => tagIds.includes(t.id));
-};
-
 export const HoverMarquee: React.FC<{ text: string; className?: string; title?: string }> = ({ text, className = '', title }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
@@ -571,122 +255,6 @@ export const HoverMarquee: React.FC<{ text: string; className?: string; title?: 
   );
 };
 
-// Helper trích xuất video ID 11 ký tự từ link YouTube hoặc chuỗi ID (hỗ trợ watch, live, embed, shorts, youtu.be)
-export const extractYouTubeId = (urlOrQuery: string): string | null => {
-  if (!urlOrQuery) return null;
-  const trimmed = urlOrQuery.trim();
-  const regExp = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|live\/|shorts\/))([\w-]{11})/;
-  const match = trimmed.match(regExp);
-  if (match && match[1]) return match[1];
-  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
-  try {
-    const urlObj = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
-    const v = urlObj.searchParams.get('v');
-    if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
-    const pathParts = urlObj.pathname.split('/').filter(Boolean);
-    const lastPart = pathParts[pathParts.length - 1];
-    if (lastPart && /^[a-zA-Z0-9_-]{11}$/.test(lastPart)) return lastPart;
-  } catch {}
-  return null;
-};
-
-const formatChatFileSize = (size: number) =>
-  size >= 1024 * 1024
-    ? `${(size / (1024 * 1024)).toFixed(2)} MB`
-    : `${(size / 1024).toFixed(1)} KB`;
-
-// Registered Operatives in Spytify Network
-const INITIAL_USERS: CommunityUserProfile[] = [
-  {
-    id: 'usr_host',
-    username: 'cyberhawk',
-    display_name: 'DJ CyberHawk',
-    avatar: null,
-    role: 'DJ / HOST',
-    status: 'online',
-    bio: 'Resident DJ tại Cyber Lounge 2077. Chuyên dòng nhạc Synthwave, Cyberpunk Beats & Lofi chill 320Kbps.',
-    listening: 'After Dark - Mr.Kitty',
-    listeningTrack: DEFAULT_DJ_TRACK,
-    isHost: true,
-    followsCurrentUser: false,
-    joinedAt: '2024-01-15',
-  },
-  {
-    id: 'usr_agent_01',
-    username: 'neonsamurai',
-    display_name: 'NeonSamurai',
-    avatar: null,
-    role: 'PRODUCER',
-    status: 'online',
-    bio: 'Cyberpunk Sound Designer & Beatsmith. Đam mê Synth & Phonk bass bùng nổ.',
-    listening: '🔴 Phonk Radio 24/7 (Warrior & Drift Phonk)',
-    listeningTrack: {
-      id: 'yt_live_phonk',
-      title: 'Phonk Radio 24/7 (Warrior & Drift Phonk)',
-      artist: 'Warrior Phonk / NeonSamurai',
-      album: 'Phonk 24/7 Live Radio',
-      duration_secs: 0,
-      path_or_url: 'o4JHOGFnl18',
-      source: 'youtube',
-      cover_art: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=60',
-    },
-    isHost: false,
-    followsCurrentUser: false,
-    joinedAt: '2024-03-20',
-  },
-  {
-    id: 'usr_luna_lofi',
-    username: 'lunalofi',
-    display_name: 'Luna Lofi',
-    avatar: null,
-    role: 'CHILL HOST',
-    status: 'online',
-    bio: 'Thưởng thức trà chiều, mưa rơi và những giai điệu Lofi êm đềm.',
-    listening: '🔴 Lofi Girl Radio 24/7 (Beats to Relax/Study to)',
-    listeningTrack: {
-      id: 'yt_live_lofigirl',
-      title: 'Lofi Hip Hop Radio 24/7 (Beats to Relax/Study to)',
-      artist: 'Lofi Girl / Luna Lofi',
-      album: 'Lofi Girl 24/7 Live Radio',
-      duration_secs: 0,
-      path_or_url: 'rFZHOHl-L8A',
-      source: 'youtube',
-      cover_art: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60',
-    },
-    isHost: false,
-    followsCurrentUser: false,
-    joinedAt: '2024-05-10',
-  },
-  {
-    id: 'usr_music_bot',
-    username: 'rythm',
-    display_name: 'Rythm',
-    avatar: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=60',
-    role: 'ON-DEMAND DJ',
-    status: 'online',
-    bio: 'Bot phát nhạc theo yêu cầu. Dùng @Rythm /p [link hoặc tên bài hát], /pa (phát album), /st (dừng), /sk (skip), /q (hàng đợi).',
-    listening: null,
-    listeningTrack: null,
-    isHost: false,
-    followsCurrentUser: false,
-    joinedAt: '2024-06-01',
-  },
-  {
-    id: 'usr_ghost_op',
-    username: 'ghostop',
-    display_name: 'GhostOperative',
-    avatar: null,
-    role: 'AGENT',
-    status: 'offline',
-    bio: 'Thành viên yêu âm nhạc Spytify. Âm nhạc là chìa khóa mở mọi cánh cửa.',
-    listening: null,
-    listeningTrack: null,
-    isHost: false,
-    followsCurrentUser: false,
-    joinedAt: '2024-07-02',
-  },
-];
-
 // Gentle Discord-style connection and disconnection sounds
 function playAudioChime(type: 'join' | 'leave') {
   try {
@@ -710,278 +278,6 @@ function playAudioChime(type: 'join' | 'leave') {
     osc.stop(ctx.currentTime + 0.22);
   } catch {}
 }
-
-// Fallback placeholder when user has not created any custom server yet
-const EMPTY_SERVER_FALLBACK: CommunityServer = {
-  id: 'srv_none',
-  name: 'Chưa có máy chủ',
-  description: 'Nhấn dấu (+) ở thanh bên trái để tự tạo máy chủ của bạn.',
-  icon: '🎧',
-  badge: '',
-  accent_color: '#00E5FF',
-  channels: [
-    { id: 'ch_none_gen', name: 'general-chat', type: 'text', topic: 'Kênh trò chuyện chung' },
-    { id: 'ch_none_voice', name: 'Phòng Thoại Voice', type: 'voice', topic: 'Phòng đàm thoại thời gian thực' },
-  ],
-  is_custom: false,
-  owner_id: '',
-  member_ids: [],
-  moderator_ids: [],
-};
-
-// Server Template Presets for Custom Server Creator
-const SERVER_PRESETS = [
-  {
-    key: 'cyber',
-    label: 'Cyber Lounge',
-    icon: '⚡',
-    color: '#00E5FF',
-    desc: 'Trạm phát Synthwave, Cyberpunk Beats & Giác đấu ban đêm.',
-    defaultChannels: [
-      { name: 'general-chat', type: 'text' as const },
-      { name: 'Phòng Thoại Voice', type: 'voice' as const },
-    ]
-  },
-  {
-    key: 'lofi',
-    label: 'Lofi Chill Hub',
-    icon: '☕',
-    color: '#00FF66',
-    desc: 'Không gian thư thái, học tập, đọc sách và tập trung cao độ.',
-    defaultChannels: [
-      { name: 'chill-chat', type: 'text' as const },
-      { name: 'Phòng Học Tập & Chill', type: 'voice' as const },
-    ]
-  },
-  {
-    key: 'club',
-    label: 'Bar & Nightclub',
-    icon: '🍸',
-    color: '#E040FB',
-    desc: 'Quầy Bar sôi động, EDM, Deep House, Bassline tiệc tùng.',
-    defaultChannels: [
-      { name: 'quay-bar-talk', type: 'text' as const },
-      { name: 'VIP Lounge Voice Call', type: 'voice' as const },
-    ]
-  },
-  {
-    key: 'custom',
-    label: 'Tự do sáng tạo',
-    icon: '🎧',
-    color: '#FF2A55',
-    desc: 'Tự đặt tên, biểu tượng và màu neon theo cá tính riêng của bạn.',
-    defaultChannels: [
-      { name: 'general-talk', type: 'text' as const },
-      { name: 'Voice Call Room', type: 'voice' as const },
-    ]
-  }
-];
-
-const sanitizeModeratorIds = (
-  mods: unknown,
-  ownerId?: string | null,
-  kickedIds?: unknown,
-  currentUserId?: string | null
-): string[] => {
-  if (!Array.isArray(mods)) return [];
-  const kickedSet = new Set<string>(Array.isArray(kickedIds) ? kickedIds.filter(Boolean) : []);
-  return Array.from(
-    new Set(
-      mods.filter(
-        (id): id is string =>
-          typeof id === 'string' &&
-          Boolean(id) &&
-          id !== ownerId &&
-          !kickedSet.has(id) &&
-          (!currentUserId || id !== 'usr_me')
-      )
-    )
-  );
-};
-
-const resolveServerRoleFlags = (srv: CommunityServer, userId?: string | null) => {
-  if (!srv || srv.id === 'srv_none') {
-    return { isOwner: false, isMod: false, canManage: false, badge: 'MEMBER' as const };
-  }
-  const isOwner = userId
-    ? srv.owner_id === userId
-    : (!srv.owner_id || srv.owner_id === 'usr_me');
-  const mods = Array.isArray(srv.moderator_ids) ? srv.moderator_ids : [];
-  const isMod = Boolean(
-    !isOwner &&
-    (userId ? mods.includes(userId) : mods.includes('usr_me'))
-  );
-  const badge: 'OWNER' | 'MOD' | 'MEMBER' = isOwner ? 'OWNER' : isMod ? 'MOD' : 'MEMBER';
-  return { isOwner, isMod, canManage: isOwner || isMod, badge };
-};
-
-const saveServerOrderIds = (userId: string | undefined | null, list: CommunityServer[]) => {
-  if (!userId) return;
-  try {
-    localStorage.setItem(
-      `spytify_server_order_${userId}`,
-      JSON.stringify(list.filter(s => s.id !== 'srv_none').map(s => s.id))
-    );
-  } catch {}
-};
-
-const applySavedServerOrder = (userId: string | undefined | null, list: CommunityServer[]): CommunityServer[] => {
-  if (!userId || list.length <= 1) return list;
-  try {
-    const raw = localStorage.getItem(`spytify_server_order_${userId}`);
-    if (!raw) return list;
-    const savedIds: string[] = JSON.parse(raw);
-    if (!Array.isArray(savedIds) || savedIds.length === 0) return list;
-    const rank = new Map<string, number>();
-    savedIds.forEach((id, idx) => rank.set(id, idx));
-    return [...list].sort((a, b) => {
-      const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
-      const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
-      return ra - rb;
-    });
-  } catch {
-    return list;
-  }
-};
-
-const dedupeServersById = (list: CommunityServer[]): CommunityServer[] => {
-  const map = new Map<string, CommunityServer>();
-  for (const s of list) {
-    if (!s?.id || s.id === 'srv_none') continue;
-    map.set(s.id, s);
-  }
-  return Array.from(map.values());
-};
-
-const loadUserServersFromStorage = (userId?: string | null): CommunityServer[] => {
-  if (!userId) {
-    try {
-      // Xóa key chung cũ để khi đăng xuất không còn lưu trạng thái server
-      localStorage.removeItem('spytify_user_servers');
-    } catch {}
-    return [];
-  }
-  try {
-    const userKey = `spytify_user_servers_${userId}`;
-    let saved = localStorage.getItem(userKey);
-    const legacySaved = localStorage.getItem('spytify_user_servers');
-    if (!saved && legacySaved) {
-      saved = legacySaved;
-      localStorage.removeItem('spytify_user_servers');
-    } else if (legacySaved) {
-      localStorage.removeItem('spytify_user_servers');
-    }
-    if (saved) {
-      const migratedFlag = localStorage.getItem('spytify_custom_srv_zero_members_v1');
-      const parsed: CommunityServer[] = JSON.parse(saved);
-      const deletedIds = getDeletedServerIds(userId);
-      const cleaned = parsed
-        .filter(s => !deletedIds.has(s.id))
-        .filter(s => s.id.startsWith('srv_custom_') || s.is_custom)
-        .filter(s => {
-          const resolvedOwner = !s.owner_id || s.owner_id === 'usr_me' ? userId : s.owner_id;
-          if (resolvedOwner !== userId && Array.isArray(s.kicked_ids) && s.kicked_ids.includes(userId)) {
-            return false;
-          }
-          const isOwnedByMe = resolvedOwner === userId;
-          const isMemberOrMod =
-            (Array.isArray(s.member_ids) && s.member_ids.includes(userId)) ||
-            (Array.isArray(s.moderator_ids) && s.moderator_ids.includes(userId));
-          return isOwnedByMe || isMemberOrMod;
-        })
-        .map(s => {
-          const isOldDefaultMembers =
-            !migratedFlag &&
-            Array.isArray(s.member_ids) &&
-            s.member_ids.length === 3 &&
-            s.member_ids.includes('usr_me') &&
-            s.member_ids.includes('usr_host') &&
-            s.member_ids.includes('usr_agent_01');
-          const resolvedOwnerId = !s.owner_id || s.owner_id === 'usr_me' ? userId : s.owner_id;
-          const sanitizedMods = sanitizeModeratorIds(s.moderator_ids, resolvedOwnerId, s.kicked_ids, userId);
-          const rawMembers = isOldDefaultMembers
-            ? [userId]
-            : (s.member_ids || [userId]).filter(id => id && id !== 'usr_me');
-          const memberSet = new Set(rawMembers);
-          memberSet.add(userId);
-          const draft: CommunityServer = {
-            ...s,
-            is_custom: true,
-            owner_id: resolvedOwnerId,
-            channels: s.channels.filter(c => c.type !== 'stage'),
-            member_ids: Array.from(memberSet),
-            moderator_ids: sanitizedMods,
-          };
-          const { badge } = resolveServerRoleFlags(draft, userId);
-          return {
-            ...draft,
-            badge,
-          };
-        });
-      const ordered = applySavedServerOrder(userId, dedupeServersById(cleaned));
-      if (!migratedFlag) {
-        localStorage.setItem('spytify_custom_srv_zero_members_v1', '1');
-      }
-      localStorage.setItem(userKey, JSON.stringify(ordered));
-      return ordered;
-    }
-  } catch {}
-  return [];
-};
-
-const AVATAR_PERSISTENT_CACHE = new Map<string, string>();
-
-// Pre-hydrate persistent avatar cache from localStorage to permanently eliminate avatar flickering
-try {
-  const stored = localStorage.getItem('spytify_avatar_cache');
-  if (stored) {
-    const parsed = JSON.parse(stored);
-    Object.entries(parsed).forEach(([k, v]) => {
-      if (typeof v === 'string' && v.trim()) {
-        AVATAR_PERSISTENT_CACHE.set(k.toLowerCase(), v);
-      }
-    });
-  }
-} catch {}
-
-const saveAvatarToPersistentCache = (key?: string | null, avatar?: string | null) => {
-  if (!key || !avatar || typeof avatar !== 'string' || !avatar.trim()) return;
-  const normKey = key.toLowerCase();
-  if (AVATAR_PERSISTENT_CACHE.get(normKey) === avatar) return;
-  AVATAR_PERSISTENT_CACHE.set(normKey, avatar);
-  void ferrumMediaCachePut(normKey, 'avatar', avatar, 250);
-  if (isTauriRuntime()) return;
-  try {
-    const obj: Record<string, string> = {};
-    let count = 0;
-    AVATAR_PERSISTENT_CACHE.forEach((v, k) => {
-      if (count++ < 250) obj[k] = v;
-    });
-    localStorage.setItem('spytify_avatar_cache', JSON.stringify(obj));
-  } catch {}
-};
-
-// Hydrate avatar cache asynchronously from Rust SQLite on Desktop
-if (typeof window !== 'undefined') {
-  void ferrumMediaCacheListKind('avatar', 250).then(entries => {
-    entries.forEach(([k, v]) => {
-      if (k && v && !AVATAR_PERSISTENT_CACHE.has(k.toLowerCase())) {
-        AVATAR_PERSISTENT_CACHE.set(k.toLowerCase(), v);
-      }
-    });
-  });
-}
-
-const PROFILE_BANNER_COLORS = [
-  '#27252a',
-  '#1f2937',
-  '#312e81',
-  '#4c1d95',
-  '#831843',
-  '#7f1d1d',
-  '#14532d',
-  '#0f172a',
-];
 
 export const CommunityView: React.FC<CommunityViewProps> = ({
   currentUser,
@@ -1234,60 +530,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     left: number;
     top: number;
   } | null>(null);
-  const getMessageIdTimestamp = (id?: string) => {
-    const match = id?.match(/(\d{13})/);
-    return match ? Number(match[1]) : 0;
-  };
-  const parseMsgTimestamp = (timeStr?: string, messageId?: string): number => {
-    if (timeStr && /^\d{4}-\d{2}-\d{2}/.test(timeStr)) {
-      const parsed = new Date(timeStr).getTime();
-      if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    }
-    const idTimestamp = getMessageIdTimestamp(messageId);
-    if (idTimestamp && idTimestamp > 0) return idTimestamp;
-
-    if (timeStr) {
-      const match = String(timeStr).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
-      if (match) {
-        let hours = parseInt(match[1], 10);
-        const minutes = parseInt(match[2], 10);
-        const isPm = match[4]?.toUpperCase() === 'PM';
-        if (isPm && hours < 12) hours += 12;
-        if (!isPm && hours === 12) hours = 0;
-        const d = new Date();
-        d.setHours(hours, minutes, 0, 0);
-        return d.getTime();
-      }
-      const parsed = new Date(timeStr).getTime();
-      if (Number.isFinite(parsed)) return parsed;
-    }
-    return 0;
-  };
-  const formatMessageTimestamp = (timeStr?: string) => {
-    if (!timeStr) return '';
-    if (/^\d{1,2}:\d{2}(?::\d{2})?\s*(AM|PM)?$/i.test(timeStr)) return timeStr;
-    const date = new Date(timeStr);
-    if (Number.isNaN(date.getTime())) return timeStr;
-    const now = new Date();
-    const isToday =
-      date.getDate() === now.getDate() &&
-      date.getMonth() === now.getMonth() &&
-      date.getFullYear() === now.getFullYear();
-    const timeStrFormatted = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (isToday) return timeStrFormatted;
-    const dateStrFormatted = date.toLocaleDateString([], { day: '2-digit', month: '2-digit' });
-    return `${dateStrFormatted} ${timeStrFormatted}`;
-  };
-
-  const sortMessagesChronologically = (msgs: CommunityMessage[]): CommunityMessage[] => {
-    return [...msgs].sort((a, b) => {
-      const diff = parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id);
-      if (diff !== 0) return diff;
-      const idDiff = getMessageIdTimestamp(a.id) - getMessageIdTimestamp(b.id);
-      if (idDiff !== 0) return idDiff;
-      return (a.id || '').localeCompare(b.id || '');
-    });
-  };
 
   const [messages, setMessages] = useState<CommunityMessage[]>(() => {
     if (!currentUser?.id) return [];
@@ -2050,33 +1292,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
   }, [isDesktopDevice, isWebBotAudioBlocked]);
 
-  type ServerDemandBotState = {
-    currentTrack: RequestBotTrack | null;
-    queue: RequestBotTrack[];
-    isPlaying: boolean;
-    isLooping: boolean;
-    voiceChannelId: string | null;
-    startedAt?: number;
-  };
-
-  const EMPTY_DEMAND_BOT_STATE: ServerDemandBotState = {
-    currentTrack: null,
-    queue: [],
-    isPlaying: false,
-    isLooping: false,
-    voiceChannelId: null,
-    startedAt: undefined,
-  };
-
-  const getDemandBotKey = (srvId: string, botId: string = 'usr_music_bot') => `${srvId}::${botId}`;
-  const parseDemandBotKey = (key: string): { srvId: string; botId: string } => {
-    const idx = key.indexOf('::');
-    if (idx !== -1) {
-      return { srvId: key.slice(0, idx), botId: key.slice(idx + 2) };
-    }
-    return { srvId: key, botId: 'usr_music_bot' };
-  };
-
   const [serverRythmBots, setServerRythmBots] = useState<Record<string, ServerDemandBotState>>(() => {
     try {
       const s = localStorage.getItem('spytify_server_rythm_bots');
@@ -2087,19 +1302,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const serverRythmBotsRef = useRef(serverRythmBots);
   serverRythmBotsRef.current = serverRythmBots;
-
-  const getServerRythmBotFromRecord = (
-    all: Record<string, ServerDemandBotState>,
-    srvId: string = selectedServer.id,
-    botId: string = 'usr_music_bot'
-  ): ServerDemandBotState => {
-    const key = getDemandBotKey(srvId, botId);
-    if (all[key]) return all[key];
-    if (all[srvId] && (botId === 'usr_music_bot' || !Object.keys(all).some(k => k.startsWith(`${srvId}::`)))) {
-      return all[srvId];
-    }
-    return EMPTY_DEMAND_BOT_STATE;
-  };
 
   const getServerRythmBot = (srvId: string = selectedServer.id, botId: string = 'usr_music_bot'): ServerDemandBotState => {
     return getServerRythmBotFromRecord(serverRythmBots, srvId, botId);
@@ -3101,7 +2303,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   });
 
   // ──────── REGISTERED USERS & MUTUAL FOLLOW FRIENDS SYSTEM ────────
-  const BASE_BOT_IDS = new Set(['usr_host', 'usr_agent_01', 'usr_luna_lofi', 'usr_music_bot', 'custom']);
   const isBaseOrCustomBotId = (id: string, role?: string) =>
     BASE_BOT_IDS.has(id) ||
     id.startsWith('usr_music_bot') ||
@@ -7361,6 +6562,63 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     showVoiceToast(language === 'vi' ? 'Bạn đã rời khỏi máy chủ.' : 'You left the server.');
   };
 
+  // Xóa ngay thành viên vừa rời khỏi danh sách thành viên (tránh giữ ở mục Ngoại tuyến khi gói server_updated bị trễ)
+  const removeDepartedMemberFromServer = (serverId: string, departedUserId: string) => {
+    if (!serverId || !departedUserId || departedUserId === 'usr_me' || departedUserId === currentUser?.id) return;
+
+    setVoiceParticipants(prev =>
+      prev.filter(p => !(p.id === departedUserId && (!p.serverId || p.serverId === serverId)))
+    );
+
+    const stripMember = (srv: CommunityServer): CommunityServer | null => {
+      if (srv.id !== serverId || srv.owner_id === departedUserId) return null;
+      const hadMember = Array.isArray(srv.member_ids) && srv.member_ids.includes(departedUserId);
+      const hadMod = Array.isArray(srv.moderator_ids) && srv.moderator_ids.includes(departedUserId);
+      if (!hadMember && !hadMod) return null;
+      return {
+        ...srv,
+        member_ids: Array.isArray(srv.member_ids)
+          ? srv.member_ids.filter(id => id !== departedUserId)
+          : srv.member_ids,
+        moderator_ids: Array.isArray(srv.moderator_ids)
+          ? srv.moderator_ids.filter(id => id !== departedUserId)
+          : srv.moderator_ids,
+      };
+    };
+
+    let cloudCleanedSrv: CommunityServer | null = null;
+    setServers(prev => {
+      let changed = false;
+      const next = prev.map(s => {
+        const updated = stripMember(s);
+        if (!updated) return s;
+        changed = true;
+        if (currentUser?.id && updated.owner_id === currentUser.id) {
+          cloudCleanedSrv = updated;
+        }
+        return updated;
+      });
+      if (!changed) return prev;
+      persistServers(next);
+      return next;
+    });
+
+    setSelectedServer(prev => stripMember(prev) || prev);
+
+    if (!cloudCleanedSrv && currentUser?.id) {
+      const refMatch = serversRef.current.find(s => s.id === serverId);
+      if (refMatch && refMatch.owner_id === currentUser.id) {
+        cloudCleanedSrv = stripMember(refMatch);
+      }
+    }
+    if (cloudCleanedSrv) {
+      pushCloudServer(cloudCleanedSrv).catch(() => {});
+    }
+  };
+
+  const removeDepartedMemberFromServerRef = useRef(removeDepartedMemberFromServer);
+  removeDepartedMemberFromServerRef.current = removeDepartedMemberFromServer;
+
   // Xử lý ngay lập tức khi tài khoản hiện tại bị kick / xóa khỏi một server (tránh stale closure từ Realtime/Cloud sync)
   const evictSelfFromKickedServer = (kickedServerId: string, toastMsg?: string) => {
     if (voluntaryServerLeaveRef.current.has(kickedServerId)) return;
@@ -11171,9 +10429,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     socialCh.on('broadcast', { event: 'member_left' }, ({ payload }) => {
       if (!payload || !payload.serverId || !payload.memberId) return;
-      setVoiceParticipants(prev =>
-        prev.filter(p => !(p.id === payload.memberId && (!p.serverId || p.serverId === payload.serverId)))
-      );
+      removeDepartedMemberFromServerRef.current(payload.serverId, payload.memberId);
     });
 
     socialCh.on('broadcast', { event: 'server_updated' }, ({ payload }) => {
@@ -11983,9 +11239,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     channel.on('broadcast', { event: 'member_left' }, ({ payload }) => {
       if (!payload || payload.serverId !== selectedServer.id || !payload.memberId) return;
-      setVoiceParticipants(prev =>
-        prev.filter(p => !(p.id === payload.memberId && (!p.serverId || p.serverId === payload.serverId)))
-      );
+      removeDepartedMemberFromServerRef.current(payload.serverId, payload.memberId);
       if (payload.memberId !== currentUser?.id && payload.memberName) {
         showVoiceToast(`${payload.memberName} vừa rời khỏi máy chủ.`);
       }
@@ -11995,7 +11249,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     channel.on('broadcast', { event: 'new_message' }, ({ payload }) => {
       if (payload && payload.id) {
         notifyForMessageMentions(payload);
-        if (payload.user_id && !String(payload.id).startsWith('msg_leave_')) {
+        if (payload.user_id && String(payload.id).startsWith('msg_leave_')) {
+          removeDepartedMemberFromServerRef.current(payload.server_id || selectedServer.id, payload.user_id);
+        } else if (payload.user_id) {
           ensureMemberSyncedToServer(
             {
               id: payload.user_id,
