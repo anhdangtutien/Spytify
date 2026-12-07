@@ -212,8 +212,11 @@ async function queryYtSearch(query: string): Promise<Array<{ videoId: string; ti
     const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
 
     let res: Response | null = null;
-    // If running on Vercel domain, try local relative /api/yt-search
-    if (typeof window !== 'undefined' && window.location.hostname.includes('vercel.app')) {
+    // If running on custom domain or Vercel domain, try local relative /api/yt-search
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.hostname.includes('spytify.stream') || window.location.hostname.includes('vercel.app'))
+    ) {
       try {
         const test = await fetch(`/api/yt-search?q=${encodeURIComponent(query)}`, {
           signal: controller.signal,
@@ -222,10 +225,10 @@ async function queryYtSearch(query: string): Promise<Array<{ videoId: string; ti
       } catch {}
     }
 
-    // Otherwise use canonical Vercel API endpoint (skip duplicate hit if already on canonical origin)
-    if ((!res || !res.ok) && origin !== 'https://spytify-website-rho.vercel.app') {
+    // Otherwise use canonical web API endpoint (skip duplicate hit if already on canonical origin)
+    if ((!res || !res.ok) && origin !== 'https://www.spytify.stream') {
       res = await fetch(
-        `https://spytify-website-rho.vercel.app/api/yt-search?q=${encodeURIComponent(query)}`,
+        `https://www.spytify.stream/api/yt-search?q=${encodeURIComponent(query)}`,
         { signal: controller.signal }
       );
     }

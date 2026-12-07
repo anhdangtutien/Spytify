@@ -701,10 +701,10 @@ async function searchYoutubeWeb(query: string, apiTimeoutMs = 1800): Promise<Sea
     let data = await fetchJsonWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}`, 9500);
     if (
       (!data || !Array.isArray(data.items) || data.items.length === 0) &&
-      origin !== 'https://spytify-website-rho.vercel.app'
+      origin !== 'https://www.spytify.stream'
     ) {
       data = await fetchJsonWithTimeout(
-        `https://spytify-website-rho.vercel.app/api/yt-search?q=${encodeURIComponent(query)}`,
+        `https://www.spytify.stream/api/yt-search?q=${encodeURIComponent(query)}`,
         9500
       );
     }
@@ -941,11 +941,11 @@ async function resolveYouTubeAudioStreamWeb(
         let apiBase = typeof window !== 'undefined' && window.location ? window.location.origin : '';
         let proxy = data.proxy_url ? String(data.proxy_url) : null;
         if (proxy && !proxy.startsWith('http')) {
-          proxy = new URL(proxy, apiBase || 'https://spytify-website-rho.vercel.app').href;
+          proxy = new URL(proxy, apiBase || 'https://www.spytify.stream').href;
         }
         let stream = (data.stream_url || data.proxy_url) as string;
         if (stream && !stream.startsWith('http')) {
-          stream = new URL(stream, apiBase || 'https://spytify-website-rho.vercel.app').href;
+          stream = new URL(stream, apiBase || 'https://www.spytify.stream').href;
         }
         return {
           stream_url: proxy || stream,

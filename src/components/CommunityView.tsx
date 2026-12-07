@@ -1985,7 +1985,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       origin.includes('localhost') ||
       origin.includes('127.0.0.1') ||
       origin.startsWith('tauri://');
-    const streamBase = isLocalOrigin ? 'https://spytify-website-rho.vercel.app' : origin;
+    const streamBase = isLocalOrigin ? 'https://www.spytify.stream' : origin;
     return [
       `${streamBase}/api/yt-stream?proxy=1&videoId=${encodeURIComponent(vid)}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}`,
       `https://inv.nadeko.net/latest_version?id=${encodeURIComponent(vid)}&itag=140&local=true`,

@@ -1321,7 +1321,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               onClick={() => openWebsite()}
               className="text-zinc-300 hover:text-white hover:underline flex items-center gap-1 cursor-pointer"
             >
-              <span>spytify.vercel.app</span>
+              <span>www.spytify.stream</span>
               <ArrowUpRight className="w-3 h-3" />
             </button>
           </div>

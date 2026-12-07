@@ -1,6 +1,6 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 
-export const DEFAULT_WEBSITE_URL = 'https://spytify-website-rho.vercel.app';
+export const DEFAULT_WEBSITE_URL = 'https://www.spytify.stream';
 
 export function getWebsiteUrl(): string {
   try {
