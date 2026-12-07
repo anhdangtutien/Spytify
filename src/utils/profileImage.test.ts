@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHAT_IMAGE_PRESET,
+  PROFILE_IMAGE_PRESETS,
+  computeContainDimensions,
+  computeCoverCropRect,
+  computeProgressiveSteps,
+  estimateDataUrlBytes,
+  getImageExtensionFromUrl,
+} from './profileImage';
+
+describe('profileImage presets & geometry helpers', () => {
+  it('defines strict cloud-friendly budgets for avatar and banner', () => {
+    expect(PROFILE_IMAGE_PRESETS.avatar.width).toBe(256);
+    expect(PROFILE_IMAGE_PRESETS.avatar.height).toBe(256);
+    expect(PROFILE_IMAGE_PRESETS.avatar.maxBytes).toBeLessThanOrEqual(50 * 1024);
+
+    expect(PROFILE_IMAGE_PRESETS.banner.width).toBe(960);
+    expect(PROFILE_IMAGE_PRESETS.banner.height).toBe(320);
+    expect(PROFILE_IMAGE_PRESETS.banner.maxBytes).toBeLessThanOrEqual(100 * 1024);
+  });
+
+  it('computes centered cover-crop rects across 4K, ultrawide, square, and portrait inputs', () => {
+    // 16:9 4K banner cropped vertically to 3:1 (960x320)
+    const crop4k = computeCoverCropRect(3840, 2160, 960, 320);
+    expect(crop4k).toEqual({ sx: 0, sy: 440, sw: 3840, sh: 1280 });
+
+    // Ultrawide 32:9 banner cropped horizontally to 3:1
+    const cropUltra = computeCoverCropRect(5120, 1440, 960, 320);
+    expect(cropUltra).toEqual({ sx: 400, sy: 0, sw: 4320, sh: 1440 });
+
+    // Square image cropped vertically to 3:1 banner
+    const cropSquareBanner = computeCoverCropRect(3000, 3000, 960, 320);
+    expect(cropSquareBanner).toEqual({ sx: 0, sy: 1000, sw: 3000, sh: 1000 });
+
+    // 4:3 image cropped horizontally to 1:1 avatar
+    const cropAvatar = computeCoverCropRect(4000, 3000, 256, 256);
+    expect(cropAvatar).toEqual({ sx: 500, sy: 0, sw: 3000, sh: 3000 });
+  });
+
+  it('computes progressive halving steps for 8K sources and single step for small sources', () => {
+    const steps8k = computeProgressiveSteps(7680, 2560, 960, 320);
+    expect(steps8k).toEqual([
+      { width: 3840, height: 1280 },
+      { width: 1920, height: 640 },
+      { width: 960, height: 320 },
+    ]);
+
+    const stepsSmall = computeProgressiveSteps(800, 267, 960, 320);
+    expect(stepsSmall).toEqual([{ width: 960, height: 320 }]);
+  });
+
+  it('accurately estimates decoded bytes from base64 data URLs', () => {
+    // 'hello' (5 bytes) -> 'aGVsbG8='
+    expect(estimateDataUrlBytes('data:text/plain;base64,aGVsbG8=')).toBe(5);
+    // 'hi' (2 bytes) -> 'aGk='
+    expect(estimateDataUrlBytes('data:image/webp;base64,aGk=')).toBe(2);
+    // 'a' (1 byte) -> 'YQ=='
+    expect(estimateDataUrlBytes('data:image/jpeg;base64,YQ==')).toBe(1);
+    // 'abc' (3 bytes) -> 'YWJj'
+    expect(estimateDataUrlBytes('data:image/webp;base64,YWJj')).toBe(3);
+    // Non-data URL returns 0
+    expect(estimateDataUrlBytes('https://example.com/banner.webp')).toBe(0);
+  });
+
+  it('computes proportional contain dimensions for chat images without upscaling', () => {
+    expect(CHAT_IMAGE_PRESET.maxWidth).toBe(1280);
+    expect(CHAT_IMAGE_PRESET.maxBytes).toBeLessThanOrEqual(200 * 1024);
+
+    expect(computeContainDimensions(3840, 2160, 1280, 1280)).toEqual({ width: 1280, height: 720 });
+    expect(computeContainDimensions(2160, 3840, 1280, 1280)).toEqual({ width: 720, height: 1280 });
+    expect(computeContainDimensions(640, 480, 1280, 1280)).toEqual({ width: 640, height: 480 });
+  });
+
+  it('resolves image extensions cleanly from data URLs, HTTP URLs, and MIME types', () => {
+    expect(getImageExtensionFromUrl('data:image/webp;base64,abc')).toBe('webp');
+    expect(getImageExtensionFromUrl('data:image/png;base64,abc')).toBe('png');
+    expect(getImageExtensionFromUrl('https://cdn.example.com/photo.webp?v=1')).toBe('webp');
+    expect(getImageExtensionFromUrl('https://cdn.example.com/file', 'image/png')).toBe('png');
+    expect(getImageExtensionFromUrl('data:image/jpeg;base64,abc')).toBe('jpg');
+  });
+});

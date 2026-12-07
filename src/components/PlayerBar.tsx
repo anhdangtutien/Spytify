@@ -1125,13 +1125,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <div className="flex items-center gap-1 shrink-0">
               <button
                 onClick={handleMuteToggle}
-                title={safeVolume === 0 ? 'Bật âm lượng' : 'Tắt tiếng'}
+                title={safeVolume === 0 ? (language === 'vi' ? 'Bật âm lượng' : 'Unmute') : (language === 'vi' ? 'Tắt tiếng' : 'Mute')}
                 className="text-[#777] hover:text-white transition-colors cursor-pointer shrink-0"
               >
                 {safeVolume === 0 ? <VolumeX className="w-4 h-4" style={{ color: accentColor }} /> : <Volume2 className="w-4 h-4" />}
               </button>
               <div
-                title={`Âm lượng: ${Math.round(safeVolume * 100)}%`}
+                title={`${language === 'vi' ? 'Âm lượng' : 'Volume'}: ${Math.round(safeVolume * 100)}%`}
                 onWheel={(e) => {
                   e.preventDefault();
                   const delta = safeVolume <= 0.15 ? 0.01 : 0.02;
@@ -1491,7 +1491,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 }`}
               >
                 <ListMusic className="w-4 h-4" />
-                <span className="text-[10px]">Hàng đợi</span>
+                <span className="text-[10px]">{language === 'vi' ? 'Hàng đợi' : 'Queue'}</span>
               </button>
             )}
             {onAddToAlbum && (

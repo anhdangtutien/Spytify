@@ -184,7 +184,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
           )}
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-bold text-white truncate max-w-[220px] sm:max-w-[400px]">
-              {currentTrack?.title || 'Chưa chọn bài hát'}
+              {currentTrack?.title || (language === 'vi' ? 'Chưa chọn bài hát' : 'No track selected')}
             </h2>
             <p className="text-xs text-zinc-400 truncate max-w-[200px] sm:max-w-[320px]">
               {currentTrack?.artist || '—'}
@@ -265,7 +265,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-            title="Đóng"
+            title={language === 'vi' ? 'Đóng' : 'Close'}
           >
             <X className="w-6 h-6" />
           </button>
@@ -282,7 +282,9 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
         {isLoading ? (
           <div className="my-auto flex flex-col items-center gap-3 text-zinc-400 animate-pulse">
             <RefreshCw className="w-8 h-8 animate-spin" style={{ color: accentColor }} />
-            <p className="text-sm">Đang tải lời bài hát đồng bộ từ LRCLIB...</p>
+            <p className="text-sm">
+              {language === 'vi' ? 'Đang tải lời bài hát đồng bộ từ LRCLIB...' : 'Loading synced lyrics from LRCLIB...'}
+            </p>
           </div>
         ) : !lyricsData || (!lyricsData.synced && !lyricsData.plainText) ? (
           <div className="my-auto flex flex-col items-center text-center max-w-md gap-3 py-12 text-zinc-400">
@@ -296,9 +298,13 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
             >
               <Mic2 className="w-7 h-7" />
             </div>
-            <h3 className="text-base sm:text-lg font-bold text-white">Chưa có lời đồng bộ</h3>
+            <h3 className="text-base sm:text-lg font-bold text-white">
+              {language === 'vi' ? 'Chưa có lời đồng bộ' : 'No synced lyrics yet'}
+            </h3>
             <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-              Bài hát này hiện chưa có dữ liệu thời gian khớp từng câu trên kho mã nguồn mở LRCLIB. Hãy tận hưởng giai điệu tuyệt vời nhé!
+              {language === 'vi'
+                ? 'Bài hát này hiện chưa có dữ liệu thời gian khớp từng câu trên kho mã nguồn mở LRCLIB. Hãy tận hưởng giai điệu tuyệt vời nhé!'
+                : 'Synced timestamps for this track are not yet available on LRCLIB. Enjoy the music!'}
             </p>
           </div>
         ) : lyricsData.synced && lyricsData.lines.length > 0 ? (
@@ -376,7 +382,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                 type="button"
                 onClick={onPrev}
                 className="p-1.5 text-zinc-300 hover:text-white cursor-pointer"
-                title="Bài trước"
+                title={language === 'vi' ? 'Bài trước' : 'Previous'}
               >
                 <SkipBack className="w-5 h-5 fill-current" />
               </button>
@@ -390,7 +396,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                   backgroundColor: accentColor,
                   color: '#ffffff',
                 }}
-                title={isPlaying ? 'Tạm dừng' : 'Phát'}
+                title={isPlaying ? (language === 'vi' ? 'Tạm dừng' : 'Pause') : (language === 'vi' ? 'Phát' : 'Play')}
               >
                 {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
               </button>
@@ -400,7 +406,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                 type="button"
                 onClick={onNext}
                 className="p-1.5 text-zinc-300 hover:text-white cursor-pointer"
-                title="Bài tiếp theo"
+                title={language === 'vi' ? 'Bài tiếp theo' : 'Next'}
               >
                 <SkipForward className="w-5 h-5 fill-current" />
               </button>

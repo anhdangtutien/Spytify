@@ -13,6 +13,7 @@ import {
   Trash2,
   Maximize2,
   Minimize2,
+  LayoutGrid,
   X,
   Loader2,
   AlertCircle,
@@ -51,6 +52,10 @@ export interface WatchPartyState {
     id: string;
     name: string;
   };
+  host?: {
+    id: string;
+    name: string;
+  };
   revision: number;
 }
 
@@ -74,6 +79,7 @@ interface WatchPartyStageProps {
   accentColor: string;
   language: LanguageCode;
   onBroadcastState: (next: WatchPartyState) => void;
+  onMinimizeToGrid?: () => void;
   onClose: () => void;
 }
 
@@ -151,6 +157,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
   accentColor,
   language,
   onBroadcastState,
+  onMinimizeToGrid,
   onClose,
 }) => {
   const isVi = language === 'vi';
@@ -857,7 +864,7 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
                 {state.currentVideo.title}
               </span>
               <span className={`text-[11px] shrink-0 hidden sm:inline ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
-                · @{state.updatedBy.name}
+                · Host @{(state.host || state.updatedBy).name}
               </span>
             </>
           )}
@@ -890,6 +897,30 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
               </span>
             )}
           </button>
+
+          {onMinimizeToGrid && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isFullscreen) {
+                  try {
+                    document.exitFullscreen?.().catch(() => {});
+                  } catch {}
+                  setIsFullscreen(false);
+                }
+                onMinimizeToGrid();
+              }}
+              className={`h-7 px-2 rounded-lg border text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                isLight
+                  ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                  : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.09]'
+              }`}
+              title={isVi ? 'Thu nhỏ về lưới phòng thoại' : 'Minimize to grid'}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isVi ? 'Thu nhỏ' : 'Minimize'}</span>
+            </button>
+          )}
 
           <button
             type="button"

@@ -610,10 +610,30 @@ async fn search_online(query: String, source: String) -> Result<Vec<SearchResult
                 sources::audius::search_audius(&query),
                 sources::soundcloud::search_soundcloud(&query),
             );
+            let mut yt_iter = yt_res.unwrap_or_default().into_iter();
+            let mut sc_iter = sc_res.unwrap_or_default().into_iter();
+            let mut au_iter = audius_res.unwrap_or_default().into_iter();
             let mut results = Vec::new();
-            if let Ok(r) = yt_res { results.extend(r); }
-            if let Ok(r) = audius_res { results.extend(r); }
-            if let Ok(r) = sc_res { results.extend(r); }
+            loop {
+                let mut progressed = false;
+                for _ in 0..2 {
+                    if let Some(item) = yt_iter.next() {
+                        results.push(item);
+                        progressed = true;
+                    }
+                }
+                if let Some(item) = sc_iter.next() {
+                    results.push(item);
+                    progressed = true;
+                }
+                if let Some(item) = au_iter.next() {
+                    results.push(item);
+                    progressed = true;
+                }
+                if !progressed {
+                    break;
+                }
+            }
             Ok(results)
         }
     }

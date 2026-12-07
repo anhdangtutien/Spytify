@@ -680,7 +680,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                                 onAddToAlbum(t);
                               }}
                               title={isVi ? 'Thêm vào Album' : 'Add to Album'}
-                              className="p-1.5 rounded-lg text-zinc-500 hover:text-cyan-400 hover:bg-cyan-500/10 opacity-70 sm:opacity-0 group-hover:opacity-100 transition-all cursor-pointer shrink-0"
+                              className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 opacity-70 sm:opacity-0 group-hover:opacity-100 transition-all cursor-pointer shrink-0"
                             >
                               <FolderPlus className="w-3.5 h-3.5" />
                             </button>

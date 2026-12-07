@@ -1,8 +1,42 @@
-import React, { useEffect, useRef } from 'react';
-import { Activity, Radio } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Activity, Radio, Sliders, RotateCcw } from 'lucide-react';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { Track } from '../types';
 import { MarqueeText } from './MarqueeText';
+import {
+  EqualizerState,
+  loadEqualizerState,
+  saveEqualizerState,
+  applyEqualizerStateToGraph,
+  ensureAudioContextRunning,
+} from '../services/equalizer';
+
+type QuickEqBandKey = 'bass' | 'mid' | 'treble';
+
+const QUICK_EQ_BANDS: ReadonlyArray<{
+  key: QuickEqBandKey;
+  label: string;
+  range: string;
+  indices: readonly number[];
+  hoverClass: string;
+}> = [
+  { key: 'bass', label: 'BASS', range: '32–125Hz', indices: [0, 1, 2], hoverClass: 'hover:text-emerald-400' },
+  { key: 'mid', label: 'MID', range: '250Hz–2kHz', indices: [3, 4, 5, 6], hoverClass: 'hover:text-cyan-400' },
+  { key: 'treble', label: 'TREBLE', range: '4–16kHz', indices: [7, 8, 9], hoverClass: 'hover:text-amber-400' },
+];
+
+function getBandGroupAvg(gains: number[], indices: readonly number[]): number {
+  if (!Array.isArray(gains) || indices.length === 0) return 0;
+  const sum = indices.reduce((acc, idx) => acc + (Number(gains[idx]) || 0), 0);
+  const rounded = Math.round((sum / indices.length) * 2) / 2;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function formatDbShort(val: number): string {
+  const clean = Object.is(val, -0) ? 0 : val;
+  if (clean === 0) return '0';
+  return clean > 0 ? `+${clean}` : `${clean}`;
+}
 
 interface AudioVisualizerProps {
   isPlaying: boolean;
@@ -13,6 +47,9 @@ interface AudioVisualizerProps {
   currentTime?: number;
   themeMode?: 'dark' | 'light';
   currentTrack?: Track | null;
+  isEqualizerActive?: boolean;
+  onEqualizerStateChange?: (enabled: boolean) => void;
+  onOpenEqualizer?: () => void;
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -40,10 +77,85 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   currentTime = 0,
   themeMode = 'dark',
   currentTrack,
+  isEqualizerActive,
+  onEqualizerStateChange,
+  onOpenEqualizer,
 }) => {
   const isLight = themeMode === 'light';
+  const isVi = language === 'vi';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const freqDataRef = useRef<Uint8Array | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [eqState, setEqState] = useState<EqualizerState>(() => loadEqualizerState());
+  const [openBand, setOpenBand] = useState<QuickEqBandKey | null>(null);
+
+  useEffect(() => {
+    setEqState(loadEqualizerState());
+  }, [isEqualizerActive]);
+
+  useEffect(() => {
+    if (!openBand) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setOpenBand(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenBand(null);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openBand]);
+
+  const commitEqState = (next: EqualizerState) => {
+    setEqState(next);
+    saveEqualizerState(next);
+    ensureAudioContextRunning();
+    applyEqualizerStateToGraph(next);
+    onEqualizerStateChange?.(next.enabled);
+  };
+
+  const handleBandButtonClick = (bandKey: QuickEqBandKey) => {
+    setEqState(loadEqualizerState());
+    setOpenBand(prev => (prev === bandKey ? null : bandKey));
+  };
+
+  const handleBandSliderChange = (bandKey: QuickEqBandKey, valueDb: number) => {
+    const bandDef = QUICK_EQ_BANDS.find(b => b.key === bandKey);
+    if (!bandDef) return;
+    const clamped = Math.max(-12, Math.min(12, Math.round(valueDb * 2) / 2));
+    const nextGains = [...(eqState.gains.length === 10 ? eqState.gains : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])];
+    for (const idx of bandDef.indices) {
+      nextGains[idx] = clamped;
+    }
+    commitEqState({
+      ...eqState,
+      enabled: true,
+      presetId: 'custom',
+      gains: nextGains,
+    });
+  };
+
+  const handleToggleEqEnabled = () => {
+    commitEqState({
+      ...eqState,
+      enabled: !eqState.enabled,
+    });
+  };
+
+  const handleResetQuickEq = () => {
+    commitEqState({
+      ...eqState,
+      enabled: false,
+      presetId: 'flat',
+      gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      bassBoost: 0,
+    });
+  };
   
   // Smooth energy & amplitude physics for decay and idle breathing
   const energyRef = useRef(0.1);
@@ -246,7 +358,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   const sourceLabel = source ? SOURCE_LABELS[source] || source.toUpperCase() : '—';
 
   return (
-    <div className={`w-full rounded-xl px-4 py-2 flex items-center justify-between mb-3.5 select-none shadow-sm backdrop-blur transition-colors ${
+    <div className={`relative z-20 w-full rounded-xl px-4 py-2 flex items-center justify-between mb-3.5 select-none shadow-sm backdrop-blur transition-colors ${
       isLight 
         ? 'bg-[#ffffff]/90 border border-[#e2e8f0] shadow-sm' 
         : 'bg-[#09090d] border border-[#161622]'
@@ -291,15 +403,147 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0 pl-2">
-        <div className={`hidden sm:flex items-center gap-3 text-[9px] font-mono font-bold tracking-wider uppercase pr-1 shrink-0 ${
-          isLight ? 'text-[#94a3b8]' : 'text-[#666]'
-        }`}>
-          <span className="hover:text-emerald-400 transition-colors">BASS</span>
-          <span className="hover:text-cyan-400 transition-colors">MID</span>
-          <span className="hover:text-amber-400 transition-colors">TREBLE</span>
+      <div ref={popoverRef} className="relative flex items-center gap-2.5 shrink-0 pl-2">
+        <div className="hidden sm:flex items-center gap-1 pr-1 shrink-0">
+          {QUICK_EQ_BANDS.map(band => {
+            const avgDb = getBandGroupAvg(eqState.gains, band.indices);
+            const hasActiveBoost = eqState.enabled && avgDb !== 0;
+            const isBandOpen = openBand === band.key;
+            return (
+              <button
+                key={band.key}
+                type="button"
+                onClick={() => handleBandButtonClick(band.key)}
+                title={isVi ? `Nhấn để chỉnh nhanh ${band.label} (${band.range})` : `Quick adjust ${band.label} (${band.range})`}
+                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1 ${
+                  isBandOpen || hasActiveBoost
+                    ? isLight
+                      ? 'text-slate-900 bg-slate-200 border-slate-300'
+                      : 'text-white bg-white/[0.08] border-white/15'
+                    : isLight
+                    ? `text-[#64748b] border-transparent hover:bg-slate-100 ${band.hoverClass}`
+                    : `text-[#71717a] border-transparent hover:bg-white/[0.05] ${band.hoverClass}`
+                }`}
+              >
+                <span>{band.label}</span>
+                {hasActiveBoost && (
+                  <span className="text-[8px] font-semibold opacity-90 tabular-nums">
+                    {formatDbShort(avgDb)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
+
         <canvas ref={canvasRef} width={240} height={26} className="rounded opacity-95 shrink-0" />
+
+        {openBand !== null && (
+          <div
+            className={`absolute right-0 top-full mt-2 z-50 w-[290px] rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl ${
+              isLight
+                ? 'bg-white/95 border-slate-200 text-slate-900'
+                : 'bg-[#111116]/95 border-white/[0.1] text-white'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-semibold tracking-tight">Quick EQ</span>
+                <button
+                  type="button"
+                  onClick={handleToggleEqEnabled}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors ${
+                    eqState.enabled
+                      ? isLight
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-black border-white'
+                      : isLight
+                      ? 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                      : 'bg-white/[0.05] text-zinc-400 border-white/[0.08] hover:text-white'
+                  }`}
+                >
+                  {eqState.enabled ? (isVi ? 'Bật' : 'On') : (isVi ? 'Tắt' : 'Off')}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetQuickEq}
+                  title={isVi ? 'Đặt lại về mặc định (0 dB)' : 'Reset to flat (0 dB)'}
+                  className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                    isLight
+                      ? 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                      : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.09]'
+                  }`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                {onOpenEqualizer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenBand(null);
+                      onOpenEqualizer();
+                    }}
+                    className={`h-7 px-2 rounded-lg border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.09]'
+                    }`}
+                    title={isVi ? 'Mở Equalizer 10 dải đầy đủ' : 'Open full 10-band Equalizer'}
+                  >
+                    <Sliders className="w-3 h-3" />
+                    <span>{isVi ? 'EQ 10 dải' : '10-Band'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {QUICK_EQ_BANDS.map(band => {
+                const avgDb = getBandGroupAvg(eqState.gains, band.indices);
+                const isFocused = openBand === band.key;
+                return (
+                  <div
+                    key={band.key}
+                    className={`rounded-xl px-2.5 py-2 border transition-colors ${
+                      isFocused
+                        ? isLight
+                          ? 'bg-slate-100/90 border-slate-300'
+                          : 'bg-white/[0.06] border-white/[0.14]'
+                        : isLight
+                        ? 'bg-slate-50/70 border-slate-200/70'
+                        : 'bg-white/[0.02] border-white/[0.06]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold tracking-wider">{band.label}</span>
+                        <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                          {band.range}
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold text-[11px] tabular-nums">
+                        {formatDbShort(avgDb)} dB
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={12}
+                      step={0.5}
+                      value={avgDb}
+                      onChange={(e) => handleBandSliderChange(band.key, Number(e.target.value))}
+                      style={{ accentColor }}
+                      className="w-full h-1.5 cursor-pointer accent-current"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { Play, Pause, SkipBack, SkipForward, Maximize2, X, Music, Volume2, Volum
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Track } from '../types';
 import { optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
+import { LanguageCode } from '../locales/i18n';
 
 function formatTime(secs: number): string {
   if (isNaN(secs) || secs < 0) return '0:00';
@@ -121,6 +122,7 @@ interface DesktopMiniBarProps {
   } | null;
   onClickSocialToast?: () => void;
   onDismissSocialToast?: () => void;
+  language?: LanguageCode;
 }
 
 export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
@@ -144,7 +146,9 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
   socialToast,
   onClickSocialToast,
   onDismissSocialToast,
+  language = 'vi',
 }) => {
+  const isVi = language === 'vi';
   const rootRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(440);
 
@@ -222,7 +226,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
         className="w-full h-[3px] hover:h-[5px] bg-white/10 cursor-pointer transition-all relative no-drag z-30 group"
         onClick={handleSeekClick}
         style={{ WebkitAppRegion: 'no-drag' } as any}
-        title={`Tua nhạc: ${formatTime(currentTime)} / ${formatTime(effectiveDuration)}`}
+        title={`${isVi ? 'Tua nhạc' : 'Seek'}: ${formatTime(currentTime)} / ${formatTime(effectiveDuration)}`}
       >
         <div
           className="h-full transition-all"
@@ -255,8 +259,12 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
               </div>
               <div className="text-[10px] text-emerald-300 truncate font-medium mt-0.5">
                 {incomingVoiceInvite.isDmCall
-                  ? 'Đang gọi thoại riêng cho bạn...'
-                  : `Mời vào phòng ${incomingVoiceInvite.channelName || 'thoại'}`}
+                  ? isVi
+                    ? 'Đang gọi thoại riêng cho bạn...'
+                    : 'Incoming private voice call...'
+                  : isVi
+                  ? `Mời vào phòng ${incomingVoiceInvite.channelName || 'thoại'}`
+                  : `Invited to ${incomingVoiceInvite.channelName || 'voice'}`}
               </div>
             </div>
           </div>
@@ -269,10 +277,10 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                 onAcceptVoiceInvite?.();
               }}
               className="h-8 px-3 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-bold flex items-center gap-1 shadow-md cursor-pointer transition-colors"
-              title="Tham gia phòng thoại ngay"
+              title={isVi ? 'Tham gia phòng thoại ngay' : 'Join voice channel'}
             >
               <Phone className="w-3.5 h-3.5" />
-              <span>Vào</span>
+              <span>{isVi ? 'Vào' : 'Join'}</span>
             </button>
             <button
               type="button"
@@ -281,7 +289,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                 onDeclineVoiceInvite?.();
               }}
               className="w-8 h-8 rounded-full bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/40 flex items-center justify-center cursor-pointer transition-colors"
-              title="Từ chối"
+              title={isVi ? 'Từ chối' : 'Decline'}
             >
               <PhoneOff className="w-3.5 h-3.5" />
             </button>
@@ -295,10 +303,10 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
           }}
           className="absolute inset-x-0 bottom-0 top-[3px] z-40 bg-[#0b0d17]/95 backdrop-blur-md px-3 flex items-center justify-between gap-2.5 no-drag cursor-pointer hover:bg-[#111424] transition-colors animate-in fade-in duration-150"
           style={{ WebkitAppRegion: 'no-drag' } as any}
-          title="Bấm để mở Spy Jam"
+          title={isVi ? 'Bấm để mở Spy Jam' : 'Click to open Spy Jam'}
         >
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="w-8 h-8 rounded-full bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center shrink-0 overflow-hidden">
+            <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.12] flex items-center justify-center shrink-0 overflow-hidden">
               {socialToast.avatar ? (
                 <img
                   src={socialToast.avatar}
@@ -307,7 +315,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <MessageCircle className="w-4 h-4 text-cyan-400" />
+                <MessageCircle className="w-4 h-4 text-zinc-200" />
               )}
             </div>
             <div className="min-w-0 flex-1 leading-tight">
@@ -323,7 +331,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
               onDismissSocialToast?.();
             }}
             className="w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
-            title="Ẩn"
+            title={isVi ? 'Ẩn' : 'Dismiss'}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -366,7 +374,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
             style={{ WebkitAppRegion: 'no-drag' } as any}
           >
             <HoverMarqueeText
-              text={currentTrack?.title || 'Chưa chọn bài hát'}
+              text={currentTrack?.title || (isVi ? 'Chưa chọn bài hát' : 'No track selected')}
               className="text-xs font-bold text-white tracking-tight"
             />
             <div className="flex items-center text-[10px] text-zinc-400 mt-0.5 min-w-0 font-mono">
@@ -387,7 +395,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
             type="button"
             onClick={onPrev}
             className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-            title="Bài trước đó"
+            title={isVi ? 'Bài trước đó' : 'Previous'}
           >
             <SkipBack className="w-3.5 h-3.5 fill-current" />
           </button>
@@ -397,7 +405,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
             type="button"
             onClick={onTogglePlay}
             className="w-8 h-8 rounded-full flex items-center justify-center text-black bg-white hover:scale-105 active:scale-95 transition-transform shadow-md cursor-pointer mx-0.5"
-            title={isPlaying ? 'Tạm dừng' : 'Phát tiếp'}
+            title={isPlaying ? (isVi ? 'Tạm dừng' : 'Pause') : (isVi ? 'Phát tiếp' : 'Play')}
           >
             {isPlaying ? (
               <Pause className="w-4 h-4 fill-current text-black" />
@@ -411,7 +419,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
             type="button"
             onClick={onNext}
             className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-            title="Bài tiếp theo"
+            title={isVi ? 'Bài tiếp theo' : 'Next'}
           >
             <SkipForward className="w-3.5 h-3.5 fill-current" />
           </button>
@@ -438,7 +446,15 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                   const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 200) / 200));
                   onVolumeChange(next);
                 }}
-                title={safeVolume === 0 ? 'Bật âm lượng (Cuộn chuột để tăng/giảm)' : `Âm lượng: ${Math.round(safeVolume * 100)}% (Cuộn chuột để tăng/giảm)`}
+                title={
+                  safeVolume === 0
+                    ? isVi
+                      ? 'Bật âm lượng (Cuộn chuột để tăng/giảm)'
+                      : 'Unmute (Scroll to adjust)'
+                    : isVi
+                    ? `Âm lượng: ${Math.round(safeVolume * 100)}% (Cuộn chuột để tăng/giảm)`
+                    : `Volume: ${Math.round(safeVolume * 100)}% (Scroll to adjust)`
+                }
                 className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 {safeVolume === 0 ? (
@@ -461,7 +477,11 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                     const next = Math.max(0, Math.min(1, Math.round((safeVolume + step) * 200) / 200));
                     onVolumeChange(next);
                   }}
-                  title={`Âm lượng: ${Math.round(safeVolume * 100)}% (Kéo hoặc cuộn chuột)`}
+                  title={
+                    isVi
+                      ? `Âm lượng: ${Math.round(safeVolume * 100)}% (Kéo hoặc cuộn chuột)`
+                      : `Volume: ${Math.round(safeVolume * 100)}% (Drag or scroll)`
+                  }
                   className="w-16 sm:w-20 h-4 flex items-center cursor-pointer group/vol relative"
                 >
                   <div className="w-full h-[3px] group-hover/vol:h-[5px] bg-white/20 rounded-full overflow-hidden transition-all">
@@ -494,7 +514,15 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
               type="button"
               onClick={onRestoreFull}
               className="relative w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-              title={unreadCount > 0 ? `Mở rộng cửa sổ Spytify (${unreadCount} thông báo chưa đọc)` : 'Mở rộng cửa sổ Spytify'}
+              title={
+                unreadCount > 0
+                  ? isVi
+                    ? `Mở rộng cửa sổ Spytify (${unreadCount} thông báo chưa đọc)`
+                    : `Expand Spytify (${unreadCount} unread notifications)`
+                  : isVi
+                  ? 'Mở rộng cửa sổ Spytify'
+                  : 'Expand Spytify'
+              }
             >
               <Maximize2 className="w-3.5 h-3.5" />
               {unreadCount > 0 && (
@@ -510,7 +538,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                 type="button"
                 onClick={onClose}
                 className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-500/20 hover:text-rose-400 transition-colors cursor-pointer"
-                title="Đóng cửa sổ"
+                title={isVi ? 'Đóng cửa sổ' : 'Close window'}
               >
                 <X className="w-3.5 h-3.5" />
               </button>

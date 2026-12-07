@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Search, Loader2, Play, Music, Disc3, Sparkles, ArrowUpRight, X, History, FolderPlus } from 'lucide-react';
+import { Search, Loader2, Play, Music, Disc3, Sparkles, ArrowUpRight, X, History, FolderPlus, Check, ListMusic } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 import { SearchResult, Track } from '../types';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle } from '../utils/trackUtils';
@@ -47,6 +47,67 @@ const getInitialPlayedHistory = (): Array<{ title: string; artist: string }> => 
   return [];
 };
 
+const interleaveSearchResults = (items: SearchResult[], limit = 48): SearchResult[] => {
+  const yt: SearchResult[] = [];
+  const sc: SearchResult[] = [];
+  const au: SearchResult[] = [];
+  const other: SearchResult[] = [];
+
+  for (const item of items) {
+    if (item.source === 'youtube') yt.push(item);
+    else if (item.source === 'soundcloud') sc.push(item);
+    else if (item.source === 'audius') au.push(item);
+    else other.push(item);
+  }
+
+  const mixed: SearchResult[] = [];
+  let yi = 0;
+  let si = 0;
+  let ai = 0;
+  let oi = 0;
+
+  while (mixed.length < limit && (yi < yt.length || si < sc.length || ai < au.length || oi < other.length)) {
+    for (let k = 0; k < 2 && yi < yt.length && mixed.length < limit; k++) {
+      mixed.push(yt[yi++]);
+    }
+    if (si < sc.length && mixed.length < limit) {
+      mixed.push(sc[si++]);
+    }
+    if (ai < au.length && mixed.length < limit) {
+      mixed.push(au[ai++]);
+    }
+    if (oi < other.length && mixed.length < limit) {
+      mixed.push(other[oi++]);
+    }
+  }
+
+  return mixed;
+};
+
+type OnlineSource = 'youtube' | 'soundcloud' | 'audius';
+const ALL_ONLINE_SOURCES: OnlineSource[] = ['youtube', 'soundcloud', 'audius'];
+
+const getInitialEnabledOnlineSources = (): OnlineSource[] => {
+  try {
+    const raw = localStorage.getItem('spytify_search_enabled_sources');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter((s): s is OnlineSource => ALL_ONLINE_SOURCES.includes(s));
+        if (valid.length > 0) return valid;
+      }
+    }
+  } catch {}
+  return ALL_ONLINE_SOURCES;
+};
+
+const formatResultDuration = (secs?: number): string => {
+  if (!secs || !isFinite(secs) || secs <= 0) return '';
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+};
+
 type Filter = 'all' | 'youtube' | 'soundcloud' | 'audius' | 'local';
 
 export const SearchView: React.FC<SearchViewProps> = ({ 
@@ -68,6 +129,19 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [isTyping, setIsTyping] = useState(false);
   const [searchHistory, setSearchHistory] = useState<string[]>(getInitialSearchHistory);
   const [playedHistory, setPlayedHistory] = useState<Array<{ title: string; artist: string }>>(getInitialPlayedHistory);
+  const [enabledOnlineSources, setEnabledOnlineSources] = useState<OnlineSource[]>(getInitialEnabledOnlineSources);
+
+  const toggleOnlineSource = (src: OnlineSource) => {
+    setEnabledOnlineSources(prev => {
+      const exists = prev.includes(src);
+      if (exists && prev.length <= 1) return prev;
+      const next = exists ? prev.filter(s => s !== src) : [...prev, src];
+      try {
+        localStorage.setItem('spytify_search_enabled_sources', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -246,8 +320,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const effectiveSource = isUrl ? 'all' : (f === 'all' ? 'all' : f);
       const res = await onSearchOnline(trimmed, effectiveSource);
       if (reqId !== searchReqIdRef.current) return;
-      // Keep memory low by capping DOM results to 24 items
-      setResults(res ? res.slice(0, 24) : []);
+      // Keep raw multi-source pool up to 90 items so user can toggle source ticks cleanly without re-fetching
+      setResults(res ? res.slice(0, 90) : []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -303,6 +377,28 @@ export const SearchView: React.FC<SearchViewProps> = ({
     t.title.toLowerCase().includes(query.toLowerCase()) ||
     t.artist.toLowerCase().includes(query.toLowerCase())
   );
+
+  const onlineSourceCounts = React.useMemo(() => {
+    const counts: Record<OnlineSource, number> = { youtube: 0, soundcloud: 0, audius: 0 };
+    for (const r of results) {
+      if (r.source === 'youtube' || r.source === 'soundcloud' || r.source === 'audius') {
+        counts[r.source] += 1;
+      }
+    }
+    return counts;
+  }, [results]);
+
+  const displayedOnlineResults = React.useMemo(() => {
+    if (results.length === 0) return [];
+    const trimmed = query.trim();
+    const isUrl = trimmed ? isDirectUrlQuery(trimmed) : false;
+    if (filter === 'all' && !isUrl) {
+      const enabledSet = new Set<string>(enabledOnlineSources);
+      const filtered = results.filter(r => enabledSet.has(r.source));
+      return interleaveSearchResults(filtered, 48);
+    }
+    return results.slice(0, 48);
+  }, [results, filter, query, enabledOnlineSources]);
 
   const sourceIcon = (source: string, sm = false) => {
     const cls = sm ? 'w-3 h-3' : 'w-3.5 h-3.5';
@@ -484,12 +580,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       isFromSearch
                         ? 'bg-[#14141e] hover:bg-[#1e1e2c] text-zinc-200 border-[#2a2a3a] hover:border-white/30 shadow-sm'
                         : isFromPlayed
-                        ? 'bg-[#16121f] hover:bg-[#20182c] text-purple-200 border-purple-500/25 hover:border-purple-500/50 shadow-sm'
+                        ? 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 border-white/[0.1] hover:border-white/25 shadow-sm'
                         : 'bg-[#101014] hover:bg-[#181820] text-[#888] hover:text-white border-[#1a1a22]'
                     }`}
                   >
                     {isFromSearch && <History className="w-3 h-3 text-zinc-400 shrink-0" />}
-                    {isFromPlayed && <Music className="w-3 h-3 text-purple-400 shrink-0" />}
+                    {isFromPlayed && <Music className="w-3 h-3 text-zinc-300 shrink-0" />}
                     {item.type === 'trending' && <Sparkles className="w-3 h-3 text-amber-400/80 shrink-0" />}
                     <span className="truncate max-w-[200px]">{item.text}</span>
                   </button>
@@ -561,69 +657,168 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
       )}
 
-      {/* Online results */}
+      {/* Online results — vertical list with multi-source tick filters */}
       {results.length > 0 && (
         <div>
-          <h3 className="text-xs font-bold text-white mb-3 uppercase tracking-wider font-mono">
-            Online Results ({results.length})
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
-            {results.map((r, i) => {
-              const isMatchCurrent = currentTrack && (
-                r.url_or_id === currentTrack.path_or_url ||
-                r.title.toLowerCase().trim() === currentTrack.title.toLowerCase().trim()
-              );
-              return (
-                <div
-                  key={i}
-                  onClick={() => {
-                    if (r.artist) addToSearchHistory(r.artist);
-                    if (r.title) addToSearchHistory(r.title);
-                    onPlaySearchResult(r, results);
-                  }}
-                  style={isMatchCurrent ? {
-                    borderColor: `${accentColor}`,
-                    boxShadow: `0 0 16px ${accentColor}40`,
-                    backgroundColor: `${accentColor}12`
-                  } : undefined}
-                  className={`card-hover-accent p-3 rounded-xl bg-[#09090c] hover:bg-[#121218] border transition-all flex items-center gap-3 cursor-pointer group shadow-sm ${
-                    isMatchCurrent ? '' : 'border-[#161620]'
-                  }`}
-                >
-                  <div className="relative w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e]">
-                    {r.thumbnail ? (
-                      <img
-                        src={optimizeThumbnailUrl(r.thumbnail, r.url_or_id)}
-                        alt={r.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => handleImageError(e, r.url_or_id)}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[#555]">
-                        <Music className="w-4 h-4" />
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Play className="w-4 h-4 fill-current text-white" />
-                    </div>
-                  </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-white/[0.06]">
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
+                {getTranslation(language, 'search.onlineResults')} ({displayedOnlineResults.length})
+              </h3>
+            </div>
 
-                  <div className="overflow-hidden flex-1">
-                    <p 
-                      className="card-title-accent text-xs font-semibold text-white truncate transition-colors" 
-                      style={isMatchCurrent ? { color: accentColor } : undefined}
-                    >
-                      {sanitizeTrackTitle(r.title)}
-                    </p>
-                    <p className="text-[11px] text-[#8e8e9f] truncate mt-0.5">{r.artist}</p>
-                    <div className="flex items-center justify-between gap-1.5 mt-1">
-                      <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {filter === 'all' && !isDirectUrlQuery(query) && (
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  role="group"
+                  aria-label={language === 'vi' ? 'Lọc nguồn vào danh sách & hàng đợi' : 'Filter sources for results & queue'}
+                >
+                  {([
+                    { id: 'youtube' as OnlineSource, label: 'YouTube' },
+                    { id: 'soundcloud' as OnlineSource, label: 'SoundCloud' },
+                    { id: 'audius' as OnlineSource, label: 'Audius' },
+                  ]).map(opt => {
+                    const checked = enabledOnlineSources.includes(opt.id);
+                    const count = onlineSourceCounts[opt.id];
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => toggleOnlineSource(opt.id)}
+                        title={
+                          language === 'vi'
+                            ? `Tick để hiển thị & đưa nhạc ${opt.label} vào hàng đợi phát`
+                            : `Toggle ${opt.label} tracks in results & queue`
+                        }
+                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                          checked
+                            ? 'bg-white/[0.08] text-white border-white/20 hover:bg-white/[0.12]'
+                            : 'bg-zinc-900/50 text-zinc-500 border-white/[0.05] hover:text-zinc-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center border transition-colors ${
+                            checked
+                              ? 'bg-white text-zinc-950 border-white'
+                              : 'bg-transparent border-zinc-600 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                        {sourceIcon(opt.id, true)}
+                        <span>{opt.label}</span>
+                        <span className="text-[10px] font-mono text-zinc-400">({count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {displayedOnlineResults.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const first = displayedOnlineResults[0];
+                    if (first) onPlaySearchResult(first, displayedOnlineResults);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white hover:bg-zinc-200 text-zinc-950 transition-colors cursor-pointer"
+                  title={
+                    language === 'vi'
+                      ? 'Phát toàn bộ danh sách đang lọc vào hàng đợi'
+                      : 'Play filtered results as queue'
+                  }
+                >
+                  <ListMusic className="w-3.5 h-3.5" />
+                  <span>{language === 'vi' ? 'Phát danh sách' : 'Play Queue'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {displayedOnlineResults.length === 0 ? (
+            <div className="py-8 text-center text-xs text-zinc-500 border border-dashed border-white/[0.08] rounded-xl">
+              {language === 'vi'
+                ? 'Không có bài hát nào khớp với bộ lọc nguồn đã chọn. Hãy tick thêm nguồn ở trên.'
+                : 'No tracks match the selected source filters.'}
+            </div>
+          ) : (
+            <div className="flex flex-col space-y-1">
+              {displayedOnlineResults.map((r, i) => {
+                const isMatchCurrent = currentTrack && (
+                  r.url_or_id === currentTrack.path_or_url ||
+                  r.title.toLowerCase().trim() === currentTrack.title.toLowerCase().trim()
+                );
+                const durationLabel = formatResultDuration(r.duration_secs);
+                return (
+                  <div
+                    key={`${r.source}_${r.url_or_id}_${i}`}
+                    onClick={() => {
+                      if (r.artist) addToSearchHistory(r.artist);
+                      if (r.title) addToSearchHistory(r.title);
+                      onPlaySearchResult(r, displayedOnlineResults);
+                    }}
+                    style={isMatchCurrent ? {
+                      borderColor: `${accentColor}`,
+                      backgroundColor: `${accentColor}14`
+                    } : undefined}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors cursor-pointer group ${
+                      isMatchCurrent
+                        ? ''
+                        : 'bg-[#09090c] hover:bg-white/[0.05] border-white/[0.05] hover:border-white/[0.12]'
+                    }`}
+                  >
+                    {/* Index / Hover Play */}
+                    <div className="w-6 flex items-center justify-center flex-shrink-0 text-[11px] font-mono text-zinc-500">
+                      <span className="group-hover:hidden" style={isMatchCurrent ? { color: accentColor } : undefined}>
+                        {i + 1}
+                      </span>
+                      <Play className="w-3.5 h-3.5 hidden group-hover:block fill-current text-white" />
+                    </div>
+
+                    {/* Artwork */}
+                    <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e] border border-white/[0.06]">
+                      {r.thumbnail ? (
+                        <img
+                          src={optimizeThumbnailUrl(r.thumbnail, r.url_or_id)}
+                          alt={r.title}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleImageError(e, r.url_or_id)}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[#555]">
+                          <Music className="w-4 h-4" />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Title & Artist */}
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-xs sm:text-[13px] font-semibold text-white truncate transition-colors"
+                        style={isMatchCurrent ? { color: accentColor } : undefined}
+                      >
+                        {sanitizeTrackTitle(r.title)}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">{r.artist}</p>
+                    </div>
+
+                    {/* Right metadata cluster */}
+                    <div className="flex items-center gap-2.5 flex-shrink-0">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[10px] font-mono uppercase text-zinc-400">
                         {sourceIcon(r.source, true)}
-                        <span className="text-[10px] text-[#666] font-mono uppercase">{r.source}</span>
-                      </div>
+                        <span className="hidden xs:inline">{r.source}</span>
+                      </span>
+
+                      {durationLabel && (
+                        <span className="text-[11px] font-mono text-zinc-500 w-10 text-right hidden sm:block">
+                          {durationLabel}
+                        </span>
+                      )}
+
                       {onAddToAlbum && (
                         <button
                           type="button"
@@ -640,7 +835,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                               source: r.source || 'youtube',
                             });
                           }}
-                          className="p-1 rounded-md text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                           title={language === 'vi' ? 'Thêm vào Album' : 'Add to Album'}
                         >
                           <FolderPlus className="w-3.5 h-3.5" />
@@ -648,10 +843,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       )}
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -571,7 +571,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'community.cancel': 'Hủy',
     'community.saveThought': 'Lưu trạng thái',
     'community.textChannels': 'KÊNH TRÒ CHUYỆN',
-    'community.voiceChannels': 'KÊNH ĐÀM THOẠI (VOICE)',
+    'community.voiceChannels': 'KÊNH ĐÀM THOẠI',
     'community.online': 'TRỰC TUYẾN',
     'community.members': 'Thành viên',
     'community.voiceConnected': 'Âm thanh đã kết nối',

@@ -802,8 +802,8 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     <span>{language === 'vi' ? `Đã tải xuống (${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length})` : `Downloaded (${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length})`}</span>
                   </span>
                 ) : selectedAlbumDownloadedCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider font-bold px-2.5 py-0.5 rounded border text-cyan-400 bg-cyan-500/15 border-cyan-500/30">
-                    <CheckCircle2 className="w-3 h-3" />
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border text-zinc-200 bg-white/[0.07] border-white/[0.1]">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                     <span>{language === 'vi' ? `Đã tải ${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length} bài` : `Downloaded ${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length}`}</span>
                   </span>
                 ) : null}
@@ -985,7 +985,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       )}
                       {/* Swap vị trí indicator */}
                       {dragOverIndex === idx && albumDropPosition === 'swap' && (
-                        <div className="absolute top-2 right-2.5 px-2 py-0.5 rounded-md bg-cyan-500/30 border border-cyan-400 text-cyan-200 text-[10px] font-mono font-bold flex items-center gap-1 z-20 pointer-events-none animate-pulse shadow-md">
+                        <div className="absolute top-2 right-2.5 px-2 py-0.5 rounded-md bg-white/[0.12] border border-white/20 text-zinc-100 text-[10px] font-medium flex items-center gap-1 z-20 pointer-events-none shadow-md">
                           <span>⇄ Đổi vị trí (Swap)</span>
                         </div>
                       )}

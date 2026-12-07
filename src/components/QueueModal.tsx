@@ -17,6 +17,10 @@ import {
   AudioLines,
 } from 'lucide-react';
 import { Track } from '../types';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
+
+type QueueOnlineSource = 'youtube' | 'soundcloud' | 'audius';
+const ALL_QUEUE_ONLINE_SOURCES: QueueOnlineSource[] = ['youtube', 'soundcloud', 'audius'];
 
 function formatTime(secs: number): string {
   if (isNaN(secs) || secs < 0) return '0:00';
@@ -73,6 +77,15 @@ export const QueueModal: React.FC<QueueModalProps> = ({
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
+  const [queueSourceFilters, setQueueSourceFilters] = useState<QueueOnlineSource[]>(ALL_QUEUE_ONLINE_SOURCES);
+
+  const toggleQueueSource = (src: QueueOnlineSource) => {
+    setQueueSourceFilters(prev => {
+      const exists = prev.includes(src);
+      if (exists && prev.length <= 1) return prev;
+      return exists ? prev.filter(s => s !== src) : [...prev, src];
+    });
+  };
 
   // Show tracks coming up AFTER currentTrack (wrapping around so album/queue order is accurate)
   const upcomingTracks = useMemo(() => {
@@ -90,6 +103,31 @@ export const QueueModal: React.FC<QueueModalProps> = ({
     }
     return queue;
   }, [queue, currentTrack]);
+
+  const queueSourceCounts = useMemo(() => {
+    const counts: Record<QueueOnlineSource, number> = { youtube: 0, soundcloud: 0, audius: 0 };
+    for (const t of upcomingTracks) {
+      if (t.source === 'youtube' || t.source === 'soundcloud' || t.source === 'audius') {
+        counts[t.source] += 1;
+      }
+    }
+    return counts;
+  }, [upcomingTracks]);
+
+  const hasOnlineTracksInQueue =
+    queueSourceCounts.youtube > 0 || queueSourceCounts.soundcloud > 0 || queueSourceCounts.audius > 0;
+
+  const filteredUpcomingEntries = useMemo(() => {
+    const enabledSet = new Set<string>(queueSourceFilters);
+    return upcomingTracks
+      .map((track, origIdx) => ({ track, origIdx }))
+      .filter(({ track }) => {
+        if (track.source === 'youtube' || track.source === 'soundcloud' || track.source === 'audius') {
+          return enabledSet.has(track.source);
+        }
+        return true;
+      });
+  }, [upcomingTracks, queueSourceFilters]);
 
   // Combine Smart DJ candidate tracks
   const allSmartDjCandidates = useMemo(() => {
@@ -243,7 +281,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white transition-colors cursor-pointer ml-1"
-              title="Đóng"
+              title={language === 'vi' ? 'Đóng' : 'Close'}
             >
               <X className="w-5 h-5" />
             </button>
@@ -323,19 +361,58 @@ export const QueueModal: React.FC<QueueModalProps> = ({
               )}
             </div>
 
-            {upcomingTracks.length > 0 ? (
+            {hasOnlineTracksInQueue && (
+              <div
+                className="flex flex-wrap items-center gap-1.5 mb-2.5 px-1"
+                role="group"
+                aria-label={language === 'vi' ? 'Lọc nguồn trong hàng đợi' : 'Filter queue by source'}
+              >
+                {([
+                  { id: 'youtube' as QueueOnlineSource, label: 'YouTube', icon: <YoutubeIcon className="w-3 h-3 text-[#ff4e6b]" /> },
+                  { id: 'soundcloud' as QueueOnlineSource, label: 'SoundCloud', icon: <SoundCloudIcon className="w-3 h-3 text-orange-400" /> },
+                  { id: 'audius' as QueueOnlineSource, label: 'Audius', icon: <AudiusIcon className="w-3 h-3 text-zinc-200" /> },
+                ]).map(opt => {
+                  const checked = queueSourceFilters.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => toggleQueueSource(opt.id)}
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-medium border transition-colors cursor-pointer ${
+                        checked
+                          ? 'bg-white/[0.08] text-white border-white/20 hover:bg-white/[0.12]'
+                          : 'bg-zinc-900/50 text-zinc-500 border-white/[0.06] hover:text-zinc-300'
+                      }`}
+                    >
+                      <span
+                        className={`w-3 h-3 rounded-[3px] flex items-center justify-center border transition-colors ${
+                          checked ? 'bg-white text-zinc-950 border-white' : 'bg-transparent border-zinc-600 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-2 h-2 stroke-[3]" />
+                      </span>
+                      {opt.icon}
+                      <span>{opt.label}</span>
+                      <span className="font-mono text-zinc-400">({queueSourceCounts[opt.id]})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredUpcomingEntries.length > 0 ? (
               <div className="space-y-1.5">
-                {upcomingTracks.map((track, idx) => {
-                  const isBeingDragged = draggedIndex === idx;
-                  const isOver = dragOverIndex === idx;
+                {filteredUpcomingEntries.map(({ track, origIdx }, displayIdx) => {
+                  const isBeingDragged = draggedIndex === origIdx;
+                  const isOver = dragOverIndex === origIdx;
 
                   return (
                     <div
-                      key={`${track.id}_${idx}`}
+                      key={`${track.id}_${origIdx}`}
                       draggable
-                      onDragStart={(e) => handleDragStart(e, idx)}
-                      onDragOver={(e) => handleDragOver(e, idx)}
-                      onDrop={(e) => handleDrop(e, idx)}
+                      onDragStart={(e) => handleDragStart(e, origIdx)}
+                      onDragOver={(e) => handleDragOver(e, origIdx)}
+                      onDrop={(e) => handleDrop(e, origIdx)}
                       onDragEnd={handleDragEnd}
                       data-tauri-drag-region="false"
                       style={{ WebkitUserDrag: 'element', userSelect: 'none' } as any}
@@ -353,7 +430,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                           draggable
                           onDragStart={(e) => {
                             e.stopPropagation();
-                            handleDragStart(e, idx);
+                            handleDragStart(e, origIdx);
                           }}
                           className="cursor-grab active:cursor-grabbing p-1.5 hover:text-zinc-300 transition-colors"
                           style={{ WebkitUserDrag: 'element' } as any}
@@ -366,11 +443,11 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleMoveUp(idx);
+                              handleMoveUp(origIdx);
                             }}
-                            disabled={idx === 0}
+                            disabled={origIdx === 0}
                             className="p-0.5 hover:text-white disabled:opacity-20 cursor-pointer"
-                            title="Lên trên"
+                            title={language === 'vi' ? 'Lên trên' : 'Move up'}
                           >
                             <ChevronUp className="w-3 h-3" />
                           </button>
@@ -378,11 +455,11 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleMoveDown(idx);
+                              handleMoveDown(origIdx);
                             }}
-                            disabled={idx === upcomingTracks.length - 1}
+                            disabled={origIdx === upcomingTracks.length - 1}
                             className="p-0.5 hover:text-white disabled:opacity-20 cursor-pointer"
-                            title="Xuống dưới"
+                            title={language === 'vi' ? 'Xuống dưới' : 'Move down'}
                           >
                             <ChevronDown className="w-3 h-3" />
                           </button>
@@ -391,7 +468,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
 
                       {/* Track Sequence Number */}
                       <span className="text-[10px] font-mono text-zinc-500 w-4 text-center shrink-0">
-                        {idx + 1}
+                        {displayIdx + 1}
                       </span>
 
                       {/* Thumbnail with Click to Play */}
@@ -605,7 +682,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                               ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
                               : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/10'
                           }`}
-                          title={isAdded ? 'Đã thêm' : 'Thêm vào hàng đợi'}
+                          title={isAdded ? (language === 'vi' ? 'Đã thêm' : 'Added') : (language === 'vi' ? 'Thêm vào hàng đợi' : 'Add to queue')}
                         >
                           {isAdded ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                         </button>

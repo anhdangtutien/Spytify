@@ -259,7 +259,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                 }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-white/10 hover:text-white text-left transition-colors cursor-pointer"
               >
-                <Search className="w-4 h-4 text-cyan-400" />
+                <Search className="w-4 h-4 text-zinc-400" />
                 <span>{getTranslation(language, 'nav.search')}</span>
               </button>
               <button
@@ -270,7 +270,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                 }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-white/10 hover:text-white text-left transition-colors cursor-pointer"
               >
-                <Settings className="w-4 h-4 text-purple-400" />
+                <Settings className="w-4 h-4 text-zinc-400" />
                 <span>{getTranslation(language, 'nav.account')}</span>
               </button>
               {onOpenWhatsNew && (
@@ -326,7 +326,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                 ? 'text-zinc-200 hover:text-white bg-white/5 hover:bg-white/15 cursor-pointer'
                 : 'text-zinc-600 bg-white/[0.02] cursor-not-allowed opacity-50'
             }`}
-            title="Quay lại"
+            title={language === 'vi' ? 'Quay lại' : 'Back'}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -339,7 +339,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                 ? 'text-zinc-200 hover:text-white bg-white/5 hover:bg-white/15 cursor-pointer'
                 : 'text-zinc-600 bg-white/[0.02] cursor-not-allowed opacity-50'
             }`}
-            title="Tiến lên"
+            title={language === 'vi' ? 'Tiến lên' : 'Forward'}
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -366,7 +366,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               ? 'bg-white text-black shadow-md'
               : 'bg-[#1f1f26] text-zinc-300 hover:text-white hover:bg-[#282832]'
           }`}
-          title="Trang chủ Spytify"
+          title={language === 'vi' ? 'Trang chủ Spytify' : 'Spytify Home'}
         >
           <Home className="w-4 h-4 fill-current" />
         </button>
@@ -461,7 +461,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                     searchInputRef.current?.focus();
                   }}
                   className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                  title="Xóa tìm kiếm"
+                  title={language === 'vi' ? 'Xóa tìm kiếm' : 'Clear search'}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -473,7 +473,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                     handleCollapseSearch();
                   }}
                   className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                  title="Thu gọn ô tìm kiếm"
+                  title={language === 'vi' ? 'Thu gọn ô tìm kiếm' : 'Collapse search'}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -487,7 +487,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                   setIsSearchExpanded(false);
                 }}
                 className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                title="Khám phá / Browse"
+                title={language === 'vi' ? 'Khám phá / Browse' : 'Browse'}
               >
                 <Layers className="w-3.5 h-3.5" />
               </button>
@@ -535,7 +535,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
             type="button"
             onClick={() => setIsLangOpen(!isLangOpen)}
             className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer text-xs"
-            title="Chọn ngôn ngữ"
+            title={language === 'vi' ? 'Chọn ngôn ngữ' : 'Language'}
           >
             <Globe className="w-3.5 h-3.5" />
           </button>
@@ -570,7 +570,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           type="button"
           onClick={currentUser ? onOpenProfile : onOpenAuth}
           className="w-8 h-8 rounded-full overflow-hidden bg-[#1f1f26] border border-white/15 flex items-center justify-center text-zinc-300 hover:scale-105 transition-transform cursor-pointer shadow"
-          title={currentUser ? (currentUser.display_name || currentUser.username || '') : 'Đăng nhập'}
+          title={currentUser ? (currentUser.display_name || currentUser.username || '') : (language === 'vi' ? 'Đăng nhập' : 'Sign in')}
         >
           {currentUser?.avatar ? (
             <img src={currentUser.avatar} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
@@ -587,7 +587,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               type="button"
               onClick={handleMinimize}
               className="w-12 h-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-              title="Thu nhỏ"
+              title={language === 'vi' ? 'Thu nhỏ' : 'Minimize'}
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -597,7 +597,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               type="button"
               onClick={handleToggleMaximize}
               className="w-12 h-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-              title={isMaximized ? 'Khôi phục cửa sổ' : 'Phóng to'}
+              title={isMaximized ? (language === 'vi' ? 'Khôi phục cửa sổ' : 'Restore') : (language === 'vi' ? 'Phóng to' : 'Maximize')}
             >
               {isMaximized ? (
                 <Copy className="w-3 h-3 rotate-180" />
@@ -611,7 +611,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               type="button"
               onClick={handleClose}
               className="w-12 h-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-[#e81123] transition-colors cursor-pointer"
-              title="Đóng ứng dụng"
+              title={language === 'vi' ? 'Đóng ứng dụng' : 'Close'}
             >
               <X className="w-4 h-4" />
             </button>

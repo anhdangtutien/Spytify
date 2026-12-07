@@ -23,7 +23,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Tv className="w-5 h-5 text-cyan-400" />,
+      icon: <Tv className="w-5 h-5 text-zinc-200" />,
       tag: isVi ? 'Bản vá Spy Jam • Không còn kẹt loading' : 'Spy Jam Hotfix • Instant Return',
       title: isVi ? 'Vào lại Spy Jam mượt mà sau khi tự giải phóng bộ nhớ 30s' : 'Fix Infinite Loading After 30s Lazy Unmount',
       desc: isVi

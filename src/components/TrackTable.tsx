@@ -388,7 +388,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
                       onVolumeChange(0.8);
                     }
                   }}
-                  title={volume === 0 ? 'Bật âm lượng' : 'Tắt tiếng'}
+                  title={volume === 0 ? (language === 'vi' ? 'Bật âm lượng' : 'Unmute') : (language === 'vi' ? 'Tắt tiếng' : 'Mute')}
                   className="text-zinc-400 hover:text-white transition-colors cursor-pointer"
                 >
                   {(volume ?? 0.8) === 0 ? (
@@ -406,7 +406,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
                     const step = e.deltaY < 0 ? delta : -delta;
                     onVolumeChange(Math.max(0, Math.min(1, Math.round((safe + step) * 200) / 200)));
                   }}
-                  title={`Âm lượng: ${Math.round((volume ?? 0.8) * 100)}%`}
+                  title={`${language === 'vi' ? 'Âm lượng' : 'Volume'}: ${Math.round((volume ?? 0.8) * 100)}%`}
                   className="w-24 h-4 flex items-center cursor-pointer group/vol relative"
                 >
                   <div className="w-full h-[3px] group-hover/vol:h-[5px] bg-white/20 rounded-full overflow-hidden transition-all">
@@ -557,15 +557,15 @@ export const TrackTable: React.FC<TrackTableProps> = ({
                 draggedIdx === idx ? 'opacity-30 scale-[0.99] bg-white/5 pointer-events-none' : ''
               } ${
                 dragOverIdx === idx && dropPosition === 'above'
-                  ? '!border-t-2 !border-t-cyan-400 bg-cyan-500/15 '
+                  ? '!border-t-2 !border-t-white/70 bg-white/[0.06]'
                   : ''
               } ${
                 dragOverIdx === idx && dropPosition === 'below'
-                  ? '!border-b-2 !border-b-cyan-400 bg-cyan-500/15 '
+                  ? '!border-b-2 !border-b-white/70 bg-white/[0.06]'
                   : ''
               } ${
                 dragOverIdx === idx && dropPosition === 'swap'
-                  ? '!border-2 !border-cyan-400 bg-cyan-500/20  scale-[1.01]'
+                  ? '!border !border-white/30 bg-white/[0.08] scale-[1.005]'
                   : ''
               } ${
                 isSelected
@@ -575,16 +575,16 @@ export const TrackTable: React.FC<TrackTableProps> = ({
             >
               {/* Liền trước indicator */}
               {dragOverIdx === idx && dropPosition === 'above' && (
-                <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-cyan-400  z-20 pointer-events-none" />
+                <div className="absolute top-0 left-0 right-0 h-[2px] bg-white/80 z-20 pointer-events-none" />
               )}
               {/* Liền sau indicator */}
               {dragOverIdx === idx && dropPosition === 'below' && (
-                <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-cyan-400  z-20 pointer-events-none" />
+                <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/80 z-20 pointer-events-none" />
               )}
               {/* Swap vị trí indicator */}
               {dragOverIdx === idx && dropPosition === 'swap' && (
-                <div className="absolute top-1.5 right-2 px-1.5 py-0.2 rounded bg-cyan-500/30 border border-cyan-400 text-cyan-200 text-[9px] font-mono font-bold flex items-center gap-1 z-20 pointer-events-none animate-pulse">
-                  <span>⇄ Đổi vị trí</span>
+                <div className="absolute top-1.5 right-2 px-2 py-0.5 rounded-md bg-white/[0.12] border border-white/20 text-zinc-100 text-[10px] font-medium flex items-center gap-1 z-20 pointer-events-none">
+                  <span>⇄ {language === 'vi' ? 'Đổi vị trí' : 'Swap'}</span>
                 </div>
               )}
               {/* Col 1: Play button / Number / Equalizer / Drag handle */}

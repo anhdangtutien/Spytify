@@ -381,7 +381,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             <button
               type="button"
               onClick={handleToggleEnable}
-              title={eqState.enabled ? 'Tắt bộ lọc EQ' : 'Bật bộ lọc EQ'}
+              title={eqState.enabled ? (language === 'vi' ? 'Tắt bộ lọc EQ' : 'Disable EQ') : (language === 'vi' ? 'Bật bộ lọc EQ' : 'Enable EQ')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 eqState.enabled ? segActive : segIdle
               }`}
@@ -412,7 +412,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Đóng"
+              aria-label={language === 'vi' ? 'Đóng' : 'Close'}
               className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                 isLight
                   ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
@@ -467,7 +467,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                   <button
                     type="button"
                     onClick={() => scrollPresets('left')}
-                    title="Cuộn trái"
+                    title={language === 'vi' ? 'Cuộn trái' : 'Scroll left'}
                     className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                       isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                     }`}
@@ -477,7 +477,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                   <button
                     type="button"
                     onClick={() => scrollPresets('right')}
-                    title="Cuộn phải"
+                    title={language === 'vi' ? 'Cuộn phải' : 'Scroll right'}
                     className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                       isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                     }`}

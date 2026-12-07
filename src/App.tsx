@@ -16,6 +16,8 @@ import { MiniPlayerWidget } from './components/MiniPlayerWidget';
 import { StandaloneMiniPlayer } from './components/StandaloneMiniPlayer';
 import { DesktopMiniBar } from './components/DesktopMiniBar';
 import { CustomTitleBar } from './components/CustomTitleBar';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { startIncomingRingtone, stopIncomingRingtone } from './utils/ringtone';
 import { loadEqualizerState, attachAudioElementToEqualizer, ensureAudioContextRunning, applyEqualizerStateToGraph, getOrCreateMasterAudioStream, setVocalCutEnabled } from './services/equalizer';
 import { spytifyConnect, ConnectCommand, ConnectPlaybackState } from './services/spytifyConnect';
 import { SplashScreen, SpyJamLoadingScreen } from './components/SplashScreen';
@@ -50,7 +52,7 @@ import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix } from './types';
-import { FolderPlus, FolderOpen, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, Phone, PhoneOff, MessageCircle } from 'lucide-react';
+import { FolderPlus, FolderOpen, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, Phone, PhoneOff, MessageCircle, GripHorizontal } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './components/Icons';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode } from './locales/i18n';
 import { getLanguageAiSeeds, getLanguageAiPopupLabel } from './services/smartDjLanguageSeeds';
@@ -1473,6 +1475,29 @@ export default function App() {
     showYoutubeVideoRef.current = showYoutubeVideo;
   }, [showYoutubeVideo]);
   const [mobileMvRect, setMobileMvRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+  type YtWindowCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  const [ytWindowCorner, setYtWindowCorner] = useState<YtWindowCorner>(() => {
+    try {
+      const saved = localStorage.getItem('spytify_yt_window_corner');
+      if (saved === 'top-left' || saved === 'top-right' || saved === 'bottom-left' || saved === 'bottom-right') {
+        return saved;
+      }
+    } catch {}
+    return 'bottom-right';
+  });
+  const [ytDragPos, setYtDragPos] = useState<{ x: number; y: number } | null>(null);
+  const [ytDragHoverCorner, setYtDragHoverCorner] = useState<YtWindowCorner | null>(null);
+  const ytDragRef = useRef<{
+    startMouseX: number;
+    startMouseY: number;
+    startLeft: number;
+    startTop: number;
+    width: number;
+    height: number;
+    moved: boolean;
+  } | null>(null);
+  const ytDragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { ytDragCleanupRef.current?.(); }, []);
 
   // Spytify Connect state (WebRTC Live Stream to iPhone & Supabase Remote Control)
   // Host is ONLY available on Desktop Tauri App (Rust core backend)
@@ -2970,6 +2995,178 @@ export default function App() {
     ? desktopPlayerBottom + nextTrackPopupHeight + 10
     : desktopPlayerBottom;
 
+  const getYtCornerStyle = (corner: YtWindowCorner): React.CSSProperties => {
+    switch (corner) {
+      case 'top-left':
+        return { top: '56px', left: '16px', right: 'auto', bottom: 'auto' };
+      case 'top-right':
+        return { top: '56px', right: '16px', left: 'auto', bottom: 'auto' };
+      case 'bottom-left':
+        return { bottom: `${desktopPlayerBottom}px`, left: '16px', top: 'auto', right: 'auto' };
+      case 'bottom-right':
+      default:
+        return { bottom: `${desktopYtBottom}px`, right: '16px', top: 'auto', left: 'auto' };
+    }
+  };
+
+  const getDesktopYtCssVars = (): React.CSSProperties => {
+    if (ytDragPos) {
+      return {
+        '--desktop-yt-top': `${ytDragPos.y}px`,
+        '--desktop-yt-left': `${ytDragPos.x}px`,
+        '--desktop-yt-right': 'auto',
+        '--desktop-yt-bottom': 'auto',
+      } as React.CSSProperties;
+    }
+    const cornerStyle = getYtCornerStyle(ytWindowCorner);
+    return {
+      '--desktop-yt-top': String(cornerStyle.top ?? 'auto'),
+      '--desktop-yt-right': String(cornerStyle.right ?? 'auto'),
+      '--desktop-yt-bottom': String(cornerStyle.bottom ?? 'auto'),
+      '--desktop-yt-left': String(cornerStyle.left ?? 'auto'),
+    } as React.CSSProperties;
+  };
+
+  const selectYtWindowCorner = (corner: YtWindowCorner) => {
+    setYtWindowCorner(corner);
+    try {
+      localStorage.setItem('spytify_yt_window_corner', corner);
+    } catch {}
+  };
+
+  const handleYtWindowDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    const container = e.currentTarget.closest('[data-yt-floating-window]') as HTMLElement | null;
+    if (!container) return;
+
+    e.preventDefault();
+    ytDragCleanupRef.current?.();
+    const rect = container.getBoundingClientRect();
+    ytDragRef.current = {
+      startMouseX: e.clientX,
+      startMouseY: e.clientY,
+      startLeft: rect.left,
+      startTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+
+    const resolveCornerFromRect = (left: number, top: number, w: number, h: number): YtWindowCorner => {
+      const isLeft = left + w / 2 < window.innerWidth / 2;
+      const isTop = top + h / 2 < window.innerHeight / 2;
+      if (isTop && isLeft) return 'top-left';
+      if (isTop && !isLeft) return 'top-right';
+      if (!isTop && isLeft) return 'bottom-left';
+      return 'bottom-right';
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const drag = ytDragRef.current;
+      if (!drag) return;
+      const dx = moveEvent.clientX - drag.startMouseX;
+      const dy = moveEvent.clientY - drag.startMouseY;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+
+      const maxLeft = Math.max(8, window.innerWidth - drag.width - 8);
+      const maxTop = Math.max(44, window.innerHeight - drag.height - 8);
+      const nextX = Math.min(maxLeft, Math.max(8, drag.startLeft + dx));
+      const nextY = Math.min(maxTop, Math.max(44, drag.startTop + dy));
+      setYtDragPos({ x: nextX, y: nextY });
+      setYtDragHoverCorner(resolveCornerFromRect(nextX, nextY, drag.width, drag.height));
+    };
+
+    const finishDrag = (upEvent: PointerEvent) => {
+      const drag = ytDragRef.current;
+      ytDragRef.current = null;
+      ytDragCleanupRef.current = null;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+
+      if (drag?.moved) {
+        const dx = upEvent.clientX - drag.startMouseX;
+        const dy = upEvent.clientY - drag.startMouseY;
+        const maxLeft = Math.max(8, window.innerWidth - drag.width - 8);
+        const maxTop = Math.max(44, window.innerHeight - drag.height - 8);
+        const finalX = Math.min(maxLeft, Math.max(8, drag.startLeft + dx));
+        const finalY = Math.min(maxTop, Math.max(44, drag.startTop + dy));
+        const targetCorner = resolveCornerFromRect(finalX, finalY, drag.width, drag.height);
+        selectYtWindowCorner(targetCorner);
+      }
+      setYtDragPos(null);
+      setYtDragHoverCorner(null);
+    };
+
+    ytDragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+      ytDragRef.current = null;
+      setYtDragPos(null);
+      setYtDragHoverCorner(null);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+  };
+
+  const YT_CORNER_OPTIONS: Array<{ id: YtWindowCorner; labelVi: string; labelEn: string }> = [
+    { id: 'top-left', labelVi: 'Góc trên trái', labelEn: 'Top-left corner' },
+    { id: 'top-right', labelVi: 'Góc trên phải', labelEn: 'Top-right corner' },
+    { id: 'bottom-left', labelVi: 'Góc dưới trái', labelEn: 'Bottom-left corner' },
+    { id: 'bottom-right', labelVi: 'Góc dưới phải', labelEn: 'Bottom-right corner' },
+  ];
+
+  const renderDesktopYtHeader = () => (
+    <div
+      onPointerDown={handleYtWindowDragStart}
+      title={language === 'vi' ? 'Kéo để di chuyển sang 4 góc màn hình' : 'Drag to move to any corner'}
+      className="hidden md:flex absolute top-0 inset-x-0 px-2.5 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between gap-2 z-10 pointer-events-auto shadow-md cursor-grab active:cursor-grabbing select-none"
+    >
+      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+        <GripHorizontal className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse flex-shrink-0" />
+        <span className="text-[11px] font-semibold text-white truncate drop-shadow">
+          {currentTrack?.title} • {currentTrack?.artist}
+        </span>
+      </div>
+      <div className="flex items-center gap-1.5 flex-shrink-0">
+        <div
+          className="grid grid-cols-2 gap-[3px] p-1 rounded-md bg-white/[0.08] border border-white/10"
+          role="group"
+          aria-label={language === 'vi' ? 'Chọn góc hiển thị video' : 'Select video corner'}
+        >
+          {YT_CORNER_OPTIONS.map((opt) => {
+            const isCornerActive = ytWindowCorner === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => selectYtWindowCorner(opt.id)}
+                title={language === 'vi' ? opt.labelVi : opt.labelEn}
+                className={`w-2 h-2 rounded-[2px] transition-colors cursor-pointer ${
+                  isCornerActive ? 'bg-white' : 'bg-white/30 hover:bg-white/75'
+                }`}
+              />
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={handleToggleYoutubeVideo}
+          className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
+          title={language === 'vi' ? 'Thu nhỏ MV' : 'Minimize MV'}
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+
   // ─── WALL-CLOCK TIME TICKER (IMMUNE TO BACKGROUND TAB THROTTLING) ────────
   useEffect(() => {
     const interval = setInterval(() => {
@@ -3527,9 +3724,25 @@ export default function App() {
         }
 
         // SoundCloud Widget events
-        const scEvent = data.soundcloudEvent || (typeof data.method === 'string' && ['play', 'pause', 'finish', 'playProgress', 'seek'].includes(data.method) ? data.method : null);
+        const scEvent = data.soundcloudEvent || (typeof data.method === 'string' && ['ready', 'play', 'pause', 'finish', 'playProgress', 'seek'].includes(data.method) ? data.method : null);
         if (scEvent) {
           if (currentTrackRef.current?.source !== 'soundcloud') return;
+
+          if (scEvent === 'ready') {
+            if (scChannel === activeScChannelRef.current) {
+              sendScCmd('addEventListener', 'play', scChannel);
+              sendScCmd('addEventListener', 'pause', scChannel);
+              sendScCmd('addEventListener', 'finish', scChannel);
+              sendScCmd('addEventListener', 'playProgress', scChannel);
+              sendScCmd('addEventListener', 'seek', scChannel);
+              if (!crossfadeActiveRef.current) {
+                sendScCmd('setVolume', toPerceptualPlayerPercent(volumeRef.current), scChannel);
+              }
+              if (isPlayingRef.current) {
+                sendScCmd('play', undefined, scChannel);
+              }
+            }
+          }
 
           // Extract duration from SoundCloud widget events if provided
           const rawDur = data.data?.duration ?? data.value?.duration ?? data.duration;
@@ -3638,6 +3851,48 @@ export default function App() {
     };
   }, [ytVideoId1, ytVideoId2]);
 
+  // Helpers for safely resetting & playing HTML5 <audio> without spurious src='' error races or Audius CORS blocks
+  const clearAudioElement = (el: HTMLAudioElement | null) => {
+    if (!el) return;
+    try {
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    } catch {}
+  };
+
+  const playAudiusInAudioElement = async (
+    audio: HTMLAudioElement,
+    url: string,
+    initialVolume: number
+  ): Promise<boolean> => {
+    const isWebAudioShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
+    const attemptPlay = async (useCrossOrigin: boolean): Promise<boolean> => {
+      try {
+        audio.pause();
+        ensureAudioContextRunning();
+        if (useCrossOrigin && !isWebAudioShim) {
+          audio.crossOrigin = 'anonymous';
+        } else {
+          audio.removeAttribute('crossorigin');
+        }
+        audio.src = url;
+        audio.volume = initialVolume;
+        audio.load();
+        await audio.play();
+        return true;
+      } catch (err) {
+        console.warn(`Audius <audio> play failed (crossOrigin=${useCrossOrigin}):`, err);
+        return false;
+      }
+    };
+
+    if (!isWebAudioShim) {
+      if (await attemptPlay(true)) return true;
+    }
+    return attemptPlay(false);
+  };
+
   // ─── DUAL HTML5 AUDIO ELEMENTS (CHANNEL 1 & 2 FOR SEAMLESS EQUAL-POWER CROSSFADE) ───
   useEffect(() => {
     const audio1 = new Audio();
@@ -3729,6 +3984,16 @@ export default function App() {
 
       const onError = () => {
         if (activeAudioChannelRef.current !== channel) return;
+        // Ignore intentional clears (removeAttribute('src') / empty src)
+        if (!audio.getAttribute('src')) return;
+        // Ignore late errors if the active track has already switched away from HTML5 <audio> (e.g. SoundCloud)
+        const cur = currentTrackRef.current;
+        const usesHtmlAudio =
+          cur?.source === 'local' ||
+          cur?.source === 'audius' ||
+          (cur?.source === 'youtube' && ytMusicFallbackActiveRef.current);
+        if (!usesHtmlAudio) return;
+
         console.warn(`[Audio Ch${channel}] HTML5 Audio playback error:`, audio.error);
         const erroredTrack = currentTrackRef.current;
         if (erroredTrack && erroredTrack.source === 'youtube' && ytMusicFallbackActiveRef.current) {
@@ -4071,13 +4336,21 @@ export default function App() {
     }, 5500);
   }, []);
 
-  // Tự động ẩn lời mời cuộc gọi nền nếu quá 30 giây chưa phản hồi
+  // Tự động ẩn lời mời cuộc gọi nền nếu quá 30 giây chưa phản hồi & phát nhạc chuông lặp
   useEffect(() => {
-    if (!bgVoiceInvite) return;
+    if (!bgVoiceInvite) {
+      stopIncomingRingtone();
+      return;
+    }
+    const variant = bgVoiceInvite.isDmCall || bgVoiceInvite.serverId === 'dm_private' ? 'dm' : 'voice';
+    startIncomingRingtone(variant);
     const t = setTimeout(() => {
       setBgVoiceInvite(null);
     }, 30_000);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      stopIncomingRingtone();
+    };
   }, [bgVoiceInvite]);
 
   // Seed unread badge từ localStorage khi đăng nhập / khởi động (chỉ tính các kênh còn tồn tại và không bật tự xóa)
@@ -4140,7 +4413,7 @@ export default function App() {
       if (raw === 'online' || raw === 'dnd' || raw === 'invisible') savedStatus = raw;
     } catch {}
 
-    const showListening = savedStatus !== 'invisible' && playing && Boolean(ct);
+    const showListening = savedStatus !== 'invisible' && Boolean(ct);
     let listeningAlbumId: string | null = null;
     if (showListening && ct && Array.isArray(userAlbums)) {
       const curTitle = ct.title.trim().toLowerCase();
@@ -4180,112 +4453,13 @@ export default function App() {
 
     const myUserId = currentUser.id;
     const myUsernameLower = (currentUser.username || '').toLowerCase();
-    const socialCh = client.channel('spytify_global_social', {
-      config: { broadcast: { ack: false } },
-    });
-    bgSocialChannelRef.current = socialCh;
-
-    socialCh.on('broadcast', { event: 'user_presence_sync_request' }, () => {
-      const payload = buildBgUserPresencePayload();
-      if (payload && payload.status !== 'offline') {
-        socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
-      }
-    });
-
-    socialCh.on('broadcast', { event: 'voice_call_invite' }, ({ payload }) => {
-      if (!payload || payload.targetUserId !== myUserId) return;
-      setBgVoiceInvite(payload);
-      setCommunityUnreadCount(prev => prev + 1);
-      playSoftNotifyChime('invite');
-    });
-
-    socialCh.on('broadcast', { event: 'voice_call_cancel' }, ({ payload }) => {
-      if (!payload || payload.targetUserId !== myUserId) return;
-      setBgVoiceInvite(prev => {
-        if (!prev) return null;
-        if (!payload.channelId || prev.channelId === payload.channelId) return null;
-        return prev;
-      });
-    });
-
-    socialCh.on('broadcast', { event: 'dm_message_notify' }, ({ payload }) => {
-      if (!payload || payload.receiverId !== myUserId || !payload.message) return;
-      const senderId = payload.senderId || payload.message.user_id;
-      if (senderId === myUserId) return;
-      setCommunityUnreadCount(prev => prev + 1);
-      playSoftNotifyChime('message');
-      triggerBgSocialToast({
-        title: payload.message.display_name || payload.message.username || 'Tin nhắn riêng mới',
-        body: payload.message.content || 'Đã gửi tệp đính kèm',
-        avatar: payload.message.avatar || null,
-      });
-    });
-
-    socialCh.on('broadcast', { event: 'server_message_notify' }, ({ payload }) => {
-      if (!payload || !payload.message || payload.senderId === myUserId) return;
-      const srvId = payload.serverId || payload.message.server_id;
-      if (!srvId) return;
-      let matchedServer: any = null;
-      try {
-        const rawSrvs = localStorage.getItem(`spytify_user_servers_${myUserId}`);
-        if (rawSrvs) {
-          const parsed = JSON.parse(rawSrvs);
-          if (Array.isArray(parsed)) {
-            matchedServer = parsed.find((s: any) => s?.id === srvId) || null;
-          }
-        }
-      } catch {}
-      if (!matchedServer) return;
-
-      if (!(matchedServer.auto_delete_hours && matchedServer.auto_delete_hours > 0)) {
-        setCommunityUnreadCount(prev => prev + 1);
-      }
-      const rawText = String(payload.message.content || '').toLowerCase();
-      if (rawText.includes('@everyone') || (myUsernameLower && rawText.includes(`@${myUsernameLower}`))) {
-        playSoftNotifyChime('message');
-        triggerBgSocialToast({
-          title: `${payload.message.display_name || payload.message.username || 'Operative'} đã nhắc đến bạn`,
-          body: payload.message.content || 'Có tin nhắn mới trong Spy Jam',
-          avatar: payload.message.avatar || null,
-        });
-      }
-    });
-
-    socialCh.on('broadcast', { event: 'follow_update' }, ({ payload }) => {
-      if (!payload || payload.targetId !== myUserId) return;
-      if (payload.action === 'follow') {
-        setCommunityUnreadCount(prev => prev + 1);
-        triggerBgSocialToast({
-          title: payload.followerDisplayName || payload.followerUsername || 'Spy Jam',
-          body: 'Đã gửi lời mời kết bạn / theo dõi bạn',
-          avatar: payload.followerAvatar || null,
-        });
-      }
-    });
-
-    socialCh.subscribe((status: string) => {
-      if (status === 'SUBSCRIBED') {
-        const payload = buildBgUserPresencePayload();
-        if (payload && payload.status !== 'offline') {
-          socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
-        }
-      }
-    });
-
-    const bgHeartbeat = setInterval(() => {
-      const payload = buildBgUserPresencePayload();
-      if (payload && payload.status !== 'offline') {
-        socialCh.send({
-          type: 'broadcast',
-          event: 'user_presence_heartbeat',
-          payload: { id: myUserId },
-        });
-      }
-    }, 12_000);
+    let disposed = false;
+    let socialCh: any = null;
+    let bgHeartbeat: ReturnType<typeof setInterval> | null = null;
 
     const handleBeforeUnload = () => {
       const payload = buildBgUserPresencePayload();
-      if (payload) {
+      if (payload && socialCh) {
         try {
           socialCh.send({
             type: 'broadcast',
@@ -4297,13 +4471,125 @@ export default function App() {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 
+    // Chờ nhẹ 180ms để CommunityView.removeChannel() cũ hoàn tất hẳn trước khi mở listener nền mới
+    const attachTimer = setTimeout(() => {
+      if (disposed) return;
+      socialCh = client.channel('spytify_global_social', {
+        config: { broadcast: { ack: false } },
+      });
+      bgSocialChannelRef.current = socialCh;
+
+      socialCh.on('broadcast', { event: 'user_presence_sync_request' }, () => {
+        const payload = buildBgUserPresencePayload();
+        if (payload && payload.status !== 'offline') {
+          socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
+        }
+      });
+
+      socialCh.on('broadcast', { event: 'voice_call_invite' }, ({ payload }: { payload: any }) => {
+        if (!payload || payload.targetUserId !== myUserId) return;
+        setBgVoiceInvite(payload);
+        setCommunityUnreadCount(prev => prev + 1);
+        playSoftNotifyChime('invite');
+      });
+
+      socialCh.on('broadcast', { event: 'voice_call_cancel' }, ({ payload }: { payload: any }) => {
+        if (!payload || payload.targetUserId !== myUserId) return;
+        setBgVoiceInvite(prev => {
+          if (!prev) return null;
+          if (!payload.channelId || prev.channelId === payload.channelId) return null;
+          return prev;
+        });
+      });
+
+      socialCh.on('broadcast', { event: 'dm_message_notify' }, ({ payload }: { payload: any }) => {
+        if (!payload || payload.receiverId !== myUserId || !payload.message) return;
+        const senderId = payload.senderId || payload.message.user_id;
+        if (senderId === myUserId) return;
+        setCommunityUnreadCount(prev => prev + 1);
+        playSoftNotifyChime('message');
+        triggerBgSocialToast({
+          title: payload.message.display_name || payload.message.username || 'Tin nhắn riêng mới',
+          body: payload.message.content || 'Đã gửi tệp đính kèm',
+          avatar: payload.message.avatar || null,
+        });
+      });
+
+      socialCh.on('broadcast', { event: 'server_message_notify' }, ({ payload }: { payload: any }) => {
+        if (!payload || !payload.message || payload.senderId === myUserId) return;
+        const srvId = payload.serverId || payload.message.server_id;
+        if (!srvId) return;
+        let matchedServer: any = null;
+        try {
+          const rawSrvs = localStorage.getItem(`spytify_user_servers_${myUserId}`);
+          if (rawSrvs) {
+            const parsed = JSON.parse(rawSrvs);
+            if (Array.isArray(parsed)) {
+              matchedServer = parsed.find((s: any) => s?.id === srvId) || null;
+            }
+          }
+        } catch {}
+        if (!matchedServer) return;
+
+        if (!(matchedServer.auto_delete_hours && matchedServer.auto_delete_hours > 0)) {
+          setCommunityUnreadCount(prev => prev + 1);
+        }
+        const rawText = String(payload.message.content || '').toLowerCase();
+        if (rawText.includes('@everyone') || (myUsernameLower && rawText.includes(`@${myUsernameLower}`))) {
+          playSoftNotifyChime('message');
+          triggerBgSocialToast({
+            title: `${payload.message.display_name || payload.message.username || 'Operative'} đã nhắc đến bạn`,
+            body: payload.message.content || 'Có tin nhắn mới trong Spy Jam',
+            avatar: payload.message.avatar || null,
+          });
+        }
+      });
+
+      socialCh.on('broadcast', { event: 'follow_update' }, ({ payload }: { payload: any }) => {
+        if (!payload || payload.targetId !== myUserId) return;
+        if (payload.action === 'follow') {
+          setCommunityUnreadCount(prev => prev + 1);
+          triggerBgSocialToast({
+            title: payload.followerDisplayName || payload.followerUsername || 'Spy Jam',
+            body: 'Đã gửi lời mời kết bạn / theo dõi bạn',
+            avatar: payload.followerAvatar || null,
+          });
+        }
+      });
+
+      socialCh.subscribe((status: string) => {
+        if (status === 'SUBSCRIBED') {
+          const payload = buildBgUserPresencePayload();
+          if (payload && payload.status !== 'offline') {
+            socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
+          }
+        }
+      });
+
+      bgHeartbeat = setInterval(() => {
+        const payload = buildBgUserPresencePayload();
+        if (payload && payload.status !== 'offline' && socialCh) {
+          socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
+          socialCh.send({
+            type: 'broadcast',
+            event: 'user_presence_heartbeat',
+            payload: { id: myUserId },
+          });
+        }
+      }, 20_000);
+    }, 180);
+
     return () => {
-      clearInterval(bgHeartbeat);
+      disposed = true;
+      clearTimeout(attachTimer);
+      if (bgHeartbeat) clearInterval(bgHeartbeat);
       window.removeEventListener('beforeunload', handleBeforeUnload);
       bgSocialChannelRef.current = null;
-      client.removeChannel(socialCh).catch(() => {
-        try { socialCh.unsubscribe(); } catch {}
-      });
+      if (socialCh) {
+        client.removeChannel(socialCh).catch(() => {
+          try { socialCh.unsubscribe(); } catch {}
+        });
+      }
     };
   }, [hasMountedCommunity, currentUser?.id, currentUser?.username, playSoftNotifyChime, triggerBgSocialToast, buildBgUserPresencePayload]);
 
@@ -6002,10 +6288,8 @@ export default function App() {
         clearYtLoadTimers();
         try { invoke('stop_track').catch(() => {}); } catch {}
         unmountAllYtIframes();
-        onlineAudio1Ref.current?.pause();
-        if (onlineAudio1Ref.current) onlineAudio1Ref.current.src = '';
-        onlineAudio2Ref.current?.pause();
-        if (onlineAudio2Ref.current) onlineAudio2Ref.current.src = '';
+        clearAudioElement(onlineAudio1Ref.current);
+        clearAudioElement(onlineAudio2Ref.current);
 
         let scUrl = track.path_or_url;
         if (!scUrl || !scUrl.startsWith('http')) {
@@ -6023,6 +6307,7 @@ export default function App() {
           setScTrackUrl2(null);
           setScTrackUrl1(scUrl);
           sendScCmd('setVolume', toPerceptualPlayerPercent(volumeRef.current), 1);
+          playStartTimestampRef.current = Date.now();
           isPlayingRef.current = true;
           setIsPlaying(true);
           showNotification(`▶ SoundCloud: ${track.title}`);
@@ -6042,8 +6327,7 @@ export default function App() {
 
         activeAudioChannelRef.current = 1;
         onlineAudioRef.current = onlineAudio1Ref.current;
-        onlineAudio2Ref.current?.pause();
-        if (onlineAudio2Ref.current) onlineAudio2Ref.current.src = '';
+        clearAudioElement(onlineAudio2Ref.current);
 
         let streamUrl = track.path_or_url;
         try {
@@ -6056,49 +6340,31 @@ export default function App() {
         }
 
         let playedViaBrowser = false;
+        const targetVol = toPerceptualVolume(volumeRef.current);
         if (onlineAudio1Ref.current) {
-          try {
-            onlineAudio1Ref.current.pause();
-            ensureAudioContextRunning();
-            if (isWebShim) {
-              onlineAudio1Ref.current.removeAttribute('crossorigin');
-            } else {
-              onlineAudio1Ref.current.crossOrigin = 'anonymous';
-            }
-            onlineAudio1Ref.current.src = streamUrl;
-            onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
-            onlineAudio1Ref.current.load();
-            await onlineAudio1Ref.current.play();
-            isPlayingRef.current = true;
-            setIsPlaying(true);
-            playedViaBrowser = true;
-            showNotification(`▶ Audius Hi-Fi 320K: ${track.title}`);
-          } catch (e) {
-            console.warn('Browser Audius play error, trying fallback:', e);
+          playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, streamUrl, targetVol);
+          if (!playedViaBrowser) {
             try {
               const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
-              if (fallback && onlineAudio1Ref.current) {
-                if (isWebShim) {
-                  onlineAudio1Ref.current.removeAttribute('crossorigin');
-                } else {
-                  onlineAudio1Ref.current.crossOrigin = 'anonymous';
-                }
-                onlineAudio1Ref.current.src = fallback;
-                onlineAudio1Ref.current.load();
-                await onlineAudio1Ref.current.play();
-                isPlayingRef.current = true;
-                setIsPlaying(true);
-                playedViaBrowser = true;
-                showNotification(`▶ Audius Hi-Fi 320K: ${track.title}`);
+              if (fallback) {
+                streamUrl = fallback;
+                playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, fallback, targetVol);
               }
             } catch {}
+          }
+          if (playedViaBrowser) {
+            playStartTimestampRef.current = Date.now();
+            isPlayingRef.current = true;
+            setIsPlaying(true);
+            showNotification(`▶ Audius Hi-Fi 320K: ${track.title}`);
           }
         }
 
         if (!playedViaBrowser && !isWebShim) {
           try {
-            if (onlineAudio1Ref.current) onlineAudio1Ref.current.src = '';
+            clearAudioElement(onlineAudio1Ref.current);
             await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
+            playStartTimestampRef.current = Date.now();
             isPlayingRef.current = true;
             setIsPlaying(true);
             playedViaBrowser = true;
@@ -6265,18 +6531,34 @@ export default function App() {
       } catch (e) {
         console.warn('Audius stream resolve error:', e);
       }
+      let started = false;
       if (inAudio) {
-        if (isWebShim) {
-          inAudio.removeAttribute('crossorigin');
-        } else {
-          inAudio.crossOrigin = 'anonymous';
+        started = await playAudiusInAudioElement(inAudio, streamUrl, 0);
+        if (!started) {
+          try {
+            const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
+            if (fallback) {
+              streamUrl = fallback;
+              started = await playAudiusInAudioElement(inAudio, fallback, 0);
+            }
+          } catch {}
         }
-        inAudio.src = streamUrl;
-        inAudio.volume = 0;
-        inAudio.load();
-        inAudio.play().catch(console.warn);
+      }
+      if (!started && !isWebShim) {
+        try {
+          clearAudioElement(inAudio ?? null);
+          await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
+          started = true;
+        } catch (rustErr) {
+          console.error('Rust native Audius crossfade error:', rustErr);
+        }
+      }
+      if (started) {
+        playStartTimestampRef.current = Date.now();
         isPlayingRef.current = true;
         setIsPlaying(true);
+      } else {
+        showNotification(getTranslation(language, 'toast.audiusError'));
       }
 
     } else if (track.source === 'soundcloud') {
@@ -6289,6 +6571,7 @@ export default function App() {
           setScTrackUrl2(scUrl);
         }
         sendScCmd('setVolume', 0, inScChannel);
+        playStartTimestampRef.current = Date.now();
         isPlayingRef.current = true;
         setIsPlaying(true);
       }
@@ -6369,8 +6652,7 @@ export default function App() {
         // Stop and clean up outgoing channel completely (only if distinct from incoming)
         if (outUsesAudio) {
           if (outAudio && !(inUsesAudio && outAudio === activeInAudio)) {
-            outAudio.pause();
-            outAudio.src = '';
+            clearAudioElement(outAudio);
           }
         } else if (outSource === 'youtube') {
           if (inUsesAudio || track.source !== 'youtube' || outYtChannel !== inYtChannel) {
@@ -7837,6 +8119,7 @@ export default function App() {
             onSeek={handleSeek}
             onRestoreFull={handleRestoreFromDesktopMiniBar}
             onClose={handleCloseMiniBar}
+            language={language}
             accentColor={activeAccentColor}
             volume={volume}
             onVolumeChange={handleVolumeChange}
@@ -8215,6 +8498,7 @@ export default function App() {
                 updateInfo={updateInfo}
                 accentColor={accentColor}
                 isMandatory={isMandatoryUpdate}
+                language={language}
                 onClose={() => {
                   if (!isMandatoryUpdate) {
                     setIsUpdateModalOpen(false);
@@ -8480,9 +8764,19 @@ export default function App() {
         </>
       )}
 
+      {/* Snap-zone corner preview while dragging desktop YouTube floating window */}
+      {!isMobilePlayerOpen && showYoutubeVideo && currentTrack?.source === 'youtube' && ytDragPos && ytDragHoverCorner && (
+        <div
+          aria-hidden="true"
+          style={getYtCornerStyle(ytDragHoverCorner)}
+          className="hidden md:block fixed z-[58] pointer-events-none rounded-2xl border-2 border-dashed border-white/40 bg-white/[0.06] backdrop-blur-xs transition-all duration-150 w-[300px] sm:w-[320px] lg:w-[360px] h-[169px] sm:h-[180px] lg:h-[202px]"
+        />
+      )}
+
       {/* YouTube iframe Channel 1 — mounts over mobile cover art slot or desktop cinema theater */}
       {ytIframeSrc1 && (
         <div
+          data-yt-floating-window="true"
           className={
             effectiveIsMiniBar || (isTauriApp && !showYoutubeVideo)
               ? 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -8492,7 +8786,7 @@ export default function App() {
                       showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-100'
                     }`
                   : (showYoutubeVideo
-                      ? 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:bottom-[var(--desktop-yt-bottom,58px)] md:right-4 md:sm:right-6 md:z-[60] md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:transition-all md:duration-300 md:group/mv'
+                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
                       : 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-0 md:-left-[9999px] md:w-[320px] md:h-[180px] md:overflow-hidden md:opacity-0 md:pointer-events-none'
                     ))
               : 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -8517,10 +8811,7 @@ export default function App() {
                       aspectRatio: showYoutubeVideo ? '16/9' : '1/1',
                       zIndex: showYoutubeVideo ? 95 : 91,
                     })
-              : ({
-                  '--desktop-yt-bottom': `${desktopYtBottom}px`,
-                  bottom: `${desktopYtBottom}px`,
-                } as React.CSSProperties)
+              : getDesktopYtCssVars()
           }
         >
           {/* Mobile Cover Art Overlay in "Ảnh bìa" mode */}
@@ -8541,24 +8832,7 @@ export default function App() {
           )}
 
           {/* Desktop Floating Header Bar (Overlay) */}
-          {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2)) && (
-            <div className="hidden md:flex absolute top-0 inset-x-0 px-3 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between z-10 transition-opacity pointer-events-auto shadow-md">
-              <div className="flex items-center gap-2 min-w-0 pr-2">
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse flex-shrink-0" />
-                <span className="text-[11px] font-bold text-white truncate drop-shadow">
-                  {currentTrack?.title} • {currentTrack?.artist}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleYoutubeVideo}
-                className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
-                title={language === 'vi' ? 'Thu nhỏ MV' : 'Minimize MV'}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+          {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2)) && renderDesktopYtHeader()}
 
           <iframe
             key={ytIframeSrc1}
@@ -8566,7 +8840,7 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc1}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`}
             onLoad={() => handleYtIframeLoad(1)}
             title="YouTube Player 1"
-            className="w-full h-full border-0 object-cover"
+            className={`w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
@@ -8576,6 +8850,7 @@ export default function App() {
       {/* YouTube iframe Channel 2 — mounts over mobile cover art slot or desktop cinema theater */}
       {ytIframeSrc2 && (
         <div
+          data-yt-floating-window="true"
           className={
             effectiveIsMiniBar || (isTauriApp && !showYoutubeVideo)
               ? 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -8585,7 +8860,7 @@ export default function App() {
                       showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-100'
                     }`
                   : (showYoutubeVideo
-                      ? 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:bottom-[var(--desktop-yt-bottom,58px)] md:right-4 md:sm:right-6 md:z-[60] md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:transition-all md:duration-300 md:group/mv'
+                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
                       : 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-0 md:-left-[9999px] md:w-[320px] md:h-[180px] md:overflow-hidden md:opacity-0 md:pointer-events-none'
                     ))
               : 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -8610,10 +8885,7 @@ export default function App() {
                       aspectRatio: showYoutubeVideo ? '16/9' : '1/1',
                       zIndex: showYoutubeVideo ? 95 : 91,
                     })
-              : ({
-                  '--desktop-yt-bottom': `${desktopYtBottom}px`,
-                  bottom: `${desktopYtBottom}px`,
-                } as React.CSSProperties)
+              : getDesktopYtCssVars()
           }
         >
           {/* Mobile Cover Art Overlay in "Ảnh bìa" mode */}
@@ -8634,31 +8906,14 @@ export default function App() {
           )}
 
           {/* Desktop Floating Header Bar (Overlay) */}
-          {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1)) && (
-            <div className="hidden md:flex absolute top-0 inset-x-0 px-3 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between z-10 transition-opacity pointer-events-auto shadow-md">
-              <div className="flex items-center gap-2 min-w-0 pr-2">
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse flex-shrink-0" />
-                <span className="text-[11px] font-bold text-white truncate drop-shadow">
-                  {currentTrack?.title} • {currentTrack?.artist}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleYoutubeVideo}
-                className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
-                title={language === 'vi' ? 'Thu nhỏ MV' : 'Minimize MV'}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+          {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1)) && renderDesktopYtHeader()}
           <iframe
             key={ytIframeSrc2}
             ref={ytIframe2Ref}
             src={`https://www.youtube.com/embed/${ytIframeSrc2}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`}
             onLoad={() => handleYtIframeLoad(2)}
             title="YouTube Player 2"
-            className="w-full h-full border-0 object-cover"
+            className={`w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
@@ -8698,6 +8953,7 @@ export default function App() {
             src={`https://w.soundcloud.com/player/?url=${encodeURIComponent(scTrackUrl1)}&auto_play=true&hide_related=true&show_artwork=false&show_user=false&show_reposts=false&visual=false&color=%2300e5ff`}
             onLoad={() => {
               try {
+                sendScCmd('addEventListener', 'ready', 1);
                 sendScCmd('addEventListener', 'play', 1);
                 sendScCmd('addEventListener', 'pause', 1);
                 sendScCmd('addEventListener', 'finish', 1);
@@ -8726,6 +8982,7 @@ export default function App() {
             src={`https://w.soundcloud.com/player/?url=${encodeURIComponent(scTrackUrl2)}&auto_play=true&hide_related=true&show_artwork=false&show_user=false&show_reposts=false&visual=false&color=%2300e5ff`}
             onLoad={() => {
               try {
+                sendScCmd('addEventListener', 'ready', 2);
                 sendScCmd('addEventListener', 'play', 2);
                 sendScCmd('addEventListener', 'pause', 2);
                 sendScCmd('addEventListener', 'finish', 2);
@@ -8858,79 +9115,84 @@ export default function App() {
             }
           >
             {hasMountedCommunity && (
-              <Suspense
-                fallback={
-                  <SpyJamLoadingScreen
-                    themeMode={themeMode}
-                    accentColor={activeAccentColor}
-                  />
-                }
+              <ErrorBoundary
+                title="Spy Jam tạm thời gặp lỗi"
+                description="Bạn có thể tải lại khu vực Spy Jam mà không ảnh hưởng đến nhạc đang phát."
               >
-                <SpyJamReadySignal onReady={handleSpyJamReady} onUnmount={handleSpyJamUnmount} />
-                <CommunityView
-                  currentUser={currentUser}
-                  albums={albums}
-                  currentTrack={currentTrack}
-                  isPlaying={isPlaying}
-                  onPlayTrack={handlePlayTrack}
-                  onPauseTrack={handlePauseTrack}
-                  onOpenAuth={() => setIsAuthModalOpen(true)}
-                  onUpdateBio={handleUpdateBio}
-                  onUpdateThought={handleUpdateThought}
-                  onUpdateDisplayName={handleUpdateDisplayName}
-                  onUpdateAvatar={handleUpdateAvatar}
-                  onUpdateBanner={handleUpdateBanner}
-                  onCloudProfileUpdate={handleCloudProfileUpdate}
-                  screenShareFps={screenShareFps}
-                  onScreenShareFpsChange={handleUpdateScreenShareFps}
-                  accentColor={activeAccentColor}
-                  language={language}
-                  themeMode={themeMode}
-                  onActiveServerChange={(server) => setCommunityServerColor(server ? server.accent_color : null)}
-                  onIncomingVoiceCall={isWebSpyJamOnly ? () => setCurrentView('community') : undefined}
-                  isStandaloneDiscordMode={isWebSpyJamOnly}
-                  onLogout={handleLogout}
-                  onToggleTheme={handleToggleThemeMode}
-                  onLanguageChange={handleUpdateLanguage}
-                  onOpenProfileSettings={() => setIsWebProfileSettingsOpen(true)}
-                  onOpenRemote={() => {
-                    setIsWebRemoteOpen(true);
-                    if (currentUser?.id && isSupabaseConfigured()) {
-                      cloudSyncPull(currentUser.id)
-                        .then(data => {
-                          if (data?.albums && Array.isArray(data.albums)) {
-                            setAlbums(data.albums);
-                            persistAlbumsForUser(currentUser.id, data.albums);
-                          }
+                <Suspense
+                  fallback={
+                    <SpyJamLoadingScreen
+                      themeMode={themeMode}
+                      accentColor={activeAccentColor}
+                    />
+                  }
+                >
+                  <SpyJamReadySignal onReady={handleSpyJamReady} onUnmount={handleSpyJamUnmount} />
+                  <CommunityView
+                    currentUser={currentUser}
+                    albums={albums}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    onPlayTrack={handlePlayTrack}
+                    onPauseTrack={handlePauseTrack}
+                    onOpenAuth={() => setIsAuthModalOpen(true)}
+                    onUpdateBio={handleUpdateBio}
+                    onUpdateThought={handleUpdateThought}
+                    onUpdateDisplayName={handleUpdateDisplayName}
+                    onUpdateAvatar={handleUpdateAvatar}
+                    onUpdateBanner={handleUpdateBanner}
+                    onCloudProfileUpdate={handleCloudProfileUpdate}
+                    screenShareFps={screenShareFps}
+                    onScreenShareFpsChange={handleUpdateScreenShareFps}
+                    accentColor={activeAccentColor}
+                    language={language}
+                    themeMode={themeMode}
+                    onActiveServerChange={(server) => setCommunityServerColor(server ? server.accent_color : null)}
+                    onIncomingVoiceCall={isWebSpyJamOnly ? () => setCurrentView('community') : undefined}
+                    isStandaloneDiscordMode={isWebSpyJamOnly}
+                    onLogout={handleLogout}
+                    onToggleTheme={handleToggleThemeMode}
+                    onLanguageChange={handleUpdateLanguage}
+                    onOpenProfileSettings={() => setIsWebProfileSettingsOpen(true)}
+                    onOpenRemote={() => {
+                      setIsWebRemoteOpen(true);
+                      if (currentUser?.id && isSupabaseConfigured()) {
+                        cloudSyncPull(currentUser.id)
+                          .then(data => {
+                            if (data?.albums && Array.isArray(data.albums)) {
+                              setAlbums(data.albums);
+                              persistAlbumsForUser(currentUser.id, data.albums);
+                            }
+                          })
+                          .catch(() => {});
+                      }
+                      handleConnectAsClient(false)
+                        .then(() => {
+                          spytifyConnect.sendCommand({ type: 'REQUEST_STATE' });
                         })
                         .catch(() => {});
-                    }
-                    handleConnectAsClient(false)
-                      .then(() => {
-                        spytifyConnect.sendCommand({ type: 'REQUEST_STATE' });
-                      })
-                      .catch(() => {});
-                  }}
-                  onAddToAlbum={(track) => {
-                    if (!currentUser) {
-                      setIsAuthModalOpen(true);
-                      return;
-                    }
-                    setTrackToAddToAlbum(track);
-                    setIsAddToAlbumModalOpen(true);
-                  }}
-                  isDesktopHostOnline={isHostOnline}
-                  isCommunityVisible={currentView === 'community'}
-                  onBackgroundActivityChange={handleCommunityBackgroundActivityChange}
-                  onVoiceSessionChange={setMiniSpyJamSession}
-                  voiceActionsRef={communityVoiceActionsRef}
-                  onUnreadCountChange={setCommunityUnreadCount}
-                  externalAcceptedInvite={pendingAcceptedVoiceInvite}
-                  onConsumeExternalInvite={() => setPendingAcceptedVoiceInvite(null)}
-                  externalDismissInviteNonce={externalDismissInviteNonce}
-                  onBackgroundSocialAlert={handleCommunityBackgroundSocialAlert}
-                />
-              </Suspense>
+                    }}
+                    onAddToAlbum={(track) => {
+                      if (!currentUser) {
+                        setIsAuthModalOpen(true);
+                        return;
+                      }
+                      setTrackToAddToAlbum(track);
+                      setIsAddToAlbumModalOpen(true);
+                    }}
+                    isDesktopHostOnline={isHostOnline}
+                    isCommunityVisible={currentView === 'community'}
+                    onBackgroundActivityChange={handleCommunityBackgroundActivityChange}
+                    onVoiceSessionChange={setMiniSpyJamSession}
+                    voiceActionsRef={communityVoiceActionsRef}
+                    onUnreadCountChange={setCommunityUnreadCount}
+                    externalAcceptedInvite={pendingAcceptedVoiceInvite}
+                    onConsumeExternalInvite={() => setPendingAcceptedVoiceInvite(null)}
+                    externalDismissInviteNonce={externalDismissInviteNonce}
+                    onBackgroundSocialAlert={handleCommunityBackgroundSocialAlert}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             )}
             {showSpyJamSplash && currentView === 'community' && (
               <SpyJamLoadingScreen
@@ -8955,6 +9217,9 @@ export default function App() {
                 currentTime={currentTime}
                 themeMode={themeMode}
                 currentTrack={currentTrack}
+                isEqualizerActive={isEqualizerActive}
+                onEqualizerStateChange={setIsEqualizerActive}
+                onOpenEqualizer={() => setIsEqualizerOpen(true)}
               />
             )}
 

@@ -4,6 +4,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { UpdateInfo, dismissUpdate } from '../services/updater';
+import { LanguageCode } from '../locales/i18n';
 
 interface UpdateModalProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface UpdateModalProps {
   onClose: () => void;
   accentColor?: string;
   isMandatory?: boolean;
+  language?: LanguageCode;
 }
 
 interface ProgressData {
@@ -25,7 +27,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   onClose,
   accentColor = '#FF2A55',
   isMandatory = false,
+  language = 'vi',
 }) => {
+  const isVi = language === 'vi';
   const [isDownloading, setIsDownloading] = useState(false);
   const [progress, setProgress] = useState<ProgressData>({
     percentage: 0,
@@ -48,9 +52,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     listen<ProgressData>('update-download-progress', (event) => {
       setProgress(event.payload);
       if (event.payload.percentage >= 100) {
-        setStatusText('Tải xong! Đang khởi chạy trình cài đặt...');
+        setStatusText(isVi ? 'Tải xong! Đang khởi chạy trình cài đặt...' : 'Download complete! Launching installer...');
       } else {
-        setStatusText(`Đang tải dữ liệu: ${event.payload.downloaded_mb} MB / ${event.payload.total_mb} MB (${event.payload.percentage}%)`);
+        setStatusText(
+          isVi
+            ? `Đang tải dữ liệu: ${event.payload.downloaded_mb} MB / ${event.payload.total_mb} MB (${event.payload.percentage}%)`
+            : `Downloading: ${event.payload.downloaded_mb} MB / ${event.payload.total_mb} MB (${event.payload.percentage}%)`
+        );
       }
     }).then(fn => {
       unlisten = fn;
@@ -59,7 +67,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     return () => {
       if (unlisten) unlisten();
     };
-  }, [isOpen]);
+  }, [isOpen, isVi]);
 
   if (!isOpen || !updateInfo) return null;
 
@@ -75,7 +83,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     if (isDownloading) return;
     setErrorText(null);
     setIsDownloading(true);
-    setStatusText('Đang kết nối tới máy chủ cập nhật...');
+    setStatusText(isVi ? 'Đang kết nối tới máy chủ cập nhật...' : 'Connecting to update server...');
 
     try {
       if (updateInfo.patchId) {
@@ -90,7 +98,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     } catch (err: any) {
       console.error('Failed to auto update:', err);
       setIsDownloading(false);
-      setErrorText(typeof err === 'string' ? err : 'Không thể tự động cập nhật. Bạn có thể chọn tải thủ công.');
+      setErrorText(
+        typeof err === 'string'
+          ? err
+          : isVi
+          ? 'Không thể tự động cập nhật. Bạn có thể chọn tải thủ công.'
+          : 'Auto-update failed. You can download manually instead.'
+      );
     }
   };
 
@@ -114,7 +128,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   };
 
   const formattedDate = updateInfo.publishedAt
-    ? new Date(updateInfo.publishedAt).toLocaleString('vi-VN', {
+    ? new Date(updateInfo.publishedAt).toLocaleString(isVi ? 'vi-VN' : 'en-US', {
         dateStyle: 'medium',
         timeStyle: 'short',
       })
@@ -162,17 +176,32 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                     : 'rgba(255, 255, 255, 0.12)',
                 }}
               >
-                {updateInfo.isHotfix ? 'Hotfix' : isMandatory ? 'Bắt buộc cập nhật' : 'Bản mới'}
+                {updateInfo.isHotfix
+                  ? 'Hotfix'
+                  : isMandatory
+                  ? isVi
+                    ? 'Bắt buộc cập nhật'
+                    : 'Required Update'
+                  : isVi
+                  ? 'Bản mới'
+                  : 'New Release'}
               </span>
               <span className="text-xs font-medium text-zinc-400">{updateInfo.version}</span>
             </div>
             <h3 className="text-[15px] font-semibold tracking-tight mt-1 text-white">
-              {updateInfo.name || (updateInfo.isHotfix ? `Bản vá lỗi cho Spytify ${updateInfo.version}` : 'Đã có bản cập nhật Spytify mới')}
+              {updateInfo.name ||
+                (updateInfo.isHotfix
+                  ? isVi
+                    ? `Bản vá lỗi cho Spytify ${updateInfo.version}`
+                    : `Hotfix for Spytify ${updateInfo.version}`
+                  : isVi
+                  ? 'Đã có bản cập nhật Spytify mới'
+                  : 'A new Spytify update is available')}
             </h3>
             {formattedDate && (
               <p className="text-xs text-zinc-500 flex items-center gap-1.5 mt-0.5">
                 <Calendar className="w-3 h-3 text-zinc-500" />
-                <span>Phát hành: {formattedDate}</span>
+                <span>{isVi ? 'Phát hành' : 'Released'}: {formattedDate}</span>
               </p>
             )}
           </div>
@@ -182,12 +211,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         <div className="my-3 p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.07] max-h-40 overflow-y-auto font-sans text-xs text-zinc-300 leading-relaxed no-scrollbar">
           <p className="font-semibold text-xs text-zinc-200 mb-1.5 flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Nội dung bản cập nhật</span>
+            <span>{isVi ? 'Nội dung bản cập nhật' : 'Release Notes'}</span>
           </p>
           <div className="whitespace-pre-wrap text-zinc-400 text-xs">
             {updateInfo.notes
               ? updateInfo.notes
-              : 'Bản cập nhật tối ưu hóa hiệu năng, cải tiến giao diện và sửa các lỗi phát sinh gần đây.'}
+              : isVi
+              ? 'Bản cập nhật tối ưu hóa hiệu năng, cải tiến giao diện và sửa các lỗi phát sinh gần đây.'
+              : 'Performance improvements, UI refinements, and recent bug fixes.'}
           </div>
         </div>
 
@@ -197,7 +228,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <div className="flex items-center justify-between text-xs">
               <span className="text-white font-medium flex items-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                <span>{statusText || 'Đang tải bản cập nhật...'}</span>
+                <span>{statusText || (isVi ? 'Đang tải bản cập nhật...' : 'Downloading update...')}</span>
               </span>
               <span className="font-semibold text-white text-sm tabular-nums">{progress.percentage}%</span>
             </div>
@@ -213,8 +244,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
             <p className="text-[11px] text-zinc-500 tabular-nums">
               {progress.total_mb !== '0'
-                ? `Đã tải ${progress.downloaded_mb} MB / ${progress.total_mb} MB`
-                : 'Đang chuẩn bị gói cập nhật...'}
+                ? isVi
+                  ? `Đã tải ${progress.downloaded_mb} MB / ${progress.total_mb} MB`
+                  : `Downloaded ${progress.downloaded_mb} MB / ${progress.total_mb} MB`
+                : isVi
+                ? 'Đang chuẩn bị gói cập nhật...'
+                : 'Preparing update package...'}
             </p>
           </div>
         )}
@@ -237,7 +272,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs bg-white hover:bg-zinc-200 text-[#09090b] flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <ArrowDownCircle className="w-4 h-4" />
-                <span>{updateInfo.isHotfix ? 'Cập nhật bản vá tự động ngay' : 'Cập nhật tự động ngay trên App'}</span>
+                <span>
+                  {updateInfo.isHotfix
+                    ? isVi
+                      ? 'Cập nhật bản vá tự động ngay'
+                      : 'Install Hotfix Now'
+                    : isVi
+                    ? 'Cập nhật tự động ngay trên App'
+                    : 'Update Automatically Now'}
+                </span>
               </button>
 
               <div className="flex items-center gap-2 pt-0.5">
@@ -245,16 +288,16 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <button
                   onClick={handleManualDownload}
                   className="flex-1 py-2 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  title="Tải file .exe qua trình duyệt web"
+                  title={isVi ? 'Tải trình cài đặt qua trình duyệt web' : 'Download installer via browser'}
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Tải thủ công (.exe)</span>
+                  <span>{isVi ? 'Tải thủ công' : 'Manual Download'}</span>
                 </button>
 
                 <button
                   onClick={handleOpenReleasePage}
                   className="py-2 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  title="Xem thông tin chi tiết trên GitHub Releases"
+                  title={isVi ? 'Xem thông tin chi tiết trên GitHub Releases' : 'View details on GitHub Releases'}
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>GitHub</span>
@@ -263,7 +306,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </>
           ) : (
             <div className="text-center py-2 text-xs text-zinc-400">
-              Vui lòng không tắt ứng dụng trong lúc đang cập nhật...
+              {isVi ? 'Vui lòng không tắt ứng dụng trong lúc đang cập nhật...' : 'Please keep the app open while updating...'}
             </div>
           )}
         </div>
@@ -274,14 +317,16 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               onClick={handleDismiss}
               className="text-xs text-zinc-500 hover:text-zinc-300 cursor-pointer transition-colors"
             >
-              Để sau (Nhắc tôi ở bản build kế tiếp)
+              {isVi ? 'Để sau (Nhắc tôi ở bản build kế tiếp)' : 'Later (Remind me on next release)'}
             </button>
           </div>
         )}
         {!isDownloading && isMandatory && (
           <div className="text-center mt-3">
             <p className="text-[11px] text-rose-400">
-              Bản cập nhật này bắt buộc để đảm bảo an toàn và tính năng đồng bộ.
+              {isVi
+                ? 'Bản cập nhật này bắt buộc để đảm bảo an toàn và tính năng đồng bộ.'
+                : 'This update is required for security and sync compatibility.'}
             </p>
           </div>
         )}

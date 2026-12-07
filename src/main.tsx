@@ -2,6 +2,7 @@ import "./services/tauriWebShim";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
 
 // Tự động kích hoạt hiển thị slider thanh cuộn chỉ khi người dùng lăn chuột hoặc cuộn trang
@@ -35,6 +36,8 @@ window.addEventListener('error', (event) => {
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary fullScreen title="Ứng dụng gặp sự cố">
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>,
 );

@@ -241,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="text-[8.5px] px-1.5 py-0.2 rounded font-mono font-bold bg-orange-500/15 text-orange-400 border border-orange-500/30">SC</span>
         )}
         {navItem('audius', 'Audius (320k)', <AudiusIcon className="w-4 h-4 text-white" />,
-          <span className="text-[8.5px] px-1.5 py-0.2 rounded font-mono font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">320k</span>
+          <span className="text-[9px] px-1.5 py-0.5 rounded font-medium bg-white/[0.08] text-zinc-300 border border-white/[0.1]">320k</span>
         )}
         {navItem('favorites', getTranslation(language, 'nav.favorites'), <Heart className="w-4 h-4" style={{ color: accentColor }} />,
           <span className="text-[10px] text-[#666] font-mono">{favoritesCount}</span>

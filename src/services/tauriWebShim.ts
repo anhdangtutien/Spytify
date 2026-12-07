@@ -1494,7 +1494,14 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
       if (source === 'audius') return searchAudiusWeb(query);
       if (source === 'youtube') return searchYoutubeWeb(query);
       const [yt, au] = await Promise.all([searchYoutubeWeb(query), searchAudiusWeb(query)]);
-      return [...yt, ...au];
+      const mixed: SearchResult[] = [];
+      let yi = 0;
+      let ai = 0;
+      while (yi < yt.length || ai < au.length) {
+        for (let k = 0; k < 2 && yi < yt.length; k++) mixed.push(yt[yi++]);
+        if (ai < au.length) mixed.push(au[ai++]);
+      }
+      return mixed;
     }
 
     case 'get_trending_hits': {

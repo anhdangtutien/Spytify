@@ -1,0 +1,372 @@
+export type ProfileImageKind = 'avatar' | 'banner';
+
+export interface ProfileImagePreset {
+  width: number;
+  height: number;
+  maxBytes: number;
+  qualitySteps: readonly number[];
+}
+
+export const PROFILE_IMAGE_PRESETS: Record<ProfileImageKind, ProfileImagePreset> = {
+  avatar: {
+    width: 256,
+    height: 256,
+    maxBytes: 45 * 1024,
+    qualitySteps: [0.86, 0.78, 0.7, 0.6, 0.5],
+  },
+  banner: {
+    width: 960,
+    height: 320,
+    maxBytes: 95 * 1024,
+    qualitySteps: [0.84, 0.76, 0.68, 0.58, 0.48],
+  },
+};
+
+export interface CoverCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/**
+ * Compute centered cover-crop rectangle so any source aspect ratio fills targetWidth x targetHeight without distortion.
+ */
+export function computeCoverCropRect(
+  srcWidth: number,
+  srcHeight: number,
+  targetWidth: number,
+  targetHeight: number
+): CoverCropRect {
+  const safeW = Math.max(1, srcWidth);
+  const safeH = Math.max(1, srcHeight);
+  const targetAspect = Math.max(1, targetWidth) / Math.max(1, targetHeight);
+  const srcAspect = safeW / safeH;
+
+  if (Math.abs(srcAspect - targetAspect) < 0.001) {
+    return { sx: 0, sy: 0, sw: safeW, sh: safeH };
+  }
+
+  if (srcAspect > targetAspect) {
+    // Source is wider than target -> crop left/right equally
+    const sw = Math.max(1, Math.round(safeH * targetAspect));
+    const sx = Math.max(0, Math.round((safeW - sw) / 2));
+    return { sx, sy: 0, sw: Math.min(safeW, sw), sh: safeH };
+  }
+
+  // Source is taller than target -> crop top/bottom equally
+  const sh = Math.max(1, Math.round(safeW / targetAspect));
+  const sy = Math.max(0, Math.round((safeH - sh) / 2));
+  return { sx: 0, sy, sw: safeW, sh: Math.min(safeH, sh) };
+}
+
+/**
+ * Compute progressive halving intermediate sizes to avoid aliasing when downscaling 4K/8K images.
+ */
+export function computeProgressiveSteps(
+  srcWidth: number,
+  srcHeight: number,
+  targetWidth: number,
+  targetHeight: number
+): Array<{ width: number; height: number }> {
+  const steps: Array<{ width: number; height: number }> = [];
+  let curW = Math.max(1, srcWidth);
+  let curH = Math.max(1, srcHeight);
+  const dstW = Math.max(1, targetWidth);
+  const dstH = Math.max(1, targetHeight);
+
+  for (let i = 0; i < 4; i++) {
+    if (curW <= dstW * 2 && curH <= dstH * 2) break;
+    const nextW = Math.max(dstW, Math.round(curW / 2));
+    const nextH = Math.max(dstH, Math.round(curH / 2));
+    if (nextW === curW && nextH === curH) break;
+    steps.push({ width: nextW, height: nextH });
+    curW = nextW;
+    curH = nextH;
+  }
+
+  if (steps.length === 0 || steps[steps.length - 1].width !== dstW || steps[steps.length - 1].height !== dstH) {
+    steps.push({ width: dstW, height: dstH });
+  }
+  return steps;
+}
+
+/**
+ * Estimate decoded byte size of a base64 data URL.
+ */
+export function estimateDataUrlBytes(dataUrl: string): number {
+  if (!dataUrl.startsWith('data:')) return 0;
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return 0;
+  const header = dataUrl.slice(0, commaIdx);
+  const body = dataUrl.slice(commaIdx + 1);
+  if (!/;base64$/i.test(header)) {
+    return body.length;
+  }
+  const cleanLen = body.replace(/\s+/g, '').length;
+  if (cleanLen === 0) return 0;
+  const padding = body.endsWith('==') ? 2 : body.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((cleanLen * 3) / 4) - padding);
+}
+
+let cachedPreferredMime: 'image/webp' | 'image/jpeg' | null = null;
+
+function getPreferredOutputMime(): 'image/webp' | 'image/jpeg' {
+  if (cachedPreferredMime) return cachedPreferredMime;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 2;
+    probe.height = 2;
+    const webp = probe.toDataURL('image/webp', 0.8);
+    cachedPreferredMime = webp.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+  } catch {
+    cachedPreferredMime = 'image/jpeg';
+  }
+  return cachedPreferredMime;
+}
+
+async function decodeImageSource(
+  file: File
+): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => {
+          try {
+            bitmap.close();
+          } catch {}
+        },
+      };
+    } catch {
+      // Fall back to ObjectURL + HTMLImageElement below
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Không thể giải mã ảnh.'));
+      el.src = objectUrl;
+    });
+    return {
+      source: img,
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      cleanup: () => {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {}
+      },
+    };
+  } catch (err) {
+    try {
+      URL.revokeObjectURL(objectUrl);
+    } catch {}
+    throw err;
+  }
+}
+
+function drawCanvasStep(
+  source: CanvasImageSource,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  destWidth: number,
+  destHeight: number
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = destWidth;
+  canvas.height = destHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Không khởi tạo được canvas 2D.');
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, destWidth, destHeight);
+  return canvas;
+}
+
+function encodeWithinBudget(canvas: HTMLCanvasElement, preset: ProfileImagePreset): string {
+  const mime = getPreferredOutputMime();
+  let lastDataUrl = '';
+
+  for (const quality of preset.qualitySteps) {
+    const dataUrl = canvas.toDataURL(mime, quality);
+    lastDataUrl = dataUrl;
+    if (estimateDataUrlBytes(dataUrl) <= preset.maxBytes) {
+      return dataUrl;
+    }
+  }
+
+  // Final safety 0.8x downscale if the lowest quality still exceeded byte budget (e.g., high-noise photo)
+  const fallbackW = Math.max(64, Math.round(canvas.width * 0.8));
+  const fallbackH = Math.max(64, Math.round(canvas.height * 0.8));
+  const fallbackCanvas = drawCanvasStep(canvas, 0, 0, canvas.width, canvas.height, fallbackW, fallbackH);
+  const lowestQuality = preset.qualitySteps[preset.qualitySteps.length - 1];
+  const fallbackUrl = fallbackCanvas.toDataURL(mime, lowestQuality);
+  return estimateDataUrlBytes(fallbackUrl) <= estimateDataUrlBytes(lastDataUrl) ? fallbackUrl : lastDataUrl;
+}
+
+/**
+ * Downscale and center-crop a user-selected avatar or banner file to an optimal crisp WebP/JPEG within cloud sync byte budgets.
+ */
+export async function normalizeProfileImage(file: File, kind: ProfileImageKind): Promise<string> {
+  const preset = PROFILE_IMAGE_PRESETS[kind];
+  const decoded = await decodeImageSource(file);
+  try {
+    const crop = computeCoverCropRect(decoded.width, decoded.height, preset.width, preset.height);
+    const steps = computeProgressiveSteps(crop.sw, crop.sh, preset.width, preset.height);
+
+    let currentCanvas = drawCanvasStep(
+      decoded.source,
+      crop.sx,
+      crop.sy,
+      crop.sw,
+      crop.sh,
+      steps[0].width,
+      steps[0].height
+    );
+
+    for (let i = 1; i < steps.length; i++) {
+      currentCanvas = drawCanvasStep(
+        currentCanvas,
+        0,
+        0,
+        currentCanvas.width,
+        currentCanvas.height,
+        steps[i].width,
+        steps[i].height
+      );
+    }
+
+    return encodeWithinBudget(currentCanvas, preset);
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+export const normalizeAvatarImage = (file: File): Promise<string> =>
+  normalizeProfileImage(file, 'avatar');
+
+export const normalizeBannerImage = (file: File): Promise<string> =>
+  normalizeProfileImage(file, 'banner');
+
+export const CHAT_IMAGE_PRESET = {
+  maxWidth: 1280,
+  maxHeight: 1280,
+  maxBytes: 180 * 1024,
+  qualitySteps: [0.84, 0.76, 0.68, 0.58, 0.48],
+} as const;
+
+/**
+ * Compute proportional contain dimensions so images fit within maxWidth x maxHeight without upscaling.
+ */
+export function computeContainDimensions(
+  srcWidth: number,
+  srcHeight: number,
+  maxWidth: number,
+  maxHeight: number
+): { width: number; height: number } {
+  const safeW = Math.max(1, srcWidth);
+  const safeH = Math.max(1, srcHeight);
+  const ratio = Math.min(Math.max(1, maxWidth) / safeW, Math.max(1, maxHeight) / safeH, 1);
+  return {
+    width: Math.max(1, Math.round(safeW * ratio)),
+    height: Math.max(1, Math.round(safeH * ratio)),
+  };
+}
+
+/**
+ * Downscale a chat/DM image proportionally through progressive halving steps into a crisp WebP/JPEG within byte budget.
+ */
+export async function normalizeChatImage(file: File): Promise<string> {
+  const decoded = await decodeImageSource(file);
+  try {
+    const target = computeContainDimensions(
+      decoded.width,
+      decoded.height,
+      CHAT_IMAGE_PRESET.maxWidth,
+      CHAT_IMAGE_PRESET.maxHeight
+    );
+    const steps = computeProgressiveSteps(decoded.width, decoded.height, target.width, target.height);
+
+    let currentCanvas = drawCanvasStep(
+      decoded.source,
+      0,
+      0,
+      decoded.width,
+      decoded.height,
+      steps[0].width,
+      steps[0].height
+    );
+
+    for (let i = 1; i < steps.length; i++) {
+      currentCanvas = drawCanvasStep(
+        currentCanvas,
+        0,
+        0,
+        currentCanvas.width,
+        currentCanvas.height,
+        steps[i].width,
+        steps[i].height
+      );
+    }
+
+    return encodeWithinBudget(currentCanvas, {
+      width: target.width,
+      height: target.height,
+      maxBytes: CHAT_IMAGE_PRESET.maxBytes,
+      qualitySteps: CHAT_IMAGE_PRESET.qualitySteps,
+    });
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+/**
+ * Decode a base64 data URL into a binary Blob with its exact MIME type.
+ */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const commaIdx = dataUrl.indexOf(',');
+  if (!dataUrl.startsWith('data:') || commaIdx < 0) {
+    throw new Error('Dữ liệu ảnh không hợp lệ.');
+  }
+  const header = dataUrl.slice(5, commaIdx);
+  const mimeType = header.split(';')[0] || 'image/jpeg';
+  const body = dataUrl.slice(commaIdx + 1);
+  const binary = atob(body.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+/**
+ * Determine file extension ('webp' | 'png' | 'gif' | 'jpg') from an image URL or MIME type.
+ */
+export function getImageExtensionFromUrl(imageUrl: string, mimeType?: string): string {
+  const normalizedMime = (mimeType || '').toLowerCase();
+  if (normalizedMime.includes('webp')) return 'webp';
+  if (normalizedMime.includes('png')) return 'png';
+  if (normalizedMime.includes('gif')) return 'gif';
+  if (normalizedMime.includes('jpeg') || normalizedMime.includes('jpg')) return 'jpg';
+
+  const lower = imageUrl.toLowerCase();
+  if (lower.startsWith('data:image/webp')) return 'webp';
+  if (lower.startsWith('data:image/png')) return 'png';
+  if (lower.startsWith('data:image/gif')) return 'gif';
+  const pathOnly = lower.split(/[?#]/)[0];
+  if (pathOnly.endsWith('.webp')) return 'webp';
+  if (pathOnly.endsWith('.png')) return 'png';
+  if (pathOnly.endsWith('.gif')) return 'gif';
+  return 'jpg';
+}

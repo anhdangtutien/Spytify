@@ -34,6 +34,7 @@ import { openWebsite, getWebsiteUrl, setWebsiteUrl, DEFAULT_WEBSITE_URL } from '
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation } from '../locales/i18n';
 import { evaluatePasswordStrength } from '../utils/authValidation';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
+import { normalizeAvatarImage } from '../utils/profileImage';
 
 interface ProfileViewProps {
   currentUser: User | null;
@@ -711,32 +712,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     loadUserData();
   }, [currentUser]);
 
-  // Handle image upload from computer: resize to 256x256 Base64 JPEG
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle image upload from computer: normalize & downscale to crisp 256x256 WebP/JPEG for cloud sync
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 128;
-        canvas.height = 128;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const minSide = Math.min(img.width, img.height);
-          const startX = (img.width - minSide) / 2;
-          const startY = (img.height - minSide) / 2;
-          ctx.drawImage(img, startX, startY, minSide, minSide, 0, 0, 128, 128);
-          const base64Jpeg = canvas.toDataURL('image/jpeg', 0.75);
-          onUpdateAvatar(base64Jpeg);
-        }
-      };
-      img.src = event.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    try {
+      const normalized = await normalizeAvatarImage(file);
+      onUpdateAvatar(normalized);
+    } catch (err) {
+      console.error('Failed to normalize uploaded avatar:', err);
+    }
   };
 
   const handleClearAvatar = () => {
@@ -1655,20 +1642,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      Tài khoản Google bảo vệ &amp; khôi phục
+                      {language === 'vi' ? 'Tài khoản Google bảo vệ & khôi phục' : 'Linked Google Recovery Account'}
                     </p>
                     <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                      {currentUser?.email ? currentUser.email : 'Chưa liên kết Google (hãy đăng nhập Google để gắn)'}
+                      {currentUser?.email
+                        ? currentUser.email
+                        : language === 'vi'
+                        ? 'Chưa liên kết Google (hãy đăng nhập Google để gắn)'
+                        : 'Not linked (sign in with Google to connect)'}
                     </p>
                   </div>
                   {currentUser?.email ? (
                     <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 font-medium shrink-0 flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>Đã gắn Google</span>
+                      <span>{language === 'vi' ? 'Đã gắn Google' : 'Google Linked'}</span>
                     </span>
                   ) : (
                     <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 font-medium shrink-0">
-                      Chưa liên kết
+                      {language === 'vi' ? 'Chưa liên kết' : 'Not linked'}
                     </span>
                   )}
                 </div>
@@ -1684,7 +1675,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         : (isLight ? 'text-slate-500' : 'text-zinc-400')
                     }`}>
                       {showCurrentPasswordPlain
-                        ? (recoverablePassword || 'Chưa lưu bản xem trước — bấm Đổi mật khẩu để đặt mật khẩu mới')
+                        ? (recoverablePassword || (language === 'vi' ? 'Chưa lưu bản xem trước — bấm Đổi mật khẩu để đặt mật khẩu mới' : 'No preview saved — click Change Password to set a new one'))
                         : '••••••••••••'}
                     </p>
                   </div>
@@ -1695,7 +1686,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       className={`${btnSecondaryCls} flex items-center gap-1.5`}
                     >
                       {showCurrentPasswordPlain ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      <span>{showCurrentPasswordPlain ? 'Ẩn' : 'Xem mật khẩu'}</span>
+                      <span>
+                        {showCurrentPasswordPlain
+                          ? language === 'vi'
+                            ? 'Ẩn'
+                            : 'Hide'
+                          : language === 'vi'
+                          ? 'Xem mật khẩu'
+                          : 'Show Password'}
+                      </span>
                     </button>
                     {showCurrentPasswordPlain && recoverablePassword && (
                       <button
@@ -1708,7 +1707,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         className={`${btnSecondaryCls} flex items-center gap-1.5`}
                       >
                         {copiedCurrentPassword ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedCurrentPassword ? 'Đã chép' : 'Copy'}</span>
+                        <span>{copiedCurrentPassword ? (language === 'vi' ? 'Đã chép' : 'Copied') : 'Copy'}</span>
                       </button>
                     )}
                     <button
@@ -1716,7 +1715,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       onClick={handleOpenChangePasswordModal}
                       className={btnSecondaryCls}
                     >
-                      Đổi mật khẩu
+                      {language === 'vi' ? 'Đổi mật khẩu' : 'Change Password'}
                     </button>
                   </div>
                 </div>
@@ -1735,7 +1734,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </span>
                       </div>
                       <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        Bảo mật tài khoản bằng mã xác thực 6 số (RFC 6238 TOTP)
+                        {language === 'vi'
+                          ? 'Bảo mật tài khoản bằng mã xác thực 6 số (RFC 6238 TOTP)'
+                          : 'Protect your account with 6-digit verification codes (RFC 6238 TOTP)'}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
@@ -1750,7 +1751,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             onClick={() => setShowDisable2FaConfirmModal(true)}
                             className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-colors cursor-pointer border border-red-500/20"
                           >
-                            Tắt 2FA
+                            {language === 'vi' ? 'Tắt 2FA' : 'Disable 2FA'}
                           </button>
                         </>
                       ) : (
@@ -1764,7 +1765,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           }}
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>Kích hoạt 2FA</span>
+                          <span>{language === 'vi' ? 'Kích hoạt 2FA' : 'Enable 2FA'}</span>
                         </button>
                       )}
                     </div>
@@ -1773,24 +1774,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {twoFactorEnabled && (
                     <div className={`pt-3 border-t ${dividerCls} space-y-2`}>
                       <span className={`text-[11px] font-medium block ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
-                        Áp dụng xác thực 2FA khi:
+                        {language === 'vi' ? 'Áp dụng xác thực 2FA khi:' : 'Require 2FA verification on:'}
                       </span>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {([
                           {
                             id: 'both' as const,
-                            title: 'Cả hai (Khuyên dùng)',
-                            desc: 'Đăng nhập & Đặt lại mật khẩu',
+                            title: language === 'vi' ? 'Cả hai (Khuyên dùng)' : 'Both (Recommended)',
+                            desc: language === 'vi' ? 'Đăng nhập & Đặt lại mật khẩu' : 'Sign in & Password reset',
                           },
                           {
                             id: 'login' as const,
-                            title: 'Chỉ khi đăng nhập',
-                            desc: 'Reset pass dùng mã Email',
+                            title: language === 'vi' ? 'Chỉ khi đăng nhập' : 'Sign in only',
+                            desc: language === 'vi' ? 'Reset pass dùng mã Email' : 'Use Email code for reset',
                           },
                           {
                             id: 'reset_password' as const,
-                            title: 'Chỉ khi đặt lại mật khẩu',
-                            desc: 'Đăng nhập bằng pass thường',
+                            title: language === 'vi' ? 'Chỉ khi đặt lại mật khẩu' : 'Password reset only',
+                            desc: language === 'vi' ? 'Đăng nhập bằng pass thường' : 'Sign in with password only',
                           },
                         ]).map(item => {
                           const isSelected = twoFactorScope === item.id;
@@ -1943,7 +1944,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${isSyncingGoogleAvatar ? 'animate-spin' : ''}`} />
-                  <span>{isSyncingGoogleAvatar ? 'Đang lấy ảnh Google...' : 'Lấy Avatar từ Google'}</span>
+                  <span>
+                    {isSyncingGoogleAvatar
+                      ? language === 'vi'
+                        ? 'Đang lấy ảnh Google...'
+                        : 'Fetching Google photo...'
+                      : language === 'vi'
+                      ? 'Lấy Avatar từ Google'
+                      : 'Sync Google Avatar'}
+                  </span>
                 </button>
               </div>
 
@@ -2822,7 +2831,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         }}
                         className="text-[11px] text-zinc-500 hover:text-zinc-300 underline cursor-pointer"
                       >
-                        Đặt lại mặc định
+                        {language === 'vi' ? 'Đặt lại mặc định' : 'Reset to default'}
                       </button>
                     )}
                   </div>
@@ -3069,9 +3078,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-[15px] font-semibold">Thiết lập Google Authenticator (2FA)</h3>
+                  <h3 className="text-[15px] font-semibold">
+                    {language === 'vi' ? 'Thiết lập Google Authenticator (2FA)' : 'Set Up Google Authenticator (2FA)'}
+                  </h3>
                   <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                    Bảo vệ tài khoản @{currentUser.username}
+                    {language === 'vi' ? 'Bảo vệ tài khoản' : 'Protect account'} @{currentUser.username}
                   </p>
                 </div>
               </div>
@@ -3096,10 +3107,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}>
                     1
                   </span>
-                  <span>Tải app Authenticator</span>
+                  <span>{language === 'vi' ? 'Tải app Authenticator' : 'Install Authenticator App'}</span>
                 </p>
                 <p className={`text-[11px] pl-6 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                  Tải <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong> hoặc <strong className={isLight ? 'text-slate-900' : 'text-white'}>Microsoft Authenticator</strong> từ App Store / Google Play về điện thoại.
+                  {language === 'vi' ? (
+                    <>
+                      Tải <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong> hoặc <strong className={isLight ? 'text-slate-900' : 'text-white'}>Microsoft Authenticator</strong> từ App Store / Google Play về điện thoại.
+                    </>
+                  ) : (
+                    <>
+                      Download <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong> or <strong className={isLight ? 'text-slate-900' : 'text-white'}>Microsoft Authenticator</strong> from the App Store / Google Play.
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -3112,7 +3131,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}>
                     2
                   </span>
-                  <span>Quét mã QR hoặc nhập khóa thủ công</span>
+                  <span>{language === 'vi' ? 'Quét mã QR hoặc nhập khóa thủ công' : 'Scan QR code or enter key manually'}</span>
                 </p>
 
                 {/* QR Code */}
@@ -3127,7 +3146,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <span className={`text-[11px] block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>Khóa bí mật (Secret Key) để nhập thủ công:</span>
+                  <span className={`text-[11px] block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {language === 'vi' ? 'Khóa bí mật (Secret Key) để nhập thủ công:' : 'Secret Key for manual entry:'}
+                  </span>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="text"
@@ -3149,7 +3170,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }`}
                     >
                       {copiedSecret ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedSecret ? 'Đã sao chép' : 'Sao chép'}</span>
+                      <span>
+                        {copiedSecret
+                          ? language === 'vi'
+                            ? 'Đã sao chép'
+                            : 'Copied'
+                          : language === 'vi'
+                          ? 'Sao chép'
+                          : 'Copy'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -3166,7 +3195,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     }`}>
                       3
                     </span>
-                    <span>Nhập mã 6 chữ số từ app để xác nhận</span>
+                    <span>
+                      {language === 'vi' ? 'Nhập mã 6 chữ số từ app để xác nhận' : 'Enter 6-digit code from the app to verify'}
+                    </span>
                   </label>
                   <input
                     type="text"
@@ -3199,7 +3230,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                     }`}
                   >
-                    Hủy
+                    {getTranslation(language, 'common.cancel')}
                   </button>
                   <button
                     type="submit"
@@ -3208,7 +3239,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
                     }`}
                   >
-                    {twoFactorLoading ? 'Đang kiểm tra...' : 'Xác nhận & Kích hoạt'}
+                    {twoFactorLoading
+                      ? language === 'vi'
+                        ? 'Đang kiểm tra...'
+                        : 'Verifying...'
+                      : language === 'vi'
+                      ? 'Xác nhận & Kích hoạt'
+                      : 'Verify & Enable'}
                   </button>
                 </div>
               </form>
@@ -3228,9 +3265,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <AlertTriangle className="w-5 h-5 text-red-400" />
               </div>
               <div>
-                <h3 className="text-[15px] font-semibold">Tắt xác thực 2 lớp (2FA)?</h3>
+                <h3 className="text-[15px] font-semibold">
+                  {language === 'vi' ? 'Tắt xác thực 2 lớp (2FA)?' : 'Disable Two-Factor Auth (2FA)?'}
+                </h3>
                 <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                  Tài khoản @{currentUser.username}
+                  {language === 'vi' ? 'Tài khoản' : 'Account'} @{currentUser.username}
                 </p>
               </div>
             </div>
@@ -3238,7 +3277,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <p className={`text-xs leading-relaxed p-3 rounded-xl border ${
               isLight ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-white/[0.025] border-white/[0.07] text-zinc-300'
             }`}>
-              Khi tắt xác thực 2 lớp, tài khoản của bạn sẽ không còn được bảo vệ bởi mã từ ứng dụng <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong>. Bất kỳ ai có mật khẩu đều có thể đăng nhập hoặc đặt lại mật khẩu trực tiếp.
+              {language === 'vi' ? (
+                <>
+                  Khi tắt xác thực 2 lớp, tài khoản của bạn sẽ không còn được bảo vệ bởi mã từ ứng dụng <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong>. Bất kỳ ai có mật khẩu đều có thể đăng nhập hoặc đặt lại mật khẩu trực tiếp.
+                </>
+              ) : (
+                <>
+                  Disabling 2FA removes verification codes from <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong>. Anyone with your password will be able to sign in or reset your password directly.
+                </>
+              )}
             </p>
 
             <div className={`flex items-center justify-end gap-2 pt-2 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
@@ -3249,14 +3296,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                 }`}
               >
-                Giữ lại 2FA
+                {language === 'vi' ? 'Giữ lại 2FA' : 'Keep 2FA'}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDisable2Fa}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-500 transition-colors cursor-pointer"
               >
-                Xác nhận tắt 2FA
+                {language === 'vi' ? 'Xác nhận tắt 2FA' : 'Disable 2FA'}
               </button>
             </div>
           </div>
@@ -3279,7 +3326,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <KeyRound className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-[15px] font-semibold">Đổi mật khẩu tài khoản</h3>
+                  <h3 className="text-[15px] font-semibold">
+                    {language === 'vi' ? 'Đổi mật khẩu tài khoản' : 'Change Account Password'}
+                  </h3>
                   <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                     @{currentUser.username}
                   </p>
@@ -3315,7 +3364,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {(twoFactorEnabled || hasLinkedGoogle) && (
                 <div className="space-y-1.5">
                   <label className={`text-xs font-medium block ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    Phương thức xác minh danh tính
+                    {language === 'vi' ? 'Phương thức xác minh danh tính' : 'Identity Verification Method'}
                   </label>
                   <div className={`grid gap-2 ${twoFactorEnabled && hasLinkedGoogle ? 'grid-cols-3' : 'grid-cols-2'}`}>
                     {hasLinkedGoogle && !requires2FaForReset && (
@@ -3329,7 +3378,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         }`}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Google liên kết</span>
+                        <span className="truncate">{language === 'vi' ? 'Google liên kết' : 'Linked Google'}</span>
                       </button>
                     )}
                     {twoFactorEnabled && (
@@ -3357,7 +3406,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         }`}
                       >
                         <Lock className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Mật khẩu cũ</span>
+                        <span className="truncate">{language === 'vi' ? 'Mật khẩu cũ' : 'Current Password'}</span>
                       </button>
                     )}
                   </div>
@@ -3368,7 +3417,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {requires2FaForReset || changePasswordVerifyMode === 'authenticator' ? (
                 <div>
                   <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    Mã xác thực Google Authenticator (6 chữ số)
+                    {language === 'vi' ? 'Mã xác thực Google Authenticator (6 chữ số)' : 'Google Authenticator Code (6 digits)'}
                   </label>
                   <input
                     type="text"
@@ -3389,13 +3438,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs leading-relaxed flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
                   <span>
-                    Đã xác minh qua tài khoản Google liên kết (<strong className={isLight ? 'text-slate-900' : 'text-white'}>{currentUser?.email}</strong>) — bạn có thể đặt mật khẩu mới ngay mà không cần nhớ mật khẩu cũ.
+                    {language === 'vi' ? (
+                      <>
+                        Đã xác minh qua tài khoản Google liên kết (<strong className={isLight ? 'text-slate-900' : 'text-white'}>{currentUser?.email}</strong>) — bạn có thể đặt mật khẩu mới ngay mà không cần nhớ mật khẩu cũ.
+                      </>
+                    ) : (
+                      <>
+                        Verified via linked Google account (<strong className={isLight ? 'text-slate-900' : 'text-white'}>{currentUser?.email}</strong>) — you can set a new password right away.
+                      </>
+                    )}
                   </span>
                 </div>
               ) : (
                 <div>
                   <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    Mật khẩu hiện tại
+                    {language === 'vi' ? 'Mật khẩu hiện tại' : 'Current Password'}
                   </label>
                   <input
                     type="password"
@@ -3416,7 +3473,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className={`block text-xs font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    Mật khẩu mới (8+ ký tự, gồm chữ và số)
+                    {language === 'vi' ? 'Mật khẩu mới (8+ ký tự, gồm chữ và số)' : 'New Password (8+ chars, letters & numbers)'}
                   </label>
                   <button
                     type="button"
@@ -3426,7 +3483,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     }`}
                   >
                     {showNewPasswordPlain ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span>{showNewPasswordPlain ? 'Ẩn' : 'Hiện mật khẩu'}</span>
+                    <span>
+                      {showNewPasswordPlain
+                        ? language === 'vi'
+                          ? 'Ẩn'
+                          : 'Hide'
+                        : language === 'vi'
+                        ? 'Hiện mật khẩu'
+                        : 'Show password'}
+                    </span>
                   </button>
                 </div>
                 <input
@@ -3436,7 +3501,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   maxLength={64}
                   value={newPasswordInput}
                   onChange={(e) => setNewPasswordInput(e.target.value)}
-                  placeholder="Nhập mật khẩu mới..."
+                  placeholder={language === 'vi' ? 'Nhập mật khẩu mới...' : 'Enter new password...'}
                   className={`w-full px-3.5 py-2.5 text-xs rounded-xl border outline-none transition-colors ${
                     isLight
                       ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
@@ -3449,7 +3514,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {/* Xác nhận mật khẩu mới */}
               <div>
                 <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                  Nhập lại mật khẩu mới
+                  {language === 'vi' ? 'Nhập lại mật khẩu mới' : 'Confirm New Password'}
                 </label>
                 <input
                   type={showNewPasswordPlain ? 'text' : 'password'}
@@ -3458,7 +3523,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   maxLength={64}
                   value={confirmNewPasswordInput}
                   onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
-                  placeholder="Xác nhận mật khẩu mới..."
+                  placeholder={language === 'vi' ? 'Xác nhận mật khẩu mới...' : 'Confirm new password...'}
                   className={`w-full px-3.5 py-2.5 text-xs rounded-xl border outline-none transition-colors ${
                     isLight
                       ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
@@ -3475,7 +3540,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                   }`}
                 >
-                  Hủy
+                  {getTranslation(language, 'common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -3484,7 +3549,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
                   }`}
                 >
-                  {changePasswordLoading ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+                  {changePasswordLoading
+                    ? language === 'vi'
+                      ? 'Đang cập nhật...'
+                      : 'Updating...'
+                    : language === 'vi'
+                    ? 'Cập nhật mật khẩu'
+                    : 'Update Password'}
                 </button>
               </div>
             </form>

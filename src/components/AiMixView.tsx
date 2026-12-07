@@ -691,11 +691,11 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
                 className={`w-[124px] sm:w-[136px] md:w-[144px] lg:w-[152px] flex-shrink-0 p-3 rounded-2xl border transition-all text-center flex flex-col items-center group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 relative ${
                   selectedGenre === `Mix: ${item.artist}`
                     ? 'bg-white/10 border-white/50 shadow-lg'
-                    : 'bg-[#09090d] hover:bg-[#14141c] border-[#181822] hover:border-cyan-500/40'
+                    : 'bg-[#09090d] hover:bg-[#14141c] border-[#181822] hover:border-white/25'
                 }`}
               >
                 {/* Artist Cover / Logo - Modern Rounded Square (Just like Home page) */}
-                <div className="relative w-full aspect-square rounded-2xl overflow-hidden mb-2.5 bg-[#12121a] border border-white/10 group-hover:border-cyan-400/60 transition-all shadow-md">
+                <div className="relative w-full aspect-square rounded-2xl overflow-hidden mb-2.5 bg-[#12121a] border border-white/10 group-hover:border-white/30 transition-all shadow-md">
                   {item.cover ? (
                     <img
                       src={optimizeThumbnailUrl(item.cover)}
