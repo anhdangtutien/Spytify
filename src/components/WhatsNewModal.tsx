@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Volume2 className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Trình phát • Zero-Stutter 12s' : 'Playback • Zero-Stutter 12s',
-      title: isVi ? 'Kiểm tra trước nguồn phát trong tối đa 12s chuyển bài mượt' : 'Pre-Crossfade 12s Embed Check for Seamless Transitions',
+      icon: <Tv className="w-5 h-5 text-cyan-400" />,
+      tag: isVi ? 'Bản vá Spy Jam • Không còn kẹt loading' : 'Spy Jam Hotfix • Instant Return',
+      title: isVi ? 'Vào lại Spy Jam mượt mà sau khi tự giải phóng bộ nhớ 30s' : 'Fix Infinite Loading After 30s Lazy Unmount',
       desc: isVi
-        ? 'Tự động quét và kiểm tra khả năng nhúng bài kế tiếp qua Rust Innertube ngay trong cửa sổ chuẩn bị trước crossfade (tối đa 12s) để tìm và nạp sẵn nguồn thay thế kịp lúc, hạn chế tối đa tình trạng khựng hay ngắt mạch.'
-        : 'Automatically verifies the upcoming track via Rust Innertube before crossfade begins (up to 12s runway), resolving and preloading unblocked alternatives in time for smooth, stutter-free transitions.',
+        ? 'Khắc phục triệt để lỗi treo màn hình chờ Spy Jam khi quay lại phòng cộng đồng sau hơn 30 giây rời tab; khôi phục giao diện tức thì từ cache mà không cần khởi động lại ứng dụng.'
+        : 'Fixed the race condition that left the Spy Jam loading splash stuck when returning after 30 seconds of idle lazy unmount, restoring cached views immediately.',
     },
     {
-      icon: <Tv className="w-5 h-5 text-cyan-400" />,
-      tag: 'YT STREAM • Fallback Video',
-      title: isVi ? 'Mở popup video YouTube cho cả nguồn phát thay thế' : 'Verified YouTube Video Popup for Fallback Sources',
+      icon: <Layout className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Cài đặt máy chủ • Kéo lướt & Scroll-Spy' : 'Server Settings • Scroll-Spy',
+      title: isVi ? 'Cài đặt máy chủ dạng kéo lướt theo mục kiểu Discord' : 'Continuous Scrollable Server Settings with Scroll-Spy',
       desc: isVi
-        ? 'Khi bài gốc bị chặn và tự động chuyển sang nguồn thay thế, bấm YT STREAM sẽ kiểm tra và mở thẳng cửa sổ popup video của nguồn thay thế đang phát trong khi vẫn giữ âm thanh mượt mà.'
-        : 'When a blocked track switches to an unblocked fallback source, toggling YT STREAM verifies and opens the active fallback video in the YouTube popup while keeping audio playback uninterrupted.',
+        ? 'Chuyển toàn bộ Cài đặt máy chủ thành một trang cuộn liên tục gồm Tổng quan, Thành viên & Bot, Tag & Sở thích, Mời bạn bè và Vùng nguy hiểm — thanh bên trái tự đồng bộ sáng theo vị trí cuộn.'
+        : 'Redesigned Server Settings into continuous scrollable sections with two-way scroll-spy highlighting across Overview, Members & Bots, Tags, Invites, and Danger Zone.',
+    },
+    {
+      icon: <Volume2 className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Trình phát • Zero-Stutter 12s & YT STREAM' : 'Playback • 12s Pre-Check & YT Stream',
+      title: isVi ? 'Kiểm tra trước nguồn phát 12s & Popup video nguồn thay thế' : '12s Pre-Crossfade Embed Check & Fallback Video Popup',
+      desc: isVi
+        ? 'Kiểm tra khả năng nhúng bài kế tiếp qua Rust Innertube trong tối đa 12s trước khi crossfade để nạp sẵn nguồn thay thế, đồng thời hỗ trợ mở popup video YT STREAM cho đúng nguồn thay thế đang phát.'
+        : 'Checks upcoming embed playability via Rust Innertube up to 12s before crossfade and lets YT STREAM open the active fallback video popup without interrupting audio.',
     },
     {
       icon: <Sparkles className="w-5 h-5 text-rose-400" />,
       tag: isVi ? 'Giao diện • Pro UI Max' : 'Design • Pro UI Max',
-      title: isVi ? 'Đồng bộ Pro UI Max cho toàn bộ popup tạo, sửa và xóa' : 'App-Wide Pro UI Max Unslop Across All Modals',
+      title: isVi ? 'Đồng bộ Pro UI Max cho toàn bộ hộp thoại tạo, sửa và xóa' : 'App-Wide Pro UI Max Across All Modals',
       desc: isVi
-        ? 'Thiết kế lại sạch sẽ toàn bộ các hộp thoại bị bỏ sót: tạo máy chủ 3 bước, tạo/sửa Bot, sửa đài phát, tạo/xóa Album, hộp thoại xác nhận nguy hiểm, thiết lập/đổi mật khẩu 2FA và popup cập nhật ứng dụng.'
-        : 'Redesigned every remaining create, edit, and delete dialog across Community (Server wizard, Music Bot, Stations), Albums, 2FA security, confirmation prompts, and Auto-Update with crisp dark/light parity.',
-    },
-    {
-      icon: <Layout className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Spy Jam • Settings & Share' : 'Spy Jam • Settings & Share',
-      title: isVi ? 'Watch Party, chia sẻ màn hình tinh gọn & Settings kiểu Discord' : 'Watch Party, Compact Screen Share & Discord Settings',
-      desc: isVi
-        ? 'Tiếp tục hoàn thiện phòng xem YouTube chung đồng bộ LiveKit, khung chia sẻ màn hình thu gọn avatar và toàn bộ Settings dạng cuộn scroll-spy với tốc độ phản hồi mượt mà.'
-        : 'Includes synced LiveKit YouTube Watch Party, streamlined screen sharing layout, and scrollable Discord-style Settings with live scroll-spy navigation.',
+        ? 'Hoàn thiện đồng bộ thẩm mỹ sạch sẽ cho tất cả popup tạo/xóa trong Cộng đồng, Album, Bảo mật 2FA, xác nhận nguy hiểm và màn hình Cập nhật tự động.'
+        : 'Completed dark/light Pro UI Max styling across all remaining create, edit, delete, 2FA security, and auto-update modals.',
     },
   ];
 

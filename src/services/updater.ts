@@ -20,8 +20,8 @@ export interface UpdatePolicyResult {
 }
 
 // Baseline build timestamp for the current installed client
-export const CURRENT_BUILD_DATE = '2026-12-07T05:45:00Z';
-export const CURRENT_VERSION = '1.2.4';
+export const CURRENT_BUILD_DATE = '2026-12-07T10:28:00Z';
+export const CURRENT_VERSION = '1.2.5';
 
 export function resolveDirectInstallerUrl(rawUrl: string | undefined, version: string): string {
   const cleanVer = (version || CURRENT_VERSION).replace(/^v/, '').trim();

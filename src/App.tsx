@@ -20,10 +20,13 @@ import { loadEqualizerState, attachAudioElementToEqualizer, ensureAudioContextRu
 import { spytifyConnect, ConnectCommand, ConnectPlaybackState } from './services/spytifyConnect';
 import { SplashScreen, SpyJamLoadingScreen } from './components/SplashScreen';
 
-const SpyJamReadySignal: React.FC<{ onReady: () => void }> = ({ onReady }) => {
+const SpyJamReadySignal: React.FC<{ onReady: () => void; onUnmount?: () => void }> = ({ onReady, onUnmount }) => {
   useEffect(() => {
     onReady();
-  }, [onReady]);
+    return () => {
+      onUnmount?.();
+    };
+  }, [onReady, onUnmount]);
   return null;
 };
 import { checkGitHubUpdate, checkStartupUpdatePolicy, UpdateInfo, CURRENT_VERSION, compareSemver, resolveDirectInstallerUrl } from './services/updater';
@@ -146,6 +149,7 @@ export default function App() {
   const [showSpyJamSplash, setShowSpyJamSplash] = useState<boolean>(false);
   const [isSpyJamSplashFading, setIsSpyJamSplashFading] = useState<boolean>(false);
   const prevMountedCommunityRef = useRef<boolean>(hasMountedCommunity);
+  const isSpyJamMountedReadyRef = useRef<boolean>(false);
   const spyJamSplashTimersRef = useRef<{ fade?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
 
   const clearSpyJamSplashTimers = useCallback(() => {
@@ -154,30 +158,45 @@ export default function App() {
     spyJamSplashTimersRef.current = {};
   }, []);
 
-  const handleSpyJamReady = useCallback(() => {
+  const scheduleSpyJamSplashDismiss = useCallback((fadeDelayMs = 260, hideDelayMs = 500) => {
     clearSpyJamSplashTimers();
     spyJamSplashTimersRef.current.fade = setTimeout(() => {
       setIsSpyJamSplashFading(true);
-    }, 320);
+    }, fadeDelayMs);
     spyJamSplashTimersRef.current.hide = setTimeout(() => {
       setShowSpyJamSplash(false);
       setIsSpyJamSplashFading(false);
-    }, 580);
+    }, hideDelayMs);
   }, [clearSpyJamSplashTimers]);
+
+  const handleSpyJamReady = useCallback(() => {
+    isSpyJamMountedReadyRef.current = true;
+    scheduleSpyJamSplashDismiss(260, 500);
+  }, [scheduleSpyJamSplashDismiss]);
+
+  const handleSpyJamUnmount = useCallback(() => {
+    isSpyJamMountedReadyRef.current = false;
+  }, []);
 
   useEffect(() => {
     const prev = prevMountedCommunityRef.current;
     prevMountedCommunityRef.current = hasMountedCommunity;
     if (!prev && hasMountedCommunity) {
-      clearSpyJamSplashTimers();
       setIsSpyJamSplashFading(false);
       setShowSpyJamSplash(true);
+      if (isSpyJamMountedReadyRef.current) {
+        // Cached remount after 30s lazy unmount: child useEffect ran before parent useEffect in the same commit
+        scheduleSpyJamSplashDismiss(160, 380);
+      } else {
+        clearSpyJamSplashTimers();
+      }
     } else if (prev && !hasMountedCommunity) {
+      isSpyJamMountedReadyRef.current = false;
       clearSpyJamSplashTimers();
       setIsSpyJamSplashFading(false);
       setShowSpyJamSplash(false);
     }
-  }, [hasMountedCommunity, clearSpyJamSplashTimers]);
+  }, [hasMountedCommunity, clearSpyJamSplashTimers, scheduleSpyJamSplashDismiss]);
 
   useEffect(() => clearSpyJamSplashTimers, [clearSpyJamSplashTimers]);
   const [isCommunityBackgroundBusy, setIsCommunityBackgroundBusy] = useState<boolean>(false);
@@ -8844,7 +8863,7 @@ export default function App() {
                   />
                 }
               >
-                <SpyJamReadySignal onReady={handleSpyJamReady} />
+                <SpyJamReadySignal onReady={handleSpyJamReady} onUnmount={handleSpyJamUnmount} />
                 <CommunityView
                   currentUser={currentUser}
                   albums={albums}

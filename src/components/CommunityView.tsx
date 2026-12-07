@@ -5802,6 +5802,69 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     | null
   >(null);
   const [serverSettingsTab, setServerSettingsTab] = useState<'overview' | 'members' | 'tags' | 'invites' | 'danger'>('overview');
+  const serverSettingsScrollRef = useRef<HTMLDivElement>(null);
+  const serverSectionRefs = useRef<Record<'overview' | 'members' | 'tags' | 'invites' | 'danger', HTMLElement | null>>({
+    overview: null,
+    members: null,
+    tags: null,
+    invites: null,
+    danger: null,
+  });
+  const serverScrollLockUntilRef = useRef<number>(0);
+  const pendingServerSettingsTabRef = useRef<'overview' | 'members' | 'tags' | 'invites' | 'danger'>('overview');
+
+  const scrollToServerSection = (
+    sec: 'overview' | 'members' | 'tags' | 'invites' | 'danger',
+    behavior: ScrollBehavior = 'smooth'
+  ) => {
+    setServerSettingsTab(sec);
+    serverScrollLockUntilRef.current = Date.now() + (behavior === 'smooth' ? 500 : 120);
+    const container = serverSettingsScrollRef.current;
+    const target = serverSectionRefs.current[sec];
+    if (container && target) {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const nextTop = container.scrollTop + (targetRect.top - containerRect.top) - 16;
+      container.scrollTo({ top: Math.max(0, nextTop), behavior });
+    }
+  };
+
+  const handleServerSettingsScroll = () => {
+    if (Date.now() < serverScrollLockUntilRef.current) return;
+    const container = serverSettingsScrollRef.current;
+    if (!container) return;
+    const order = (['overview', 'members', 'tags', 'invites', 'danger'] as const).filter(
+      key => serverSectionRefs.current[key]?.isConnected
+    );
+    if (order.length === 0) return;
+    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 20) {
+      const lastKey = order[order.length - 1];
+      setServerSettingsTab(prev => (prev === lastKey ? prev : lastKey));
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    let active: 'overview' | 'members' | 'tags' | 'invites' | 'danger' = order[0];
+    for (const key of order) {
+      const el = serverSectionRefs.current[key];
+      if (!el) continue;
+      const relTop = el.getBoundingClientRect().top - containerRect.top;
+      if (relTop <= 72) {
+        active = key;
+      }
+    }
+    setServerSettingsTab(prev => (prev === active ? prev : active));
+  };
+
+  useEffect(() => {
+    if (!isServerSettingsOpen) return;
+    const targetTab = pendingServerSettingsTabRef.current;
+    if (targetTab === 'overview') {
+      serverSettingsScrollRef.current?.scrollTo({ top: 0 });
+    } else {
+      requestAnimationFrame(() => scrollToServerSection(targetTab, 'auto'));
+    }
+  }, [isServerSettingsOpen]);
+
   const [editServerName, setEditServerName] = useState('');
   const [editServerDesc, setEditServerDesc] = useState('');
   const [editServerIcon, setEditServerIcon] = useState('⚡');
@@ -6483,6 +6546,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setNicknameDraft(serverNicknames[srv.id] || currentUser?.display_name || '');
     const myTags = resolveMemberTags(currentUser?.id || 'usr_me', srv, myServerDisplayName);
     setSelectedTagIdsDraft(myTags.map(t => t.id));
+    pendingServerSettingsTabRef.current = initialTab;
     setServerSettingsTab(initialTab);
     setInviteCopied(false);
     setIsServerSettingsOpen(true);
@@ -22844,8 +22908,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <button
                         key={tab.id}
                         type="button"
-                        onClick={() => setServerSettingsTab(tab.id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors text-left cursor-pointer ${
+                        onClick={() => scrollToServerSection(tab.id)}
+                        className={`relative w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors text-left cursor-pointer ${
                           isActive
                             ? isLight
                               ? 'bg-white text-slate-900 shadow-sm border border-slate-200 font-semibold'
@@ -22857,6 +22921,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
                         }`}
                       >
+                        {isActive && (
+                          <span
+                            className="hidden sm:block absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full"
+                            style={{ backgroundColor: tab.id === 'danger' ? '#f87171' : accentColor }}
+                          />
+                        )}
                         <span className={tab.id === 'danger' ? 'text-red-400' : isActive ? (isLight ? 'text-slate-900' : 'text-white') : 'text-zinc-400'}>
                           {tab.icon}
                         </span>
@@ -22870,10 +22940,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 })()}
               </div>
 
-              {/* Right Tab Content Panel */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              {serverSettingsTab === 'overview' && !canManageServer && (
-                <div className="space-y-5 max-w-xl">
+              {/* Right Scrollable Sections Panel */}
+              <div
+                ref={serverSettingsScrollRef}
+                onScroll={handleServerSettingsScroll}
+                className="flex-1 min-w-0 overflow-y-auto px-6 py-5 scroll-smooth custom-scrollbar"
+              >
+              <div className="space-y-8 pb-20 max-w-2xl">
+              <section
+                ref={(el) => {
+                  serverSectionRefs.current.overview = el;
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <h4 className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    {canManageServer ? 'Tổng quan máy chủ' : 'Hồ sơ & Biệt danh'}
+                  </h4>
+                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {canManageServer
+                      ? 'Chỉnh sửa tên, mô tả, logo, màu nhấn và giới hạn hoạt động của máy chủ.'
+                      : 'Tùy chỉnh tên hiển thị riêng của bạn và xem thông tin máy chủ.'}
+                  </p>
+                </div>
+
+              {!canManageServer && (
+                <div className="space-y-5">
                   {/* Hồ sơ thành viên trong máy chủ */}
                   <div className={`p-4 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'}`}>
                     <div className="flex items-center gap-3.5 mb-3">
@@ -22983,7 +23075,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 </div>
               )}
 
-              {serverSettingsTab === 'overview' && canManageServer && (
+              {canManageServer && (
                 <form onSubmit={handleSaveServerSettings} className="space-y-4">
                   <div>
                     <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
@@ -23253,11 +23345,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 </form>
               )}
+              </section>
 
-              {serverSettingsTab === 'members' && canManageServer && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-zinc-400">
-                    <span className="font-medium">Danh sách thành viên ({onlineMembers.length} / {editServerMaxMembers})</span>
+              {canManageServer && (
+                <section
+                  ref={(el) => {
+                    serverSectionRefs.current.members = el;
+                  }}
+                  className={`pt-7 border-t space-y-4 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}
+                >
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <h4 className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        Thành viên &amp; Bot
+                      </h4>
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        Danh sách thành viên ({onlineMembers.length} / {editServerMaxMembers})
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
@@ -23462,14 +23567,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       );
                     })}
                   </div>
-                </div>
+                </section>
               )}
 
-              {serverSettingsTab === 'tags' && (
-                <div className="space-y-5 max-w-xl">
+              <section
+                ref={(el) => {
+                  serverSectionRefs.current.tags = el;
+                }}
+                className={`pt-7 border-t space-y-6 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}
+              >
+                <div className="space-y-5">
                   <div>
                     <h4 className={`text-sm font-semibold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      Chọn tag sở thích của bạn ({selectedTagIdsDraft.length})
+                      Tag &amp; Sở thích ({selectedTagIdsDraft.length})
                     </h4>
                     <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                       Chọn các tag bạn muốn hiển thị trên hồ sơ của mình trong máy chủ này. Bấm vào tag để chọn hoặc bỏ chọn.
@@ -23528,9 +23638,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       onClick={() => {
                         handleSaveUserTags();
                         showVoiceToast(language === 'vi' ? 'Đã lưu tags sở thích!' : 'Saved interest tags!');
-                        if (!canManageServer) {
-                          setIsServerSettingsOpen(false);
-                        }
                       }}
                       className={`px-4 py-2 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
                         isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
@@ -23541,10 +23648,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </button>
                   </div>
                 </div>
-              )}
 
-              {serverSettingsTab === 'tags' && canManageServer && (
-                <div className={`space-y-6 max-w-xl pt-5 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
+              {canManageServer && (
+                <div className={`space-y-6 pt-5 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
                   <div>
                     <h4 className={`text-sm font-semibold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                       Quản lý tag sở thích của máy chủ
@@ -23677,14 +23783,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 </div>
               )}
+              </section>
 
-              {serverSettingsTab === 'invites' && (
-                !canManageServer && selectedServer.allow_member_invites === false ? (
-                  <div className="p-4 rounded-xl border border-amber-500/25 bg-amber-500/10 text-xs text-amber-200">
-                    Chủ máy chủ đã tắt quyền mời thành viên đối với thành viên thường. Chỉ Chủ server hoặc Điều hành viên mới có thể gửi link mời tham gia.
-                  </div>
-                ) : (
-                <div className="space-y-5 max-w-xl">
+              {(canManageServer || selectedServer.allow_member_invites !== false) && (
+                <section
+                  ref={(el) => {
+                    serverSectionRefs.current.invites = el;
+                  }}
+                  className={`pt-7 border-t space-y-5 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}
+                >
+                  {!canManageServer && selectedServer.allow_member_invites === false ? (
+                    <div className="p-4 rounded-xl border border-amber-500/25 bg-amber-500/10 text-xs text-amber-200">
+                      Chủ máy chủ đã tắt quyền mời thành viên đối với thành viên thường. Chỉ Chủ server hoặc Điều hành viên mới có thể gửi link mời tham gia.
+                    </div>
+                  ) : (
+                  <div className="space-y-5">
                   <div>
                     <h4 className={`text-sm font-semibold mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>Mời bạn bè vào máy chủ</h4>
                     <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
@@ -23818,11 +23931,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
                   </div>
                 </div>
-                )
+                  )}
+                </section>
               )}
 
-              {serverSettingsTab === 'danger' && (
-                isServerOwner ? (
+              <section
+                ref={(el) => {
+                  serverSectionRefs.current.danger = el;
+                }}
+                className={`pt-7 border-t space-y-4 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}
+              >
+                <div>
+                  <h4 className="text-sm font-semibold text-red-400">
+                    {isServerOwner ? 'Vùng nguy hiểm' : 'Rời máy chủ'}
+                  </h4>
+                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {isServerOwner
+                      ? 'Hành động không thể hoàn tác đối với toàn bộ máy chủ và lịch sử trò chuyện.'
+                      : 'Rời khỏi máy chủ này nếu bạn không muốn tiếp tục tham gia.'}
+                  </p>
+                </div>
+                {isServerOwner ? (
                   <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/[0.06] space-y-3">
                     <div className="flex items-center gap-2 text-red-400 font-semibold text-sm">
                       <ShieldAlert className="w-4 h-4" />
@@ -23858,8 +23987,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <span>Rời máy chủ</span>
                     </button>
                   </div>
-                )
-              )}
+                )}
+              </section>
+              </div>
             </div>
           </div>
         </div>
