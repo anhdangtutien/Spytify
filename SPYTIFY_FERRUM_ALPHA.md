@@ -31,6 +31,20 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
 
 ---
 
+## Các giai đoạn đã triển khai UI Native (Iced 0.13)
+
+### Chặng 1A — Pure Rust Standalone Mini Player (`ferrum-desktop/`)
+- Tạo binary Rust thuần (`spytify-ferrum` trong `ferrum-desktop/`) chạy bằng **Iced 0.13** — **không dùng WebView2, Tauri hay JS**.
+- Tái sử dụng trực tiếp các module backend từ `src-tauri/src/` (`models.rs`, `audio.rs` với `rodio`, `db.rs` với SQLite `spytify.db`, `sources/` YouTube & Audius) mà không trùng lặp code.
+- Tính năng đã chạy được trong Chặng 1A:
+  - Cửa sổ Mini Player không viền (frameless), nút **PIN Always-on-Top**, kéo thả di chuyển cửa sổ (`window::drag`).
+  - Phát/tạm dừng, chuyển bài Trước/Sau, thanh tua tiến độ thời gian thực 250ms, điều chỉnh âm lượng & Mute.
+  - Ngăn mở rộng nhanh (3 tab): **Thư viện** (nạp thẳng Favorites & History từ `spytify.db`), **Tìm kiếm Rust** (tìm song song YouTube + Audius bất đồng bộ), và **Hàng đợi**.
+- Chạy thử bản Pure Rust Native:
+  ```bash
+  cargo run --manifest-path ferrum-desktop/Cargo.toml
+  ```
+
 ## Các giai đoạn tiếp theo (Future Alpha -> Beta)
 - **Step 4:** Chuyển toàn bộ máy trạng thái phòng thoại, presence heartbeat và dọn user offline sang Rust background task (`tokio`).
 - **Step 5:** Tích hợp nén ảnh WebP/JPEG & cache file nhị phân trong `AppData` thay cho Base64 data URL.

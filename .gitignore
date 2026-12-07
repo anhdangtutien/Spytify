@@ -13,6 +13,7 @@ dist-ssr/
 
 # Tauri & Rust
 src-tauri/target/
+ferrum-desktop/target/
 target/
 src-tauri/gen/schemas/
 
