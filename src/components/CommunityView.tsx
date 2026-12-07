@@ -7335,6 +7335,63 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     showVoiceToast(language === 'vi' ? 'Bạn đã rời khỏi máy chủ.' : 'You left the server.');
   };
 
+  // Xóa ngay thành viên vừa rời khỏi danh sách thành viên (tránh giữ ở mục Ngoại tuyến khi gói server_updated bị trễ)
+  const removeDepartedMemberFromServer = (serverId: string, departedUserId: string) => {
+    if (!serverId || !departedUserId || departedUserId === 'usr_me' || departedUserId === currentUser?.id) return;
+
+    setVoiceParticipants(prev =>
+      prev.filter(p => !(p.id === departedUserId && (!p.serverId || p.serverId === serverId)))
+    );
+
+    const stripMember = (srv: CommunityServer): CommunityServer | null => {
+      if (srv.id !== serverId || srv.owner_id === departedUserId) return null;
+      const hadMember = Array.isArray(srv.member_ids) && srv.member_ids.includes(departedUserId);
+      const hadMod = Array.isArray(srv.moderator_ids) && srv.moderator_ids.includes(departedUserId);
+      if (!hadMember && !hadMod) return null;
+      return {
+        ...srv,
+        member_ids: Array.isArray(srv.member_ids)
+          ? srv.member_ids.filter(id => id !== departedUserId)
+          : srv.member_ids,
+        moderator_ids: Array.isArray(srv.moderator_ids)
+          ? srv.moderator_ids.filter(id => id !== departedUserId)
+          : srv.moderator_ids,
+      };
+    };
+
+    let cloudCleanedSrv: CommunityServer | null = null;
+    setServers(prev => {
+      let changed = false;
+      const next = prev.map(s => {
+        const updated = stripMember(s);
+        if (!updated) return s;
+        changed = true;
+        if (currentUser?.id && updated.owner_id === currentUser.id) {
+          cloudCleanedSrv = updated;
+        }
+        return updated;
+      });
+      if (!changed) return prev;
+      persistServers(next);
+      return next;
+    });
+
+    setSelectedServer(prev => stripMember(prev) || prev);
+
+    if (!cloudCleanedSrv && currentUser?.id) {
+      const refMatch = serversRef.current.find(s => s.id === serverId);
+      if (refMatch && refMatch.owner_id === currentUser.id) {
+        cloudCleanedSrv = stripMember(refMatch);
+      }
+    }
+    if (cloudCleanedSrv) {
+      pushCloudServer(cloudCleanedSrv).catch(() => {});
+    }
+  };
+
+  const removeDepartedMemberFromServerRef = useRef(removeDepartedMemberFromServer);
+  removeDepartedMemberFromServerRef.current = removeDepartedMemberFromServer;
+
   // Xử lý ngay lập tức khi tài khoản hiện tại bị kick / xóa khỏi một server (tránh stale closure từ Realtime/Cloud sync)
   const evictSelfFromKickedServer = (kickedServerId: string, toastMsg?: string) => {
     if (voluntaryServerLeaveRef.current.has(kickedServerId)) return;
@@ -11144,9 +11201,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     socialCh.on('broadcast', { event: 'member_left' }, ({ payload }) => {
       if (!payload || !payload.serverId || !payload.memberId) return;
-      setVoiceParticipants(prev =>
-        prev.filter(p => !(p.id === payload.memberId && (!p.serverId || p.serverId === payload.serverId)))
-      );
+      removeDepartedMemberFromServerRef.current(payload.serverId, payload.memberId);
     });
 
     socialCh.on('broadcast', { event: 'server_updated' }, ({ payload }) => {
@@ -11954,9 +12009,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     channel.on('broadcast', { event: 'member_left' }, ({ payload }) => {
       if (!payload || payload.serverId !== selectedServer.id || !payload.memberId) return;
-      setVoiceParticipants(prev =>
-        prev.filter(p => !(p.id === payload.memberId && (!p.serverId || p.serverId === payload.serverId)))
-      );
+      removeDepartedMemberFromServerRef.current(payload.serverId, payload.memberId);
       if (payload.memberId !== currentUser?.id && payload.memberName) {
         showVoiceToast(`${payload.memberName} vừa rời khỏi máy chủ.`);
       }
@@ -11966,7 +12019,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     channel.on('broadcast', { event: 'new_message' }, ({ payload }) => {
       if (payload && payload.id) {
         notifyForMessageMentions(payload);
-        if (payload.user_id && !String(payload.id).startsWith('msg_leave_')) {
+        if (payload.user_id && String(payload.id).startsWith('msg_leave_')) {
+          removeDepartedMemberFromServerRef.current(payload.server_id || selectedServer.id, payload.user_id);
+        } else if (payload.user_id) {
           ensureMemberSyncedToServer(
             {
               id: payload.user_id,
