@@ -260,6 +260,11 @@ async fn resolve_youtube_music_stream(
 }
 
 #[tauri::command]
+async fn check_youtube_embeddable(video_id: String) -> Result<bool, String> {
+    sources::youtube::check_youtube_embeddable(&video_id).await
+}
+
+#[tauri::command]
 fn get_lan_stream_info() -> Option<String> {
     proxy::get_local_ip().map(|ip| format!("http://{}:{}", ip, proxy::PROXY_PORT))
 }
@@ -2229,6 +2234,7 @@ pub fn run() {
             trim_memory,
             get_lan_stream_info,
             resolve_youtube_music_stream,
+            check_youtube_embeddable,
             resolve_audius_stream,
             rust_ui_get_snapshot,
             rust_ui_switch_tab,

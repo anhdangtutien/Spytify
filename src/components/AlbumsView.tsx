@@ -293,31 +293,26 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
     <div className="flex-1 w-full pb-16 select-none space-y-6">
       {/* ─── MODAL TẠO ALBUM MỚI ────────────────────────────────────────── */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#0a0a0d] border border-[#1e1e28] rounded-2xl p-6 shadow-2xl relative">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="w-full max-w-md bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white">
             <button
               onClick={() => setIsCreateModalOpen(false)}
-              className="absolute top-4 right-4 text-[#777] hover:text-white p-1 rounded-lg cursor-pointer transition-colors"
+              className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2.5 mb-4">
-              <div 
-                className="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg"
-                style={{ 
-                  backgroundColor: accentColor, 
-                  color: getContrastTextColor(accentColor),
-                  boxShadow: `0 0 12px ${accentColor}40`
-                }}
+            <div className="flex items-center gap-3 mb-4 pr-8">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center border border-white/[0.08] bg-white/[0.05] text-zinc-200 shrink-0"
               >
                 <FolderPlus className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white tracking-tight">
+                <h3 className="text-[15px] font-semibold text-white tracking-tight">
                   {getTranslation(language, 'album.modalTitle')}
                 </h3>
-                <p className="text-[11px] text-[#777] font-mono">
+                <p className="text-xs text-zinc-400 mt-0.5">
                   {getTranslation(language, 'album.modalSubtitle')}
                 </p>
               </div>
@@ -325,7 +320,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
             <form onSubmit={handleCreateSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#aaa] mb-1.5">
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                   {getTranslation(language, 'album.nameLabel')} <span className="text-red-400">*</span>
                 </label>
                 <input
@@ -334,13 +329,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder={getTranslation(language, 'album.namePlaceholder')}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#14141c] border border-[#22222e] text-white text-xs focus:outline-none focus:border-white/40 transition-colors"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs focus:outline-none focus:border-white/30 transition-colors"
                   autoFocus
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#aaa] mb-1.5">
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                   {getTranslation(language, 'album.descLabel')}
                 </label>
                 <textarea
@@ -348,27 +343,22 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   onChange={(e) => setNewDesc(e.target.value)}
                   placeholder={getTranslation(language, 'album.descPlaceholder')}
                   rows={3}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#14141c] border border-[#22222e] text-white text-xs focus:outline-none focus:border-white/40 transition-colors resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs focus:outline-none focus:border-white/30 transition-colors resize-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#888] hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white transition-colors cursor-pointer"
                 >
                   {getTranslation(language, 'album.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={!newTitle.trim()}
-                  style={{
-                    backgroundColor: accentColor,
-                    color: getContrastTextColor(accentColor),
-                    boxShadow: `0 0 14px ${accentColor}40`,
-                  }}
-                  className="px-5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-40 hover:opacity-90 shadow-md"
+                  className="px-5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-zinc-200 text-[#09090b] transition-colors cursor-pointer disabled:opacity-40"
                 >
                   {getTranslation(language, 'album.submit')}
                 </button>
@@ -380,31 +370,26 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
       {/* ─── MODAL CHỈNH SỬA ALBUM (TITLE, DESCRIPTION, COVER ART) ──────── */}
       {isEditModalOpen && selectedAlbum && (
-        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#0a0a0d] border border-[#1e1e28] rounded-2xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="w-full max-w-lg bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative max-h-[90vh] overflow-y-auto no-scrollbar text-white">
             <button
               onClick={() => setIsEditModalOpen(false)}
-              className="absolute top-4 right-4 text-[#777] hover:text-white p-1 rounded-lg cursor-pointer transition-colors"
+              className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2.5 mb-5">
-              <div 
-                className="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg"
-                style={{ 
-                  backgroundColor: accentColor, 
-                  color: getContrastTextColor(accentColor),
-                  boxShadow: `0 0 12px ${accentColor}40`
-                }}
+            <div className="flex items-center gap-3 mb-5 pr-8">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center border border-white/[0.08] bg-white/[0.05] text-zinc-200 shrink-0"
               >
                 <Pencil className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white tracking-tight">
+                <h3 className="text-[15px] font-semibold text-white tracking-tight">
                   {getTranslation(language, 'album.editModalTitle')}
                 </h3>
-                <p className="text-[11px] text-[#777] font-mono">
+                <p className="text-xs text-zinc-400 mt-0.5">
                   {getTranslation(language, 'album.editModalSubtitle')}
                 </p>
               </div>
@@ -413,24 +398,24 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
             <form onSubmit={handleEditSubmit} className="space-y-4">
               {/* Cover Art Preview & Input */}
               <div>
-                <label className="block text-xs font-semibold text-[#aaa] mb-1.5 flex items-center gap-1.5">
-                  <ImageIcon className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <label className="text-xs font-medium text-zinc-300 mb-1.5 flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-zinc-400" />
                   <span>{getTranslation(language, 'album.coverArtLabel')}</span>
                 </label>
 
                 <div className="flex items-center gap-3.5 mb-2.5">
-                  <div className="w-16 h-16 rounded-xl bg-[#14141c] border border-[#222] overflow-hidden flex items-center justify-center flex-shrink-0">
+                  <div className="w-16 h-16 rounded-xl bg-[#09090c] border border-white/[0.08] overflow-hidden flex items-center justify-center flex-shrink-0">
                     {editCoverArt.trim() ? (
-                      <img 
-                        src={editCoverArt} 
-                        alt="Preview" 
+                      <img
+                        src={editCoverArt}
+                        alt="Preview"
                         onError={(e) => {
                           (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500';
                         }}
-                        className="w-full h-full object-cover" 
+                        className="w-full h-full object-cover"
                       />
                     ) : (
-                      <Disc className="w-8 h-8 text-[#555]" />
+                      <Disc className="w-7 h-7 text-zinc-600" />
                     )}
                   </div>
                   <div className="flex-1">
@@ -439,7 +424,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       value={editCoverArt}
                       onChange={(e) => setEditCoverArt(e.target.value)}
                       placeholder={getTranslation(language, 'album.coverArtPlaceholder')}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#14141c] border border-[#22222e] text-white text-xs focus:outline-none focus:border-white/40 transition-colors"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs focus:outline-none focus:border-white/30 transition-colors"
                     />
                   </div>
                 </div>
@@ -447,7 +432,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 {/* Quick Pick from tracks in this album */}
                 {cleanAlbumTracks.some(t => t.cover_art) && (
                   <div>
-                    <span className="text-[10px] text-[#777] font-mono block mb-1.5">
+                    <span className="text-[11px] text-zinc-400 block mb-1.5">
                       {getTranslation(language, 'album.chooseFromTracks')}
                     </span>
                     <div className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar">
@@ -459,10 +444,9 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             key={idx}
                             type="button"
                             onClick={() => setEditCoverArt(t.cover_art || '')}
-                            className={`w-10 h-10 rounded-lg overflow-hidden border flex-shrink-0 cursor-pointer transition-transform hover:scale-105 ${
-                              editCoverArt === t.cover_art ? 'border-2' : 'border-white/10 hover:border-white/40'
+                            className={`w-10 h-10 rounded-lg overflow-hidden border flex-shrink-0 cursor-pointer transition-colors ${
+                              editCoverArt === t.cover_art ? 'border-2 border-white' : 'border-white/10 hover:border-white/40'
                             }`}
-                            style={editCoverArt === t.cover_art ? { borderColor: accentColor } : undefined}
                           >
                             <img src={t.cover_art || ''} alt={t.title} className="w-full h-full object-cover" />
                           </button>
@@ -473,7 +457,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#aaa] mb-1.5">
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                   {getTranslation(language, 'album.nameLabel')} <span className="text-red-400">*</span>
                 </label>
                 <input
@@ -481,39 +465,34 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   required
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#14141c] border border-[#22222e] text-white text-xs focus:outline-none focus:border-white/40 transition-colors"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white text-xs focus:outline-none focus:border-white/30 transition-colors"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#aaa] mb-1.5">
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                   {getTranslation(language, 'album.descLabel')}
                 </label>
                 <textarea
                   value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
                   rows={3}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#14141c] border border-[#22222e] text-white text-xs focus:outline-none focus:border-white/40 transition-colors resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white text-xs focus:outline-none focus:border-white/30 transition-colors resize-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#888] hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white transition-colors cursor-pointer"
                 >
                   {getTranslation(language, 'album.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={!editTitle.trim()}
-                  style={{
-                    backgroundColor: accentColor,
-                    color: getContrastTextColor(accentColor),
-                    boxShadow: `0 0 14px ${accentColor}40`,
-                  }}
-                  className="px-5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-40 hover:opacity-90 shadow-md"
+                  className="px-5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-zinc-200 text-[#09090b] transition-colors cursor-pointer disabled:opacity-40"
                 >
                   {getTranslation(language, 'album.saveChanges')}
                 </button>
@@ -525,30 +504,26 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
       {/* ─── MODAL THÊM BÀI HÁT TỪ MÁY VÀO ALBUM NÀY ───────────────── */}
       {isAddTracksModalOpen && selectedAlbum && (
-        <div 
-          className="fixed inset-0 bg-black/85 backdrop-blur-sm z-[9999] flex items-center justify-center p-4 select-none animate-in fade-in duration-200"
+        <div
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[9999] flex items-center justify-center p-4 select-none animate-in fade-in duration-150"
           onClick={() => setIsAddTracksModalOpen(false)}
         >
-          <div 
-            className="w-full max-w-lg bg-[#0c0c14] border border-[#222232] rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+          <div
+            className="w-full max-w-lg bg-[#0e0e12] border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col max-h-[85vh] overflow-hidden text-white"
             onClick={e => e.stopPropagation()}
-            style={{
-              boxShadow: `0 10px 40px ${accentColor}20, 0 0 1px ${accentColor}40`
-            }}
           >
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#1c1c28] bg-[#111119] shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div 
-                  className="w-8 h-8 rounded-xl flex items-center justify-center shadow-inner"
-                  style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.07] shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center border border-white/[0.08] bg-white/[0.05] text-zinc-200 shrink-0"
                 >
                   <FolderPlus className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white tracking-tight">
-                    {language === 'vi' ? `Thêm bài hát vào: "${selectedAlbum.title}"` : `Add tracks to: "${selectedAlbum.title}"`}
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold text-white tracking-tight truncate">
+                    {language === 'vi' ? `Thêm bài hát vào "${selectedAlbum.title}"` : `Add tracks to "${selectedAlbum.title}"`}
                   </h3>
-                  <p className="text-[11px] text-slate-400 font-sans">
+                  <p className="text-xs text-zinc-400 mt-0.5">
                     {language === 'vi' ? 'Chọn các bài hát bạn muốn đưa vào album này' : 'Select tracks from your library to add'}
                   </p>
                 </div>
@@ -556,7 +531,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsAddTracksModalOpen(false)}
-                className="p-1.5 rounded-lg border border-[#222230] text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -564,23 +539,23 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
             <div className="p-4 space-y-3 flex-1 flex flex-col min-h-0 overflow-hidden">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-300 font-mono font-bold">
-                  {language === 'vi' 
-                    ? `Đã chọn: ${selectedTracksToAdd.size} / ${candidateTracks.length}` 
+                <span className="text-xs text-zinc-300 font-medium tabular-nums">
+                  {language === 'vi'
+                    ? `Đã chọn: ${selectedTracksToAdd.size} / ${candidateTracks.length}`
                     : `Selected: ${selectedTracksToAdd.size} / ${candidateTracks.length}`}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setSelectedTracksToAdd(new Set(filteredCandidates.map(t => t.id)))}
-                    className="px-2 py-0.5 rounded text-[10.5px] border border-[#222230] bg-[#14141e] text-slate-300 hover:text-white cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 hover:text-white cursor-pointer transition-colors"
                   >
                     {language === 'vi' ? 'Chọn tất cả' : 'Select all'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedTracksToAdd(new Set())}
-                    className="px-2 py-0.5 rounded text-[10.5px] border border-[#222230] bg-[#14141e] text-slate-400 hover:text-white cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.09] text-zinc-400 hover:text-white cursor-pointer transition-colors"
                   >
                     {language === 'vi' ? 'Bỏ chọn' : 'Deselect'}
                   </button>
@@ -594,18 +569,18 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     value={trackSearchQuery}
                     onChange={e => setTrackSearchQuery(e.target.value)}
                     placeholder={language === 'vi' ? 'Tìm bài hát...' : 'Search tracks...'}
-                    className="w-full px-3 py-1.5 bg-[#12121c] border border-[#202030] rounded-lg text-xs text-white placeholder-slate-500 outline-none focus:border-white/20 transition-colors"
+                    className="w-full px-3.5 py-2 bg-[#09090c] border border-white/[0.08] rounded-xl text-xs text-white placeholder:text-zinc-500 outline-none focus:border-white/30 transition-colors"
                   />
                 </div>
               )}
 
-              <div className="border border-[#1c1c28] rounded-xl bg-[#09090f] divide-y divide-[#141420] flex-1 overflow-y-auto">
+              <div className="border border-white/[0.07] rounded-xl bg-white/[0.02] divide-y divide-white/[0.05] flex-1 overflow-y-auto no-scrollbar">
                 {candidateTracks.length === 0 ? (
-                  <div className="p-8 text-center text-slate-500 text-xs">
+                  <div className="p-8 text-center text-zinc-500 text-xs">
                     {language === 'vi' ? 'Tất cả bài hát tải xuống đã có sẵn trong album này!' : 'All downloaded tracks are already in this album!'}
                   </div>
                 ) : filteredCandidates.length === 0 ? (
-                  <div className="p-6 text-center text-slate-500 text-xs">
+                  <div className="p-6 text-center text-zinc-500 text-xs">
                     {language === 'vi' ? 'Không tìm thấy bài hát phù hợp' : 'No matching tracks'}
                   </div>
                 ) : (
@@ -622,22 +597,21 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             return next;
                           });
                         }}
-                        className={`px-3 py-2 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                          isSelected ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'
+                        className={`px-3 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                          isSelected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 overflow-hidden flex-1">
-                          <div 
-                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                              isSelected ? 'border-transparent shadow-sm' : 'border-[#333348] bg-[#14141e]'
+                          <div
+                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected ? 'border-white bg-white text-[#09090b]' : 'border-white/20 bg-white/[0.04]'
                             }`}
-                            style={isSelected ? { backgroundColor: accentColor } : undefined}
                           >
-                            {isSelected && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                           </div>
                           <div className="overflow-hidden flex-1">
                             <p className="text-xs font-semibold text-white truncate">{track.title}</p>
-                            <p className="text-[10px] text-slate-500 truncate">{track.artist}</p>
+                            <p className="text-[11px] text-zinc-500 truncate">{track.artist}</p>
                           </div>
                         </div>
                       </div>
@@ -647,11 +621,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-[#1c1c28] bg-[#0e0e16] flex items-center justify-end gap-2.5 shrink-0">
+            <div className="px-5 py-3.5 border-t border-white/[0.07] bg-[#0b0b0f] flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsAddTracksModalOpen(false)}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white cursor-pointer transition-colors"
               >
                 {language === 'vi' ? 'Hủy' : 'Cancel'}
               </button>
@@ -659,12 +633,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 type="button"
                 disabled={selectedTracksToAdd.size === 0}
                 onClick={handleConfirmAddTracks}
-                style={{
-                  backgroundColor: accentColor,
-                  color: getContrastTextColor(accentColor),
-                  boxShadow: `0 0 14px ${accentColor}40`,
-                }}
-                className="px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-40 hover:opacity-90 shadow-md flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-zinc-200 text-[#09090b] transition-colors cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
                 <span>{language === 'vi' ? `Thêm (${selectedTracksToAdd.size} bài)` : `Add (${selectedTracksToAdd.size})`}</span>
@@ -677,41 +646,38 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
       {/* ─── POP-UP XÁC NHẬN XÓA ALBUM ──────────────────────────────────── */}
       {albumToDelete && (
         <div
-          className="fixed inset-0 bg-black/85 backdrop-blur-sm z-[9999] flex items-center justify-center p-4 select-none animate-in fade-in duration-200"
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[9999] flex items-center justify-center p-4 select-none animate-in fade-in duration-150"
           onClick={() => setAlbumToDelete(null)}
         >
           <div
-            className="w-full max-w-md bg-[#0c0c14] border border-red-500/30 rounded-2xl p-6 shadow-2xl relative"
+            className="w-full max-w-md bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              boxShadow: '0 10px 40px rgba(239, 68, 68, 0.2), 0 0 1px rgba(239, 68, 68, 0.4)',
-            }}
           >
             <button
               type="button"
               onClick={() => setAlbumToDelete(null)}
-              className="absolute top-4 right-4 text-[#777] hover:text-white p-1.5 rounded-lg hover:bg-white/5 cursor-pointer transition-colors"
+              className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0 shadow-inner">
+            <div className="flex items-center gap-3 mb-4 pr-8">
+              <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white tracking-tight">
+                <h3 className="text-[15px] font-semibold text-white tracking-tight">
                   {language === 'vi' ? 'Xác nhận xóa Album' : 'Delete Album Confirmation'}
                 </h3>
-                <p className="text-[11px] text-[#888] font-mono">
+                <p className="text-xs text-zinc-400 mt-0.5">
                   {language === 'vi' ? 'Hành động này không thể hoàn tác' : 'This action cannot be undone'}
                 </p>
               </div>
             </div>
 
             {/* Album Summary Card inside Pop-up */}
-            <div className="p-3 rounded-xl bg-[#12121c] border border-[#222230] flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#181824] border border-white/10 shrink-0 flex items-center justify-center">
+            <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.07] flex items-center gap-3 mb-4">
+              <div className="w-11 h-11 rounded-lg overflow-hidden bg-[#09090c] border border-white/[0.08] shrink-0 flex items-center justify-center">
                 {albumToDelete.cover_art || (albumToDelete.tracks.length > 0 && albumToDelete.tracks[0].cover_art) ? (
                   <img
                     src={optimizeThumbnailUrl(
@@ -724,12 +690,12 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <Disc className="w-6 h-6" style={{ color: accentColor }} />
+                  <Disc className="w-5 h-5 text-zinc-500" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-white truncate">{albumToDelete.title}</p>
-                <p className="text-[11px] text-[#888] font-mono">
+                <p className="text-[13px] font-semibold text-white truncate">{albumToDelete.title}</p>
+                <p className="text-xs text-zinc-400 mt-0.5">
                   {getTranslation(language, 'album.trackCount', {
                     count: deduplicateTracks(albumToDelete.tracks || []).length,
                   })}
@@ -737,29 +703,29 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </div>
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed mb-6">
+            <p className="text-xs text-zinc-300 leading-relaxed mb-5">
               {language === 'vi' ? (
                 <>
                   Bạn có chắc chắn muốn xóa album <strong className="text-white">"{albumToDelete.title}"</strong> khỏi thư viện không?
-                  <span className="block text-[11px] text-[#888] mt-1">
+                  <span className="block text-[11px] text-zinc-500 mt-1">
                     Lưu ý: Các bài hát đã được tải xuống máy của bạn sẽ vẫn được giữ nguyên.
                   </span>
                 </>
               ) : (
                 <>
                   Are you sure you want to delete the album <strong className="text-white">"{albumToDelete.title}"</strong>?
-                  <span className="block text-[11px] text-[#888] mt-1">
+                  <span className="block text-[11px] text-zinc-500 mt-1">
                     Note: Songs already downloaded to your device will remain intact.
                   </span>
                 </>
               )}
             </p>
 
-            <div className="flex items-center justify-end gap-2.5">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setAlbumToDelete(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:text-white bg-white/[0.06] hover:bg-white/[0.11] transition-colors cursor-pointer"
               >
                 {language === 'vi' ? 'Hủy bỏ' : 'Cancel'}
               </button>
@@ -773,7 +739,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     setSelectedAlbumId(null);
                   }
                 }}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-500 hover:bg-red-600 text-white shadow-lg shadow-red-500/25 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{language === 'vi' ? 'Xóa Album' : 'Delete Album'}</span>

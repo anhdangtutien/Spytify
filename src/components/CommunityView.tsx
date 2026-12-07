@@ -21313,41 +21313,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {/* ──────────────── 5. MODAL TỰ TẠO TRẠM SÓNG / SERVER MỚI (DISCORD-STYLE STEP WIZARD) ──────────────── */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className={`w-full max-w-lg rounded-2xl p-6 shadow-2xl relative border ${
-            isLight ? 'bg-white border-zinc-200 text-zinc-900' : 'bg-[#0c0c14] border-white/10 text-white'
+          <div className={`w-full max-w-lg rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative border ${
+            isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
           }`}>
             {/* Close */}
             <button
               onClick={() => setIsCreateModalOpen(false)}
-              className={`absolute top-4 right-4 p-1.5 rounded-full transition-colors cursor-pointer ${
-                isLight ? 'text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100' : 'text-zinc-500 hover:text-white hover:bg-white/10'
+              className={`absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
               }`}
             >
               <X className="w-4 h-4" />
             </button>
 
             {/* Header with Step Progress */}
-            <div className="flex items-center gap-3 mb-4">
-              <div 
-                className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-base ${
-                  isLight ? 'bg-zinc-100' : 'bg-zinc-800/80'
+            <div className="flex items-center gap-3 mb-4 pr-8">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-800' : 'bg-white/[0.05] border-white/[0.08] text-white'
                 }`}
-                style={{ color: newServerColor, border: `1px solid ${newServerColor}60` }}
               >
-                <Sparkles className="w-5 h-5 animate-pulse" />
+                <Plus className="w-5 h-5" />
               </div>
               <div>
-                <h3 className={`text-base font-black tracking-tight flex items-center gap-2 ${
-                  isLight ? 'text-zinc-900' : 'text-white'
+                <h3 className={`text-[15px] font-semibold tracking-tight flex items-center gap-2 ${
+                  isLight ? 'text-slate-900' : 'text-white'
                 }`}>
                   <span>{language === 'vi' ? 'Tạo Server Spy Jam' : 'Create Spy Jam Server'}</span>
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                    isLight ? 'bg-zinc-100 text-zinc-700 border-zinc-200' : 'bg-white/10 text-zinc-300 border-white/15'
+                  <span className={`text-[11px] font-medium px-2 py-0.5 rounded-md border ${
+                    isLight ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-white/[0.06] text-zinc-300 border-white/[0.08]'
                   }`}>
                     {language === 'vi' ? `Bước ${createServerStep}/3` : `Step ${createServerStep}/3`}
                   </span>
                 </h3>
-                <p className={`text-[11px] font-mono ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                   {createServerStep === 1 && (language === 'vi' ? 'Chọn phong cách mẫu hoặc dán link mời tham gia' : 'Choose a template or paste an invite link')}
                   {createServerStep === 2 && (language === 'vi' ? 'Đặt tên máy chủ và chọn biểu tượng / logo' : 'Name your server and choose an icon / logo')}
                   {createServerStep === 3 && (language === 'vi' ? 'Tùy biến màu theme & xem trước diện mạo' : 'Customize theme color & preview appearance')}
@@ -21361,12 +21360,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 <div
                   key={step}
                   onClick={() => setCreateServerStep(step as 1 | 2 | 3)}
-                  className={`h-1.5 flex-1 rounded-full cursor-pointer transition-all ${
-                    createServerStep >= step ? 'shadow-sm' : (isLight ? 'bg-zinc-200' : 'bg-white/10')
+                  className={`h-1 flex-1 rounded-full cursor-pointer transition-colors ${
+                    createServerStep >= step
+                      ? (isLight ? 'bg-slate-900' : 'bg-white')
+                      : (isLight ? 'bg-slate-200' : 'bg-white/10')
                   }`}
-                  style={{
-                    backgroundColor: createServerStep >= step ? newServerColor : undefined,
-                  }}
                 />
               ))}
             </div>
@@ -21375,13 +21373,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             {createServerStep === 1 && (
               <div className="space-y-4">
                 {/* Quick Join Server by Invite Link */}
-                <form onSubmit={handleJoinServerByLinkForm} className={`p-3 rounded-xl border space-y-2 ${
-                  isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-900/60 border-white/10'
+                <form onSubmit={handleJoinServerByLinkForm} className={`p-3.5 rounded-xl border space-y-2 ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.025] border-white/[0.07]'
                 }`}>
-                  <label className={`block text-[10px] font-mono font-medium uppercase tracking-wider ${
-                    isLight ? 'text-zinc-600' : 'text-zinc-400'
+                  <label className={`block text-xs font-medium ${
+                    isLight ? 'text-slate-700' : 'text-zinc-300'
                   }`}>
-                    🔗 {language === 'vi' ? 'HOẶC THAM GIA BẰNG LINK MỜI:' : 'OR JOIN WITH INVITE LINK:'}
+                    {language === 'vi' ? 'Hoặc tham gia nhanh bằng link mời' : 'Or join quickly with an invite link'}
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -21392,36 +21390,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         setJoinServerErrorMsg(null);
                       }}
                       placeholder={language === 'vi' ? 'Dán link spytify://station/join/... vào đây' : 'Paste spytify://station/join/... link here'}
-                      className={`flex-1 px-3 py-2 rounded-xl text-xs font-mono outline-none border transition-colors ${
-                        isLight 
-                          ? 'bg-white border-zinc-300 text-zinc-900 focus:border-zinc-500' 
-                          : 'bg-zinc-950 border-white/10 text-white focus:border-white/30'
+                      className={`flex-1 px-3 py-2 rounded-xl text-xs outline-none border transition-colors ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                       }`}
                     />
                     <button
                       type="submit"
-                      className={`px-4 py-2 rounded-xl font-semibold text-xs font-mono cursor-pointer transition-colors shrink-0 ${
+                      className={`px-4 py-2 rounded-xl font-semibold text-xs cursor-pointer transition-colors shrink-0 ${
                         isLight
-                          ? 'bg-zinc-900 hover:bg-zinc-800 text-white'
-                          : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                          ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                          : 'bg-white hover:bg-zinc-200 text-[#09090b]'
                       }`}
                     >
                       {language === 'vi' ? 'Tham gia' : 'Join'}
                     </button>
                   </div>
                   {joinServerErrorMsg && (
-                    <p className="text-[11px] font-mono text-red-500">{joinServerErrorMsg}</p>
+                    <p className="text-[11px] text-red-400">{joinServerErrorMsg}</p>
                   )}
                   {joinServerStatusMsg && (
-                    <p className="text-[11px] font-mono text-emerald-500">{joinServerStatusMsg}</p>
+                    <p className="text-[11px] text-emerald-400">{joinServerStatusMsg}</p>
                   )}
                 </form>
 
                 <div>
-                  <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-2 ${
-                    isLight ? 'text-zinc-600' : 'text-zinc-400'
+                  <label className={`block text-xs font-medium mb-2 ${
+                    isLight ? 'text-slate-700' : 'text-zinc-300'
                   }`}>
-                    {language === 'vi' ? 'Chọn phong cách trạm sóng mẫu (Discord Style):' : 'Choose Server Template Style (Discord Style):'}
+                    {language === 'vi' ? 'Chọn phong cách trạm sóng mẫu' : 'Choose server template style'}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     {serverPresets.map(p => {
@@ -21431,29 +21429,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           key={p.key}
                           type="button"
                           onClick={() => handleSelectPreset(p.key)}
-                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                            isSel 
-                              ? (isLight ? 'bg-zinc-100 shadow-sm' : 'bg-zinc-900/90 shadow-md')
-                              : (isLight ? 'bg-zinc-50 hover:bg-zinc-100 border-zinc-200' : 'bg-zinc-900/50 hover:bg-zinc-900 border-white/10')
+                          className={`p-3 rounded-xl border text-left transition-colors cursor-pointer flex flex-col justify-between ${
+                            isSel
+                              ? (isLight ? 'bg-slate-100 border-slate-900' : 'bg-white/[0.08] border-white/30')
+                              : (isLight ? 'bg-slate-50 hover:bg-slate-100 border-slate-200' : 'bg-white/[0.025] hover:bg-white/[0.05] border-white/[0.07]')
                           }`}
-                          style={{
-                            borderColor: isSel ? p.color : undefined,
-                            boxShadow: isSel ? `0 0 12px ${p.color}30` : undefined,
-                          }}
                         >
                           <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-xl">{p.icon}</span>
+                            <span className="text-lg">{p.icon}</span>
                             {isSel && (
-                              <span 
-                                className="p-0.5 rounded-full text-black font-bold"
+                              <span
+                                className="w-4 h-4 rounded-full text-black flex items-center justify-center"
                                 style={{ backgroundColor: p.color }}
                               >
-                                <Check className="w-2.5 h-2.5" />
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
                               </span>
                             )}
                           </div>
-                          <p className={`text-xs font-bold ${isLight ? 'text-zinc-900' : 'text-white'}`}>{p.label}</p>
-                          <p className={`text-[10px] font-mono line-clamp-1 mt-0.5 ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>{p.desc}</p>
+                          <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>{p.label}</p>
+                          <p className={`text-[11px] line-clamp-1 mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>{p.desc}</p>
                         </button>
                       );
                     })}
@@ -21461,15 +21455,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 </div>
 
                 <div className={`pt-3 flex items-center justify-end gap-2 border-t ${
-                  isLight ? 'border-zinc-200' : 'border-white/10'
+                  isLight ? 'border-slate-200' : 'border-white/[0.07]'
                 }`}>
                   <button
                     type="button"
                     onClick={() => setIsCreateModalOpen(false)}
-                    className={`px-4 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                      isLight 
-                        ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border-zinc-300' 
-                        : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border-white/10'
+                    className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                      isLight
+                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                        : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                     }`}
                   >
                     {language === 'vi' ? 'Hủy' : 'Cancel'}
@@ -21477,14 +21471,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setCreateServerStep(2)}
-                    className={`px-5 py-2 rounded-xl font-semibold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow transition-colors ${
-                      isLight 
-                        ? 'bg-zinc-900 hover:bg-zinc-800 text-white' 
-                        : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                    className={`px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isLight
+                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                        : 'bg-white hover:bg-zinc-200 text-[#09090b]'
                     }`}
                   >
-                    <span>{language === 'vi' ? 'Tiếp tục (Tên & Logo)' : 'Continue (Name & Logo)'}</span>
-                    <span>➔</span>
+                    <span>{language === 'vi' ? 'Tiếp tục' : 'Continue'}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -21494,10 +21488,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             {createServerStep === 2 && (
               <div className="space-y-4 font-sans">
                 <div>
-                  <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-1 ${
-                    isLight ? 'text-zinc-600' : 'text-zinc-400'
+                  <label className={`block text-xs font-medium mb-1.5 ${
+                    isLight ? 'text-slate-700' : 'text-zinc-300'
                   }`}>
-                    {language === 'vi' ? 'Tên máy chủ / Trạm sóng:' : 'Server / Station Name:'}
+                    {language === 'vi' ? 'Tên máy chủ / Trạm sóng' : 'Server / Station Name'}
                   </label>
                   <input
                     type="text"
@@ -21505,59 +21499,60 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     value={newServerName}
                     onChange={e => setNewServerName(e.target.value)}
                     placeholder={language === 'vi' ? 'Ví dụ: Neon Club, Lofi Study Corner...' : 'e.g. Neon Club, Lofi Study Corner...'}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
-                      isLight 
-                        ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-zinc-600' 
-                        : 'bg-zinc-900 border-white/10 text-white focus:border-white/30'
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                     }`}
                   />
                 </div>
 
                 <div>
-                  <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-1 ${
-                    isLight ? 'text-zinc-600' : 'text-zinc-400'
+                  <label className={`block text-xs font-medium mb-1.5 ${
+                    isLight ? 'text-slate-700' : 'text-zinc-300'
                   }`}>
-                    {language === 'vi' ? 'Mô tả trạm sóng:' : 'Server Description:'}
+                    {language === 'vi' ? 'Mô tả trạm sóng' : 'Server Description'}
                   </label>
                   <input
                     type="text"
                     value={newServerDesc}
                     onChange={e => setNewServerDesc(e.target.value)}
                     placeholder={language === 'vi' ? 'Mô tả ngắn về thể loại âm nhạc hoặc đối tượng tham gia...' : 'Short description of music genre or audience...'}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
-                      isLight 
-                        ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-zinc-600' 
-                        : 'bg-zinc-900 border-white/10 text-white focus:border-white/30'
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                     }`}
                   />
                 </div>
 
                 {/* Logo / Biểu tượng Máy Chủ */}
                 <div>
-                  <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-1.5 ${
-                    isLight ? 'text-zinc-600' : 'text-zinc-400'
+                  <label className={`block text-xs font-medium mb-1.5 ${
+                    isLight ? 'text-slate-700' : 'text-zinc-300'
                   }`}>
-                    {language === 'vi' ? 'Logo / Biểu tượng Máy Chủ (Tải ảnh hoặc chọn Icon):' : 'Server Logo / Icon (Upload image or select Icon):'}
+                    {language === 'vi' ? 'Logo / Biểu tượng Máy Chủ' : 'Server Logo / Icon'}
                   </label>
-                  <div className="flex items-center gap-3 flex-wrap">
+                  <div className="flex items-center gap-2.5 flex-wrap">
                     <div
-                      className={`w-12 h-12 rounded-xl overflow-hidden flex items-center justify-center font-bold text-lg shrink-0 border shadow-md ${
-                        isLight ? 'bg-zinc-100' : 'bg-zinc-900'
+                      className={`w-11 h-11 rounded-xl overflow-hidden flex items-center justify-center font-semibold text-base shrink-0 border ${
+                        isLight ? 'bg-slate-100' : 'bg-[#09090c]'
                       }`}
                       style={{
                         borderColor: newServerColor,
                         color: newServerColor,
                       }}
                     >
-                      {renderServerIconContent(newServerIcon, newServerName || 'Server', newServerColor, 'w-6 h-6')}
+                      {renderServerIconContent(newServerIcon, newServerName || 'Server', newServerColor, 'w-5 h-5')}
                     </div>
 
-                    <label className={`px-3 py-1.5 rounded-xl border text-[11px] font-mono font-bold cursor-pointer transition-colors flex items-center gap-1.5 ${
-                      isLight 
-                        ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border-zinc-300' 
-                        : 'bg-white/5 hover:bg-white/10 text-white border-white/10'
+                    <label className={`px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors flex items-center gap-1.5 ${
+                      isLight
+                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
+                        : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 border-white/[0.08]'
                     }`}>
-                      <span>📷 {language === 'vi' ? 'Tải ảnh Logo' : 'Upload Logo'}</span>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Tải ảnh Logo' : 'Upload Logo'}</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -21569,27 +21564,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setNewServerIcon('spy_logo')}
-                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                      className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                         newServerIcon === 'spy_logo'
-                          ? (isLight ? 'bg-zinc-900 border-zinc-900 text-white scale-105' : 'bg-white border-white text-black scale-105')
-                          : (isLight ? 'bg-zinc-100 border-zinc-300 text-zinc-700 hover:text-zinc-900' : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white')
+                          ? (isLight ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-white text-black')
+                          : (isLight ? 'bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-900' : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:text-white')
                       }`}
-                      title={language === 'vi' ? 'Dùng biểu tượng Điệp viên Spy Jam' : 'Use Spy Jam Logo'}
+                      title={language === 'vi' ? 'Dùng biểu tượng Spy Jam' : 'Use Spy Jam Logo'}
                     >
                       <SpyJamIcon className="w-3.5 h-3.5" style={{ color: newServerColor, backgroundColor: newServerColor }} />
                       <span>{language === 'vi' ? 'Logo Spy' : 'Spy Logo'}</span>
                     </button>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 flex-wrap">
                       {['⚡', '☕', '🍸', '🎧', '🪩', '🚀', '💎', '🐉', '🔥', '🌸'].map(ico => (
                         <button
                           key={ico}
                           type="button"
                           onClick={() => setNewServerIcon(ico)}
-                          className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center cursor-pointer transition-transform ${
-                            newServerIcon === ico 
-                              ? (isLight ? 'scale-110 bg-zinc-200 border border-zinc-400' : 'scale-110 bg-white/20 border border-white') 
-                              : (isLight ? 'hover:scale-105 bg-zinc-100' : 'hover:scale-105 bg-zinc-900')
+                          className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center cursor-pointer transition-colors border ${
+                            newServerIcon === ico
+                              ? (isLight ? 'bg-slate-200 border-slate-400' : 'bg-white/[0.15] border-white/40')
+                              : (isLight ? 'bg-slate-50 border-transparent hover:bg-slate-100' : 'bg-white/[0.03] border-transparent hover:bg-white/[0.08]')
                           }`}
                         >
                           {ico}
@@ -21600,42 +21595,42 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 </div>
 
                 <div className={`pt-3 flex items-center justify-between border-t ${
-                  isLight ? 'border-zinc-200' : 'border-white/10'
+                  isLight ? 'border-slate-200' : 'border-white/[0.07]'
                 }`}>
                   <button
                     type="button"
                     onClick={() => setCreateServerStep(1)}
-                    className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      isLight 
-                        ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700' 
-                        : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
+                    className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                      isLight
+                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                        : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                     }`}
                   >
-                    {language === 'vi' ? '⬅️ Quay lại' : '⬅️ Back'}
+                    {language === 'vi' ? 'Quay lại' : 'Back'}
                   </button>
                   <button
                     type="button"
                     disabled={!newServerName.trim()}
                     onClick={() => setCreateServerStep(3)}
-                    className={`px-5 py-2 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-lg transition-transform hover:scale-105 disabled:opacity-40 ${
-                      isLight ? 'bg-zinc-900 hover:bg-zinc-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                    className={`px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 ${
+                      isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
                     }`}
                   >
-                    <span>{language === 'vi' ? 'Tiếp tục (Màu & Xem trước)' : 'Continue (Color & Preview)'}</span>
-                    <span>➔</span>
+                    <span>{language === 'vi' ? 'Tiếp tục' : 'Continue'}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* BƯỚC 3: Tùy biến màu Neon chủ đạo & Xem trước */}
+            {/* BƯỚC 3: Tùy biến màu chủ đạo & Xem trước */}
             {createServerStep === 3 && (
               <form onSubmit={handleCreateServer} className="space-y-4 font-sans">
                 <div>
-                  <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-1.5 ${
-                    isLight ? 'text-zinc-600' : 'text-zinc-400'
+                  <label className={`block text-xs font-medium mb-2 ${
+                    isLight ? 'text-slate-700' : 'text-zinc-300'
                   }`}>
-                    {language === 'vi' ? 'Màu Theme chủ đạo:' : 'Primary Theme Color:'}
+                    {language === 'vi' ? 'Màu chủ đạo' : 'Theme Color'}
                   </label>
                   <div className="flex items-center gap-2 flex-wrap">
                     {[accentColor, '#00E5FF', '#FF2A55', '#10B981', '#8B5CF6', '#F59E0B', '#FFFFFF'].filter((v, i, a) => a.indexOf(v) === i).map(clr => (
@@ -21644,21 +21639,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         type="button"
                         onClick={() => setNewServerColor(clr)}
                         className={`w-7 h-7 rounded-full cursor-pointer transition-transform flex items-center justify-center ${
-                          newServerColor.toLowerCase() === clr.toLowerCase() 
-                            ? 'scale-125 border-2 border-white shadow-lg' 
-                            : 'hover:scale-110 opacity-70 hover:opacity-100'
+                          newServerColor.toLowerCase() === clr.toLowerCase()
+                            ? 'ring-2 ring-white ring-offset-2 ring-offset-[#0e0e12]'
+                            : 'opacity-75 hover:opacity-100'
                         }`}
-                        style={{ backgroundColor: clr, boxShadow: `0 0 8px ${clr}50` }}
+                        style={{ backgroundColor: clr }}
                       >
                         {newServerColor.toLowerCase() === clr.toLowerCase() && (
-                          <Check className="w-3.5 h-3.5 text-black font-black" />
+                          <Check className="w-3.5 h-3.5 text-black stroke-[3]" />
                         )}
                       </button>
                     ))}
 
                     {/* Color picker custom */}
                     <label
-                      className="relative w-7 h-7 rounded-full border-2 border-white flex items-center justify-center cursor-pointer transition-transform hover:scale-110 shadow-sm"
+                      className="relative w-7 h-7 rounded-full border border-white/40 flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90"
                       style={{ backgroundColor: newServerColor }}
                       title={language === 'vi' ? 'Chọn bảng màu tùy biến' : 'Pick custom color'}
                     >
@@ -21668,18 +21663,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         onChange={e => setNewServerColor(e.target.value)}
                         className="opacity-0 w-0 h-0 absolute pointer-events-none"
                       />
-                      <Palette className="w-3.5 h-3.5 text-black drop-shadow" />
+                      <Palette className="w-3.5 h-3.5 text-black" />
                     </label>
 
                     <input
                       type="text"
                       value={newServerColor}
                       onChange={e => setNewServerColor(e.target.value)}
-                      placeholder="#00E5FF"
-                      className={`w-20 px-2 py-1 rounded-lg text-xs font-mono border uppercase outline-none transition-colors ${
-                        isLight 
-                          ? 'bg-zinc-100 border-zinc-300 text-zinc-900 focus:border-zinc-500' 
-                          : 'bg-black/40 border-white/20 text-white focus:border-white/40'
+                      placeholder="#FF2A55"
+                      className={`w-20 px-2.5 py-1 rounded-lg text-xs font-mono border uppercase outline-none transition-colors ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#09090c] border-white/[0.08] text-white focus:border-white/30'
                       }`}
                     />
                   </div>
@@ -21687,45 +21682,41 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                 {/* Thẻ xem trước máy chủ (Server Live Preview) */}
                 <div>
-                  <label className={`block text-[10px] font-mono font-bold uppercase tracking-wider mb-1.5 ${
-                    isLight ? 'text-zinc-600' : 'text-zinc-400'
+                  <label className={`block text-xs font-medium mb-1.5 ${
+                    isLight ? 'text-slate-700' : 'text-zinc-300'
                   }`}>
-                    {language === 'vi' ? 'Xem trước diện mạo máy chủ (Preview):' : 'Server Live Preview:'}
+                    {language === 'vi' ? 'Xem trước máy chủ' : 'Server Preview'}
                   </label>
                   <div
-                    className={`p-4 rounded-2xl border flex items-center gap-3.5 shadow-xl transition-all ${
-                      isLight ? 'bg-zinc-50' : 'bg-zinc-900'
+                    className={`p-3.5 rounded-xl border flex items-center gap-3.5 ${
+                      isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                     }`}
-                    style={{
-                      borderColor: `${newServerColor}50`,
-                      boxShadow: `0 0 20px ${newServerColor}20`,
-                    }}
                   >
                     <div
-                      className={`w-14 h-14 rounded-2xl overflow-hidden flex items-center justify-center font-bold text-xl shrink-0 border shadow-md ${
-                        isLight ? 'bg-zinc-100' : 'bg-zinc-800'
+                      className={`w-12 h-12 rounded-xl overflow-hidden flex items-center justify-center font-semibold text-lg shrink-0 border ${
+                        isLight ? 'bg-white' : 'bg-[#09090c]'
                       }`}
                       style={{ borderColor: newServerColor, color: newServerColor }}
                     >
-                      {renderServerIconContent(newServerIcon, newServerName || 'Server', newServerColor, 'w-7 h-7')}
+                      {renderServerIconContent(newServerIcon, newServerName || 'Server', newServerColor, 'w-6 h-6')}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <h4 className={`font-bold text-sm truncate ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                        <h4 className={`font-semibold text-sm truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                           {newServerName || (language === 'vi' ? 'Tên Máy Chủ' : 'Server Name')}
                         </h4>
                         <span
-                          className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded border uppercase"
+                          className="text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0"
                           style={{
                             color: newServerColor,
-                            backgroundColor: `${newServerColor}20`,
+                            backgroundColor: `${newServerColor}18`,
                             borderColor: `${newServerColor}40`,
                           }}
                         >
-                          {language === 'vi' ? 'MỚI' : 'NEW'}
+                          {language === 'vi' ? 'Mới' : 'New'}
                         </span>
                       </div>
-                      <p className={`text-[11px] line-clamp-1 mt-0.5 font-sans ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                      <p className={`text-xs line-clamp-1 mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                         {newServerDesc || (language === 'vi' ? 'Trạm phát sóng âm nhạc cộng đồng Spytify' : 'Spytify community music streaming station')}
                       </p>
                     </div>
@@ -21733,29 +21724,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 </div>
 
                 <div className={`pt-3 flex items-center justify-between border-t ${
-                  isLight ? 'border-zinc-200' : 'border-white/10'
+                  isLight ? 'border-slate-200' : 'border-white/[0.07]'
                 }`}>
                   <button
                     type="button"
                     onClick={() => setCreateServerStep(2)}
-                    className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      isLight 
-                        ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700' 
-                        : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
+                    className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                      isLight
+                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                        : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                     }`}
                   >
-                    {language === 'vi' ? '⬅️ Quay lại' : '⬅️ Back'}
+                    {language === 'vi' ? 'Quay lại' : 'Back'}
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider text-black flex items-center gap-2 cursor-pointer shadow-xl transition-transform hover:scale-[1.03]"
-                    style={{
-                      backgroundColor: newServerColor,
-                      boxShadow: `0 0 16px ${newServerColor}40`,
-                    }}
+                    className={`px-5 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                    }`}
                   >
-                    <Sparkles className="w-4 h-4" />
-                    <span>{language === 'vi' ? 'Tạo Máy Chủ Ngay!' : 'Create Server Now!'}</span>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{language === 'vi' ? 'Tạo máy chủ' : 'Create Server'}</span>
                   </button>
                 </div>
               </form>
@@ -21769,8 +21758,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
           <form
             onSubmit={handleSaveBotConfig}
-            className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
-              isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0c0c14] border-[#222234] text-white'
+            className={`w-full max-w-md border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative max-h-[92vh] overflow-y-auto no-scrollbar ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
             }`}
           >
             <button
@@ -21779,30 +21768,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 setIsBotModalOpen(false);
                 setEditingBotTargetId(null);
               }}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className={`absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+              }`}
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-3 mb-4">
+            <div className="flex items-center gap-3 mb-4 pr-8">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-400"
+                className={`w-10 h-10 rounded-xl flex items-center justify-center border shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                }`}
               >
-                <Sliders className="w-5 h-5" />
+                <Sliders className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base font-black tracking-tight">
-                  {editingBotTargetId ? 'Tùy Biến Cấu Hình Bot' : 'Tạo Bot Âm Nhạc Mới'}
+                <h3 className="text-[15px] font-semibold tracking-tight">
+                  {editingBotTargetId ? 'Tùy biến cấu hình Bot' : 'Tạo Bot Âm Nhạc Mới'}
                 </h3>
-                <p className="text-[11px] text-[#777] font-mono">
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                   Tùy chỉnh tên bot, logo, tag vai trò và trạng thái bài hát
                 </p>
               </div>
             </div>
 
-            <div className="space-y-3 font-sans">
+            <div className="space-y-3.5 font-sans">
               {/* Phân loại Bot: Bot Trạm Live 24/7 vs Bot Theo Yêu Cầu (Rythm) */}
-              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-black/40 border border-white/10 text-xs font-mono">
+              <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border text-xs ${
+                isLight ? 'bg-slate-100 border-slate-200' : 'bg-white/[0.04] border-white/[0.06]'
+              }`}>
                 <button
                   type="button"
                   onClick={() => {
@@ -21810,14 +21805,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     if (!botDraftName || botDraftName === 'Rythm') setBotDraftName('Custom Station Bot');
                     if (botDraftTag === 'ON-DEMAND') setBotDraftTag('RADIO');
                   }}
-                  className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 font-bold transition-all cursor-pointer ${
+                  className={`py-2 px-2.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer border ${
                     botDraftType === 'station'
-                      ? 'bg-amber-400/20 border border-amber-400/50 text-amber-300 shadow-sm'
-                      : 'text-[#888] hover:text-white hover:bg-white/5 border border-transparent'
+                      ? (isLight ? 'bg-white border-slate-200 text-slate-900 font-semibold shadow-sm' : 'bg-white/[0.11] border-white/[0.08] text-white font-semibold shadow-sm')
+                      : (isLight ? 'text-slate-600 hover:text-slate-900 border-transparent font-medium' : 'text-zinc-400 hover:text-zinc-200 border-transparent font-medium')
                   }`}
                 >
-                  <Radio className="w-3.5 h-3.5 text-amber-400" />
-                  <span>📻 Bot Trạm Live</span>
+                  <Radio className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Bot Trạm Live</span>
                 </button>
                 <button
                   type="button"
@@ -21827,20 +21822,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     if (botDraftTag === 'RADIO') setBotDraftTag('ON-DEMAND');
                     if (!botDraftListening) setBotDraftListening('Sẵn sàng nhận lệnh /play');
                   }}
-                  className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 font-bold transition-all cursor-pointer ${
+                  className={`py-2 px-2.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer border ${
                     botDraftType === 'demand'
-                      ? 'bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 shadow-sm'
-                      : 'text-[#888] hover:text-white hover:bg-white/5 border border-transparent'
+                      ? (isLight ? 'bg-white border-slate-200 text-slate-900 font-semibold shadow-sm' : 'bg-white/[0.11] border-white/[0.08] text-white font-semibold shadow-sm')
+                      : (isLight ? 'text-slate-600 hover:text-slate-900 border-transparent font-medium' : 'text-zinc-400 hover:text-zinc-200 border-transparent font-medium')
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>🎵 Bot Yêu Cầu (/play)</span>
+                  <Music className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Bot Yêu Cầu (/play)</span>
                 </button>
               </div>
 
               <div>
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] block mb-1">
-                  TÊN BOT:
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Tên Bot
                 </label>
                 <input
                   type="text"
@@ -21848,26 +21843,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   value={botDraftName}
                   onChange={e => setBotDraftName(e.target.value)}
                   placeholder={botDraftType === 'demand' ? 'Ví dụ: Rythm, MusicDJ...' : 'Ví dụ: Custom Station Bot, CyberHawk...'}
-                  className={`w-full px-3 py-2 rounded-xl text-xs border outline-none font-sans ${
-                    isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-cyan-400'
+                  className={`w-full px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors ${
+                    isLight
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                   }`}
                 />
               </div>
 
               <div>
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] block mb-1">
-                  TAG / VAI TRÒ CỦA BOT:
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Tag / Vai trò của Bot
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {(botDraftType === 'demand' ? ['ON-DEMAND', 'DJ', 'MUSIC'] : ['RADIO', 'DJ', 'HOST', 'PRODUCER']).map(tag => (
                     <button
                       key={tag}
                       type="button"
                       onClick={() => setBotDraftTag(tag)}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
                         botDraftTag === tag
-                          ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                          : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+                          ? (isLight ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-white text-[#09090b]')
+                          : (isLight ? 'bg-slate-100 border-slate-200 text-slate-600 hover:text-slate-900' : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white')
                       }`}
                     >
                       {tag}
@@ -21878,74 +21875,96 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     value={botDraftTag}
                     onChange={e => setBotDraftTag(e.target.value)}
                     placeholder="Tag khác..."
-                    className="w-24 px-2 py-1 rounded-lg text-xs font-mono border border-white/20 bg-transparent text-white"
+                    className={`w-24 px-2.5 py-1.5 rounded-lg text-xs border outline-none transition-colors ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.08] text-white focus:border-white/30'
+                    }`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] block mb-1">
-                  TRẠNG THÁI NHẠC ĐANG PHÁT (LISTENING STATUS):
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Trạng thái nhạc đang phát
                 </label>
                 <input
                   type="text"
                   value={botDraftListening}
                   onChange={e => setBotDraftListening(e.target.value)}
                   placeholder={botDraftType === 'demand' ? 'Ví dụ: Sẵn sàng nhận lệnh /play...' : 'Ví dụ: Lofi Chill 24/7, After Dark...'}
-                  className={`w-full px-3 py-2 rounded-xl text-xs border outline-none font-sans ${
-                    isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#12121a] border-[#222232] text-white focus:border-cyan-400'
+                  className={`w-full px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors ${
+                    isLight
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                   }`}
                 />
               </div>
 
               {/* Các thiết lập riêng cho Bot Trạm Live */}
               {botDraftType === 'station' && (
-                <div className="space-y-3 p-3 rounded-xl bg-black/30 border border-white/10">
+                <div className={`space-y-3 p-3.5 rounded-xl border ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.025] border-white/[0.07]'
+                }`}>
                   <div>
-                    <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] block mb-1">
-                      LINK YOUTUBE HOẶC VIDEO ID TRẠM PHÁT CHÍNH:
+                    <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Link YouTube hoặc Video ID trạm phát chính
                     </label>
                     <input
                       type="text"
                       value={botDraftStreamUrl}
                       onChange={e => setBotDraftStreamUrl(e.target.value)}
                       placeholder="https://www.youtube.com/watch?v=... hoặc Video ID"
-                      className={`w-full px-3 py-2 rounded-xl text-xs border outline-none font-mono ${
-                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#111115] border-[#222232] text-white focus:border-amber-400'
+                      className={`w-full px-3 py-2 rounded-xl text-xs border outline-none transition-colors ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                       }`}
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-mono uppercase tracking-wider text-[#888] block mb-1">
-                      Luồng phát sóng dự phòng (Mỗi dòng 1 URL YouTube):
+                    <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      Luồng phát sóng dự phòng (mỗi dòng 1 URL)
                     </label>
                     <textarea
                       rows={2}
                       value={botDraftBackupUrls}
                       onChange={e => setBotDraftBackupUrls(e.target.value)}
                       placeholder="https://www.youtube.com/watch?v=...&#10;https://www.youtube.com/watch?v=..."
-                      className={`w-full px-3 py-1.5 rounded-xl text-xs border outline-none font-mono resize-none ${
-                        isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#111115] border-[#222232] text-white focus:border-amber-400'
+                      className={`w-full px-3 py-2 rounded-xl text-xs border outline-none resize-none transition-colors ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                       }`}
                     />
-                    <p className="text-[9px] text-[#777] font-mono mt-0.5">
-                      Khi bấm nút xoay vòng luồng dự phòng trong phòng thoại, bot sẽ tự chuyển sang các link này.
+                    <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                      Khi bấm xoay vòng luồng dự phòng trong phòng thoại, bot sẽ tự chuyển sang các link này.
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs font-mono pt-1">
-                    <span className="text-[#aaa]">Chế độ phát:</span>
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <span className={isLight ? 'text-slate-600' : 'text-zinc-400'}>Chế độ phát:</span>
                     <button
                       type="button"
                       onClick={() => setBotDraftIsLoopSingle(!botDraftIsLoopSingle)}
-                      className={`px-3 py-1 rounded-lg border cursor-pointer font-bold transition-all ${
+                      className={`px-3 py-1.5 rounded-lg border cursor-pointer font-medium flex items-center gap-1.5 transition-colors ${
                         botDraftIsLoopSingle
-                          ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                          : 'bg-white/5 border-white/10 text-zinc-300'
+                          ? (isLight ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white/[0.12] border-white/25 text-white')
+                          : (isLight ? 'bg-white border-slate-300 text-slate-700' : 'bg-white/[0.04] border-white/[0.08] text-zinc-200')
                       }`}
                     >
-                      {botDraftIsLoopSingle ? '🔁 Lặp lại bài đơn (Loop)' : '🔴 Luồng Live 24/7'}
+                      {botDraftIsLoopSingle ? (
+                        <>
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Lặp lại bài đơn (Loop)</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="w-2 h-2 rounded-full bg-red-500" />
+                          <span>Luồng Live 24/7</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -21953,35 +21972,44 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
               {/* Thông tin lệnh cho Bot Yêu Cầu */}
               {botDraftType === 'demand' && (
-                <div className="p-3 rounded-xl bg-cyan-950/20 border border-cyan-500/30 text-xs font-mono space-y-1.5">
-                  <p className="text-cyan-300 font-bold flex items-center gap-1.5 text-[11px]">
-                    <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Lệnh điều khiển Bot trong kênh chat:</span>
+                <div className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                  isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-white/[0.025] border-white/[0.07] text-zinc-300'
+                }`}>
+                  <p className={`font-semibold flex items-center gap-1.5 text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    <Music className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Lệnh điều khiển Bot trong kênh chat</span>
                   </p>
-                  <div className="grid grid-cols-2 gap-1 text-[10px] text-zinc-300">
-                    <div><span className="text-cyan-400 font-bold">/play [tên/link]</span>: Phát nhạc & vào voice</div>
-                    <div><span className="text-cyan-400 font-bold">/skip</span> (/sk): Bỏ qua bài</div>
-                    <div><span className="text-cyan-400 font-bold">/stop</span> (/st): Dừng & rời phòng</div>
-                    <div><span className="text-cyan-400 font-bold">/queue</span> (/q): Xem hàng đợi</div>
-                    <div><span className="text-cyan-400 font-bold">/pause</span> (/p): Tạm dừng / Tiếp tục</div>
-                    <div><span className="text-cyan-400 font-bold">/loop</span>: Bật/tắt lặp lại</div>
+                  <div className={`grid grid-cols-2 gap-1.5 text-[11px] ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                    <div><strong className={isLight ? 'text-slate-900' : 'text-zinc-200'}>/play</strong> [tên/link]: Phát nhạc</div>
+                    <div><strong className={isLight ? 'text-slate-900' : 'text-zinc-200'}>/skip</strong> (/sk): Bỏ qua bài</div>
+                    <div><strong className={isLight ? 'text-slate-900' : 'text-zinc-200'}>/stop</strong> (/st): Dừng & rời phòng</div>
+                    <div><strong className={isLight ? 'text-slate-900' : 'text-zinc-200'}>/queue</strong> (/q): Xem hàng đợi</div>
+                    <div><strong className={isLight ? 'text-slate-900' : 'text-zinc-200'}>/pause</strong> (/p): Tạm dừng / Tiếp tục</div>
+                    <div><strong className={isLight ? 'text-slate-900' : 'text-zinc-200'}>/loop</strong>: Bật/tắt lặp lại</div>
                   </div>
-                  <p className="text-[9px] text-zinc-400">
-                    * Bot chạy độc lập hoàn toàn cho từng Server, tự động ghi nhớ hàng đợi bài hát riêng biệt.
+                  <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                    Bot chạy độc lập cho từng Server và tự lưu hàng đợi riêng biệt.
                   </p>
                 </div>
               )}
 
               <div>
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] block mb-1">
-                  LOGO / AVATAR CHO BOT:
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Logo / Avatar cho Bot
                 </label>
-                <div className="flex items-center gap-2">
-                  <div className="w-10 h-10 rounded-xl overflow-hidden bg-zinc-800 border border-white/20 flex items-center justify-center font-bold text-sm text-white shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className={`w-10 h-10 rounded-xl overflow-hidden border flex items-center justify-center font-semibold text-sm shrink-0 ${
+                    isLight ? 'bg-slate-100 border-slate-200 text-slate-900' : 'bg-[#09090c] border-white/[0.08] text-white'
+                  }`}>
                     {renderAvatarContent(botDraftName || 'Bot', botDraftAvatar)}
                   </div>
-                  <label className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-mono font-bold cursor-pointer transition-colors flex items-center gap-1.5">
-                    <span>📷 Tải ảnh Avatar</span>
+                  <label className={`px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors flex items-center gap-1.5 ${
+                    isLight
+                      ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
+                      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200'
+                  }`}>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Tải ảnh Avatar</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -22004,7 +22032,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setBotDraftAvatar('')}
-                      className="text-xs text-red-400 hover:underline cursor-pointer font-mono"
+                      className="text-xs text-red-400 hover:text-red-300 cursor-pointer px-2 py-1 rounded-lg hover:bg-red-500/10 transition-colors"
                     >
                       Xóa ảnh
                     </button>
@@ -22013,7 +22041,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 mt-4 border-t border-white/10 flex items-center justify-end gap-2">
+            <div className={`pt-4 mt-4 border-t flex items-center justify-end gap-2 ${
+              isLight ? 'border-slate-200' : 'border-white/[0.07]'
+            }`}>
               {editingBotTargetId && (isServerOwner ? editingBotTargetId !== 'usr_host' : !BASE_BOT_IDS.has(editingBotTargetId)) && (
                 <button
                   type="button"
@@ -22022,7 +22052,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     setIsBotModalOpen(false);
                     setEditingBotTargetId(null);
                   }}
-                  className="px-3 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-400 font-bold text-xs flex items-center gap-1.5 cursor-pointer mr-auto transition-colors"
+                  className="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 font-medium text-xs flex items-center gap-1.5 cursor-pointer mr-auto transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Xóa Bot</span>
@@ -22034,16 +22064,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   setIsBotModalOpen(false);
                   setEditingBotTargetId(null);
                 }}
-                className="px-4 py-2 rounded-xl bg-[#111115] hover:bg-[#1a1a2a] text-xs font-semibold text-[#888] hover:text-white transition-colors cursor-pointer"
+                className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                }`}
               >
                 Hủy
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl font-bold text-xs uppercase tracking-wider text-black flex items-center gap-1.5 cursor-pointer shadow-lg bg-cyan-400 hover:bg-cyan-300"
+                className={`px-5 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                }`}
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Lưu Cấu Hình Bot</span>
+                <span>Lưu cấu hình Bot</span>
               </button>
             </div>
           </form>
@@ -22052,32 +22086,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* Modal xác nhận xóa toàn bộ tin nhắn đoạn chat DM */}
       {showClearDmModal && activeDmFriend && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
           <div
-            className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#141422] border-[#262638] text-white'
+            className={`w-full max-w-sm rounded-2xl border p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-4 ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
             }`}
           >
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 flex-shrink-0">
-                <Trash2 className="w-5 h-5 text-red-500" />
+              <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center flex-shrink-0">
+                <Trash2 className="w-4 h-4" />
               </div>
-              <div className="truncate">
-                <h3 className="text-sm font-bold truncate">Xóa toàn bộ tin nhắn?</h3>
-                <p className="text-xs text-[#888] truncate">Đoạn chat với @{activeDmFriend.username}</p>
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-semibold truncate">Xóa toàn bộ tin nhắn?</h3>
+                <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  Đoạn chat với @{activeDmFriend.username}
+                </p>
               </div>
             </div>
 
-            <p className="text-xs text-[#aaa] leading-relaxed">
+            <p className={`text-xs leading-relaxed p-3 rounded-xl border ${
+              isLight ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-white/[0.025] border-white/[0.07] text-zinc-300'
+            }`}>
               Toàn bộ lịch sử tin nhắn trong đoạn chat này sẽ bị xóa sạch trên mọi thiết bị và máy chủ đám mây. Hành động này không thể hoàn tác.
             </p>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowClearDmModal(false)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/5 hover:bg-white/10 text-white'
+                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                 }`}
               >
                 Hủy bỏ
@@ -22085,7 +22123,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <button
                 type="button"
                 onClick={handleClearCurrentDmChat}
-                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white cursor-pointer shadow-lg shadow-red-600/30 transition-transform hover:scale-105"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-500 text-white cursor-pointer transition-colors"
               >
                 Xóa toàn bộ
               </button>
@@ -24079,44 +24117,43 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* ──────────────── 9. MODAL ĐỔI TÊN HIỂN THỊ TRÊN SERVER (SERVER NICKNAME) ──────────────── */}
       {isNicknameModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleSaveServerNickname}
-            className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
-              isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0c0c14] border-[#222234] text-white'
+            className={`w-full max-w-md border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
             }`}
           >
             <button
               type="button"
               onClick={() => setIsNicknameModalOpen(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className={`absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+              }`}
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-3 mb-4">
+            <div className="flex items-center gap-3 mb-4 pr-8">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center font-bold"
-                style={{
-                  backgroundColor: `${accentColor}20`,
-                  color: accentColor,
-                  border: `1px solid ${accentColor}40`,
-                }}
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                }`}
               >
-                <Edit3 className="w-5 h-5" />
+                <Edit3 className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base font-black tracking-tight">Đổi Tên Hiển Thị Trên Server</h3>
-                <p className="text-[11px] text-[#777] font-mono">
-                  Máy chủ: <span style={{ color: accentColor }}>{selectedServer.name}</span>
+                <h3 className="text-[15px] font-semibold">Đổi tên hiển thị trên Server</h3>
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  Máy chủ: {selectedServer.name}
                 </p>
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div>
-                <label className="text-xs font-bold font-mono text-[#aaa] block mb-1.5">
-                  BIỆT DANH TRÊN SERVER NÀY
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Biệt danh trên Server này
                 </label>
                 <input
                   type="text"
@@ -24128,31 +24165,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-sans border outline-none transition-colors ${
                     isLight
                       ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
-                      : 'bg-[#111115] border-[#242436] text-white focus:border-white/50'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                   }`}
                 />
-                <p className="text-[10px] text-[#777] font-mono mt-1.5">
+                <p className="text-[11px] text-zinc-500 mt-1.5">
                   Để trống nếu muốn dùng tên tài khoản gốc ({currentUser?.display_name || 'Operative'}).
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setNicknameDraft('');
                   }}
-                  className="px-3 py-2 rounded-xl text-xs font-mono text-[#888] hover:text-white hover:bg-white/5 cursor-pointer transition-colors"
+                  className={`px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors mr-auto ${
+                    isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                  }`}
                 >
                   Đặt lại mặc định
                 </button>
                 <button
+                  type="button"
+                  onClick={() => setIsNicknameModalOpen(false)}
+                  className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  Hủy
+                </button>
+                <button
                   type="submit"
-                  style={{
-                    backgroundColor: accentColor,
-                    color: getContrastTextColor(accentColor),
-                  }}
-                  className="px-5 py-2 rounded-xl text-xs font-bold font-mono cursor-pointer transition-transform hover:scale-105 active:scale-95 shadow-lg"
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                  }`}
                 >
                   Lưu thay đổi
                 </button>
@@ -24164,31 +24210,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* ──────────────── 9.1 MODAL CHỈNH SỬA TIỂU SỬ CÁ NHÂN (USER BIO) ──────────────── */}
       {isBioModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleSaveBio}
-            className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
-              isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#0c0c14] border-[#222234] text-white'
+            className={`w-full max-w-md border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
             }`}
           >
             <button
               type="button"
               onClick={() => setIsBioModalOpen(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className={`absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+              }`}
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2.5 mb-4">
+            <div className="flex items-center gap-3 mb-4 pr-8">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center"
-                style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                }`}
               >
-                <FileText className="w-5 h-5" />
+                <FileText className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base font-bold">Chỉnh sửa tiểu sử (Bio)</h3>
-                <p className="text-[11px] text-[#777] font-mono">
+                <h3 className="text-[15px] font-semibold">Chỉnh sửa tiểu sử (Bio)</h3>
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                   Giới thiệu ngắn về bản thân khi người khác xem hồ sơ của bạn
                 </p>
               </div>
@@ -24196,7 +24245,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] mb-1.5">
+                <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                   Tiểu sử cá nhân
                 </label>
                 <textarea
@@ -24209,32 +24258,41 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-sans border outline-none resize-none transition-colors ${
                     isLight
                       ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
-                      : 'bg-[#111115] border-[#242436] text-white focus:border-white/50'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                   }`}
                 />
-                <div className="flex items-center justify-between text-[10px] text-[#777] font-mono mt-1.5">
+                <div className="flex items-center justify-between text-[11px] text-zinc-500 mt-1.5 tabular-nums">
                   <span>Hiển thị trên hồ sơ popover và mini profile của bạn.</span>
                   <span>{bioDraft.length}/160</span>
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setBioDraft('Đang khám phá âm nhạc trên Spytify.');
                   }}
-                  className="px-3 py-2 rounded-xl text-xs font-mono text-[#888] hover:text-white hover:bg-white/5 cursor-pointer transition-colors"
+                  className={`px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors mr-auto ${
+                    isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                  }`}
                 >
                   Mặc định
                 </button>
                 <button
+                  type="button"
+                  onClick={() => setIsBioModalOpen(false)}
+                  className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  Hủy
+                </button>
+                <button
                   type="submit"
-                  style={{
-                    backgroundColor: accentColor,
-                    color: getContrastTextColor(accentColor),
-                  }}
-                  className="px-5 py-2 rounded-xl text-xs font-bold font-mono cursor-pointer transition-transform hover:scale-105 active:scale-95 shadow-lg"
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                  }`}
                 >
                   Lưu tiểu sử
                 </button>
@@ -24732,45 +24790,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {confirmActionModal && (
         <div
           onClick={() => setConfirmActionModal(null)}
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150"
         >
           <div
             onClick={e => e.stopPropagation()}
-            className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
-              isLight ? 'bg-white border-red-200 text-slate-900' : 'bg-[#0c0c14] border-red-500/40 text-white'
+            className={`w-full max-w-md border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
             }`}
           >
             <button
               type="button"
               onClick={() => setConfirmActionModal(null)}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className={`absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+              }`}
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-3.5 mb-4">
+            <div className="flex items-center gap-3.5 mb-4 pr-8">
               <div
-                className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 shadow-lg ${
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
                   confirmActionModal.type === 'transfer_owner'
-                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 shadow-amber-950/30'
-                    : 'bg-red-500/15 border-red-500/40 text-red-400 shadow-red-950/30'
+                    ? 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+                    : 'bg-red-500/10 border-red-500/25 text-red-400'
                 }`}
               >
                 {confirmActionModal.type === 'transfer_owner' ? (
-                  <Crown className="w-6 h-6" />
+                  <Crown className="w-5 h-5" />
                 ) : (
-                  <ShieldAlert className="w-6 h-6" />
+                  <ShieldAlert className="w-5 h-5" />
                 )}
               </div>
               <div>
-                <span
-                  className={`text-[10px] font-mono uppercase tracking-widest font-bold block ${
-                    confirmActionModal.type === 'transfer_owner' ? 'text-amber-400' : 'text-red-400'
-                  }`}
-                >
-                  CẢNH BÁO HÀNH ĐỘNG QUAN TRỌNG
-                </span>
-                <h3 className="text-base font-black tracking-tight">
+                <h3 className="text-[15px] font-semibold tracking-tight">
                   {confirmActionModal.type === 'delete_server'
                     ? 'Xác nhận xóa máy chủ?'
                     : confirmActionModal.type === 'transfer_owner'
@@ -24779,36 +24832,35 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     ? (confirmActionModal.channelType === 'voice' ? 'Xác nhận xóa phòng thoại?' : 'Xác nhận xóa kênh chat?')
                     : 'Xác nhận Kick thành viên?'}
                 </h3>
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  Hành động này ảnh hưởng trực tiếp tới dữ liệu máy chủ
+                </p>
               </div>
             </div>
 
             <div
               className={`p-3.5 rounded-xl border text-xs leading-relaxed mb-5 ${
-                confirmActionModal.type === 'transfer_owner'
-                  ? isLight
-                    ? 'bg-amber-50 border-amber-200 text-slate-700'
-                    : 'bg-amber-950/20 border-amber-500/25 text-[#d4d4e0]'
-                  : isLight
-                  ? 'bg-red-50 border-red-200 text-slate-700'
-                  : 'bg-red-950/20 border-red-500/25 text-[#d4d4e0]'
+                isLight
+                  ? 'bg-slate-50 border-slate-200 text-slate-700'
+                  : 'bg-white/[0.025] border-white/[0.07] text-zinc-300'
               }`}
             >
               {confirmActionModal.type === 'delete_server' ? (
                 <p>
                   Bạn có chắc chắn muốn xóa vĩnh viễn máy chủ{' '}
-                  <strong className="text-red-400">"{confirmActionModal.serverName}"</strong> không? Toàn bộ kênh trò chuyện, phòng thoại và cấu hình của máy chủ này sẽ bị xóa và không thể khôi phục.
+                  <strong className={isLight ? 'text-slate-900' : 'text-white'}>"{confirmActionModal.serverName}"</strong> không? Toàn bộ kênh trò chuyện, phòng thoại và cấu hình của máy chủ này sẽ bị xóa và không thể khôi phục.
                 </p>
               ) : confirmActionModal.type === 'transfer_owner' ? (
                 <p>
-                  Bạn có chắc chắn muốn trao quyền <strong>Chủ Server (Owner)</strong> của máy chủ{' '}
-                  <strong>"{selectedServer.name}"</strong> cho thành viên{' '}
+                  Bạn có chắc chắn muốn trao quyền <strong className={isLight ? 'text-slate-900' : 'text-white'}>Chủ Server (Owner)</strong> của máy chủ{' '}
+                  <strong className={isLight ? 'text-slate-900' : 'text-white'}>"{selectedServer.name}"</strong> cho thành viên{' '}
                   <strong className="text-amber-400">"{confirmActionModal.memberName}"</strong> không? Sau khi nhượng quyền, vai trò của bạn sẽ tự động hạ xuống thành{' '}
                   <strong className="text-emerald-400">Điều hành viên (Mod)</strong>.
                 </p>
               ) : confirmActionModal.type === 'delete_channel' ? (
                 <p>
                   Bạn có chắc chắn muốn xóa {confirmActionModal.channelType === 'voice' ? 'phòng thoại' : 'kênh chat'}{' '}
-                  <strong className="text-red-400">"{confirmActionModal.channelName}"</strong> không?{' '}
+                  <strong className={isLight ? 'text-slate-900' : 'text-white'}>"{confirmActionModal.channelName}"</strong> không?{' '}
                   {confirmActionModal.channelType === 'voice'
                     ? 'Mọi người đang tham gia đàm thoại trong phòng này sẽ bị ngắt kết nối và toàn bộ thiết lập trạm phát sẽ bị xóa.'
                     : 'Toàn bộ tin nhắn trò chuyện trong kênh này sẽ bị xóa khỏi máy chủ.'}
@@ -24816,20 +24868,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               ) : (
                 <p>
                   Bạn có chắc chắn muốn trục xuất (Kick) thành viên{' '}
-                  <strong className="text-red-400">"{confirmActionModal.memberName}"</strong> khỏi máy chủ{' '}
-                  <strong>"{selectedServer.name}"</strong> không? Bạn vẫn có thể mời lại họ sau này nếu cần.
+                  <strong className={isLight ? 'text-slate-900' : 'text-white'}>"{confirmActionModal.memberName}"</strong> khỏi máy chủ{' '}
+                  <strong className={isLight ? 'text-slate-900' : 'text-white'}>"{selectedServer.name}"</strong> không? Bạn vẫn có thể mời lại họ sau này nếu cần.
                 </p>
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2.5">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmActionModal(null)}
-                className={`px-4 py-2.5 rounded-xl text-xs font-bold font-mono cursor-pointer transition-colors border ${
+                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
                   isLight
-                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-                    : 'bg-[#161622] hover:bg-[#1f1f30] text-[#bbb] hover:text-white border-[#262638]'
+                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                 }`}
               >
                 Hủy bỏ
@@ -24849,10 +24901,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     setConfirmActionModal(null);
                   }
                 }}
-                className={`px-5 py-2.5 rounded-xl text-xs font-bold font-mono flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 active:scale-95 shadow-lg ${
+                className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   confirmActionModal.type === 'transfer_owner'
-                    ? 'bg-amber-500 hover:bg-amber-400 text-black shadow-amber-500/30'
-                    : 'bg-red-600 hover:bg-red-500 text-white shadow-red-600/30'
+                    ? 'bg-amber-500 hover:bg-amber-400 text-[#09090b]'
+                    : 'bg-red-600 hover:bg-red-500 text-white'
                 }`}
               >
                 {confirmActionModal.type === 'transfer_owner' ? (
@@ -25143,23 +25195,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {isTagSelectModalOpen && (
         <div
           onClick={() => setIsTagSelectModalOpen(false)}
-          className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150"
         >
           <div
             onClick={e => e.stopPropagation()}
-            className={`w-full max-w-lg rounded-2xl shadow-2xl border overflow-hidden flex flex-col ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e18] border-[#26263a] text-white'
+            className={`w-full max-w-lg rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] border overflow-hidden flex flex-col ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
             }`}
           >
             {/* Modal Header */}
-            <div className={`flex items-center justify-between px-5 py-4 border-b ${isLight ? 'border-slate-200' : 'border-[#1a1a2c]'}`}>
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+            <div className={`flex items-center justify-between px-5 py-4 border-b ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+              <div className="flex items-center gap-3">
+                <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                }`}>
                   <Tag className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold tracking-wide">Chọn Tag Sở Thích Của Bạn</h3>
-                  <p className="text-[10px] text-[#888] font-mono truncate max-w-xs">
+                  <h3 className="text-[15px] font-semibold tracking-tight">Chọn Tag sở thích</h3>
+                  <p className={`text-xs truncate max-w-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                     Máy chủ {selectedServer.name}
                   </p>
                 </div>
@@ -25167,19 +25221,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsTagSelectModalOpen(false)}
-                className="p-1.5 rounded-full text-[#666] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 space-y-4 max-h-[60vh] overflow-y-auto">
-              <p className="text-xs text-[#888] font-sans">
-                Chọn một hoặc nhiều tag sở thích do chủ máy chủ tạo ra. Các tag này sẽ hiển thị bên cạnh tên của bạn trên danh sách thành viên:
+            <div className="p-5 space-y-4 max-h-[60vh] overflow-y-auto no-scrollbar">
+              <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                Chọn một hoặc nhiều tag sở thích do chủ máy chủ tạo ra. Các tag này sẽ hiển thị bên cạnh tên của bạn trên danh sách thành viên.
               </p>
 
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2">
                 {getServerTags(selectedServer).map(tag => {
                   const isSelected = selectedTagIdsDraft.includes(tag.id);
                   return (
@@ -25187,17 +25243,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       key={tag.id}
                       type="button"
                       onClick={() => handleToggleTagDraft(tag.id)}
-                      className={`flex items-center justify-between p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      className={`flex items-center justify-between p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                         isSelected
-                          ? 'border-opacity-100 shadow-md scale-[1.02]'
+                          ? 'border-opacity-100'
                           : isLight
                           ? 'bg-slate-50 hover:bg-slate-100 border-slate-200'
-                          : 'bg-[#12121e] hover:bg-[#181828] border-[#222234]'
+                          : 'bg-white/[0.025] hover:bg-white/[0.05] border-white/[0.07]'
                       }`}
                       style={isSelected ? {
-                        backgroundColor: `${tag.color}15`,
+                        backgroundColor: `${tag.color}14`,
                         borderColor: tag.color,
-                        boxShadow: `0 0 16px ${tag.color}30`,
                       } : undefined}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -25209,15 +25264,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             style={{ backgroundColor: tag.color }}
                           />
                         )}
-                        <span className="text-xs font-bold truncate" style={{ color: isSelected ? tag.color : undefined }}>
+                        <span className="text-xs font-semibold truncate" style={{ color: isSelected ? tag.color : undefined }}>
                           {tag.name}
                         </span>
                       </div>
                       <div
-                        className={`w-4 h-4 rounded-md border flex items-center justify-center transition-all ${
+                        className={`w-4 h-4 rounded-md border flex items-center justify-center transition-colors ${
                           isSelected
                             ? 'border-transparent text-black'
-                            : 'border-white/20'
+                            : (isLight ? 'border-slate-300' : 'border-white/20')
                         }`}
                         style={isSelected ? { backgroundColor: tag.color } : undefined}
                       >
@@ -25228,13 +25283,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 })}
               </div>
 
-              <div className="flex items-center justify-between pt-2 text-[10px] font-mono text-[#888]">
-                <span>Đã chọn: <strong className="text-cyan-400">{selectedTagIdsDraft.length}</strong> tag</span>
+              <div className={`flex items-center justify-between pt-1 text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                <span>Đã chọn: <strong className={isLight ? 'text-slate-900' : 'text-white'}>{selectedTagIdsDraft.length}</strong> tag</span>
                 {selectedTagIdsDraft.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setSelectedTagIdsDraft([])}
-                    className="text-red-400 hover:underline cursor-pointer"
+                    className="text-red-400 hover:text-red-300 cursor-pointer"
                   >
                     Bỏ chọn tất cả
                   </button>
@@ -25243,12 +25298,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className={`flex items-center justify-end gap-2.5 px-5 py-3 border-t ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#09090b] border-[#1a1a2c]'}`}>
+            <div className={`flex items-center justify-end gap-2 px-5 py-3.5 border-t ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0b0b0f] border-white/[0.07]'}`}>
               <button
                 type="button"
                 onClick={() => setIsTagSelectModalOpen(false)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                  isLight ? 'border-slate-300 hover:bg-slate-100 text-slate-700' : 'border-white/10 hover:bg-white/5 text-zinc-300'
+                className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                 }`}
               >
                 Hủy
@@ -25256,11 +25311,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <button
                 type="button"
                 onClick={handleSaveUserTags}
-                style={{
-                  backgroundColor: accentColor,
-                  color: getContrastTextColor(accentColor),
-                }}
-                className="px-5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-lg"
+                className={`px-5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                }`}
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>Lưu Tag</span>
@@ -25810,65 +25863,78 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* ──────────────── 16. MODAL SỬA LINK PHÁT SÓNG TRẠM YOUTUBE ──────────────── */}
       {editingStationChannel && (
-        <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div
-            className={`w-full max-w-md rounded-2xl shadow-2xl border p-5 flex flex-col gap-4 animate-in zoom-in-95 duration-200 ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#10101c] border-[#2c2c42] text-white'
+            className={`w-full max-w-md rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] border p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto no-scrollbar ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
             }`}
           >
-            <div className="flex items-center justify-between border-b pb-3 border-white/10">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400">
-                  <Radio className="w-4 h-4 animate-pulse" />
+            <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+              <div className="flex items-center gap-3">
+                <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                }`}>
+                  <Radio className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold">Cấu Hình Luồng Phát Sóng Trạm</h3>
-                  <p className="text-[10px] text-[#888] font-mono">
-                    Kênh: <strong className="text-white">{editingStationChannel.name}</strong>
+                  <h3 className="text-[15px] font-semibold tracking-tight">Cấu hình luồng phát sóng trạm</h3>
+                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    Kênh: <strong className={isLight ? 'text-slate-900' : 'text-white'}>{editingStationChannel.name}</strong>
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingStationChannel(null)}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-[#888] hover:text-white cursor-pointer"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-black/30 border border-amber-500/25 space-y-2.5">
+            <div className="space-y-3.5 text-xs">
+              <div className={`p-3.5 rounded-xl border space-y-3 ${
+                isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.025] border-white/[0.07]'
+              }`}>
                 <div>
-                  <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300 block mb-1">
-                    TÊN BOT DJ CỦA TRẠM:
+                  <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    Tên Bot DJ của trạm
                   </label>
                   <input
                     type="text"
                     value={editStationBotNameDraft}
                     onChange={e => setEditStationBotNameDraft(e.target.value)}
                     placeholder="VD: XmasBot, DJ CyberHawk, Custom DJ..."
-                    className={`w-full px-3 py-2 rounded-xl text-xs font-sans outline-none border transition-colors ${
+                    className={`w-full px-3.5 py-2 rounded-xl text-xs font-sans outline-none border transition-colors ${
                       isLight
-                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-500'
-                        : 'bg-black/40 border-white/15 text-white focus:border-amber-400'
+                        ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                     }`}
                   />
-                  <p className="text-[9px] text-[#777] font-mono mt-1">
+                  <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
                     Tên này sẽ hiển thị bên dưới tên trạm thoại và trên thẻ phát sóng.
                   </p>
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#888] block mb-1">
-                    AVATAR / LOGO BOT DJ:
+                  <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    Avatar / Logo Bot DJ
                   </label>
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg overflow-hidden bg-zinc-800 border border-white/20 flex items-center justify-center font-bold text-xs text-white shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <div className={`w-9 h-9 rounded-xl overflow-hidden border flex items-center justify-center font-semibold text-xs shrink-0 ${
+                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#09090c] border-white/[0.08] text-white'
+                    }`}>
                       {renderAvatarContent(editStationBotNameDraft || 'Bot', editStationBotAvatarDraft)}
                     </div>
-                    <label className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-mono font-bold cursor-pointer transition-colors flex items-center gap-1">
-                      <span>📷 Tải ảnh</span>
+                    <label className={`px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors flex items-center gap-1.5 ${
+                      isLight
+                        ? 'bg-white hover:bg-slate-100 border-slate-300 text-slate-800'
+                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200'
+                    }`}>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Tải ảnh</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -25891,7 +25957,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setEditStationBotAvatarDraft('')}
-                        className="text-xs text-red-400 hover:underline cursor-pointer font-mono"
+                        className="text-xs text-red-400 hover:text-red-300 cursor-pointer px-2 py-1 rounded-lg hover:bg-red-500/10 transition-colors"
                       >
                         Xóa
                       </button>
@@ -25901,116 +25967,120 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] font-mono uppercase tracking-wider text-[#888] block mb-1">
-                  Link YouTube hoặc ID Video:
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Link YouTube hoặc ID Video
                 </label>
                 <input
                   type="text"
                   value={editStationUrlDraft}
                   onChange={e => setEditStationUrlDraft(e.target.value)}
                   placeholder="https://www.youtube.com/watch?v=... hoặc ID 11 ký tự"
-                  className={`w-full px-3 py-2 rounded-xl text-xs font-mono outline-none border transition-colors ${
+                  className={`w-full px-3.5 py-2 rounded-xl text-xs outline-none border transition-colors ${
                     isLight
-                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-500'
-                      : 'bg-black/40 border-white/15 text-white focus:border-amber-400'
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                   }`}
                 />
-                <p className="text-[9px] text-[#777] font-mono mt-1">
-                  Dán link bất kỳ: Luồng trực tiếp 24/7 (Live Stream) hoặc video nhạc thông thường.
+                <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                  Dán link bất kỳ: luồng trực tiếp 24/7 hoặc video nhạc thông thường.
                 </p>
               </div>
 
               <div>
-                <label className="text-[10px] font-mono uppercase tracking-wider text-[#888] block mb-1">
-                  Tên hiển thị trạm (Tùy chọn):
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Tên hiển thị trạm (tùy chọn)
                 </label>
                 <input
                   type="text"
                   value={editStationTitleDraft}
                   onChange={e => setEditStationTitleDraft(e.target.value)}
                   placeholder="VD: Lofi Chill Rơi Lệ, Phonk Drift 24/7..."
-                  className={`w-full px-3 py-2 rounded-xl text-xs outline-none border transition-colors ${
+                  className={`w-full px-3.5 py-2 rounded-xl text-xs outline-none border transition-colors ${
                     isLight
-                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-500'
-                      : 'bg-black/40 border-white/15 text-white focus:border-amber-400'
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                   }`}
                 />
               </div>
 
               <div>
-                <label className="text-[10px] font-mono uppercase tracking-wider text-[#888] block mb-1">
-                  Luồng phát sóng 24/7 dự phòng (Mỗi dòng 1 URL YouTube):
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Luồng phát sóng 24/7 dự phòng (mỗi dòng 1 URL)
                 </label>
                 <textarea
                   rows={2}
                   value={editStationBackupStreamsDraft}
                   onChange={e => setEditStationBackupStreamsDraft(e.target.value)}
                   placeholder="https://www.youtube.com/watch?v=...&#10;https://www.youtube.com/watch?v=..."
-                  className={`w-full px-3 py-2 rounded-xl text-xs font-mono outline-none resize-none border transition-colors ${
+                  className={`w-full px-3.5 py-2 rounded-xl text-xs outline-none resize-none border transition-colors ${
                     isLight
-                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-500'
-                      : 'bg-black/40 border-white/15 text-white focus:border-amber-400'
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
                   }`}
                 />
-                <p className="text-[9px] text-[#777] font-mono mt-1">
-                  Khi người dùng bấm "Đổi luồng stream 24/7 dự phòng", bot sẽ tự động xoay vòng sang các link này.
+                <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                  Khi bấm "Đổi luồng stream 24/7 dự phòng", bot sẽ tự động xoay vòng sang các link này.
                 </p>
               </div>
 
               <div>
-                <label className="text-[10px] font-mono uppercase tracking-wider text-[#888] block mb-1.5">
-                  Chế độ phát sóng của Bot:
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  Chế độ phát sóng của Bot
                 </label>
-                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+                <div className="grid grid-cols-2 gap-2 text-xs">
                   <button
                     type="button"
                     onClick={() => setEditStationIsLoopDraft(false)}
-                    className={`py-2 px-3 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                    className={`py-2.5 px-3 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-colors ${
                       !editStationIsLoopDraft
-                        ? 'bg-red-500/20 border-red-500/60 text-red-300 font-bold shadow-lg'
-                        : 'bg-black/20 border-white/10 text-[#777] hover:text-white'
+                        ? (isLight ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white/[0.11] border-white/25 text-white')
+                        : (isLight ? 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900' : 'bg-white/[0.025] border-white/[0.07] text-zinc-400 hover:text-white')
                     }`}
                   >
-                    <span className="flex items-center gap-1.5 text-xs">
-                      <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-                      Luồng Live 24/7
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <span className="w-2 h-2 rounded-full bg-red-500" />
+                      <span>Luồng Live 24/7</span>
                     </span>
-                    <span className="text-[9px] text-[#888] font-sans">Dành cho YouTube Live Streams</span>
+                    <span className={`text-[11px] ${!editStationIsLoopDraft ? 'text-zinc-300' : 'text-zinc-500'}`}>YouTube Live Streams</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setEditStationIsLoopDraft(true)}
-                    className={`py-2 px-3 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                    className={`py-2.5 px-3 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-colors ${
                       editStationIsLoopDraft
-                        ? 'bg-cyan-500/20 border-cyan-500/60 text-cyan-300 font-bold shadow-lg'
-                        : 'bg-black/20 border-white/10 text-[#777] hover:text-white'
+                        ? (isLight ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white/[0.11] border-white/25 text-white')
+                        : (isLight ? 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900' : 'bg-white/[0.025] border-white/[0.07] text-zinc-400 hover:text-white')
                     }`}
                   >
-                    <span className="flex items-center gap-1.5 text-xs">
-                      <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
-                      Lặp lại liên tục
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Lặp lại liên tục</span>
                     </span>
-                    <span className="text-[9px] text-[#888] font-sans">Dành cho video thường (Loop)</span>
+                    <span className={`text-[11px] ${editStationIsLoopDraft ? 'text-zinc-300' : 'text-zinc-500'}`}>Video thường (Loop)</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+            <div className={`flex items-center justify-end gap-2 pt-3 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
               <button
                 type="button"
                 onClick={() => setEditingStationChannel(null)}
-                className="px-4 py-2 rounded-xl text-xs font-mono text-[#888] hover:text-white cursor-pointer"
+                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                }`}
               >
                 Hủy
               </button>
               <button
                 type="button"
                 onClick={handleSaveStationEdit}
-                className="px-4 py-2 rounded-xl text-xs font-mono font-bold bg-amber-500 hover:bg-amber-400 text-black cursor-pointer shadow-lg transition-transform hover:scale-105"
+                className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                }`}
               >
-                Lưu và Phát Sóng Ngay
+                Lưu và phát ngay
               </button>
             </div>
           </div>

@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Tv className="w-5 h-5 text-cyan-400" />,
-      tag: 'Spy Jam • Watch & Share',
-      title: isVi ? 'YouTube Watch Party & Chia sẻ màn hình tinh gọn' : 'YouTube Watch Party & Streamlined Screen Sharing',
+      icon: <Volume2 className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Trình phát • Zero-Stutter 12s' : 'Playback • Zero-Stutter 12s',
+      title: isVi ? 'Kiểm tra trước nguồn phát trong tối đa 12s chuyển bài mượt' : 'Pre-Crossfade 12s Embed Check for Seamless Transitions',
       desc: isVi
-        ? 'Xem YouTube chung đồng bộ qua LiveKit ngay trong phòng thoại và DM 1-1. Chia sẻ màn hình mở thẳng bộ chọn nguồn hệ thống, tự thu gọn khung avatar thành dải chip và giữ thanh điều khiển 1 hàng không rớt dòng.'
-        : 'Watch YouTube together synced via LiveKit in voice rooms and 1-on-1 DMs. Screen sharing opens the native picker directly, collapses avatars into compact chips, and keeps the voice dock on a single row.',
+        ? 'Tự động quét và kiểm tra khả năng nhúng bài kế tiếp qua Rust Innertube ngay trong cửa sổ chuẩn bị trước crossfade (tối đa 12s) để tìm và nạp sẵn nguồn thay thế kịp lúc, hạn chế tối đa tình trạng khựng hay ngắt mạch.'
+        : 'Automatically verifies the upcoming track via Rust Innertube before crossfade begins (up to 12s runway), resolving and preloading unblocked alternatives in time for smooth, stutter-free transitions.',
     },
     {
-      icon: <Layout className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Cài đặt • Discord Scroll' : 'Settings • Scroll-Spy',
-      title: isVi ? 'Cài đặt dạng cuộn kiểu Discord & Tách riêng Voice' : 'Discord-Style Scrollable Settings & Dedicated Voice Config',
+      icon: <Tv className="w-5 h-5 text-cyan-400" />,
+      tag: 'YT STREAM • Fallback Video',
+      title: isVi ? 'Mở popup video YouTube cho cả nguồn phát thay thế' : 'Verified YouTube Video Popup for Fallback Sources',
       desc: isVi
-        ? 'Thiết kế lại toàn bộ Settings Spytify và Cài đặt Thoại & Video trong Spy Jam sang dạng cuộn mượt kèm scroll-spy tự đồng bộ mục đang xem; tách cài đặt Mic/Loa/Share về riêng Spy Jam.'
-        : 'Redesigned main Settings and Spy Jam Voice & Video Settings into smooth scrollable pages with live scroll-spy highlighting, keeping Voice & Screen Share settings dedicated to Spy Jam.',
+        ? 'Khi bài gốc bị chặn và tự động chuyển sang nguồn thay thế, bấm YT STREAM sẽ kiểm tra và mở thẳng cửa sổ popup video của nguồn thay thế đang phát trong khi vẫn giữ âm thanh mượt mà.'
+        : 'When a blocked track switches to an unblocked fallback source, toggling YT STREAM verifies and opens the active fallback video in the YouTube popup while keeping audio playback uninterrupted.',
     },
     {
       icon: <Sparkles className="w-5 h-5 text-rose-400" />,
       tag: isVi ? 'Giao diện • Pro UI Max' : 'Design • Pro UI Max',
-      title: isVi ? 'Đại tu giao diện Pro UI Max toàn ứng dụng' : 'App-Wide Pro UI Max Redesign',
+      title: isVi ? 'Đồng bộ Pro UI Max cho toàn bộ popup tạo, sửa và xóa' : 'App-Wide Pro UI Max Unslop Across All Modals',
       desc: isVi
-        ? 'Nâng cấp đồng bộ màn hình Đăng nhập, Top 10 Thịnh hành, Artist Album Mix, menu thành viên và thanh tìm kiếm mở rộng — loại bỏ hiệu ứng neon rối mắt và tối ưu hiển thị cửa sổ hẹp.'
-        : 'Refined Login modal, Top 10 Trending, Artist Album Mix, member menus, and wider search bar with clean dark/light surfaces, removing visual clutter and fixing narrow-window clipping.',
+        ? 'Thiết kế lại sạch sẽ toàn bộ các hộp thoại bị bỏ sót: tạo máy chủ 3 bước, tạo/sửa Bot, sửa đài phát, tạo/xóa Album, hộp thoại xác nhận nguy hiểm, thiết lập/đổi mật khẩu 2FA và popup cập nhật ứng dụng.'
+        : 'Redesigned every remaining create, edit, and delete dialog across Community (Server wizard, Music Bot, Stations), Albums, 2FA security, confirmation prompts, and Auto-Update with crisp dark/light parity.',
     },
     {
-      icon: <Volume2 className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Trình phát • 10h+ & YT Stream' : 'Playback • 10h+ & Sync',
-      title: isVi ? 'Hỗ trợ nhạc dài 10+ giờ & Đồng bộ video nguồn thay thế' : '10h+ Long Tracks & Fallback YT Stream Sync',
+      icon: <Layout className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Spy Jam • Settings & Share' : 'Spy Jam • Settings & Share',
+      title: isVi ? 'Watch Party, chia sẻ màn hình tinh gọn & Settings kiểu Discord' : 'Watch Party, Compact Screen Share & Discord Settings',
       desc: isVi
-        ? 'Mở rộng tìm kiếm và hiển thị thời lượng cho nhạc Lofi/Ambient/Mix trên 10 tiếng, đồng thời bấm YT STREAM sẽ mở đúng video của nguồn thay thế khi bài gốc bị chặn, kèm kiểm tra độ mạnh mật khẩu mới.'
-        : 'Extended search filters and duration formatting for 10h+ ambient/lofi mixes, fixed YT STREAM to open the active fallback video seamlessly, and added password strength validation.',
+        ? 'Tiếp tục hoàn thiện phòng xem YouTube chung đồng bộ LiveKit, khung chia sẻ màn hình thu gọn avatar và toàn bộ Settings dạng cuộn scroll-spy với tốc độ phản hồi mượt mà.'
+        : 'Includes synced LiveKit YouTube Watch Party, streamlined screen sharing layout, and scrollable Discord-style Settings with live scroll-spy navigation.',
     },
   ];
 

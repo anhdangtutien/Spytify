@@ -64,7 +64,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.3: Ra mắt YouTube Watch Party đồng bộ qua LiveKit & chia sẻ màn hình mở thẳng bộ chọn nguồn kèm thu gọn khung avatar + thanh điều khiển 1 hàng; thiết kế lại toàn bộ Settings Spytify và Cài đặt Thoại & Video Spy Jam dạng cuộn scroll-spy kiểu Discord; đại tu giao diện Pro UI Max (Đăng nhập, Top 10 Thịnh hành, Artist Album Mix, menu thành viên); hỗ trợ nhạc dài 10+ giờ, đồng bộ video YT STREAM khi đổi nguồn thay thế và bổ sung kiểm tra độ mạnh mật khẩu.'
+          releaseBody: 'Spytify v1.2.4: Tự động kiểm tra nguồn phát YouTube trước tối đa 12s khi chuyển bài mượt bằng Rust Innertube để tìm nguồn thay thế kịp thời và chống khựng; hỗ trợ mở popup video YouTube trực tiếp cho nguồn thay thế trên YT STREAM; đại tu giao diện Pro UI Max cho toàn bộ popup tạo/xóa/cập nhật trong Cộng đồng, Album, Bảo mật 2FA và Cập nhật tự động.'
           releaseDraft: false
           prerelease: false
 
@@ -128,7 +128,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.3: Ra mắt YouTube Watch Party đồng bộ qua LiveKit & chia sẻ màn hình mở thẳng bộ chọn nguồn kèm thu gọn khung avatar + thanh điều khiển 1 hàng; thiết kế lại toàn bộ Settings Spytify và Cài đặt Thoại & Video Spy Jam dạng cuộn scroll-spy kiểu Discord; đại tu giao diện Pro UI Max (Đăng nhập, Top 10 Thịnh hành, Artist Album Mix, menu thành viên); hỗ trợ nhạc dài 10+ giờ, đồng bộ video YT STREAM khi đổi nguồn thay thế và bổ sung kiểm tra độ mạnh mật khẩu. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.4: Tự động kiểm tra nguồn phát YouTube trước tối đa 12s khi chuyển bài mượt bằng Rust Innertube để tìm nguồn thay thế kịp thời và chống khựng; hỗ trợ mở popup video YouTube trực tiếp cho nguồn thay thế trên YT STREAM; đại tu giao diện Pro UI Max cho toàn bộ popup tạo/xóa/cập nhật trong Cộng đồng, Album, Bảo mật 2FA và Cập nhật tự động. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

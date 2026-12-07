@@ -1697,6 +1697,10 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
       return resolveAudiusStreamUrl(String(args.urlOrId || ''));
     }
 
+    case 'check_youtube_embeddable': {
+      return null;
+    }
+
     case 'resolve_youtube_music_stream': {
       return resolveYouTubeAudioStreamWeb(
         String(args.videoId || ''),

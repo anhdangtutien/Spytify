@@ -1667,6 +1667,7 @@ export default function App() {
 
   const [isCrossfading, setIsCrossfading] = useState<boolean>(false);
   const crossfadeActiveRef = useRef<boolean>(false);
+  const crossfadeRemainingSecsRef = useRef<number | null>(null);
   const crossfadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Dual-channel YouTube players
@@ -1710,8 +1711,9 @@ export default function App() {
   const triedYtVideoIdsRef = useRef<Set<string>>(new Set());
   const blockedYtVideoIdsRef = useRef<Set<string>>(new Set());
   const verifiedYtPlayableIdsRef = useRef<Set<string>>(new Set());
-  const preloadedYtStreamsRef = useRef<Map<string, { streamUrl: string; proxyUrl?: string | null; durationSecs: number }>>(new Map());
+  const preloadedYtStreamsRef = useRef<Map<string, { streamUrl: string; proxyUrl?: string | null; durationSecs: number; resolvedVideoId?: string }>>(new Map());
   const prevalidatingIdsRef = useRef<Set<string>>(new Set());
+  const prevalidateTrackForSeamlessSwitchRef = useRef<(candidate: Track | null | undefined) => Promise<void>>(async () => {});
   const ytProbeIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [ytProbeVideoId, setYtProbeVideoId] = useState<string | null>(null);
   const ytProbeQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -2619,6 +2621,9 @@ export default function App() {
     return upcomingTrack || preloadedNextTrack;
   }, [recommendMode, preloadedNextTrack, upcomingTrack, currentTrack, isShuffle, activeQueueContext]);
 
+  const effectiveUpcomingTrackRef = useRef<Track | null>(null);
+  effectiveUpcomingTrackRef.current = effectiveUpcomingTrack;
+
   const previousTrack = useMemo(() => {
     if (!isScopedPlaylistContext(activeQueueContext) && playbackHistoryStackRef.current.length > 0) {
       return playbackHistoryStackRef.current[playbackHistoryStackRef.current.length - 1];
@@ -3049,6 +3054,26 @@ export default function App() {
       // Only trigger early if we have true dual audio channels (desktop) or dual HTML5 audio elements.
       const canDoEarlyOverlap = !isMobileWeb || !isPlayingViaIframe;
       const effectiveCfSecs = canDoEarlyOverlap ? cfSecs : 1.2;
+      const remaining = trueDur - curTime;
+      const nextCrossfadeCandidate =
+        effectiveUpcomingTrackRef.current ||
+        (shouldNextBeNewDiscovery()
+          ? (preloadedNextTrackRef.current || upcomingTrack)
+          : (upcomingTrack || preloadedNextTrackRef.current));
+
+      // Proactive pre-crossfade runway (up to max 12s crossfade + 15s runway): pre-verify & resolve blocked track before overlap begins
+      if (
+        !crossfadeActiveRef.current &&
+        !isSkippingRef.current &&
+        trueDur > 12 &&
+        curTime > 3 &&
+        remaining <= Math.max(effectiveCfSecs + 15, 22) &&
+        remaining > 1.5 &&
+        nextCrossfadeCandidate?.source === 'youtube' &&
+        !checkIsLiveTrack(nextCrossfadeCandidate)
+      ) {
+        prevalidateTrackForSeamlessSwitchRef.current(nextCrossfadeCandidate);
+      }
 
       if (
         cfSecs > 0 &&
@@ -3056,11 +3081,31 @@ export default function App() {
         !isSkippingRef.current &&
         trueDur > 10 &&
         curTime > 5 &&
-        (trueDur - curTime) <= effectiveCfSecs &&
-        (trueDur - curTime) >= 0.2
+        remaining <= effectiveCfSecs &&
+        remaining >= 0.2
       ) {
-        crossfadeActiveRef.current = true;
-        handleNextRef.current?.(false, canDoEarlyOverlap);
+        let shouldWaitForPrecheck = false;
+        if (nextCrossfadeCandidate?.source === 'youtube' && !checkIsLiveTrack(nextCrossfadeCandidate)) {
+          const nextVid = extractCleanYtId(nextCrossfadeCandidate.path_or_url || nextCrossfadeCandidate.id);
+          if (nextVid) {
+            const existingAlt = blockedYtVideoIdsRef.current.has(nextVid)
+              ? getCachedUnblockedVideoId(nextCrossfadeCandidate.title, nextCrossfadeCandidate.artist, nextVid, blockedYtVideoIdsRef.current)
+              : null;
+            const isNextReady =
+              verifiedYtPlayableIdsRef.current.has(nextVid) ||
+              (blockedYtVideoIdsRef.current.has(nextVid) &&
+                Boolean((existingAlt && verifiedYtPlayableIdsRef.current.has(existingAlt)) || preloadedYtStreamsRef.current.has(nextVid)));
+            if (!isNextReady && remaining > 3.5) {
+              shouldWaitForPrecheck = true;
+              prevalidateTrackForSeamlessSwitchRef.current(nextCrossfadeCandidate);
+            }
+          }
+        }
+        if (!shouldWaitForPrecheck) {
+          crossfadeRemainingSecsRef.current = remaining;
+          crossfadeActiveRef.current = true;
+          handleNextRef.current?.(false, canDoEarlyOverlap);
+        }
       }
 
       // Update real-time countdown when 10s or less remains
@@ -4644,19 +4689,35 @@ export default function App() {
   };
 
   // Silent background YouTube embed playability probe + pre-resolution for uninterrupted crossfade
-  const probeYoutubeEmbedPlayable = useCallback((videoId: string): Promise<'playable' | 'blocked' | 'inconclusive'> => {
+  const probeYoutubeEmbedPlayable = useCallback(async (
+    videoId: string,
+    options?: { ignoreHidden?: boolean }
+  ): Promise<'playable' | 'blocked' | 'inconclusive'> => {
     const cleanVid = extractCleanYtId(videoId) || videoId.trim();
-    if (!cleanVid) return Promise.resolve('blocked');
-    if (verifiedYtPlayableIdsRef.current.has(cleanVid)) return Promise.resolve('playable');
-    if (blockedYtVideoIdsRef.current.has(cleanVid)) return Promise.resolve('blocked');
+    if (!cleanVid) return 'blocked';
+    if (verifiedYtPlayableIdsRef.current.has(cleanVid)) return 'playable';
+    if (blockedYtVideoIdsRef.current.has(cleanVid)) return 'blocked';
+
+    // Fast native Innertube WEB playability pre-check on Desktop (works minimized/background)
+    let nativeEmbedOk: boolean | null = null;
+    if (isTauriApp) {
+      try {
+        nativeEmbedOk = await invoke<boolean | null>('check_youtube_embeddable', { videoId: cleanVid });
+        if (nativeEmbedOk === false) {
+          blockedYtVideoIdsRef.current.add(cleanVid);
+          return 'blocked';
+        }
+      } catch {}
+    }
 
     const runProbe = () => new Promise<'playable' | 'blocked' | 'inconclusive'>((resolve) => {
       if (
-        crossfadeActiveRef.current ||
-        isTrayModeRef.current ||
-        (typeof document !== 'undefined' && document.hidden)
+        !options?.ignoreHidden &&
+        (crossfadeActiveRef.current ||
+          isTrayModeRef.current ||
+          (typeof document !== 'undefined' && document.hidden))
       ) {
-        resolve('inconclusive');
+        resolve(nativeEmbedOk === true ? 'playable' : 'inconclusive');
         return;
       }
 
@@ -4715,20 +4776,20 @@ export default function App() {
       setYtProbeVideoId(cleanVid);
 
       timeoutId = setTimeout(() => {
-        if (crossfadeActiveRef.current || (typeof document !== 'undefined' && document.hidden)) {
-          finish('inconclusive');
+        if (!options?.ignoreHidden && (crossfadeActiveRef.current || (typeof document !== 'undefined' && document.hidden))) {
+          finish(nativeEmbedOk === true ? 'playable' : 'inconclusive');
         } else if (readySeen && !bufferingSeen) {
           finish('blocked');
         } else {
           finish('inconclusive');
         }
-      }, 3500);
+      }, 3200);
     });
 
     const chained = ytProbeQueueRef.current.then(runProbe, runProbe);
     ytProbeQueueRef.current = chained.catch(() => 'inconclusive');
     return chained;
-  }, []);
+  }, [isTauriApp]);
 
   const prevalidateTrackForSeamlessSwitch = useCallback(async (candidate: Track | null | undefined) => {
     if (!candidate || candidate.source !== 'youtube' || checkIsLiveTrack(candidate)) return;
@@ -4750,7 +4811,7 @@ export default function App() {
     prevalidatingIdsRef.current.add(rawVid);
 
     try {
-      let status = await probeYoutubeEmbedPlayable(rawVid);
+      const status = await probeYoutubeEmbedPlayable(rawVid);
       if (status === 'playable') {
         verifiedYtPlayableIdsRef.current.add(rawVid);
         return;
@@ -4782,7 +4843,7 @@ export default function App() {
           return;
         }
 
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 3; attempt++) {
           const altVid = await resolveUnblockedAudioVideoId(
             candidate.title,
             candidate.artist,
@@ -4805,34 +4866,36 @@ export default function App() {
             break;
           }
         }
+      }
 
-        if (isTauriApp && !preloadedYtStreamsRef.current.has(rawVid)) {
-          try {
-            const res = await invoke<{
-              stream_url: string | null;
-              proxy_url?: string | null;
-              resolved_video_id: string;
-              duration_secs: number;
-            }>('resolve_youtube_music_stream', {
-              videoId: rawVid,
-              title: candidate.title,
-              artist: candidate.artist,
+      if (isTauriApp && !preloadedYtStreamsRef.current.has(rawVid)) {
+        try {
+          const res = await invoke<{
+            stream_url: string | null;
+            proxy_url?: string | null;
+            resolved_video_id: string;
+            duration_secs: number;
+          }>('resolve_youtube_music_stream', {
+            videoId: rawVid,
+            title: candidate.title,
+            artist: candidate.artist,
+          });
+          const streamUrl = res.proxy_url || res.stream_url;
+          if (streamUrl) {
+            preloadedYtStreamsRef.current.set(rawVid, {
+              streamUrl,
+              proxyUrl: res.proxy_url,
+              durationSecs: res.duration_secs || 0,
+              resolvedVideoId: res.resolved_video_id,
             });
-            const streamUrl = res.proxy_url || res.stream_url;
-            if (streamUrl) {
-              preloadedYtStreamsRef.current.set(rawVid, {
-                streamUrl,
-                proxyUrl: res.proxy_url,
-                durationSecs: res.duration_secs || 0,
-              });
-            }
-          } catch {}
-        }
+          }
+        } catch {}
       }
     } finally {
       prevalidatingIdsRef.current.delete(rawVid);
     }
   }, [isTauriApp, probeYoutubeEmbedPlayable]);
+  prevalidateTrackForSeamlessSwitchRef.current = prevalidateTrackForSeamlessSwitch;
 
   useEffect(() => {
     if (isCrossfading && ytProbeVideoId) {
@@ -4943,6 +5006,7 @@ export default function App() {
             streamUrl,
             proxyUrl: res.proxy_url,
             durationSecs: res.duration_secs || 0,
+            resolvedVideoId: res.resolved_video_id,
           });
         }
 
@@ -5145,14 +5209,14 @@ export default function App() {
     try {
       const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
 
-      // Trên Desktop Tauri: ưu tiên phát luồng trực tiếp của CHÍNH bài gốc qua VISIONOS proxy trước
-      // (không bị chặn bản quyền embed như iframe), tránh đổi nhầm sang video khác!
-      if (isTauriApp && !isWebShim) {
-        if (await tryFallbackYoutubeMusic()) return;
+      // Nếu popup video YouTube đang mở, ưu tiên tìm video thay thế phát được để giữ popup hiển thị liên tục!
+      if (showYoutubeVideoRef.current || !isTauriApp || isWebShim) {
         if (await tryUnblockedAlternateIframe()) return;
+        if (await tryFallbackYoutubeMusic()) return;
       } else {
-        if (await tryUnblockedAlternateIframe()) return;
+        // Trên Desktop Tauri (khi không mở video): ưu tiên phát luồng trực tiếp của CHÍNH bài gốc qua VISIONOS proxy trước
         if (await tryFallbackYoutubeMusic()) return;
+        if (await tryUnblockedAlternateIframe()) return;
       }
 
       if (
@@ -5209,27 +5273,49 @@ export default function App() {
       return;
     }
 
-    // 2. Direct audio fallback active or original video blocked -> always open playable alternative video
+    // 2. Direct audio fallback active or original video blocked -> find & verify playable alternative video, keeping audio playing while searching
     const originalIsBlocked = Boolean(originalVid && blockedYtVideoIdsRef.current.has(originalVid));
     if (ytMusicFallbackActiveRef.current || originalIsBlocked) {
       if (ytVideoToggleResolvingRef.current) return;
 
-      let altVid: string | null =
-        resolvedAltYtVideoIdRef.current &&
-        resolvedAltYtVideoIdRef.current !== originalVid &&
-        !blockedYtVideoIdsRef.current.has(resolvedAltYtVideoIdRef.current)
-          ? resolvedAltYtVideoIdRef.current
-          : getCachedUnblockedVideoId(track.title, track.artist, originalVid || undefined, blockedYtVideoIdsRef.current);
+      const sessionAtToggle = playSessionIdRef.current;
+      ytVideoToggleResolvingRef.current = true;
+      let altVid: string | null = null;
 
-      if (!altVid) {
-        const sessionAtToggle = playSessionIdRef.current;
-        ytVideoToggleResolvingRef.current = true;
-        showNotification(
-          language === 'vi'
-            ? '🔍 Đang chuyển sang video thay thế...'
-            : '🔍 Switching to alternative video...'
+      try {
+        const preloadedAlt = originalVid ? preloadedYtStreamsRef.current.get(originalVid)?.resolvedVideoId : undefined;
+        const quickCandidates = [
+          resolvedAltYtVideoIdRef.current,
+          preloadedAlt,
+          getCachedUnblockedVideoId(track.title, track.artist, originalVid || undefined, blockedYtVideoIdsRef.current),
+        ].filter(
+          (v): v is string =>
+            Boolean(v && v !== originalVid && !blockedYtVideoIdsRef.current.has(v))
         );
-        try {
+
+        for (const cand of quickCandidates) {
+          const st = await probeYoutubeEmbedPlayable(cand, { ignoreHidden: true });
+          if (playSessionIdRef.current !== sessionAtToggle || currentTrackRef.current?.id !== track.id) return;
+          if (st === 'playable') {
+            verifiedYtPlayableIdsRef.current.add(cand);
+            altVid = cand;
+            break;
+          }
+          if (st === 'blocked') {
+            blockedYtVideoIdsRef.current.add(cand);
+            evictUnblockedAudioCache(track.title, track.artist, cand);
+          } else if (!altVid) {
+            altVid = cand;
+          }
+        }
+
+        if (!altVid) {
+          showNotification(
+            language === 'vi'
+              ? '🔍 Đang tìm video thay thế có thể mở...'
+              : '🔍 Finding playable alternative video...'
+          );
+
           const candidateVideos = lastSearchResultsRef.current
             .filter(r => r.source === 'youtube')
             .map(r => ({
@@ -5243,22 +5329,43 @@ export default function App() {
                 i.videoId !== originalVid &&
                 !blockedYtVideoIdsRef.current.has(i.videoId)
             );
-          altVid = await resolveUnblockedAudioVideoId(
-            track.title,
-            track.artist,
-            originalVid || undefined,
-            candidateVideos
-          );
-        } catch (err) {
-          console.warn('[YT Stream Toggle] Error resolving alternative video:', err);
-          altVid = null;
-        } finally {
-          ytVideoToggleResolvingRef.current = false;
-        }
 
-        if (playSessionIdRef.current !== sessionAtToggle || currentTrackRef.current?.id !== track.id) {
-          return;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const cand = await resolveUnblockedAudioVideoId(
+              track.title,
+              track.artist,
+              originalVid || undefined,
+              attempt === 0 ? candidateVideos : undefined,
+              blockedYtVideoIdsRef.current
+            );
+            if (playSessionIdRef.current !== sessionAtToggle || currentTrackRef.current?.id !== track.id) return;
+            if (!cand || cand === originalVid || blockedYtVideoIdsRef.current.has(cand)) break;
+
+            const st = await probeYoutubeEmbedPlayable(cand, { ignoreHidden: true });
+            if (playSessionIdRef.current !== sessionAtToggle || currentTrackRef.current?.id !== track.id) return;
+            if (st === 'playable') {
+              verifiedYtPlayableIdsRef.current.add(cand);
+              altVid = cand;
+              break;
+            }
+            if (st === 'blocked') {
+              blockedYtVideoIdsRef.current.add(cand);
+              evictUnblockedAudioCache(track.title, track.artist, cand);
+            } else {
+              altVid = cand;
+              break;
+            }
+          }
         }
+      } catch (err) {
+        console.warn('[YT Stream Toggle] Error resolving alternative video:', err);
+        altVid = null;
+      } finally {
+        ytVideoToggleResolvingRef.current = false;
+      }
+
+      if (playSessionIdRef.current !== sessionAtToggle || currentTrackRef.current?.id !== track.id) {
+        return;
       }
 
       if (altVid && !blockedYtVideoIdsRef.current.has(altVid)) {
@@ -5272,6 +5379,7 @@ export default function App() {
           onlineAudioRef.current.pause();
           ytMusicFallbackActiveRef.current = false;
         }
+        ytMusicFallbackTriedRef.current = false;
 
         ytHasStartedPlayingRef.current = false;
         ytBufferingExtendedRef.current = false;
@@ -5300,8 +5408,8 @@ export default function App() {
       if (ytMusicFallbackActiveRef.current) {
         showNotification(
           language === 'vi'
-            ? '⚠️ Video gốc bị chặn nhúng và không tìm thấy video thay thế — đang giữ nguyên âm thanh.'
-            : '⚠️ Original video is embed-blocked and no alternative video was found — keeping audio playing.'
+            ? '⚠️ Video gốc bị chặn nhúng và không tìm thấy video thay thế khả dụng — đang giữ nguyên âm thanh.'
+            : '⚠️ Original video is embed-blocked and no playable alternative video was found — keeping audio playing.'
         );
       }
       return;
@@ -5810,6 +5918,9 @@ export default function App() {
         }
 
         const videoId = cachedUnblocked || rawVid;
+        if (cachedUnblocked && cachedUnblocked !== rawVid) {
+          resolvedAltYtVideoIdRef.current = cachedUnblocked;
+        }
         if (videoId) triedYtVideoIdsRef.current.add(videoId);
 
         activeYtChannelRef.current = 1;
@@ -6094,6 +6205,9 @@ export default function App() {
         activeYtChannelRef.current = inYtChannel;
         setActiveYtChannel(inYtChannel);
         const videoId = cachedUnblocked || rawVid;
+        if (cachedUnblocked && cachedUnblocked !== rawVid) {
+          resolvedAltYtVideoIdRef.current = cachedUnblocked;
+        }
         if (videoId) triedYtVideoIdsRef.current.add(videoId);
         ytHasStartedPlayingRef.current = false;
         isPlayingRef.current = true;
@@ -6111,10 +6225,10 @@ export default function App() {
             currentTrackRef.current?.id === track.id &&
             !ytMusicFallbackActiveRef.current
           ) {
-            console.warn('[YouTube Crossfade Watchdog] Video has not started playing after 4.5s. Triggering recovery...');
+            console.warn('[YouTube Crossfade Watchdog] Video has not started playing after 2.2s. Triggering recovery...');
             handleYouTubeBlockedOrStalled(currentTrackRef.current);
           }
-        }, 3500);
+        }, 2200);
       }
 
     } else if (track.source === 'audius') {
@@ -6159,9 +6273,14 @@ export default function App() {
     }
 
     // Launch Equal-Power Crossfade Fader Loop (50ms interval)
+    const remainingHint = crossfadeRemainingSecsRef.current;
+    crossfadeRemainingSecsRef.current = null;
+    const clampedCfSecs = remainingHint !== null
+      ? Math.min(crossfadeDurationRef.current, Math.max(1.5, remainingHint))
+      : crossfadeDurationRef.current;
     const durationMs = (isMobileWeb && outYtChannel === inYtChannel && !inYtUsesDirectStream && !previousYtWasFallbackAudio)
       ? 1200
-      : Math.max(1000, crossfadeDurationRef.current * 1000);
+      : Math.max(1000, clampedCfSecs * 1000);
     const startTime = Date.now();
     setIsCrossfading(true);
     crossfadeActiveRef.current = true;
