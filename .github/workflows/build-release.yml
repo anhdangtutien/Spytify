@@ -3,10 +3,8 @@ name: Build & Release Spytify (Windows, macOS DMG)
 on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
-    branches:
-      - main
     tags:
-      - 'v*' # Triggers on new release tag like v1.1.8
+      - 'v*' # Triggers once on new release tag like v1.2.7
 
 permissions:
   contents: write
@@ -64,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.6: Tự động sửa lỗi không hiện popup cập nhật khi khởi động (bỏ chặn nhầm patchId cũ từ bản trước), đồng bộ tự động kiểm tra và tải trực tiếp bộ cài đặt phù hợp từng hệ điều hành (.exe trên Windows, .dmg Universal trên macOS), và cải tiến tải trực tiếp file .dmg từ trang chủ.'
+          releaseBody: 'Spytify v1.2.7: Tìm kiếm đa nguồn dọc tới 48 bài (YouTube, SoundCloud, Audius) kèm tick lọc nguồn và sửa triệt để lỗi đồng bộ SoundCloud/Audius; kéo thả cửa sổ YouTube MV 4 góc kèm nút chỉnh nhanh BASS/MID/TREBLE; thu nhỏ Screen Share 1080p 60 FPS miễn phí & Watch Party vào lưới thoại kiểu Discord, chuẩn hóa đồng bộ ảnh Cloud và Cài đặt cuộn scroll-spy; đồng bộ đầy đủ song ngữ Việt/Anh và chuyển tên miền chính thức sang www.spytify.stream.'
           releaseDraft: false
           prerelease: false
 
@@ -128,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.6: Tự động sửa lỗi không hiện popup cập nhật khi khởi động (bỏ chặn nhầm patchId cũ từ bản trước), đồng bộ tự động kiểm tra và tải trực tiếp bộ cài đặt phù hợp từng hệ điều hành (.exe trên Windows, .dmg Universal trên macOS), và cải tiến tải trực tiếp file .dmg từ trang chủ. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.7: Tìm kiếm đa nguồn dọc tới 48 bài (YouTube, SoundCloud, Audius) kèm tick lọc nguồn và sửa triệt để lỗi đồng bộ SoundCloud/Audius; kéo thả cửa sổ YouTube MV 4 góc kèm nút chỉnh nhanh BASS/MID/TREBLE; thu nhỏ Screen Share 1080p 60 FPS miễn phí & Watch Party vào lưới thoại kiểu Discord, chuẩn hóa đồng bộ ảnh Cloud và Cài đặt cuộn scroll-spy; đồng bộ đầy đủ song ngữ Việt/Anh và chuyển tên miền chính thức sang www.spytify.stream. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
