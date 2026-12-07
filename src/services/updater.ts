@@ -21,7 +21,7 @@ export interface UpdatePolicyResult {
 
 // Baseline build timestamp for the current installed client
 export const CURRENT_BUILD_DATE = '2026-12-07T11:00:00Z';
-export const CURRENT_VERSION = '1.2.6';
+export const CURRENT_VERSION = '1.2.7';
 
 function isMacOSPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;

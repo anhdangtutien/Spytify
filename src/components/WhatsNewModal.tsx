@@ -24,35 +24,35 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
   const features = [
     {
       icon: <Tv className="w-5 h-5 text-zinc-200" />,
-      tag: isVi ? 'Bản vá Spy Jam • Không còn kẹt loading' : 'Spy Jam Hotfix • Instant Return',
-      title: isVi ? 'Vào lại Spy Jam mượt mà sau khi tự giải phóng bộ nhớ 30s' : 'Fix Infinite Loading After 30s Lazy Unmount',
+      tag: isVi ? 'Tìm kiếm & Phát nhạc • Đa nguồn 48 bài' : 'Multi-Source Search & Playback',
+      title: isVi ? 'Tìm kiếm dọc 48 bài, lọc tick nguồn & sửa lỗi SoundCloud/Audius' : 'Vertical Search List, Source Ticks & SoundCloud/Audius Fixes',
       desc: isVi
-        ? 'Khắc phục triệt để lỗi treo màn hình chờ Spy Jam khi quay lại phòng cộng đồng sau hơn 30 giây rời tab; khôi phục giao diện tức thì từ cache mà không cần khởi động lại ứng dụng.'
-        : 'Fixed the race condition that left the Spy Jam loading splash stuck when returning after 30 seconds of idle lazy unmount, restoring cached views immediately.',
+        ? 'Trộn xen kẽ YouTube, SoundCloud và Audius tới 48 kết quả dạng danh sách dọc kèm bộ lọc tick nguồn vào hàng đợi; sửa triệt để lỗi thanh phát đứng ở 0:00 trên SoundCloud và tự động vượt CORS/fallback khi phát Audius.'
+        : 'Displays up to 48 interleaved YouTube, SoundCloud, and Audius results in a vertical list with tick-box source queue filters, plus fixes for SoundCloud sync and Audius fallback playback.',
     },
     {
       icon: <Layout className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Cài đặt máy chủ • Kéo lướt & Scroll-Spy' : 'Server Settings • Scroll-Spy',
-      title: isVi ? 'Cài đặt máy chủ dạng kéo lướt theo mục kiểu Discord' : 'Continuous Scrollable Server Settings with Scroll-Spy',
+      tag: isVi ? 'Cửa sổ YouTube & Quick EQ' : '4-Corner YouTube & Quick EQ',
+      title: isVi ? 'Kéo thả YouTube MV 4 góc & chỉnh nhanh Bass/Mid/Treble' : '4-Corner Draggable YouTube Window & Instant 3-Band EQ',
       desc: isVi
-        ? 'Chuyển toàn bộ Cài đặt máy chủ thành một trang cuộn liên tục gồm Tổng quan, Thành viên & Bot, Tag & Sở thích, Mời bạn bè và Vùng nguy hiểm — thanh bên trái tự đồng bộ sáng theo vị trí cuộn.'
-        : 'Redesigned Server Settings into continuous scrollable sections with two-way scroll-spy highlighting across Overview, Members & Bots, Tags, Invites, and Danger Zone.',
+        ? 'Kéo thả hoặc chọn nhanh 4 góc cho cửa sổ video YouTube nổi trên desktop, kèm nút bấm trực tiếp BASS / MID / TREBLE trên thanh Visualizer để chỉnh EQ ngay lập tức.'
+        : 'Drag or snap the floating desktop YouTube MV window to any of the 4 screen corners, and adjust BASS / MID / TREBLE directly from the Visualizer bar.',
     },
     {
       icon: <Volume2 className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Trình phát • Zero-Stutter 12s & YT STREAM' : 'Playback • 12s Pre-Check & YT Stream',
-      title: isVi ? 'Kiểm tra trước nguồn phát 12s & Popup video nguồn thay thế' : '12s Pre-Crossfade Embed Check & Fallback Video Popup',
+      tag: isVi ? 'Spy Jam • Screen Share & Watch Party' : 'Spy Jam • Minimize-to-Grid & Media',
+      title: isVi ? 'Thu nhỏ màn hình share kiểu Discord & đồng bộ ảnh Cloud' : 'Discord-Style Minimize-to-Grid & Normalized Cloud Images',
       desc: isVi
-        ? 'Kiểm tra khả năng nhúng bài kế tiếp qua Rust Innertube trong tối đa 12s trước khi crossfade để nạp sẵn nguồn thay thế, đồng thời hỗ trợ mở popup video YT STREAM cho đúng nguồn thay thế đang phát.'
-        : 'Checks upcoming embed playability via Rust Innertube up to 12s before crossfade and lets YT STREAM open the active fallback video popup without interrupting audio.',
+        ? 'Thu nhỏ Screen Share hoặc Watch Party (1 host) ngang hàng với thẻ phòng thoại để chuyển xem nhanh, đồng thời chuẩn hóa ảnh đại diện, banner và ảnh chat để đồng bộ mượt mà và tải về 1 chạm.'
+        : 'Minimize Screen Share or single-host Watch Party into the voice grid for quick switching, plus normalized avatar/banner/chat images with 1-click download.',
     },
     {
       icon: <Sparkles className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Giao diện • Pro UI Max' : 'Design • Pro UI Max',
-      title: isVi ? 'Đồng bộ Pro UI Max cho toàn bộ hộp thoại tạo, sửa và xóa' : 'App-Wide Pro UI Max Across All Modals',
+      tag: isVi ? 'Song ngữ & Giao diện • UI Pro Max' : 'i18n Sync & UI Pro Max',
+      title: isVi ? 'Đồng bộ toàn bộ tiếng Việt / Anh & chuẩn hóa Obsidian Studio' : 'Full Language Synchronization & Obsidian Studio Polish',
       desc: isVi
-        ? 'Hoàn thiện đồng bộ thẩm mỹ sạch sẽ cho tất cả popup tạo/xóa trong Cộng đồng, Album, Bảo mật 2FA, xác nhận nguy hiểm và màn hình Cập nhật tự động.'
-        : 'Completed dark/light Pro UI Max styling across all remaining create, edit, delete, 2FA security, and auto-update modals.',
+        ? 'Hoàn thiện đồng bộ ngôn ngữ trong Cài đặt, Phòng thoại/Video, Bảo mật tài khoản, Thông tin máy chủ và tinh gọn thanh tiêu đề + form tạo kênh theo phong cách Obsidian Studio.'
+        : 'Synchronized Vietnamese/English translations across settings, voice/video modals, security dialogs, and server headers with crisp Obsidian Studio UI polish.',
     },
   ];
 
