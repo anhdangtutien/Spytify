@@ -40,6 +40,14 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
   - Cửa sổ Mini Player không viền (frameless), nút **PIN Always-on-Top**, kéo thả di chuyển cửa sổ (`window::drag`).
   - Phát/tạm dừng, chuyển bài Trước/Sau, thanh tua tiến độ thời gian thực 250ms, điều chỉnh âm lượng & Mute.
   - Ngăn mở rộng nhanh (3 tab): **Thư viện** (nạp thẳng Favorites & History từ `spytify.db`), **Tìm kiếm Rust** (tìm song song YouTube + Audius bất đồng bộ), và **Hàng đợi**.
+
+### Chặng 1B — Obsidian Studio Full App Shell (`ferrum-desktop/`)
+- Nâng cấp toàn bộ `spytify-ferrum` lên kiến trúc **App Desktop Full-Rust (`1200×760`)** mô phỏng sát thiết kế **Spytify Obsidian Studio**:
+  - **SVG Icon Engine (`src/icons.rs`)**: nhúng logo Spytify thật (`128x128.png`) và bộ icon vector Lucide SVG sắc nét (`svg` + `image` feature của Iced 0.13), loại bỏ hoàn toàn nút chữ ASCII thô.
+  - **TitleBar tùy chỉnh (`48px`)**: lịch sử Back/Forward (`NavHistory`), nút Home nhanh, thanh tìm kiếm pill đa nguồn (YouTube + Audius 320K + SoundCloud song song), badge tài khoản `@username` từ SQLite, nút chuyển **Mini Player** và 3 nút điều khiển cửa sổ Windows (Thu nhỏ / Phóng to / Đóng).
+  - **Sidebar thu gọn/mở rộng (`222px / 64px`)**: Trang chủ & Smart DJ, Tìm kiếm, Hàng đợi phát, và mục Thư viện (YouTube, SoundCloud, Audius 320k, Yêu thích có số lượng live, Lịch sử nghe).
+  - **Trang chính & Tải ảnh bìa bất đồng bộ**: Hero Banner (`Phát Mix`), cụm **Nghe nhanh & Yêu thích** 2 cột, lưới **Audius 320K Thịnh hành** 4 cột kèm cache ảnh bìa bất đồng bộ (`cover_cache` giới hạn LRU 120 mục).
+  - **PlayerBar (`84px`) & Mini Player (`360×136`) chuẩn Spytify**: Shuffle / Prev / nút Play tròn `#ff2a55` / Next / Repeat (`All / One / Off`), toggle Tim (lưu thẳng SQLite `spytify.db`), thanh tua thời gian thực 250ms, điều chỉnh âm lượng & Mute, chuyển đổi mượt giữa cửa sổ đầy đủ và Mini Player Always-on-Top không ngắt nhạc.
 - Chạy thử bản Pure Rust Native:
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

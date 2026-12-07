@@ -15,6 +15,21 @@ pub fn format_duration(secs: f64) -> String {
     }
 }
 
+/// UTF-8 safe truncation measured in Unicode scalar values so Vietnamese text never splits mid-codepoint.
+pub fn truncate_chars(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    let mut iter = text.chars();
+    let collected: String = iter.by_ref().take(max_chars).collect();
+    if iter.next().is_some() {
+        let trimmed: String = collected.chars().take(max_chars.saturating_sub(1)).collect();
+        format!("{trimmed}…")
+    } else {
+        collected
+    }
+}
+
 pub fn source_badge_label(source: &TrackSource) -> &'static str {
     match source {
         TrackSource::YouTube => "YT",
@@ -44,13 +59,131 @@ pub fn search_result_to_track(res: SearchResult) -> Track {
     }
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppView {
+    Home,
+    Search,
+    YouTube,
+    SoundCloud,
+    Audius,
+    Favorites,
+    History,
+    Queue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchSourceFilter {
+    All,
+    YouTube,
+    Audius,
+    SoundCloud,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowMode {
+    Full,
+    Mini,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RepeatMode {
+    #[default]
+    All,
+    One,
+    Off,
+}
+
+impl RepeatMode {
+    pub fn cycle(self) -> Self {
+        match self {
+            RepeatMode::All => RepeatMode::One,
+            RepeatMode::One => RepeatMode::Off,
+            RepeatMode::Off => RepeatMode::All,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NavHistory {
+    entries: Vec<AppView>,
+    cursor: usize,
+}
+
+impl NavHistory {
+    pub fn new(initial: AppView) -> Self {
+        Self {
+            entries: vec![initial],
+            cursor: 0,
+        }
+    }
+
+    pub fn current(&self) -> AppView {
+        self.entries[self.cursor]
+    }
+
+    pub fn navigate(&mut self, view: AppView) {
+        if self.current() == view {
+            return;
+        }
+        self.entries.truncate(self.cursor + 1);
+        self.entries.push(view);
+        self.cursor = self.entries.len() - 1;
+    }
+
+    pub fn can_back(&self) -> bool {
+        self.cursor > 0
+    }
+
+    pub fn can_forward(&self) -> bool {
+        self.cursor + 1 < self.entries.len()
+    }
+
+    pub fn back(&mut self) -> Option<AppView> {
+        if !self.can_back() {
+            return None;
+        }
+        self.cursor -= 1;
+        Some(self.current())
+    }
+
+    pub fn forward(&mut self) -> Option<AppView> {
+        if !self.can_forward() {
+            return None;
+        }
+        self.cursor += 1;
+        Some(self.current())
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct QueueNavigator {
     pub tracks: Vec<Track>,
     pub current_index: Option<usize>,
+    pub is_shuffle: bool,
+    pub repeat_mode: RepeatMode,
+    rng_state: u64,
+}
+
+impl Default for QueueNavigator {
+    fn default() -> Self {
+        Self {
+            tracks: Vec::new(),
+            current_index: None,
+            is_shuffle: false,
+            repeat_mode: RepeatMode::All,
+            rng_state: 0x9E37_79B9_7F4A_7C15,
+        }
+    }
 }
 
 impl QueueNavigator {
+    pub fn with_tracks(tracks: Vec<Track>) -> Self {
+        Self {
+            tracks,
+            ..Default::default()
+        }
+    }
+
     pub fn set_queue_and_play(&mut self, tracks: Vec<Track>, index: usize) -> Option<Track> {
         if index >= tracks.len() {
             return None;
@@ -60,21 +193,75 @@ impl QueueNavigator {
         self.tracks.get(index).cloned()
     }
 
-    #[allow(dead_code)]
-    pub fn current_track(&self) -> Option<&Track> {
-        self.current_index.and_then(|idx| self.tracks.get(idx))
+    fn next_random_index(&mut self, len: usize, current: Option<usize>) -> usize {
+        if len <= 1 {
+            return 0;
+        }
+        // Xorshift64* PRNG avoids external rand dependency.
+        let mut x = self.rng_state;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.rng_state = x.max(1);
+        let mut idx = ((x.wrapping_mul(0x2545_F491_4F6C_DD1D)) as usize) % len;
+        if Some(idx) == current {
+            idx = (idx + 1) % len;
+        }
+        idx
     }
 
+    /// Manual skip: always moves to another track (respecting shuffle when enabled).
     pub fn next_track(&mut self) -> Option<Track> {
-        if self.tracks.is_empty() {
+        let len = self.tracks.len();
+        if len == 0 {
             return None;
         }
-        let next_idx = match self.current_index {
-            Some(idx) => (idx + 1) % self.tracks.len(),
-            None => 0,
+        let next_idx = if self.is_shuffle {
+            self.next_random_index(len, self.current_index)
+        } else {
+            match self.current_index {
+                Some(idx) => (idx + 1) % len,
+                None => 0,
+            }
         };
         self.current_index = Some(next_idx);
         self.tracks.get(next_idx).cloned()
+    }
+
+    /// Auto-advance on track completion: respects RepeatMode::One / Off / All and shuffle.
+    pub fn next_track_auto(&mut self) -> Option<Track> {
+        let len = self.tracks.len();
+        if len == 0 {
+            return None;
+        }
+        match self.repeat_mode {
+            RepeatMode::One => {
+                let idx = self.current_index.unwrap_or(0).min(len - 1);
+                self.current_index = Some(idx);
+                self.tracks.get(idx).cloned()
+            }
+            RepeatMode::Off => {
+                if self.is_shuffle {
+                    let idx = self.next_random_index(len, self.current_index);
+                    self.current_index = Some(idx);
+                    self.tracks.get(idx).cloned()
+                } else {
+                    match self.current_index {
+                        Some(idx) if idx + 1 < len => {
+                            let next = idx + 1;
+                            self.current_index = Some(next);
+                            self.tracks.get(next).cloned()
+                        }
+                        Some(_) => None,
+                        None => {
+                            self.current_index = Some(0);
+                            self.tracks.first().cloned()
+                        }
+                    }
+                }
+            }
+            RepeatMode::All => self.next_track(),
+        }
     }
 
     pub fn prev_track(&mut self) -> Option<Track> {
@@ -117,7 +304,44 @@ mod tests {
     }
 
     #[test]
-    fn queue_navigator_advances_and_wraps() {
+    fn truncates_ascii_and_vietnamese_safely() {
+        assert_eq!(truncate_chars("Hello", 10), "Hello");
+        assert_eq!(truncate_chars("Chào mừng trở lại Spytify", 12), "Chào mừng t…");
+        assert_eq!(truncate_chars("Âm nhạc", 0), "");
+    }
+
+    #[test]
+    fn nav_history_tracks_back_forward_and_truncates_branch() {
+        let mut nav = NavHistory::new(AppView::Home);
+        assert!(!nav.can_back());
+        assert!(!nav.can_forward());
+
+        nav.navigate(AppView::Home);
+        assert!(!nav.can_back());
+
+        nav.navigate(AppView::Search);
+        nav.navigate(AppView::Favorites);
+        assert_eq!(nav.current(), AppView::Favorites);
+        assert!(nav.can_back());
+
+        assert_eq!(nav.back(), Some(AppView::Search));
+        assert!(nav.can_forward());
+
+        nav.navigate(AppView::Audius);
+        assert!(!nav.can_forward());
+        assert_eq!(nav.back(), Some(AppView::Search));
+        assert_eq!(nav.forward(), Some(AppView::Audius));
+    }
+
+    #[test]
+    fn repeat_mode_cycles_in_order() {
+        assert_eq!(RepeatMode::All.cycle(), RepeatMode::One);
+        assert_eq!(RepeatMode::One.cycle(), RepeatMode::Off);
+        assert_eq!(RepeatMode::Off.cycle(), RepeatMode::All);
+    }
+
+    #[test]
+    fn queue_navigator_advances_wraps_and_respects_repeat_modes() {
         let mut nav = QueueNavigator::default();
         let t1 = sample_track("1");
         let t2 = sample_track("2");
@@ -126,6 +350,16 @@ mod tests {
         assert_eq!(nav.next_track().unwrap().id, "2");
         assert_eq!(nav.next_track().unwrap().id, "1");
         assert_eq!(nav.prev_track().unwrap().id, "2");
+
+        nav.repeat_mode = RepeatMode::One;
+        assert_eq!(nav.next_track_auto().unwrap().id, "2");
+
+        nav.repeat_mode = RepeatMode::Off;
+        assert!(nav.next_track_auto().is_none());
+
+        nav.current_index = Some(0);
+        nav.is_shuffle = true;
+        assert_eq!(nav.next_track_auto().unwrap().id, "2");
     }
 
     #[test]
