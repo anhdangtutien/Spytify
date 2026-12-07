@@ -74,6 +74,8 @@ import {
   ferrumClearDmRoom,
   ferrumPurgeExpiredDmMessages,
   ferrumKvSet,
+  ferrumBotResolveQuery,
+  ferrumBotSyncState,
 } from '../services/ferrumBridge';
 import {
   DEFAULT_DJ_TRACK,
@@ -3526,6 +3528,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       startedAt: startedAt !== undefined ? startedAt : currentBotState.startedAt,
     };
     livekitVoice.publishData('request_bot_sync', syncPayload, { reliable: true });
+    void ferrumBotSyncState(finalVSrvId, botId, {
+      currentTrack: cur,
+      queue: q,
+      isPlaying: playing,
+      isLooping: syncPayload.isLooping,
+      voiceChannelId: finalVChId ?? null,
+      startedAt: syncPayload.startedAt,
+    });
     // Chỉ gửi qua Supabase khi thay đổi trạng thái bài/hàng đợi để người ngoài phòng vẫn thấy bot đang phát gì
     activeChannelRef.current?.send({
       type: 'broadcast',
@@ -4217,43 +4227,53 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         return;
       }
 
-      let videoId = extractYouTubeId(rawQuery);
+      let videoId: string | null = null;
       let resolvedTitle = rawQuery;
       let resolvedArtist = 'YouTube';
       let resolvedThumb: string | undefined = undefined;
 
-      if (videoId) {
-        try {
-          const resp = await fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${videoId}`);
-          if (resp.ok) {
-            const data = await resp.json();
-            if (data.title) {
-              resolvedTitle = data.title;
-              resolvedArtist = data.author_name || 'YouTube';
-              resolvedThumb = data.thumbnail_url;
-            }
-          }
-        } catch {}
+      // Ưu tiên giải mã & kiểm tra khả năng nhúng YouTube trong lõi Rust (FerrumBotEngine)
+      const ferrumResolved = await ferrumBotResolveQuery(rawQuery);
+      if (ferrumResolved && /^[A-Za-z0-9_-]{11}$/.test(ferrumResolved.video_id)) {
+        videoId = ferrumResolved.video_id;
+        resolvedTitle = ferrumResolved.title || rawQuery;
+        resolvedArtist = ferrumResolved.artist || 'YouTube';
+        resolvedThumb = ferrumResolved.thumbnail || undefined;
       } else {
-        try {
-          const searchRes = await invoke<SearchResult[]>('search_online', { query: rawQuery, source: 'youtube' });
-          if (Array.isArray(searchRes) && searchRes.length > 0) {
-            for (const candidate of searchRes) {
-              const rawCandidateId = String(candidate?.url_or_id || '').trim();
-              const cleanCandidateId =
-                extractYouTubeId(rawCandidateId) ||
-                rawCandidateId.replace(/^yt_/, '');
-              if (/^[A-Za-z0-9_-]{11}$/.test(cleanCandidateId)) {
-                videoId = cleanCandidateId;
-                resolvedTitle = candidate.title || rawQuery;
-                resolvedArtist = candidate.artist || 'YouTube';
-                resolvedThumb = candidate.thumbnail || undefined;
-                break;
+        videoId = extractYouTubeId(rawQuery);
+        if (videoId) {
+          try {
+            const resp = await fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${videoId}`);
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data.title) {
+                resolvedTitle = data.title;
+                resolvedArtist = data.author_name || 'YouTube';
+                resolvedThumb = data.thumbnail_url;
               }
             }
+          } catch {}
+        } else {
+          try {
+            const searchRes = await invoke<SearchResult[]>('search_online', { query: rawQuery, source: 'youtube' });
+            if (Array.isArray(searchRes) && searchRes.length > 0) {
+              for (const candidate of searchRes) {
+                const rawCandidateId = String(candidate?.url_or_id || '').trim();
+                const cleanCandidateId =
+                  extractYouTubeId(rawCandidateId) ||
+                  rawCandidateId.replace(/^yt_/, '');
+                if (/^[A-Za-z0-9_-]{11}$/.test(cleanCandidateId)) {
+                  videoId = cleanCandidateId;
+                  resolvedTitle = candidate.title || rawQuery;
+                  resolvedArtist = candidate.artist || 'YouTube';
+                  resolvedThumb = candidate.thumbnail || undefined;
+                  break;
+                }
+              }
+            }
+          } catch (err) {
+            console.warn('[Demand Bot] Search failed:', err);
           }
-        } catch (err) {
-          console.warn('[Demand Bot] Search failed:', err);
         }
       }
 

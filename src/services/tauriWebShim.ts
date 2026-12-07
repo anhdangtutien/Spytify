@@ -1521,6 +1521,139 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
       return Object.entries(map).slice(0, Number(args.limit) || 250);
     }
 
+    // ── Ferrum Alpha Music Bot Fallbacks (Web PWA) ──
+    case 'ferrum_bot_resolve_query': {
+      const query = String(args.query || '').trim();
+      const directId = extractYouTubeVideoId(query);
+      if (directId) {
+        let title = query;
+        let artist = 'YouTube';
+        let thumbnail: string | null = `https://i.ytimg.com/vi/${directId}/hqdefault.jpg`;
+        try {
+          const meta = await fetchJsonWithTimeout(
+            `https://noembed.com/embed?url=https://www.youtube.com/watch?v=${directId}`,
+            2800
+          );
+          if (meta?.title) {
+            title = String(meta.title);
+            artist = String(meta.author_name || 'YouTube');
+            thumbnail = meta.thumbnail_url ? String(meta.thumbnail_url) : thumbnail;
+          }
+        } catch {}
+        return {
+          video_id: directId,
+          title,
+          artist,
+          thumbnail,
+          duration_secs: null,
+          embeddable: true,
+          replaced_blocked: false,
+        };
+      }
+      const results = await searchYoutubeWeb(query);
+      const valid = results.find(r => /^[A-Za-z0-9_-]{11}$/.test(String(r.url_or_id || '').replace(/^yt_/, '')));
+      if (!valid) {
+        throw new Error(`No valid YouTube track found for "${query}"`);
+      }
+      return {
+        video_id: String(valid.url_or_id).replace(/^yt_/, ''),
+        title: valid.title || query,
+        artist: valid.artist || 'YouTube',
+        thumbnail: valid.thumbnail || null,
+        duration_secs: valid.duration_secs || null,
+        embeddable: true,
+        replaced_blocked: false,
+      };
+    }
+
+    case 'ferrum_bot_get_state': {
+      const bots = readJson<Record<string, any>>('spytify_ferrum_bot_states', {});
+      const key = `${args.serverId || ''}::${args.botId || 'usr_music_bot'}`;
+      return (
+        bots[key] || {
+          current_track: null,
+          queue: [],
+          is_playing: false,
+          is_looping: false,
+          voice_channel_id: null,
+          started_at: null,
+        }
+      );
+    }
+
+    case 'ferrum_bot_sync_state': {
+      const bots = readJson<Record<string, any>>('spytify_ferrum_bot_states', {});
+      const key = `${args.serverId || ''}::${args.botId || 'usr_music_bot'}`;
+      bots[key] = args.snapshot;
+      writeJson('spytify_ferrum_bot_states', bots);
+      return args.snapshot;
+    }
+
+    case 'ferrum_bot_enqueue': {
+      const bots = readJson<Record<string, any>>('spytify_ferrum_bot_states', {});
+      const key = `${args.serverId || ''}::${args.botId || 'usr_music_bot'}`;
+      const cur = bots[key] || {
+        current_track: null,
+        queue: [],
+        is_playing: false,
+        is_looping: false,
+        voice_channel_id: null,
+        started_at: null,
+      };
+      if (args.voiceChannelId) cur.voice_channel_id = args.voiceChannelId;
+      if (!cur.current_track || !cur.is_playing) {
+        cur.current_track = args.track;
+        cur.is_playing = true;
+        cur.started_at = args.nowMs || Date.now();
+      } else {
+        cur.queue = [...(cur.queue || []), args.track];
+      }
+      bots[key] = cur;
+      writeJson('spytify_ferrum_bot_states', bots);
+      return cur;
+    }
+
+    case 'ferrum_bot_advance': {
+      const bots = readJson<Record<string, any>>('spytify_ferrum_bot_states', {});
+      const key = `${args.serverId || ''}::${args.botId || 'usr_music_bot'}`;
+      const cur = bots[key] || { current_track: null, queue: [], is_playing: false, is_looping: false, voice_channel_id: null, started_at: null };
+      if (!cur.current_track) return cur;
+      const nowMs = Number(args.nowMs) || Date.now();
+      if (cur.started_at && nowMs - cur.started_at < 4000) return cur;
+      if (cur.is_looping) {
+        cur.is_playing = true;
+        cur.started_at = nowMs;
+      } else if (Array.isArray(cur.queue) && cur.queue.length > 0) {
+        cur.current_track = cur.queue[0];
+        cur.queue = cur.queue.slice(1);
+        cur.is_playing = true;
+        cur.started_at = nowMs;
+      } else {
+        cur.current_track = null;
+        cur.is_playing = false;
+        cur.started_at = null;
+      }
+      bots[key] = cur;
+      writeJson('spytify_ferrum_bot_states', bots);
+      return cur;
+    }
+
+    case 'ferrum_bot_clear': {
+      const bots = readJson<Record<string, any>>('spytify_ferrum_bot_states', {});
+      const key = `${args.serverId || ''}::${args.botId || 'usr_music_bot'}`;
+      const cleared = {
+        current_track: null,
+        queue: [],
+        is_playing: false,
+        is_looping: false,
+        voice_channel_id: bots[key]?.voice_channel_id ?? null,
+        started_at: null,
+      };
+      bots[key] = cleared;
+      writeJson('spytify_ferrum_bot_states', bots);
+      return cleared;
+    }
+
     // ── Online Search & Trending ──
     case 'search_online': {
       const query = String(args.query || '').trim();

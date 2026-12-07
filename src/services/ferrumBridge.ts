@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { CommunityMessage } from '../types';
+import { CommunityMessage, RequestBotTrack } from '../types';
 
 export const isFerrumDesktopRuntime = (): boolean =>
   typeof window !== 'undefined' &&
@@ -152,4 +152,101 @@ export async function ferrumMediaCacheListKind(
   } catch {
     return [];
   }
+}
+
+export interface FerrumResolvedBotTrack {
+  video_id: string;
+  title: string;
+  artist: string;
+  thumbnail: string | null;
+  duration_secs: number | null;
+  embeddable: boolean;
+  replaced_blocked: boolean;
+}
+
+export interface FerrumBotQueueSnapshot {
+  current_track: {
+    id: string;
+    title: string;
+    artist: string;
+    url_or_id: string;
+    requested_by: { id: string; name: string } | null;
+    thumbnail: string | null;
+    duration_secs: number | null;
+  } | null;
+  queue: Array<{
+    id: string;
+    title: string;
+    artist: string;
+    url_or_id: string;
+    requested_by: { id: string; name: string } | null;
+    thumbnail: string | null;
+    duration_secs: number | null;
+  }>;
+  is_playing: boolean;
+  is_looping: boolean;
+  voice_channel_id: string | null;
+  started_at: number | null;
+}
+
+const toRustBotTrack = (track: RequestBotTrack) => ({
+  id: track.id,
+  title: track.title,
+  artist: track.artist,
+  url_or_id: track.url_or_id,
+  requested_by: track.requestedBy
+    ? { id: track.requestedBy.id, name: track.requestedBy.name }
+    : null,
+  thumbnail: track.thumbnail ?? null,
+  duration_secs: track.duration_secs ?? null,
+});
+
+export async function ferrumBotResolveQuery(
+  query: string
+): Promise<FerrumResolvedBotTrack | null> {
+  const clean = query.trim();
+  if (!clean) return null;
+  try {
+    return await invoke<FerrumResolvedBotTrack>('ferrum_bot_resolve_query', {
+      query: clean,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function ferrumBotSyncState(
+  serverId: string,
+  botId: string,
+  snapshot: {
+    currentTrack: RequestBotTrack | null;
+    queue: RequestBotTrack[];
+    isPlaying: boolean;
+    isLooping: boolean;
+    voiceChannelId: string | null;
+    startedAt?: number;
+  }
+): Promise<void> {
+  if (!serverId) return;
+  try {
+    await invoke<FerrumBotQueueSnapshot>('ferrum_bot_sync_state', {
+      serverId,
+      botId: botId || 'usr_music_bot',
+      snapshot: {
+        current_track: snapshot.currentTrack ? toRustBotTrack(snapshot.currentTrack) : null,
+        queue: (snapshot.queue || []).map(toRustBotTrack),
+        is_playing: snapshot.isPlaying,
+        is_looping: snapshot.isLooping,
+        voice_channel_id: snapshot.voiceChannelId ?? null,
+        started_at: snapshot.startedAt ?? null,
+      },
+    });
+  } catch {}
+}
+
+export async function ferrumBotClear(serverId: string, botId = 'usr_music_bot'): Promise<void> {
+  if (!serverId) return;
+  try {
+    await invoke<FerrumBotQueueSnapshot>('ferrum_bot_clear', { serverId, botId });
+  } catch {}
 }

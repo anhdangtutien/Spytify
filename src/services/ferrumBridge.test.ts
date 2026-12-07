@@ -6,6 +6,8 @@ import {
   ferrumKvSet,
   ferrumKvGet,
   ferrumMediaCachePut,
+  ferrumBotResolveQuery,
+  ferrumBotSyncState,
 } from './ferrumBridge';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -85,5 +87,46 @@ describe('ferrumBridge', () => {
       dataUrl: 'data:image/png;base64,xyz',
       maxEntries: 250,
     });
+  });
+
+  it('delegates music bot resolve & queue sync cleanly', async () => {
+    const mockedInvoke = vi.mocked(invoke);
+    mockedInvoke.mockResolvedValueOnce({
+      video_id: 'dQw4w9WgXcQ',
+      title: 'Never Gonna Give You Up',
+      artist: 'Rick Astley',
+      thumbnail: null,
+      duration_secs: 213,
+      embeddable: true,
+      replaced_blocked: false,
+    });
+    const resolved = await ferrumBotResolveQuery('never gonna give you up');
+    expect(resolved?.video_id).toBe('dQw4w9WgXcQ');
+    expect(mockedInvoke).toHaveBeenCalledWith('ferrum_bot_resolve_query', {
+      query: 'never gonna give you up',
+    });
+
+    mockedInvoke.mockResolvedValueOnce({});
+    await ferrumBotSyncState('srv_1', 'usr_music_bot', {
+      currentTrack: {
+        id: 'req_1',
+        title: 'Never Gonna Give You Up',
+        artist: 'Rick Astley',
+        url_or_id: 'dQw4w9WgXcQ',
+        requestedBy: { id: 'usr_1', name: 'Pilot' },
+      },
+      queue: [],
+      isPlaying: true,
+      isLooping: false,
+      voiceChannelId: 'vc_1',
+      startedAt: 1000,
+    });
+    expect(mockedInvoke).toHaveBeenCalledWith(
+      'ferrum_bot_sync_state',
+      expect.objectContaining({
+        serverId: 'srv_1',
+        botId: 'usr_music_bot',
+      })
+    );
   });
 });

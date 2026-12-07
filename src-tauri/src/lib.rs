@@ -2,6 +2,7 @@ pub mod ai;
 pub mod audio;
 pub mod db;
 pub mod downloader;
+pub mod ferrum;
 pub mod models;
 pub mod oauth;
 pub mod proxy;
@@ -1482,6 +1483,78 @@ fn ferrum_media_cache_list_kind(
     db.media_cache_list_kind(&kind, limit.unwrap_or(250))
 }
 
+// ──────── FERRUM ALPHA MUSIC BOT COMMANDS ────────
+
+#[tauri::command]
+async fn ferrum_bot_resolve_query(
+    query: String,
+) -> Result<ferrum::bot_engine::ResolvedBotTrack, String> {
+    ferrum::bot_engine::resolve_play_query(&query).await
+}
+
+#[tauri::command]
+fn ferrum_bot_enqueue(
+    server_id: String,
+    bot_id: String,
+    track: ferrum::bot_engine::BotTrack,
+    voice_channel_id: Option<String>,
+    now_ms: Option<u64>,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    let ts = now_ms.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    });
+    engine.enqueue(&server_id, &bot_id, track, voice_channel_id, ts)
+}
+
+#[tauri::command]
+fn ferrum_bot_advance(
+    server_id: String,
+    bot_id: String,
+    ended_track_id: Option<String>,
+    now_ms: Option<u64>,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    let ts = now_ms.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    });
+    engine.advance_next(&server_id, &bot_id, ended_track_id.as_deref(), ts)
+}
+
+#[tauri::command]
+fn ferrum_bot_get_state(
+    server_id: String,
+    bot_id: String,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    engine.get_state(&server_id, &bot_id)
+}
+
+#[tauri::command]
+fn ferrum_bot_sync_state(
+    server_id: String,
+    bot_id: String,
+    snapshot: ferrum::bot_engine::BotQueueSnapshot,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    engine.sync_state(&server_id, &bot_id, snapshot)
+}
+
+#[tauri::command]
+fn ferrum_bot_clear(
+    server_id: String,
+    bot_id: String,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    engine.clear(&server_id, &bot_id)
+}
+
 #[cfg(target_os = "windows")]
 fn hide_screen_capture_bar() {
     use std::ffi::c_void;
@@ -2238,11 +2311,13 @@ pub fn run() {
     let audio_manager = AudioPlayerManager::new();
     let db_manager = DatabaseManager::new().expect("Failed to initialize SQLite database");
     let rust_ui_engine = RustUiEngine::new();
+    let ferrum_bot_engine = ferrum::bot_engine::FerrumBotEngine::new();
 
     tauri::Builder::default()
         .manage(audio_manager)
         .manage(db_manager)
         .manage(rust_ui_engine)
+        .manage(ferrum_bot_engine)
         .manage(oauth::OAuthCallbackState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -2477,6 +2552,12 @@ pub fn run() {
             ferrum_media_cache_put,
             ferrum_media_cache_get,
             ferrum_media_cache_list_kind,
+            ferrum_bot_resolve_query,
+            ferrum_bot_enqueue,
+            ferrum_bot_advance,
+            ferrum_bot_get_state,
+            ferrum_bot_sync_state,
+            ferrum_bot_clear,
             hide_screen_share_notification
         ])
         .run(tauri::generate_context!())
