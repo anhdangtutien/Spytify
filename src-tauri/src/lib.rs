@@ -2,6 +2,7 @@ pub mod ai;
 pub mod audio;
 pub mod db;
 pub mod downloader;
+pub mod ferrum;
 pub mod models;
 pub mod oauth;
 pub mod proxy;
@@ -1359,6 +1360,201 @@ fn db_purge_expired_server_messages(
     db.purge_expired_server_messages(&server_id, hours)
 }
 
+// ──────── FERRUM ALPHA STORAGE COMMANDS ────────
+
+#[tauri::command]
+fn ferrum_dm_save_message(
+    id: String,
+    room_id: String,
+    created_order: i64,
+    message_json: String,
+    max_messages: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.save_dm_message(
+        &id,
+        &room_id,
+        created_order,
+        &message_json,
+        max_messages.unwrap_or(120),
+    )
+}
+
+#[tauri::command]
+fn ferrum_dm_get_messages(
+    room_id: String,
+    max_messages: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<Vec<String>, String> {
+    db.get_dm_messages(&room_id, max_messages.unwrap_or(120))
+}
+
+#[tauri::command]
+fn ferrum_dm_delete_message(
+    id: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.delete_dm_message(&id)
+}
+
+#[tauri::command]
+fn ferrum_dm_clear_room(
+    room_id: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.clear_dm_room(&room_id)
+}
+
+#[tauri::command]
+fn ferrum_dm_purge_expired(
+    room_id: String,
+    ttl_secs: u64,
+    db: State<'_, DatabaseManager>,
+) -> Result<usize, String> {
+    db.purge_expired_dm_messages(&room_id, ttl_secs)
+}
+
+#[tauri::command]
+fn ferrum_dm_list_rooms(db: State<'_, DatabaseManager>) -> Result<Vec<String>, String> {
+    db.list_dm_rooms()
+}
+
+#[tauri::command]
+fn ferrum_kv_set(
+    scope: String,
+    key: String,
+    value_json: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.kv_set(&scope, &key, &value_json)
+}
+
+#[tauri::command]
+fn ferrum_kv_get(
+    scope: String,
+    key: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<Option<String>, String> {
+    db.kv_get(&scope, &key)
+}
+
+#[tauri::command]
+fn ferrum_kv_delete(
+    scope: String,
+    key: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.kv_delete(&scope, &key)
+}
+
+#[tauri::command]
+fn ferrum_kv_get_scope(
+    scope: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<Vec<(String, String)>, String> {
+    db.kv_get_scope(&scope)
+}
+
+#[tauri::command]
+fn ferrum_media_cache_put(
+    cache_key: String,
+    kind: String,
+    data_url: String,
+    max_entries: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<(), String> {
+    db.media_cache_put(&cache_key, &kind, &data_url, max_entries.unwrap_or(250))
+}
+
+#[tauri::command]
+fn ferrum_media_cache_get(
+    cache_key: String,
+    db: State<'_, DatabaseManager>,
+) -> Result<Option<String>, String> {
+    db.media_cache_get(&cache_key)
+}
+
+#[tauri::command]
+fn ferrum_media_cache_list_kind(
+    kind: String,
+    limit: Option<usize>,
+    db: State<'_, DatabaseManager>,
+) -> Result<Vec<(String, String)>, String> {
+    db.media_cache_list_kind(&kind, limit.unwrap_or(250))
+}
+
+// ──────── FERRUM ALPHA MUSIC BOT COMMANDS ────────
+
+#[tauri::command]
+async fn ferrum_bot_resolve_query(
+    query: String,
+) -> Result<ferrum::bot_engine::ResolvedBotTrack, String> {
+    ferrum::bot_engine::resolve_play_query(&query).await
+}
+
+#[tauri::command]
+fn ferrum_bot_enqueue(
+    server_id: String,
+    bot_id: String,
+    track: ferrum::bot_engine::BotTrack,
+    voice_channel_id: Option<String>,
+    now_ms: Option<u64>,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    let ts = now_ms.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    });
+    engine.enqueue(&server_id, &bot_id, track, voice_channel_id, ts)
+}
+
+#[tauri::command]
+fn ferrum_bot_advance(
+    server_id: String,
+    bot_id: String,
+    ended_track_id: Option<String>,
+    now_ms: Option<u64>,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    let ts = now_ms.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    });
+    engine.advance_next(&server_id, &bot_id, ended_track_id.as_deref(), ts)
+}
+
+#[tauri::command]
+fn ferrum_bot_get_state(
+    server_id: String,
+    bot_id: String,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    engine.get_state(&server_id, &bot_id)
+}
+
+#[tauri::command]
+fn ferrum_bot_sync_state(
+    server_id: String,
+    bot_id: String,
+    snapshot: ferrum::bot_engine::BotQueueSnapshot,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    engine.sync_state(&server_id, &bot_id, snapshot)
+}
+
+#[tauri::command]
+fn ferrum_bot_clear(
+    server_id: String,
+    bot_id: String,
+    engine: State<'_, ferrum::bot_engine::FerrumBotEngine>,
+) -> Result<ferrum::bot_engine::BotQueueSnapshot, String> {
+    engine.clear(&server_id, &bot_id)
+}
+
 #[cfg(target_os = "windows")]
 fn hide_screen_capture_bar() {
     use std::ffi::c_void;
@@ -2115,11 +2311,13 @@ pub fn run() {
     let audio_manager = AudioPlayerManager::new();
     let db_manager = DatabaseManager::new().expect("Failed to initialize SQLite database");
     let rust_ui_engine = RustUiEngine::new();
+    let ferrum_bot_engine = ferrum::bot_engine::FerrumBotEngine::new();
 
     tauri::Builder::default()
         .manage(audio_manager)
         .manage(db_manager)
         .manage(rust_ui_engine)
+        .manage(ferrum_bot_engine)
         .manage(oauth::OAuthCallbackState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -2341,6 +2539,25 @@ pub fn run() {
             db_delete_channel_messages,
             db_delete_server_messages,
             db_purge_expired_server_messages,
+            ferrum_dm_save_message,
+            ferrum_dm_get_messages,
+            ferrum_dm_delete_message,
+            ferrum_dm_clear_room,
+            ferrum_dm_purge_expired,
+            ferrum_dm_list_rooms,
+            ferrum_kv_set,
+            ferrum_kv_get,
+            ferrum_kv_delete,
+            ferrum_kv_get_scope,
+            ferrum_media_cache_put,
+            ferrum_media_cache_get,
+            ferrum_media_cache_list_kind,
+            ferrum_bot_resolve_query,
+            ferrum_bot_enqueue,
+            ferrum_bot_advance,
+            ferrum_bot_get_state,
+            ferrum_bot_sync_state,
+            ferrum_bot_clear,
             hide_screen_share_notification
         ])
         .run(tauri::generate_context!())

@@ -1,0 +1,37 @@
+# Spytify Ferrum (Alpha)
+
+> **Codename:** **Spytify Ferrum (Alpha)** (*Ferrum* = Fe / Iron — biểu tượng cho lõi Rust bền bỉ, nhẹ RAM và độ trễ thấp)  
+> **Branch:** `ferrum` (giữ nguyên nhánh `main` ổn định cho bản phát hành hiện tại)
+
+## Mục tiêu kiến trúc
+Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cache media và điều phối logic từ TypeScript/WebView (`CommunityView.tsx` & `App.tsx`) sang **Rust Core** (`src-tauri/src/`), đồng thời duy trì lớp tương thích cho bản Web PWA qua `tauriWebShim.ts`.
+
+---
+
+## Lộ trình đã triển khai (Steps 1 – 3)
+
+### Step 1 — Rust SQLite Community Storage & Media Cache (`db.rs` + `ferrumBridge.ts`)
+- Bổ sung 3 bảng mới vào SQLite (`spytify.db`):
+  - `dm_messages`: lưu lịch sử chat riêng 1-1 theo phòng, sắp xếp theo thời gian, hỗ trợ xóa từng tin, xóa cả phòng và dọn tin tự hủy (`6h / 12h / 24h`).
+  - `community_kv`: lưu key-value theo scope cho danh sách server, biệt danh theo server, danh sách bạn bè đã nhắn DM, thay thế việc đọc/ghi JSON nặng vào `localStorage`.
+  - `media_cache`: lưu cache ảnh đại diện/media với chính sách LRU (giới hạn 250 mục mỗi loại).
+- Nâng giới hạn lưu trữ tin nhắn server tối đa từ `80` lên `500` tin.
+- Tạo `src/services/ferrumBridge.ts` bọc Tauri `invoke('ferrum_*')` an toàn và bổ sung fallback đầy đủ trong `src/services/tauriWebShim.ts`.
+
+### Step 2 — Tách module `CommunityView.tsx` (`src/components/community/`)
+- `src/components/community/constants.ts`: tách toàn bộ hằng số, server/user mặc định, DJ options, tags và bảng màu hồ sơ.
+- `src/components/community/serverHelpers.ts`: tách các hàm thuần xử lý YouTube ID, sắp xếp tin nhắn, khử trùng lặp server, phân quyền Chủ/Mod và bot state.
+- `src/components/community/avatarCache.ts`: quản lý cache avatar đồng bộ hai chiều với Rust SQLite `media_cache`.
+
+### Step 3 — Rust Music Bot Resolver & Queue Engine (`src-tauri/src/ferrum/bot_engine.rs`)
+- Tạo module Rust `src-tauri/src/ferrum/` với `FerrumBotEngine`:
+  - `resolve_play_query`: nhận từ khóa hoặc URL YouTube, truy xuất metadata (`oEmbed` / `noembed`) và **kiểm tra trực tiếp khả năng nhúng qua Rust Innertube (`check_youtube_embeddable`)** để tự động tránh video bị chặn nhúng (101/150).
+  - Quản lý hàng đợi Bot (`enqueue`, `advance_next`, `skip`, `clear`, `set_loop`, `get_state`, `sync_state`) kèm cơ chế bảo vệ 4 giây chống sự kiện kết thúc giả.
+- Tích hợp thẳng vào lệnh `/play` và `syncBotState` trong `CommunityView.tsx`, kèm fallback đầy đủ cho Web PWA.
+
+---
+
+## Các giai đoạn tiếp theo (Future Alpha -> Beta)
+- **Step 4:** Chuyển toàn bộ máy trạng thái phòng thoại, presence heartbeat và dọn user offline sang Rust background task (`tokio`).
+- **Step 5:** Tích hợp nén ảnh WebP/JPEG & cache file nhị phân trong `AppData` thay cho Base64 data URL.
+- **Step 6:** Thử nghiệm DSP âm thanh & lọc nhiễu RNNoise thuần Rust cho Desktop.
