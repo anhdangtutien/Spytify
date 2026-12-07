@@ -1,7 +1,7 @@
 # Spytify Ferrum (Alpha)
 
 > **Codename:** **Spytify Ferrum (Alpha)** (*Ferrum* = Fe / Iron — biểu tượng cho lõi Rust bền bỉ, nhẹ RAM và độ trễ thấp)  
-> **Branch:** `back-up` (giữ nguyên nhánh `main` ổn định cho bản phát hành hiện tại)
+> **Branch:** `ferrum` (giữ nguyên nhánh `main` ổn định cho bản phát hành hiện tại)
 
 ## Mục tiêu kiến trúc
 Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cache media và điều phối logic từ TypeScript/WebView (`CommunityView.tsx` & `App.tsx`) sang **Rust Core** (`src-tauri/src/`), đồng thời duy trì lớp tương thích cho bản Web PWA qua `tauriWebShim.ts`.
