@@ -14877,6 +14877,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         />
 
         <div
+          data-tour="spyjam-root"
           className={`relative z-10 w-full max-w-md rounded-2xl border p-7 flex flex-col items-center text-center shadow-2xl ${
             isLight
               ? 'bg-white border-[#e2e8f0]'
@@ -15294,6 +15295,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   return (
     <div
       ref={communityRootRef}
+      data-tour="spyjam-root"
       className={`flex-1 flex h-full select-none overflow-hidden spyjam-font relative ${isLight ? 'bg-[#f8fafc] text-[#0f172a]' : 'bg-[#07070a] text-white'}`}
     >
       {/* Mobile Backdrop when Server/Channel Drawer is open */}
@@ -15313,7 +15315,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         } h-full flex-shrink-0`}
       >
       {/* ──────────────── 1. DISCORD-STYLE SERVER RAIL (FAR LEFT) ──────────────── */}
-      <div className={`w-16 flex flex-col items-center py-3 gap-2 flex-shrink-0 z-20 border-r ${isLight ? 'bg-[#f1f5f9] border-[#e2e8f0]' : 'bg-zinc-950 border-white/5'}`}>
+      <div data-tour="spyjam-rail" className={`w-16 flex flex-col items-center py-3 gap-2 flex-shrink-0 z-20 border-r ${isLight ? 'bg-[#f1f5f9] border-[#e2e8f0]' : 'bg-zinc-950 border-white/5'}`}>
         {/* Top: Discord Direct Messages / Friends Button */}
         {(() => {
           const totalUnreadDms = Object.values(unreadDmCounts).reduce((acc, c) => acc + (c || 0), 0);
@@ -15321,6 +15323,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             incomingFriendRequests.length + incomingServerInvites.length + totalUnreadDms;
           return (
             <button
+              data-tour="spyjam-friends-btn"
               onClick={() => setIsFriendsTabActive(true)}
               className={`w-11 h-11 flex items-center justify-center cursor-pointer transition-all shadow-md group relative ${
                 isFriendsTabActive
@@ -15626,7 +15629,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       </div>
 
       {/* ──────────────── 2. CHANNELS LIST OR FRIENDS NAVIGATION COLUMN ──────────────── */}
-      <div className={`w-52 lg:w-56 flex flex-col flex-shrink-0 z-10 border-r ${isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090e] border-[rgba(255,255,255,0.08)]'}`}>
+      <div data-tour="spyjam-channels" className={`w-52 lg:w-56 flex flex-col flex-shrink-0 z-10 border-r ${isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090e] border-[rgba(255,255,255,0.08)]'}`}>
         {isFriendsTabActive ? (
           <>
             {/* Friends Navigation Header */}
@@ -17175,7 +17178,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       </div>
 
       {/* ──────────────── 3. MAIN CONTENT (CHAT / VOICE / STAGE OR FRIENDS HUB) ──────────────── */}
-      <div className={`flex-1 flex flex-col h-full overflow-hidden min-w-0 ${isLight ? 'bg-[#ffffff]' : 'bg-[#0a0a0f]'}`}>
+      <div data-tour="spyjam-stage" className={`flex-1 flex flex-col h-full overflow-hidden min-w-0 ${isLight ? 'bg-[#ffffff]' : 'bg-[#0a0a0f]'}`}>
         {isFriendsTabActive ? (
           activeDmFriend ? (
             /* ──────── 3.0 GIAO DIỆN CHAT RIÊNG (DM 1-1) & CALL RIÊNG VỚI BẠN BÈ ──────── */
@@ -19061,7 +19064,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               {/* ──────── 3.2 CỘT "ĐANG HOẠT ĐỘNG" BÊN PHẢI (ACTIVE NOW - PRO UI) ──────── */}
-              <div className={`flex w-full lg:w-64 xl:w-72 2xl:w-80 border-t lg:border-t-0 lg:border-l max-h-[38%] lg:max-h-none p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
+              <div data-tour="spyjam-active" className={`flex w-full lg:w-64 xl:w-72 2xl:w-80 border-t lg:border-t-0 lg:border-l max-h-[38%] lg:max-h-none p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
                 isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090b] border-white/[0.07]'
               }`}>
                 <h3 className={`text-xs font-bold uppercase tracking-wider ${isLight ? 'text-slate-900' : 'text-zinc-200'}`}>
@@ -21460,6 +21463,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       )}
       {hasActiveServer && (
         <div 
+          data-tour="spyjam-active"
           className={`border-l flex flex-col overflow-y-auto no-scrollbar text-xs select-none transition-all duration-300 ease-in-out ${
             isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-zinc-950 border-white/5'
           } ${

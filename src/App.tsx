@@ -382,6 +382,7 @@ export default function App() {
 
   // Interactive First-Time Onboarding Tour State
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [onboardingInitialStepId, setOnboardingInitialStepId] = useState<string | null>(null);
   const [showOnboardingOnStartup, setShowOnboardingOnStartup] = useState<boolean>(() => {
     try {
       const explicitAuto = localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY);
@@ -446,6 +447,7 @@ export default function App() {
 
   const handleCloseOnboarding = useCallback(() => {
     setIsOnboardingOpen(false);
+    setOnboardingInitialStepId(null);
     try {
       localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
       if (localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY) !== 'true') {
@@ -456,11 +458,19 @@ export default function App() {
 
   const handleStartOnboarding = useCallback(() => {
     setIsWebProfileSettingsOpen(false);
+    setOnboardingInitialStepId(null);
     if (currentView === 'profile' || currentView === 'community') {
       setCurrentView('library');
     }
     setIsOnboardingOpen(true);
   }, [currentView]);
+
+  const handleStartSpyJamOnboarding = useCallback(() => {
+    setIsWebProfileSettingsOpen(false);
+    setOnboardingInitialStepId('spyjam-rail');
+    setCurrentView('community');
+    setIsOnboardingOpen(true);
+  }, []);
 
   const handleToggleShowOnboardingOnStartup = useCallback((enabled: boolean) => {
     setShowOnboardingOnStartup(enabled);
@@ -9002,8 +9012,8 @@ export default function App() {
             </Suspense>
           )}
 
-          {/* Interactive Onboarding Tour (TrackTable, Search, Albums, PlayerBar) */}
-          {!isWebSpyJamOnly && !effectiveIsMiniBar && (
+          {/* Interactive Onboarding Tour (TrackTable, Search, Albums, Spy Jam, PlayerBar) */}
+          {!effectiveIsMiniBar && (
             <OnboardingTour
               isOpen={isOnboardingOpen}
               onClose={handleCloseOnboarding}
@@ -9011,6 +9021,7 @@ export default function App() {
               currentView={currentView}
               accentColor={activeAccentColor}
               language={language}
+              initialStepId={onboardingInitialStepId}
             />
           )}
 
@@ -9142,6 +9153,7 @@ export default function App() {
                     onToggleBackgroundPlay={handleToggleBackgroundPlay}
                     isStandaloneWebMode={true}
                     onStartOnboarding={handleStartOnboarding}
+                    onStartSpyJamOnboarding={handleStartSpyJamOnboarding}
                     showOnboardingOnStartup={showOnboardingOnStartup}
                     onToggleShowOnboardingOnStartup={handleToggleShowOnboardingOnStartup}
                   />
@@ -9835,6 +9847,7 @@ export default function App() {
                   isBackgroundPlayEnabled={isBackgroundPlayEnabled}
                   onToggleBackgroundPlay={handleToggleBackgroundPlay}
                   onStartOnboarding={handleStartOnboarding}
+                  onStartSpyJamOnboarding={handleStartSpyJamOnboarding}
                   showOnboardingOnStartup={showOnboardingOnStartup}
                   onToggleShowOnboardingOnStartup={handleToggleShowOnboardingOnStartup}
                 />

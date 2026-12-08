@@ -65,6 +65,7 @@ interface ProfileViewProps {
   onToggleBackgroundPlay?: () => void;
   isStandaloneWebMode?: boolean;
   onStartOnboarding?: () => void;
+  onStartSpyJamOnboarding?: () => void;
   showOnboardingOnStartup?: boolean;
   onToggleShowOnboardingOnStartup?: (enabled: boolean) => void;
 }
@@ -142,6 +143,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   isBackgroundPlayEnabled = true,
   onToggleBackgroundPlay,
   onStartOnboarding,
+  onStartSpyJamOnboarding,
   showOnboardingOnStartup = false,
   onToggleShowOnboardingOnStartup,
 }) => {
@@ -1332,18 +1334,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
           </div>
           {onStartOnboarding && (
-            <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs">
+            <div className="pt-2 border-t border-white/5 flex items-center justify-between gap-2 flex-wrap text-xs">
               <span className={themeMode === 'light' ? 'text-slate-700 font-medium' : 'text-zinc-300 font-medium'}>
                 {language === 'vi' ? 'Hướng dẫn sử dụng' : 'Interactive App Guide'}
               </span>
-              <button
-                type="button"
-                onClick={onStartOnboarding}
-                className="px-3 py-1 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-white flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Compass className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onStartSpyJamOnboarding && (
+                  <button
+                    type="button"
+                    onClick={onStartSpyJamOnboarding}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-white flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Headphones className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                    <span>{language === 'vi' ? 'Spy Jam' : 'Spy Jam'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onStartOnboarding}
+                  className="px-3 py-1 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Compass className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -2842,15 +2856,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           : 'Walk through TrackTable filtering/sorting, multi-source search, Vinyl Albums, and Queue controls.'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onStartOnboarding}
-                      style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
-                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 self-start sm:self-auto shrink-0 cursor-pointer hover:opacity-90 transition-opacity shadow-sm"
-                    >
-                      <Compass className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
-                    </button>
+                    <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
+                      {onStartSpyJamOnboarding && (
+                        <button
+                          type="button"
+                          onClick={onStartSpyJamOnboarding}
+                          className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                        >
+                          <Headphones className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                          <span>{language === 'vi' ? 'Hướng dẫn Spy Jam' : 'Spy Jam Guide'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onStartOnboarding}
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                        className="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity shadow-sm"
+                      >
+                        <Compass className="w-3.5 h-3.5" />
+                        <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {onToggleShowOnboardingOnStartup && (

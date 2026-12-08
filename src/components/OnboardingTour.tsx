@@ -16,7 +16,12 @@ import {
   ListMusic,
   CheckCircle2,
   MousePointerClick,
+  Headphones,
+  MessageSquare,
+  Users,
+  Radio,
 } from 'lucide-react';
+import { SpyJamIcon } from './Icons';
 import { ViewType } from '../types';
 import { LanguageCode } from '../locales/i18n';
 import { getContrastTextColor } from '../utils/trackUtils';
@@ -31,6 +36,7 @@ interface OnboardingTourProps {
   currentView: ViewType;
   accentColor?: string;
   language?: LanguageCode;
+  initialStepId?: string | null;
 }
 
 interface SpotlightRect {
@@ -64,6 +70,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
   currentView,
   accentColor = '#ff2a55',
   language = 'vi',
+  initialStepId = null,
 }) => {
   const isVi = language === 'vi';
   const [stepIndex, setStepIndex] = useState(0);
@@ -79,8 +86,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         id: 'welcome',
         target: null,
         icon: <Sparkles className="w-5 h-5" style={{ color: accentColor }} />,
-        badgeVi: 'BƯỚC 1 / 7 • CHÀO MỪNG',
-        badgeEn: 'STEP 1 / 7 • WELCOME',
+        badgeVi: 'CHÀO MỪNG',
+        badgeEn: 'WELCOME',
         titleVi: 'Chào mừng đến với Spytify!',
         titleEn: 'Welcome to Spytify!',
         descVi:
@@ -94,8 +101,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         id: 'search',
         target: '[data-tour="titlebar-search"]',
         icon: <Search className="w-4 h-4" style={{ color: accentColor }} />,
-        badgeVi: 'BƯỚC 2 / 7 • TÌM KIẾM ĐA NGUỒN',
-        badgeEn: 'STEP 2 / 7 • MULTI-SOURCE SEARCH',
+        badgeVi: 'TÌM KIẾM ĐA NGUỒN',
+        badgeEn: 'MULTI-SOURCE SEARCH',
         titleVi: 'Tìm bài hát & thêm vào hàng chờ cực nhanh',
         titleEn: 'Search & Queue Tracks Instantly',
         descVi:
@@ -107,8 +114,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         id: 'sidebar',
         target: '[data-tour="sidebar-nav"]',
         icon: <Compass className="w-4 h-4" style={{ color: accentColor }} />,
-        badgeVi: 'BƯỚC 3 / 7 • ĐIỀU HƯỚNG',
-        badgeEn: 'STEP 3 / 7 • NAVIGATION',
+        badgeVi: 'ĐIỀU HƯỚNG',
+        badgeEn: 'NAVIGATION',
         titleVi: 'Thanh điều hướng nguồn nhạc & cộng đồng',
         titleEn: 'Music Sources & Spy Jam Navigation',
         descVi:
@@ -122,8 +129,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         target: '[data-tour="tracktable-toolbar"]',
         fallbackTarget: '[data-tour="tracktable"]',
         icon: <Search className="w-4 h-4" style={{ color: accentColor }} />,
-        badgeVi: 'BƯỚC 4 / 7 • CÁCH DÙNG TRACKTABLE (1/2)',
-        badgeEn: 'STEP 4 / 7 • TRACKTABLE GUIDE (1/2)',
+        badgeVi: 'CÁCH DÙNG TRACKTABLE (1/2)',
+        badgeEn: 'TRACKTABLE GUIDE (1/2)',
         titleVi: 'Lọc tức thì & Sắp xếp bảng bài hát',
         titleEn: 'Filter & Sort Your TrackTable',
         descVi:
@@ -138,8 +145,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         fallbackTarget: '[data-tour="tracktable"]',
         maxSpotlightHeight: 280,
         icon: <MousePointerClick className="w-4 h-4" style={{ color: accentColor }} />,
-        badgeVi: 'BƯỚC 5 / 7 • CÁCH DÙNG TRACKTABLE (2/2)',
-        badgeEn: 'STEP 5 / 7 • TRACKTABLE GUIDE (2/2)',
+        badgeVi: 'CÁCH DÙNG TRACKTABLE (2/2)',
+        badgeEn: 'TRACKTABLE GUIDE (2/2)',
         titleVi: 'Thao tác trực tiếp trên từng dòng TrackTable',
         titleEn: 'TrackTable Row Actions',
         descVi:
@@ -152,21 +159,67 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         requiredView: 'albums',
         target: '[data-tour="sidebar-albums"]',
         icon: <Disc className="w-4 h-4" style={{ color: accentColor }} />,
-        badgeVi: 'BƯỚC 6 / 7 • ALBUM ĐĨA THAN',
-        badgeEn: 'STEP 6 / 7 • VINYL ALBUMS',
+        badgeVi: 'ALBUM ĐĨA THAN',
+        badgeEn: 'VINYL ALBUMS',
         titleVi: 'Tạo Album, đổi bìa & tải trọn bộ Offline',
         titleEn: 'Vinyl Albums & Batch Offline Downloads',
         descVi:
-          'Gom bài hát thành các Album hộp đĩa than 3 tầng. Khi mở Album, bạn có thể kéo-thả đổi thứ tự bài, tìm bài trong Album hoặc tải xuống toàn bộ Album ở chất lượng Lossless.',
+          'Gom bài hát thành các Album hộp đĩa than. Khi mở Album, bạn có thể kéo-thả đổi thứ tự bài, tìm bài trong Album hoặc tải xuống toàn bộ Album ở chất lượng Lossless.',
         descEn:
-          'Organize songs into 3-layer vinyl sleeve Albums. Inside an album, drag tracks to reorder, filter songs, or download the whole album offline.',
+          'Organize songs into vinyl sleeve Albums. Inside an album, drag tracks to reorder, filter songs, or download the whole album offline.',
+      },
+      {
+        id: 'spyjam-rail',
+        requiredView: 'community',
+        target: '[data-tour="spyjam-rail"]',
+        fallbackTarget: '[data-tour="spyjam-root"]',
+        icon: <SpyJamIcon className="w-4 h-4" style={{ color: accentColor }} />,
+        badgeVi: 'SPY JAM (1/3) • MÁY CHỦ & BẠN BÈ',
+        badgeEn: 'SPY JAM (1/3) • SERVERS & FRIENDS',
+        titleVi: 'Spy Jam: Máy chủ & Tin nhắn trực tiếp',
+        titleEn: 'Spy Jam: Servers & Direct Messages',
+        descVi:
+          'Cột trái ngoài cùng là nơi chuyển giữa Bạn bè / Tin nhắn trực tiếp (icon Spy Jam trên cùng) và các Máy chủ cộng đồng của bạn. Nhấn dấu (+) để tạo hoặc tham gia máy chủ, và kéo-thả để sắp xếp thứ tự.',
+        descEn:
+          'Switch between Friends & DMs (top Spy Jam icon) and your community servers. Click (+) to create or join a server, and drag icons to reorder.',
+      },
+      {
+        id: 'spyjam-channels',
+        requiredView: 'community',
+        target: '[data-tour="spyjam-channels"]',
+        fallbackTarget: '[data-tour="spyjam-root"]',
+        icon: <Headphones className="w-4 h-4" style={{ color: accentColor }} />,
+        badgeVi: 'SPY JAM (2/3) • KÊNH THOẠI & CHAT',
+        badgeEn: 'SPY JAM (2/3) • VOICE & CHANNELS',
+        titleVi: 'Kênh thoại, Kênh chat & Gọi riêng 1-1',
+        titleEn: 'Voice Rooms, Channels & 1-1 Calls',
+        descVi:
+          'Trong từng máy chủ hoặc danh sách bạn bè, bạn có thể tương tác theo thời gian thực:',
+        descEn:
+          'Inside each server or DM thread, interact in real time:',
+      },
+      {
+        id: 'spyjam-active',
+        requiredView: 'community',
+        target: '[data-tour="spyjam-active"]',
+        fallbackTarget: '[data-tour="spyjam-stage"]',
+        maxSpotlightHeight: 320,
+        icon: <Users className="w-4 h-4" style={{ color: accentColor }} />,
+        badgeVi: 'SPY JAM (3/3) • NGHE CÙNG BẠN BÈ',
+        badgeEn: 'SPY JAM (3/3) • LISTEN ALONG',
+        titleVi: 'Đang hoạt động & Nghe cùng bạn bè',
+        titleEn: 'Active Now & Listen Along',
+        descVi:
+          'Xem bạn bè đang nghe bài gì theo thời gian thực và nhấn "Nghe cùng" để đồng bộ phát nhạc ngay (hệ thống tự tìm bản stream tương ứng nếu bạn chưa tải file gốc của họ).',
+        descEn:
+          'See what friends are listening to live and click "Listen Along" to sync playback automatically—even resolving online audio if the track is local on their device.',
       },
       {
         id: 'playerbar',
         target: '[data-tour="playerbar"]',
         icon: <ListMusic className="w-4 h-4" style={{ color: accentColor }} />,
-        badgeVi: 'BƯỚC 7 / 7 • THANH PHÁT NHẠC & HÀNG CHỜ',
-        badgeEn: 'STEP 7 / 7 • PLAYER BAR & QUEUE',
+        badgeVi: 'THANH PHÁT NHẠC & HÀNG CHỜ',
+        badgeEn: 'PLAYER BAR & QUEUE',
         titleVi: 'Làm chủ Hàng chờ, Equalizer & Karaoke',
         titleEn: 'Master Queue, Equalizer & Karaoke',
         descVi:
@@ -182,12 +235,17 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
 
   const activeStep = steps[stepIndex] || steps[0];
 
-  // Reset to step 0 when opened
+  // Reset step index cleanly when opened (supporting initialStepId)
   useEffect(() => {
     if (isOpen) {
-      setStepIndex(0);
+      if (initialStepId) {
+        const idx = steps.findIndex((s) => s.id === initialStepId);
+        setStepIndex(idx >= 0 ? idx : 0);
+      } else {
+        setStepIndex(0);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialStepId, steps]);
 
   // Switch view automatically when the current step requires a specific view
   useEffect(() => {
@@ -245,7 +303,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     updateRect();
     const t1 = window.setTimeout(updateRect, 60);
     const t2 = window.setTimeout(updateRect, 200);
-    const t3 = window.setTimeout(updateRect, 420);
+    const t3 = window.setTimeout(updateRect, 450);
+    const t4 = window.setTimeout(updateRect, 950);
+    const t5 = window.setTimeout(updateRect, 1600);
 
     window.addEventListener('resize', updateRect);
     window.addEventListener('scroll', updateRect, true);
@@ -254,6 +314,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
+      window.clearTimeout(t4);
+      window.clearTimeout(t5);
       window.removeEventListener('resize', updateRect);
       window.removeEventListener('scroll', updateRect, true);
     };
@@ -309,11 +371,24 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     }
   };
 
+  const handleOpenSpyJamFriendsTab = () => {
+    const btn = document.querySelector('[data-tour="spyjam-friends-btn"]') as HTMLButtonElement | null;
+    if (btn) {
+      btn.click();
+      window.setTimeout(updateRect, 120);
+    }
+  };
+
+  const isSpyJamStep = activeStep.id.startsWith('spyjam-');
+  const hasSpyJamSessionDom =
+    typeof document !== 'undefined' && Boolean(document.querySelector('[data-tour="spyjam-rail"]'));
+
   if (!isOpen) return null;
 
   // Smart tooltip positioning around spotlightRect
   const cardWidth = Math.min(400, viewport.w - 32);
-  const estimatedCardHeight = activeStep.id === 'tracktable-rows' ? 320 : 245;
+  const estimatedCardHeight =
+    activeStep.id === 'tracktable-rows' || activeStep.id === 'spyjam-channels' ? 320 : 255;
   const margin = 16;
   const gap = 14;
 
@@ -422,7 +497,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
               className="text-[10px] font-mono font-bold tracking-wider uppercase truncate"
               style={{ color: accentColor }}
             >
-              {isVi ? activeStep.badgeVi : activeStep.badgeEn}
+              {isVi
+                ? `BƯỚC ${stepIndex + 1} / ${steps.length} • ${activeStep.badgeVi}`
+                : `STEP ${stepIndex + 1} / ${steps.length} • ${activeStep.badgeEn}`}
             </span>
           </div>
           <button
@@ -488,6 +565,59 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
               </span>
             </div>
           </div>
+        )}
+
+        {/* Interactive action button on Spy Jam Rail step */}
+        {activeStep.id === 'spyjam-rail' && hasSpyJamSessionDom && (
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={handleOpenSpyJamFriendsTab}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] transition-colors cursor-pointer"
+            >
+              <SpyJamIcon className="w-3.5 h-3.5" style={{ color: accentColor }} />
+              <span>{isVi ? 'Mở Bạn bè & Tin nhắn trực tiếp' : 'Open Friends & Direct Messages'}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Visual Mini-Legend for Spy Jam Channels & Calls */}
+        {activeStep.id === 'spyjam-channels' && (
+          <div className="mt-3 p-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] space-y-1.5 text-[11px] text-zinc-300">
+            <div className="flex items-center gap-2">
+              <Headphones className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+              <span>
+                {isVi
+                  ? 'Phòng thoại LiveKit hỗ trợ Mic, Camera & Chia sẻ màn hình'
+                  : 'LiveKit Voice Rooms with Mic, Camera & Screen Share'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+              <span>
+                {isVi
+                  ? 'Kênh chat hỗ trợ gửi thẻ bài hát phát ngay & lệnh /'
+                  : 'Text chat with playable track embeds & / commands'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>
+                {isVi
+                  ? 'Bot DJ 24/7 & gọi riêng 1-1 ngay trong Tin nhắn trực tiếp'
+                  : '24/7 DJ Radio Bots & private 1-1 calls in DMs'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Guest login note when Spy Jam gate is shown */}
+        {isSpyJamStep && !hasSpyJamSessionDom && (
+          <p className="mt-2.5 text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+            {isVi
+              ? 'Đăng nhập tài khoản để mở khóa đầy đủ Máy chủ, Phòng thoại và Nghe cùng trên Spy Jam.'
+              : 'Sign in to unlock live Servers, Voice Rooms, and Listen Along in Spy Jam.'}
+          </p>
         )}
 
         {/* Optional Tip */}
