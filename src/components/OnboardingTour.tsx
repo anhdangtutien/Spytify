@@ -35,6 +35,7 @@ import { getContrastTextColor } from '../utils/trackUtils';
 
 export const ONBOARDING_COMPLETED_KEY = 'spytify_onboarding_completed';
 export const ONBOARDING_AUTO_SHOW_KEY = 'spytify_onboarding_auto_show';
+export const ONBOARDING_SEEN_VERSION_KEY = 'spytify_onboarding_seen_version';
 
 interface OnboardingTourProps {
   isOpen: boolean;
@@ -213,9 +214,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         titleVi: 'Tạo Album, đổi bìa & tải trọn bộ Offline',
         titleEn: 'Create Albums, Customize Covers & Download Offline',
         descVi:
-          'Bấm "+ Tạo Album mới" để gom bài hát. Rê chuột vào bìa vuông để mở hiệu ứng hộp đĩa than 3 tầng; mở chi tiết Album để kéo-thả đổi vị trí bài, đổi ảnh bìa, lọc bài hoặc tải toàn bộ Album Lossless.',
+          'Bấm "+ Tạo Album mới" để gom bài hát hoặc "Nhập từ YouTube / Spotify" để kéo thẳng playlist vào thư viện. Rê chuột vào bìa vuông để mở hiệu ứng hộp đĩa than 3 tầng; mở chi tiết Album để kéo-thả đổi vị trí bài, đổi ảnh bìa, lọc bài hoặc tải toàn bộ Album Lossless.',
         descEn:
-          'Click "+ Create New Album" to organize tracks. Hover any square cover for the 3-layer vinyl stack effect, and open an album to reorder songs, edit art, or batch-download Lossless.',
+          'Click "+ Create New Album" to organize tracks or "Import from YouTube / Spotify" to pull playlists straight in. Hover any square cover for the 3-layer vinyl stack effect, and open an album to reorder songs, edit art, or batch-download Lossless.',
       },
       {
         id: 'playerbar',
@@ -600,14 +601,25 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                 : `STEP ${stepIndex + 1} / ${steps.length} • ${activeStep.badgeEn}`}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => finishClose(false)}
-            title={isVi ? 'Đóng hướng dẫn' : 'Close tour'}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {stepIndex < steps.length - 1 && (
+              <button
+                type="button"
+                onClick={() => finishClose(false)}
+                className="h-7 px-2.5 rounded-lg text-[11px] font-medium text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+              >
+                {isVi ? 'Bỏ qua' : 'Skip'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => finishClose(false)}
+              title={isVi ? 'Đóng hướng dẫn' : 'Close tour'}
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <h3 className="text-[15px] font-bold text-white tracking-tight leading-snug mb-1.5">

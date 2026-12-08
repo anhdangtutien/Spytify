@@ -46,7 +46,12 @@ const KaraokeModal = lazy(() => import('./components/KaraokeModal').then(m => ({
 const QueueModal = lazy(() => import('./components/QueueModal').then(m => ({ default: m.QueueModal })));
 const UpdateModal = lazy(() => import('./components/UpdateModal').then(m => ({ default: m.UpdateModal })));
 const WhatsNewModal = lazy(() => import('./components/WhatsNewModal').then(m => ({ default: m.WhatsNewModal })));
-import { OnboardingTour, ONBOARDING_COMPLETED_KEY, ONBOARDING_AUTO_SHOW_KEY } from './components/OnboardingTour';
+import {
+  OnboardingTour,
+  ONBOARDING_COMPLETED_KEY,
+  ONBOARDING_AUTO_SHOW_KEY,
+  ONBOARDING_SEEN_VERSION_KEY,
+} from './components/OnboardingTour';
 import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser, getSupabaseClient, cloudLoginOrLinkGoogleUser, cloudGetAccountSecurityStatus, cloudLinkGoogleToExistingUser, extractGoogleAvatarFromSessionUser, isRealPasswordHash } from './services/supabase';
 import { isValidUsername, isValidDisplayName, hasValidEmail } from './utils/authValidation';
 import { openWebsite } from './services/website';
@@ -385,10 +390,7 @@ export default function App() {
   const [onboardingInitialStepId, setOnboardingInitialStepId] = useState<string | null>(null);
   const [showOnboardingOnStartup, setShowOnboardingOnStartup] = useState<boolean>(() => {
     try {
-      const explicitAuto = localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY);
-      if (explicitAuto === 'true') return true;
-      if (explicitAuto === 'false') return false;
-      return localStorage.getItem(ONBOARDING_COMPLETED_KEY) !== 'true';
+      return localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY) !== 'false';
     } catch {
       return false;
     }
@@ -449,10 +451,9 @@ export default function App() {
     setIsOnboardingOpen(false);
     setOnboardingInitialStepId(null);
     try {
+      localStorage.setItem(ONBOARDING_SEEN_VERSION_KEY, CURRENT_VERSION);
       localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
-      if (localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY) !== 'true') {
-        setShowOnboardingOnStartup(false);
-      }
+      setShowOnboardingOnStartup(localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY) !== 'false');
     } catch {}
   }, []);
 
@@ -477,8 +478,10 @@ export default function App() {
     try {
       localStorage.setItem(ONBOARDING_AUTO_SHOW_KEY, enabled ? 'true' : 'false');
       if (enabled) {
+        localStorage.removeItem(ONBOARDING_SEEN_VERSION_KEY);
         localStorage.removeItem(ONBOARDING_COMPLETED_KEY);
       } else {
+        localStorage.setItem(ONBOARDING_SEEN_VERSION_KEY, CURRENT_VERSION);
         localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
       }
     } catch {}
@@ -1682,7 +1685,7 @@ export default function App() {
   const isWindowShrunkToMini = windowHeight > 0 && windowHeight <= 140;
   const effectiveIsMiniBar = isDesktopMiniBar || isWindowShrunkToMini;
 
-  // Auto-launch Interactive Onboarding Tour for brand-new users (or when explicitly enabled in Settings)
+  // Auto-launch Interactive Onboarding Tour on fresh install, each app update, or when enabled in Settings
   useEffect(() => {
     if (showSplash || isWebSpyJamOnly || effectiveIsMiniBar) return;
     if (isWhatsNewOpen || isUpdateModalOpen || isAuthModalOpen) return;
@@ -1690,9 +1693,11 @@ export default function App() {
 
     try {
       const explicitAuto = localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY);
-      const hasCompleted = localStorage.getItem(ONBOARDING_COMPLETED_KEY) === 'true';
+      const seenVersion = localStorage.getItem(ONBOARDING_SEEN_VERSION_KEY);
       const shouldShow =
-        explicitAuto === 'true' || (!hasCompleted && explicitAuto !== 'false');
+        explicitAuto === 'false'
+          ? false
+          : explicitAuto === 'true' || seenVersion !== CURRENT_VERSION;
 
       if (!shouldShow) return;
 

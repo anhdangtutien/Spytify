@@ -2889,8 +2889,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </p>
                         <p className={`text-[11px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
                           {language === 'vi'
-                            ? 'Bật để tự động mở hướng dẫn ở lần khởi động tiếp theo'
-                            : 'Turn on to automatically launch the guide on next startup'}
+                            ? 'Tự động hiện hướng dẫn tương tác sau mỗi bản cập nhật mới (có thể bấm Bỏ qua bất cứ lúc nào)'
+                            : 'Automatically show interactive guide after each app update (can be skipped anytime)'}
                         </p>
                       </div>
                       <button
