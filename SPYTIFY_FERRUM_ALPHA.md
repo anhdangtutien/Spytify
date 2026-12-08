@@ -96,6 +96,17 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
   - Tab **Thêm bạn mới** tìm theo `@username`, đồng ý lời mời kết bạn (`spytify_follow_graph`) và chấp nhận lời mời vào Server (`spytify_community_invites`).
   - Thiệp mời tham gia máy chủ hiển thị trực tiếp trong DM kèm nút **Tham gia**, plus Modal **Mời bạn bè vào máy chủ** và **Tạo / Xóa kênh Chat & Phòng thoại**.
 
+### Chặng 6 — Tài khoản, Cloud Sync, System Tray, Phím Media & Spytify Remote
+- **Đăng nhập / Đăng ký & Đồng bộ Đám mây (`ferrum-desktop/src/cloud_auth.rs` + `AuthModal`):**
+  - Xác thực tài khoản cục bộ (SQLite) kết hợp đồng bộ Cloud (`spytify_profiles`), hỗ trợ chọn nhanh tài khoản đã lưu trên máy và chuyển đổi danh tính trực tiếp không cần khởi động lại app.
+  - Đồng bộ hai chiều **Tải từ Đám mây** (`cloud_sync_pull`) và **Đồng bộ ngay** (`cloud_sync_push`) cho hồ sơ, bảng màu/giao diện, danh sách Yêu thích, Album và Lịch sử nghe.
+- **Trải nghiệm Desktop Windows (`dioxus::desktop::trayicon` + `use_global_shortcut`):**
+  - **System Tray** tích hợp menu chuột phải (*Mở Spytify, Mini Player, Phát/Tạm dừng, Bài trước, Bài tiếp, Thoát Spytify*) và tùy chọn **Thu xuống khay hệ thống khi bấm X**.
+  - **Global Media Keys** hỗ trợ phím cứng bàn phím (`MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious`) kể cả khi cửa sổ thu nhỏ hoặc chạy ẩn dưới khay.
+  - **Mini Player** bổ sung nút Yêu thích trực tiếp và nút đóng quay lại cửa sổ đầy đủ.
+- **Spytify Remote Host (`ferrum-desktop/src/spyjam_rt.rs` + `SpytifyRemoteModal`):**
+  - Phát sóng trạng thái phát nhạc (`state_update`) và nhận lệnh điều khiển từ điện thoại (`PLAY / PAUSE / TOGGLE_PLAY / NEXT / PREV / SEEK / SET_VOLUME / PLAY_TRACK / REQUEST_STATE`) qua kênh `spytify_remote_<user_id>`.
+
 - Chạy thử bản Dioxus Desktop (`Spytify.exe`):
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

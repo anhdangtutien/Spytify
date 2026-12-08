@@ -3173,4 +3173,109 @@ input {
 .ch-del-btn:hover {
   color: #fb7185;
 }
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.auth-tab {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.auth-tab.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+.auth-saved-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.auth-saved-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #e4e4e7;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.auth-saved-chip:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: var(--accent);
+}
+.remote-status-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.toggle-switch {
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  transition: background 0.16s ease;
+  flex-shrink: 0;
+}
+.toggle-switch.on {
+  background: #10b981;
+}
+.toggle-switch-knob {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.16s ease;
+}
+.toggle-switch.on .toggle-switch-knob {
+  transform: translateX(18px);
+}
+.titlebar-login-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background 0.14s ease;
+}
+.titlebar-login-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.remote-dot-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 1.5px solid #09090b;
+}
 "#;

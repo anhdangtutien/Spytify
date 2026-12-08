@@ -201,7 +201,30 @@ pub enum RtCommand {
         server_id: String,
         state: WatchPartyState,
     },
+    UpdateIdentity {
+        user_id: String,
+        username: String,
+        display_name: String,
+    },
+    SetRemoteHost {
+        enabled: bool,
+        device_name: String,
+    },
+    BroadcastRemoteState(Value),
     Shutdown,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RemoteCommand {
+    Play,
+    Pause,
+    TogglePlay,
+    Next,
+    Prev,
+    Seek(f64),
+    SetVolume(f64),
+    PlayTrack(Value),
+    RequestState,
 }
 
 #[derive(Debug, Clone)]
@@ -238,6 +261,7 @@ pub enum RtEvent {
     },
     ServerInviteUpdate(CloudServerInvite),
     WatchPartySync(WatchPartyState),
+    RemoteCmd(RemoteCommand),
 }
 
 pub fn build_phoenix_join(topic: &str, ref_id: u64) -> String {
@@ -531,6 +555,30 @@ pub fn parse_phoenix_frame(raw: &str) -> Option<RtEvent> {
                 }
             }
             None
+        }
+        "remote_cmd" => {
+            let kind = payload.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            match kind {
+                "PLAY" => Some(RtEvent::RemoteCmd(RemoteCommand::Play)),
+                "PAUSE" => Some(RtEvent::RemoteCmd(RemoteCommand::Pause)),
+                "TOGGLE_PLAY" => Some(RtEvent::RemoteCmd(RemoteCommand::TogglePlay)),
+                "NEXT" => Some(RtEvent::RemoteCmd(RemoteCommand::Next)),
+                "PREV" => Some(RtEvent::RemoteCmd(RemoteCommand::Prev)),
+                "SEEK" => payload
+                    .get("time")
+                    .and_then(|v| v.as_f64())
+                    .map(|t| RtEvent::RemoteCmd(RemoteCommand::Seek(t))),
+                "SET_VOLUME" => payload
+                    .get("volume")
+                    .and_then(|v| v.as_f64())
+                    .map(|vol| RtEvent::RemoteCmd(RemoteCommand::SetVolume(vol))),
+                "PLAY_TRACK" => payload
+                    .get("track")
+                    .cloned()
+                    .map(|tr| RtEvent::RemoteCmd(RemoteCommand::PlayTrack(tr))),
+                "REQUEST_STATE" => Some(RtEvent::RemoteCmd(RemoteCommand::RequestState)),
+                _ => None,
+            }
         }
         "member_left" => {
             let server_id = payload
@@ -1378,6 +1426,25 @@ impl SpyJamRtHandle {
             .send(RtCommand::SendWatchPartySync { server_id, state });
     }
 
+    pub fn update_identity(&self, user_id: String, username: String, display_name: String) {
+        let _ = self.cmd_tx.send(RtCommand::UpdateIdentity {
+            user_id,
+            username,
+            display_name,
+        });
+    }
+
+    pub fn set_remote_host(&self, enabled: bool, device_name: String) {
+        let _ = self.cmd_tx.send(RtCommand::SetRemoteHost {
+            enabled,
+            device_name,
+        });
+    }
+
+    pub fn broadcast_remote_state(&self, state: Value) {
+        let _ = self.cmd_tx.send(RtCommand::BroadcastRemoteState(state));
+    }
+
     pub fn shutdown(&self) {
         let _ = self.cmd_tx.send(RtCommand::Shutdown);
     }
@@ -1391,9 +1458,9 @@ fn push_event(events: &Arc<Mutex<Vec<RtEvent>>>, ev: RtEvent) {
 
 async fn run_realtime_loop(
     cfg: FerrumCloudConfig,
-    user_id: String,
-    username: String,
-    display_name: String,
+    mut user_id: String,
+    mut username: String,
+    mut display_name: String,
     cmd_rx: &mut mpsc::UnboundedReceiver<RtCommand>,
     events: &Arc<Mutex<Vec<RtEvent>>>,
 ) {
@@ -1408,6 +1475,8 @@ async fn run_realtime_loop(
     let mut active_server_id: Option<String> = None;
     let mut current_listening: Option<ListeningInfo> = None;
     let mut voice_state: Option<(String, String, bool)> = None;
+    let mut remote_host_enabled: bool = false;
+    let mut remote_device_name: String = "Spytify Ferrum Desktop".to_string();
     let mut ref_counter: u64 = 1;
 
     loop {
@@ -1435,6 +1504,17 @@ async fn run_realtime_loop(
                             voice_state = Some((server_id, channel_id, muted));
                         }
                         Some(RtCommand::LeaveVoice { .. }) => voice_state = None,
+                        Some(RtCommand::UpdateIdentity { user_id: uid, username: uname, display_name: dname }) => {
+                            user_id = uid;
+                            username = uname;
+                            display_name = dname;
+                        }
+                        Some(RtCommand::SetRemoteHost { enabled, device_name }) => {
+                            remote_host_enabled = enabled;
+                            if !device_name.is_empty() {
+                                remote_device_name = device_name;
+                            }
+                        }
                         Some(_) => {}
                     }
                 }
@@ -1470,6 +1550,27 @@ async fn run_realtime_loop(
                     next_ref(&mut ref_counter),
                 )))
                 .await;
+        }
+
+        if remote_host_enabled && user_id != "guest" {
+            let rtopic = format!("realtime:spytify_remote_{user_id}");
+            let _ = write
+                .send(WsMessage::Text(build_phoenix_join(
+                    &rtopic,
+                    next_ref(&mut ref_counter),
+                )))
+                .await;
+            let host_online = build_phoenix_broadcast(
+                &rtopic,
+                "host_online",
+                json!({
+                    "hostId": user_id,
+                    "name": remote_device_name,
+                    "timestamp": now_millis(),
+                }),
+                next_ref(&mut ref_counter),
+            );
+            let _ = write.send(WsMessage::Text(host_online)).await;
         }
 
         let presence_payload = build_presence_payload(
@@ -1778,6 +1879,83 @@ async fn run_realtime_loop(
                                 let _ = write.send(WsMessage::Text(frame)).await;
                             }
                         }
+                        Some(RtCommand::UpdateIdentity { user_id: uid, username: uname, display_name: dname }) => {
+                            user_id = uid;
+                            username = uname;
+                            display_name = dname;
+                            let payload = build_presence_payload(
+                                &user_id,
+                                &username,
+                                &display_name,
+                                "online",
+                                current_listening.as_ref(),
+                            );
+                            let frame = build_phoenix_broadcast(
+                                "realtime:spytify_global_social",
+                                "user_presence",
+                                payload,
+                                next_ref(&mut ref_counter),
+                            );
+                            let _ = write.send(WsMessage::Text(frame)).await;
+                            if remote_host_enabled && user_id != "guest" {
+                                let rtopic = format!("realtime:spytify_remote_{user_id}");
+                                let _ = write
+                                    .send(WsMessage::Text(build_phoenix_join(
+                                        &rtopic,
+                                        next_ref(&mut ref_counter),
+                                    )))
+                                    .await;
+                                let host_online = build_phoenix_broadcast(
+                                    &rtopic,
+                                    "host_online",
+                                    json!({
+                                        "hostId": user_id,
+                                        "name": remote_device_name,
+                                        "timestamp": now_millis(),
+                                    }),
+                                    next_ref(&mut ref_counter),
+                                );
+                                let _ = write.send(WsMessage::Text(host_online)).await;
+                            }
+                        }
+                        Some(RtCommand::SetRemoteHost { enabled, device_name }) => {
+                            remote_host_enabled = enabled;
+                            if !device_name.is_empty() {
+                                remote_device_name = device_name;
+                            }
+                            if remote_host_enabled && user_id != "guest" {
+                                let rtopic = format!("realtime:spytify_remote_{user_id}");
+                                let _ = write
+                                    .send(WsMessage::Text(build_phoenix_join(
+                                        &rtopic,
+                                        next_ref(&mut ref_counter),
+                                    )))
+                                    .await;
+                                let host_online = build_phoenix_broadcast(
+                                    &rtopic,
+                                    "host_online",
+                                    json!({
+                                        "hostId": user_id,
+                                        "name": remote_device_name,
+                                        "timestamp": now_millis(),
+                                    }),
+                                    next_ref(&mut ref_counter),
+                                );
+                                let _ = write.send(WsMessage::Text(host_online)).await;
+                            }
+                        }
+                        Some(RtCommand::BroadcastRemoteState(state)) => {
+                            if remote_host_enabled && user_id != "guest" {
+                                let rtopic = format!("realtime:spytify_remote_{user_id}");
+                                let frame = build_phoenix_broadcast(
+                                    &rtopic,
+                                    "state_update",
+                                    state,
+                                    next_ref(&mut ref_counter),
+                                );
+                                let _ = write.send(WsMessage::Text(frame)).await;
+                            }
+                        }
                     }
                 }
             }
@@ -2049,5 +2227,48 @@ mod tests {
     fn dm_room_id_is_symmetric_and_sorted() {
         assert_eq!(dm_room_id("u_b", "u_a"), "dm_u_a_u_b");
         assert_eq!(dm_room_id("u_a", "u_b"), "dm_u_a_u_b");
+    }
+
+    #[test]
+    fn parses_spytify_remote_commands() {
+        let toggle_raw = r#"{
+            "topic":"realtime:spytify_remote_u1",
+            "event":"broadcast",
+            "payload":{"type":"broadcast","event":"remote_cmd","payload":{"type":"TOGGLE_PLAY"}}
+        }"#;
+        assert!(matches!(
+            parse_phoenix_frame(toggle_raw),
+            Some(RtEvent::RemoteCmd(RemoteCommand::TogglePlay))
+        ));
+
+        let seek_raw = r#"{
+            "topic":"realtime:spytify_remote_u1",
+            "event":"broadcast",
+            "payload":{"type":"broadcast","event":"remote_cmd","payload":{"type":"SEEK","time":45.5}}
+        }"#;
+        assert!(matches!(
+            parse_phoenix_frame(seek_raw),
+            Some(RtEvent::RemoteCmd(RemoteCommand::Seek(t))) if (t - 45.5).abs() < 0.01
+        ));
+
+        let vol_raw = r#"{
+            "topic":"realtime:spytify_remote_u1",
+            "event":"broadcast",
+            "payload":{"type":"broadcast","event":"remote_cmd","payload":{"type":"SET_VOLUME","volume":0.65}}
+        }"#;
+        assert!(matches!(
+            parse_phoenix_frame(vol_raw),
+            Some(RtEvent::RemoteCmd(RemoteCommand::SetVolume(v))) if (v - 0.65).abs() < 0.01
+        ));
+
+        let req_raw = r#"{
+            "topic":"realtime:spytify_remote_u1",
+            "event":"broadcast",
+            "payload":{"type":"broadcast","event":"remote_cmd","payload":{"type":"REQUEST_STATE"}}
+        }"#;
+        assert!(matches!(
+            parse_phoenix_frame(req_raw),
+            Some(RtEvent::RemoteCmd(RemoteCommand::RequestState))
+        ));
     }
 }
