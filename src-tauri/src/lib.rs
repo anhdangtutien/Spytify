@@ -265,6 +265,13 @@ async fn check_youtube_embeddable(video_id: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
+async fn import_external_playlist(
+    url: String,
+) -> Result<sources::playlist_import::ImportedPlaylistMetadata, String> {
+    sources::playlist_import::import_external_playlist(&url).await
+}
+
+#[tauri::command]
 fn get_lan_stream_info() -> Option<String> {
     proxy::get_local_ip().map(|ip| format!("http://{}:{}", ip, proxy::PROXY_PORT))
 }
@@ -2392,6 +2399,7 @@ pub fn run() {
             get_lan_stream_info,
             resolve_youtube_music_stream,
             check_youtube_embeddable,
+            import_external_playlist,
             resolve_audius_stream,
             rust_ui_get_snapshot,
             rust_ui_switch_tab,

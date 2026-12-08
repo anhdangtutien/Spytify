@@ -1,0 +1,144 @@
+import { SearchResult } from '../types';
+
+export interface ImportedPlaylistTrack {
+  title: string;
+  artist: string;
+  duration_secs: number;
+  video_id?: string | null;
+  thumbnail?: string | null;
+}
+
+export interface ImportedPlaylistMetadata {
+  provider: 'youtube' | 'spotify';
+  title: string;
+  description: string;
+  cover_art?: string | null;
+  tracks: ImportedPlaylistTrack[];
+}
+
+export function detectExternalPlaylistProvider(url: string): 'youtube' | 'spotify' | null {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+
+  if (
+    (lower.includes('youtube.com/') || lower.includes('youtu.be/')) &&
+    (lower.includes('?list=') || lower.includes('&list='))
+  ) {
+    return 'youtube';
+  }
+
+  if (
+    lower.includes('open.spotify.com/') &&
+    (/\/playlist\/[a-z0-9]+/i.test(trimmed) || /\/album\/[a-z0-9]+/i.test(trimmed))
+  ) {
+    return 'spotify';
+  }
+
+  if (lower.includes('spotify.link/') || lower.includes('spoti.fi/')) {
+    return 'spotify';
+  }
+
+  return null;
+}
+
+function normalizeTokens(text: string): string[] {
+  return (text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+}
+
+const UNWANTED_VARIANT_TOKENS = [
+  'karaoke',
+  'nightcore',
+  '8d',
+  'slowed',
+  'reverb',
+  'cover',
+  'reaction',
+  'tutorial',
+  'piano',
+];
+
+export function pickBestYoutubeMatchForImportedTrack(
+  target: { title: string; artist: string; duration_secs: number },
+  candidates: SearchResult[]
+): SearchResult | null {
+  if (!candidates || candidates.length === 0) return null;
+
+  const targetTitleLower = (target.title || '').toLowerCase();
+  const titleTokens = normalizeTokens(target.title);
+  const artistTokens = normalizeTokens(target.artist);
+
+  let best: SearchResult | null = null;
+  let bestScore = -Infinity;
+
+  for (const cand of candidates) {
+    if (!cand || cand.source !== 'youtube' || !cand.url_or_id) continue;
+
+    const candTitleLower = (cand.title || '').toLowerCase();
+    const candArtistLower = (cand.artist || '').toLowerCase();
+    const candCombined = `${candTitleLower} ${candArtistLower}`;
+
+    let score = 0;
+
+    // Title token matches
+    if (titleTokens.length > 0) {
+      let matched = 0;
+      for (const tok of titleTokens) {
+        if (candTitleLower.includes(tok)) {
+          matched += 1;
+        }
+      }
+      score += Math.round((matched / titleTokens.length) * 60);
+    }
+
+    // Artist overlap
+    for (const tok of artistTokens) {
+      if (candCombined.includes(tok)) {
+        score += 15;
+      }
+    }
+
+    // Prefer official audio / official video / topic uploads
+    if (
+      candTitleLower.includes('official audio') ||
+      candTitleLower.includes('official video') ||
+      candArtistLower.includes('topic') ||
+      candTitleLower.includes('lyrics')
+    ) {
+      score += 10;
+    }
+
+    // Penalize unwanted derivative edits unless requested by target track title
+    for (const bad of UNWANTED_VARIANT_TOKENS) {
+      if (candTitleLower.includes(bad) && !targetTitleLower.includes(bad)) {
+        score -= 45;
+      }
+    }
+
+    // Duration proximity check
+    if (target.duration_secs > 0 && cand.duration_secs > 0) {
+      const diff = Math.abs(target.duration_secs - cand.duration_secs);
+      if (diff <= 12) {
+        score += 25;
+      } else if (diff <= 25) {
+        score += 12;
+      } else if (diff > 90) {
+        score -= 35;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+
+  return best || candidates[0] || null;
+}

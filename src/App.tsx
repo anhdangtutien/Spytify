@@ -1167,7 +1167,12 @@ export default function App() {
     }
   };
 
-  const handleCreateAlbum = (title: string, description: string, initialTracks?: Track[]): UserAlbum => {
+  const handleCreateAlbum = (
+    title: string,
+    description: string,
+    initialTracks?: Track[],
+    customCoverArt?: string | null
+  ): UserAlbum => {
     const userId = currentUserRef.current?.id;
     const cleanTracks = initialTracks ? deduplicateTracks(initialTracks) : [];
     const newAlbum: UserAlbum = {
@@ -1175,7 +1180,7 @@ export default function App() {
       title,
       description,
       tracks: cleanTracks,
-      cover_art: cleanTracks[0]?.cover_art || undefined,
+      cover_art: customCoverArt || cleanTracks[0]?.cover_art || undefined,
       created_at: new Date().toISOString(),
     };
     setAlbums(prev => {
@@ -9739,6 +9744,9 @@ export default function App() {
                 <AlbumsView
                   albums={albums}
                   onCreateAlbum={handleCreateAlbum}
+                  onImportAlbum={(title, description, importedTracks, coverArt) =>
+                    handleCreateAlbum(title, description, importedTracks, coverArt)
+                  }
                   onDeleteAlbum={handleDeleteAlbum}
                   onUpdateAlbum={handleUpdateAlbum}
                   onRemoveTrackFromAlbum={handleRemoveTrackFromAlbum}

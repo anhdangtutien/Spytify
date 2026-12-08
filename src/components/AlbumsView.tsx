@@ -1,16 +1,28 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { 
   Plus, Disc, Play, Pause, Shuffle, Search, Trash2, Music, ArrowLeft, Clock3, FolderPlus, 
   Layers, Check, CheckCircle2, AlertTriangle, X, Pencil, Image as ImageIcon, GripVertical,
-  Download, ArrowDownCircle, Loader2, Square, ListStart, ListPlus
+  Download, ArrowDownCircle, Loader2, Square, ListStart, ListPlus, Link2
 } from 'lucide-react';
-import { Track, User, UserAlbum } from '../types';
+import { SearchResult, Track, User, UserAlbum } from '../types';
 import { deduplicateTracks, getContrastTextColor, optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
+import {
+  ImportedPlaylistMetadata,
+  detectExternalPlaylistProvider,
+  pickBestYoutubeMatchForImportedTrack,
+} from '../utils/playlistImportMatch';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 
 interface AlbumsViewProps {
   albums: UserAlbum[];
   onCreateAlbum: (title: string, description: string) => void;
+  onImportAlbum?: (
+    title: string,
+    description: string,
+    tracks: Track[],
+    coverArt?: string | null
+  ) => UserAlbum;
   onDeleteAlbum: (albumId: string) => void;
   onUpdateAlbum?: (albumId: string, updates: Partial<UserAlbum>) => void;
   onRemoveTrackFromAlbum: (albumId: string, trackId: string) => void;
@@ -37,6 +49,7 @@ interface AlbumsViewProps {
 export const AlbumsView: React.FC<AlbumsViewProps> = ({
   albums,
   onCreateAlbum,
+  onImportAlbum,
   onDeleteAlbum,
   onUpdateAlbum,
   onRemoveTrackFromAlbum,
@@ -78,6 +91,23 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
   // Delete Album Confirmation Pop-up State
   const [albumToDelete, setAlbumToDelete] = useState<UserAlbum | null>(null);
+
+  // Import Album from YouTube / Spotify Link Modal State
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importUrl, setImportUrl] = useState('');
+  const [importCustomTitle, setImportCustomTitle] = useState('');
+  const [isImporting, setIsImporting] = useState(false);
+  const [importPhase, setImportPhase] = useState<'idle' | 'fetching' | 'matching'>('idle');
+  const [importPreviewMeta, setImportPreviewMeta] = useState<{
+    title: string;
+    coverArt?: string | null;
+    total: number;
+    processed: number;
+    matched: number;
+  } | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const importCancelRef = useRef(false);
+
   const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
 
   // Check if a track is downloaded locally (either flagged directly or matched in availableTracks pool)
@@ -351,6 +381,197 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
     setIsEditModalOpen(false);
   };
 
+  const detectedImportProvider = useMemo(
+    () => detectExternalPlaylistProvider(importUrl),
+    [importUrl]
+  );
+
+  const handleOpenImportModal = () => {
+    importCancelRef.current = false;
+    setImportUrl('');
+    setImportCustomTitle('');
+    setImportError(null);
+    setImportPhase('idle');
+    setImportPreviewMeta(null);
+    setIsImporting(false);
+    setIsImportModalOpen(true);
+  };
+
+  const handleCloseImportModal = () => {
+    if (isImporting) {
+      importCancelRef.current = true;
+    }
+    setIsImportModalOpen(false);
+    setIsImporting(false);
+    setImportPhase('idle');
+  };
+
+  const handleImportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = importUrl.trim();
+    if (!url || isImporting || !onImportAlbum) return;
+
+    importCancelRef.current = false;
+    setIsImporting(true);
+    setImportError(null);
+    setImportPhase('fetching');
+    setImportPreviewMeta(null);
+
+    try {
+      const meta = await invoke<ImportedPlaylistMetadata>('import_external_playlist', { url });
+      if (importCancelRef.current) return;
+
+      const finalTitle = (importCustomTitle || meta.title || 'Imported Album').trim();
+      const total = meta.tracks.length;
+
+      if (meta.provider === 'youtube') {
+        const mappedTracks: Track[] = meta.tracks
+          .filter((t) => Boolean(t.video_id))
+          .map((t, idx) => ({
+            id: `yt_${t.video_id}_${Date.now()}_${idx}`,
+            title: t.title,
+            artist: t.artist || 'YouTube',
+            album: finalTitle,
+            duration_secs: t.duration_secs || 210,
+            path_or_url: t.video_id || '',
+            cover_art: t.thumbnail || meta.cover_art || undefined,
+            source: 'youtube',
+          }));
+
+        if (mappedTracks.length === 0) {
+          throw new Error(
+            language === 'vi'
+              ? 'Không trích xuất được bài hát hợp lệ từ YouTube Playlist này.'
+              : 'No playable tracks found in this YouTube Playlist.'
+          );
+        }
+
+        const created = onImportAlbum(
+          finalTitle,
+          meta.description ||
+            (language === 'vi'
+              ? `Nhập từ YouTube Playlist (${mappedTracks.length} bài)`
+              : `Imported from YouTube Playlist (${mappedTracks.length} tracks)`),
+          mappedTracks,
+          meta.cover_art || mappedTracks[0]?.cover_art || null
+        );
+        setIsImportModalOpen(false);
+        setIsImporting(false);
+        setImportPhase('idle');
+        setSelectedAlbumId(created.id);
+        return;
+      }
+
+      // Spotify Playlist / Album -> match tracks concurrently to YouTube playback sources
+      setImportPhase('matching');
+      setImportPreviewMeta({
+        title: finalTitle,
+        coverArt: meta.cover_art,
+        total,
+        processed: 0,
+        matched: 0,
+      });
+
+      const resolvedSlots: Array<Track | null> = new Array(total).fill(null);
+      let cursor = 0;
+      let processedCount = 0;
+      let matchedCount = 0;
+      const concurrency = Math.min(4, Math.max(1, total));
+
+      const worker = async () => {
+        while (!importCancelRef.current) {
+          const idx = cursor++;
+          if (idx >= total) break;
+          const item = meta.tracks[idx];
+          try {
+            const query = `${item.title} ${item.artist}`.trim();
+            const hits = await invoke<SearchResult[]>('search_online', {
+              query,
+              source: 'youtube',
+            });
+            if (importCancelRef.current) break;
+            const best = pickBestYoutubeMatchForImportedTrack(
+              {
+                title: item.title,
+                artist: item.artist,
+                duration_secs: item.duration_secs,
+              },
+              hits || []
+            );
+            if (best && best.url_or_id) {
+              matchedCount += 1;
+              resolvedSlots[idx] = {
+                id: `yt_${best.url_or_id}_${Date.now()}_${idx}`,
+                title: item.title,
+                artist: item.artist,
+                album: finalTitle,
+                duration_secs: item.duration_secs || best.duration_secs || 210,
+                path_or_url: best.url_or_id,
+                cover_art: best.thumbnail || item.thumbnail || meta.cover_art || undefined,
+                source: 'youtube',
+              };
+            }
+          } catch {
+            // Skip individual failed track search so remaining tracks continue matching
+          } finally {
+            processedCount += 1;
+            if (!importCancelRef.current) {
+              setImportPreviewMeta({
+                title: finalTitle,
+                coverArt: meta.cover_art,
+                total,
+                processed: processedCount,
+                matched: matchedCount,
+              });
+            }
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      if (importCancelRef.current) return;
+
+      const matchedTracks = deduplicateTracks(
+        resolvedSlots.filter((t): t is Track => t !== null)
+      );
+
+      if (matchedTracks.length === 0) {
+        throw new Error(
+          language === 'vi'
+            ? 'Không tìm thấy nguồn phát YouTube khớp cho các bài trong Spotify này.'
+            : 'Could not find matching YouTube audio sources for these Spotify tracks.'
+        );
+      }
+
+      const created = onImportAlbum(
+        finalTitle,
+        meta.description ||
+          (language === 'vi'
+            ? `Nhập từ Spotify (${matchedTracks.length}/${total} bài)`
+            : `Imported from Spotify (${matchedTracks.length}/${total} tracks)`),
+        matchedTracks,
+        meta.cover_art || matchedTracks[0]?.cover_art || null
+      );
+      setIsImportModalOpen(false);
+      setIsImporting(false);
+      setImportPhase('idle');
+      setSelectedAlbumId(created.id);
+    } catch (err: any) {
+      if (!importCancelRef.current) {
+        const msg =
+          typeof err === 'string'
+            ? err
+            : err?.message ||
+              (language === 'vi'
+                ? 'Không thể nhập Album từ đường link này.'
+                : 'Failed to import album from this link.');
+        setImportError(msg);
+      }
+      setIsImporting(false);
+      setImportPhase('idle');
+    }
+  };
+
   const formatTrackDuration = (seconds?: number): string => {
     if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '--:--';
     const whole = Math.floor(seconds);
@@ -477,6 +698,204 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   className="px-5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-zinc-200 text-[#09090b] transition-colors cursor-pointer disabled:opacity-40"
                 >
                   {getTranslation(language, 'album.submit')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL NHẬP ALBUM TỪ LINK YOUTUBE / SPOTIFY ─────────────────── */}
+      {isImportModalOpen && (
+        <div
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={handleCloseImportModal}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white"
+          >
+            <button
+              type="button"
+              onClick={handleCloseImportModal}
+              className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4 pr-8">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center border border-white/[0.08] bg-white/[0.05] text-zinc-200 shrink-0">
+                <Link2 className="w-4 h-4" style={{ color: accentColor }} />
+              </div>
+              <div>
+                <h3 className="text-[15px] font-semibold text-white tracking-tight">
+                  {language === 'vi'
+                    ? 'Nhập Album từ Link YouTube / Spotify'
+                    : 'Import Album from YouTube / Spotify'}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {language === 'vi'
+                    ? 'Tự động lấy tên, ảnh bìa và toàn bộ bài hát không cần đăng nhập'
+                    : 'Automatically fetch cover art & tracks without signing in'}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleImportSubmit} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-medium text-zinc-300">
+                    {language === 'vi' ? 'Đường link Playlist / Album' : 'Playlist / Album URL'}{' '}
+                    <span className="text-red-400">*</span>
+                  </label>
+                  {detectedImportProvider && (
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                        detectedImportProvider === 'spotify'
+                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                          : 'bg-red-500/15 text-red-400 border-red-500/30'
+                      }`}
+                    >
+                      {detectedImportProvider === 'spotify' ? 'Spotify Public' : 'YouTube Playlist'}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  required
+                  autoFocus
+                  disabled={isImporting}
+                  value={importUrl}
+                  onChange={(e) => setImportUrl(e.target.value)}
+                  placeholder="https://open.spotify.com/playlist/... hoặc https://www.youtube.com/playlist?list=..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs focus:outline-none focus:border-white/30 transition-colors disabled:opacity-60"
+                />
+                <p className="text-[11px] text-zinc-500 mt-1.5 leading-relaxed">
+                  {language === 'vi'
+                    ? 'Hỗ trợ YouTube / YouTube Music Playlist (?list=...) và Spotify Playlist / Album công khai (chế độ Public).'
+                    : 'Supports YouTube / YouTube Music Playlists (?list=...) and public Spotify Playlists / Albums.'}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  {language === 'vi'
+                    ? 'Tên Album tùy chỉnh (không bắt buộc)'
+                    : 'Custom Album Title (optional)'}
+                </label>
+                <input
+                  type="text"
+                  disabled={isImporting}
+                  value={importCustomTitle}
+                  onChange={(e) => setImportCustomTitle(e.target.value)}
+                  placeholder={
+                    language === 'vi'
+                      ? 'Để trống sẽ giữ nguyên tên gốc từ YouTube / Spotify'
+                      : 'Leave empty to keep original title'
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs focus:outline-none focus:border-white/30 transition-colors disabled:opacity-60"
+                />
+              </div>
+
+              {/* Live Progress Box while Fetching or Matching Spotify Tracks */}
+              {isImporting && (
+                <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/[0.08] space-y-2.5">
+                  {importPhase === 'fetching' ? (
+                    <div className="flex items-center gap-2.5 text-xs text-zinc-200">
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" style={{ color: accentColor }} />
+                      <span>
+                        {language === 'vi'
+                          ? 'Đang đọc danh sách bài hát & ảnh bìa từ liên kết...'
+                          : 'Reading playlist metadata and cover art...'}
+                      </span>
+                    </div>
+                  ) : importPreviewMeta ? (
+                    <>
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-lg overflow-hidden bg-zinc-900 border border-white/10 shrink-0 flex items-center justify-center">
+                          {importPreviewMeta.coverArt ? (
+                            <img
+                              src={importPreviewMeta.coverArt}
+                              alt={importPreviewMeta.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Disc className="w-5 h-5 text-zinc-500" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {importPreviewMeta.title}
+                          </p>
+                          <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                            {language === 'vi'
+                              ? `Đang ghép nguồn phát: ${importPreviewMeta.processed}/${importPreviewMeta.total} bài (khớp ${importPreviewMeta.matched})`
+                              : `Matching audio sources: ${importPreviewMeta.processed}/${importPreviewMeta.total} tracks (${importPreviewMeta.matched} matched)`}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-200"
+                          style={{
+                            width: `${
+                              importPreviewMeta.total > 0
+                                ? Math.round(
+                                    (importPreviewMeta.processed / importPreviewMeta.total) * 100
+                                  )
+                                : 0
+                            }%`,
+                            backgroundColor: accentColor,
+                          }}
+                        />
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              )}
+
+              {importError && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 leading-relaxed">
+                  {importError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCloseImportModal}
+                  className="px-4 py-2 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  {isImporting
+                    ? language === 'vi'
+                      ? 'Hủy nhập'
+                      : 'Cancel Import'
+                    : getTranslation(language, 'album.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!importUrl.trim() || isImporting}
+                  style={{
+                    backgroundColor: accentColor,
+                    color: getContrastTextColor(accentColor),
+                  }}
+                  className="px-5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-40 inline-flex items-center gap-1.5 hover:opacity-90"
+                >
+                  {isImporting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isImporting
+                      ? language === 'vi'
+                        ? 'Đang xử lý...'
+                        : 'Importing...'
+                      : language === 'vi'
+                      ? 'Nhập thành Album'
+                      : 'Import Album'}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1553,18 +1972,38 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </p>
             </div>
 
-            <button
-              onClick={() => setIsCreateModalOpen(true)}
-              style={{
-                backgroundColor: accentColor,
-                color: getContrastTextColor(accentColor),
-                boxShadow: `0 0 12px ${accentColor}40`,
-              }}
-              className="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 hover:opacity-90"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{getTranslation(language, 'album.createNew')}</span>
-            </button>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {onImportAlbum && !isWebShim && (
+                <button
+                  type="button"
+                  onClick={handleOpenImportModal}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] text-white border border-white/[0.1] transition-colors cursor-pointer flex items-center gap-2"
+                  title={
+                    language === 'vi'
+                      ? 'Dán link YouTube Playlist hoặc Spotify Playlist/Album để lưu nhanh thành Album'
+                      : 'Paste a YouTube or Spotify link to import as an Album'
+                  }
+                >
+                  <Link2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <span>
+                    {language === 'vi' ? 'Nhập từ YouTube / Spotify' : 'Import from Link'}
+                  </span>
+                </button>
+              )}
+
+              <button
+                onClick={() => setIsCreateModalOpen(true)}
+                style={{
+                  backgroundColor: accentColor,
+                  color: getContrastTextColor(accentColor),
+                  boxShadow: `0 0 12px ${accentColor}40`,
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 hover:opacity-90"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{getTranslation(language, 'album.createNew')}</span>
+              </button>
+            </div>
           </div>
 
           {albums.length === 0 ? (
