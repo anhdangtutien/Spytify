@@ -201,12 +201,19 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   ];
 
   const handleStartDragging = (e: React.MouseEvent) => {
-    if (!isTauriApp || e.button !== 0) return;
+    if (!isTauriApp || e.button !== 0 || e.detail >= 2) return;
     const target = e.target as HTMLElement;
     if (target.closest('button, input, select, textarea, [role="button"], a, .no-drag')) return;
     try {
       getCurrentWindow().startDragging();
     } catch {}
+  };
+
+  const handleHeaderDoubleClick = (e: React.MouseEvent) => {
+    if (!isTauriApp) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button, input, select, textarea, [role="button"], a, .no-drag')) return;
+    handleToggleMaximize();
   };
 
   return (
@@ -216,15 +223,13 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           ? 'bg-slate-100 border-slate-200 text-slate-800'
           : 'bg-[#000000] border-[#181820] text-zinc-300'
       }`}
-      data-tauri-drag-region="true"
       style={{ WebkitAppRegion: 'drag' } as any}
       onMouseDown={handleStartDragging}
-      onDoubleClick={isTauriApp ? handleToggleMaximize : undefined}
+      onDoubleClick={isTauriApp ? handleHeaderDoubleClick : undefined}
     >
       {/* ─── LEFT: Logo / Menu & Navigation History ─── */}
       <div 
-        className="flex items-center gap-1.5 shrink-0" 
-        data-tauri-drag-region="false"
+        className="flex items-center gap-1.5 shrink-0 no-drag" 
         style={{ WebkitAppRegion: 'no-drag' } as any}
       >
         {/* Menu Dropdown Button (•••) */}
@@ -349,13 +354,11 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
       {/* ─── CENTER: Spotify-style Quick Home & Search Bar ─── */}
       <div 
         className="flex-1 min-w-0 flex items-center justify-start gap-2 max-w-[580px] px-2"
-        data-tauri-drag-region="true"
         style={{ WebkitAppRegion: 'drag' } as any}
       >
         {/* Quick Home Button (Round) */}
         <button
           type="button"
-          data-tauri-drag-region="false"
           style={{ WebkitAppRegion: 'no-drag' } as any}
           onClick={() => {
             onNavigateView('library');
@@ -374,17 +377,15 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
         {/* Smooth Carpet Unroll / Roll-up Search Pill */}
         <div
           className="flex-1 min-w-0 max-w-[500px] h-8 flex items-center justify-start"
-          data-tauri-drag-region="false"
-          style={{ WebkitAppRegion: 'no-drag' } as any}
         >
           <div 
             ref={searchContainerRef}
+            onDoubleClick={(e) => e.stopPropagation()}
             className={`relative flex items-center justify-start h-8 rounded-full overflow-hidden no-drag select-none ${
               isSearchActive 
                 ? 'bg-[#1f1f26] border border-white/[0.12] hover:border-white/20 focus-within:border-white/30 focus-within:bg-[#262630] shadow-inner' 
                 : 'bg-[#1f1f26] hover:bg-[#282832] border border-transparent cursor-pointer'
             }`}
-            data-tauri-drag-region="false"
             style={{
               WebkitAppRegion: 'no-drag',
               width: '100%',
@@ -437,7 +438,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               }}
               placeholder={language === 'vi' ? 'Bạn muốn nghe gì?' : 'What do you want to play?'}
               tabIndex={isSearchActive ? 0 : -1}
-              className={`min-w-[200px] flex-1 h-full text-xs font-medium bg-transparent text-white placeholder-zinc-400 focus:outline-none transition-opacity duration-300 ease-out ${
+              className={`min-w-[200px] flex-1 h-full text-xs font-medium bg-transparent text-white placeholder-zinc-400 focus:outline-none select-text transition-opacity duration-300 ease-out ${
                 isSearchActive 
                   ? 'opacity-100 pr-14 pointer-events-auto' 
                   : 'opacity-0 pr-0 pointer-events-none'
@@ -498,8 +499,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
       {/* ─── RIGHT: Status, Language, Profile & Window Controls ─── */}
       <div 
-        className="flex items-center gap-1 shrink-0 h-full"
-        data-tauri-drag-region="false"
+        className="flex items-center gap-1 shrink-0 h-full no-drag"
         style={{ WebkitAppRegion: 'no-drag' } as any}
       >
         {/* Single Unified Spytify Connect Button on Window Bar (Pro UI monochrome pill) */}

@@ -3313,6 +3313,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       username: string;
       display_name: string;
       avatar?: string | null;
+      banner?: string | null;
+      banner_color?: string | null;
       status: 'online' | 'dnd' | 'invisible' | 'offline';
       bio?: string | null;
       thought?: string | null;
@@ -5431,9 +5433,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
 
     const found =
-      registeredUsers.find(u => u.id === userId) ||
+      registeredUsers.find(
+        u =>
+          u.id === userId ||
+          (fallbackUsername && u.username && u.username.toLowerCase() === fallbackUsername.toLowerCase())
+      ) ||
       INITIAL_USERS.find(u => u.id === userId);
-    const rt = realtimeUserPresences[userId];
+    const rt =
+      realtimeUserPresences[userId] ||
+      (fallbackUsername
+        ? Object.values(realtimeUserPresences).find(
+            p => p.username && p.username.toLowerCase() === fallbackUsername.toLowerCase()
+          )
+        : undefined);
     const isOfflineProfile =
       !ACTIVE_BOT_IDS.has(userId) &&
       (!rt || rt.status === 'offline' || (rt.status as string) === 'invisible' || (rt.status !== 'online' && rt.status !== 'dnd'));
@@ -5441,6 +5453,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       setSelectedProfileUser({
         ...found,
         avatar: resolveUserAvatar(found.id, found.avatar || fallbackAvatar) || found.avatar || null,
+        banner: rt?.banner !== undefined ? (rt.banner || null) : (found.banner ?? null),
+        banner_color: rt?.banner_color || found.banner_color || null,
         status: isOfflineProfile ? 'offline' : ((rt?.status as CommunityUserProfile['status']) || found.status),
         bio: rt?.bio || found.bio || 'Thành viên cộng đồng Spytify.',
         thought: rt?.thought ?? rt?.custom_status ?? found.thought ?? found.custom_status ?? null,
@@ -5459,6 +5473,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       username: cleanUsername,
       display_name: displayName,
       avatar: resolveUserAvatar(userId, fallbackAvatar) || fallbackAvatar || null,
+      banner: rt?.banner ?? null,
+      banner_color: rt?.banner_color ?? null,
       role: fallbackRole || 'THÀNH VIÊN',
       status: isOfflineProfile ? 'offline' : ((rt?.status as CommunityUserProfile['status']) || 'online'),
       bio: rt?.bio || 'Thành viên cộng đồng Spytify.',
@@ -10363,15 +10379,46 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               if (!isMounted || profiles.length === 0) return;
               setRegisteredUsers(prev => {
                 const byId = new Map(prev.map(u => [u.id, u]));
-                let added = false;
+                let changed = false;
                 profiles.forEach(profile => {
-                  if (!profile.id || profile.id === currentUser.id || byId.has(profile.id)) return;
-                  added = true;
+                  if (!profile.id || profile.id === currentUser.id) return;
+                  const existing = byId.get(profile.id);
+                  if (existing) {
+                    const nextBanner = profile.banner !== undefined ? (profile.banner || null) : (existing.banner ?? null);
+                    const nextBannerColor = profile.banner_color || existing.banner_color || null;
+                    const nextAvatar = (profile.avatar && profile.avatar.trim()) ? profile.avatar : existing.avatar;
+                    const nextBio = profile.bio ?? existing.bio;
+                    const nextThought = profile.thought ?? existing.thought ?? null;
+                    if (
+                      nextBanner !== (existing.banner ?? null) ||
+                      nextBannerColor !== (existing.banner_color || null) ||
+                      nextAvatar !== existing.avatar ||
+                      nextBio !== existing.bio ||
+                      nextThought !== (existing.thought ?? null)
+                    ) {
+                      changed = true;
+                      byId.set(profile.id, {
+                        ...existing,
+                        username: profile.username || existing.username,
+                        display_name: profile.display_name || existing.display_name,
+                        avatar: nextAvatar,
+                        banner: nextBanner,
+                        banner_color: nextBannerColor,
+                        bio: nextBio,
+                        thought: nextThought,
+                        custom_status: nextThought ?? existing.custom_status,
+                      });
+                    }
+                    return;
+                  }
+                  changed = true;
                   byId.set(profile.id, {
                     id: profile.id,
                     username: profile.username || 'operative',
                     display_name: profile.display_name || profile.username || 'Operative',
                     avatar: profile.avatar || null,
+                    banner: profile.banner ?? null,
+                    banner_color: profile.banner_color ?? null,
                     role: 'AGENT' as const,
                     status: 'offline' as const,
                     listening: null,
@@ -10384,7 +10431,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     joinedAt: new Date().toISOString().split('T')[0],
                   });
                 });
-                return added ? Array.from(byId.values()) : prev;
+                return changed ? Array.from(byId.values()) : prev;
               });
             })
             .catch(() => {});
@@ -10700,6 +10747,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   username: cp.username || existing.username,
                   display_name: cp.display_name || existing.display_name,
                   avatar: effAvatar,
+                  banner: cp.banner !== undefined ? (cp.banner || null) : (existing.banner ?? null),
+                  banner_color: cp.banner_color || existing.banner_color || null,
                   bio: cp.bio ?? existing.bio ?? 'Thành viên Spytify từ hệ thống cộng đồng.',
                   thought: cp.thought ?? existing.thought ?? null,
                   custom_status: cp.thought ?? existing.custom_status,
@@ -10711,6 +10760,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   username: cp.username,
                   display_name: cp.display_name || cp.username,
                   avatar: effAvatar,
+                  banner: cp.banner ?? null,
+                  banner_color: cp.banner_color ?? null,
                   role: 'AGENT',
                   status: 'offline',
                   bio: cp.bio || 'Thành viên Spytify từ hệ thống cộng đồng.',
@@ -10756,6 +10807,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 username: profile.username || existing?.username || 'operative',
                 display_name: profile.display_name || existing?.display_name || profile.username,
                 avatar: effAvatar,
+                banner: profile.banner !== undefined ? (profile.banner || null) : (existing?.banner ?? null),
+                banner_color: profile.banner_color || existing?.banner_color || null,
                 bio: profile.bio ?? existing?.bio ?? 'Thành viên Spytify từ hệ thống cộng đồng.',
                 thought: profile.thought ?? existing?.thought ?? null,
                 custom_status: profile.thought ?? existing?.custom_status,
@@ -10765,14 +10818,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             const nextList = Array.from(byId.values());
             try {
               localStorage.setItem('spytify_registered_users', JSON.stringify(nextList));
-            } catch {}
+            } catch {
+              try {
+                const compactList = nextList.map(u =>
+                  u.banner && u.banner.startsWith('data:') ? { ...u, banner: null } : u
+                );
+                localStorage.setItem('spytify_registered_users', JSON.stringify(compactList));
+              } catch {}
+            }
             // Cập nhật ngay activeDmFriend nếu có profile mới từ Cloud
             setActiveDmFriend(prev => {
               if (!prev) return null;
               const match = nextList.find(
                 u => u.id === prev.id || (u.username && prev.username && u.username.toLowerCase() === prev.username.toLowerCase())
               );
-              return match ? { ...prev, ...match, avatar: match.avatar ?? prev.avatar } : prev;
+              return match
+                ? {
+                    ...prev,
+                    ...match,
+                    avatar: match.avatar ?? prev.avatar,
+                    banner: match.banner !== undefined ? match.banner : prev.banner,
+                    banner_color: match.banner_color || prev.banner_color,
+                  }
+                : prev;
             });
             return nextList;
           });
@@ -10789,6 +10857,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 next[cp.id] = {
                   ...existing,
                   avatar: (cp.avatar && cp.avatar.trim()) ? cp.avatar : existing.avatar,
+                  banner: cp.banner !== undefined ? (cp.banner || null) : existing.banner,
+                  banner_color: cp.banner_color || existing.banner_color,
                   display_name: cp.display_name || existing.display_name,
                   bio: cp.bio ?? existing.bio,
                   thought: cp.thought ?? existing.thought,
@@ -10809,6 +10879,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               next[profile.id] = {
                 ...existing,
                 avatar: (profile.avatar && profile.avatar.trim()) ? profile.avatar : existing.avatar,
+                banner: profile.banner !== undefined ? (profile.banner || null) : existing.banner,
+                banner_color: profile.banner_color || existing.banner_color,
                 bio: profile.bio ?? existing.bio ?? null,
                 thought: profile.thought ?? existing.thought ?? null,
                 custom_status: profile.thought ?? existing.custom_status ?? null,
@@ -10864,6 +10936,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           custom_status: payload.custom_status ?? payload.thought ?? prev[payload.id]?.custom_status ?? null,
           bio: payload.bio ?? prev[payload.id]?.bio ?? null,
           avatar: (payload.avatar && payload.avatar.trim()) ? payload.avatar : (prev[payload.id]?.avatar || null),
+          banner: payload.banner !== undefined ? (payload.banner || null) : (prev[payload.id]?.banner ?? null),
+          banner_color: payload.banner_color || prev[payload.id]?.banner_color || null,
           tags: payload.tags ?? prev[payload.id]?.tags ?? null,
           listening: isOfflinePayload ? null : (payload.listening !== undefined ? payload.listening : prev[payload.id]?.listening ?? null),
           listeningTrack: isOfflinePayload ? null : (payload.listeningTrack !== undefined ? payload.listeningTrack : prev[payload.id]?.listeningTrack ?? null),
@@ -10902,6 +10976,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               username: payload.username || 'operative',
               display_name: payload.display_name || payload.username || 'Operative',
               avatar: payload.avatar || null,
+              banner: payload.banner || null,
+              banner_color: payload.banner_color || null,
               role: 'AGENT',
               status: payload.status || 'online',
               bio: payload.bio || 'Thành viên Spytify từ hệ thống cộng đồng.',
@@ -10927,6 +11003,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             ...prev,
             id: payload.id,
             avatar: payload.avatar || prev.avatar,
+            banner: payload.banner !== undefined ? (payload.banner || null) : prev.banner,
+            banner_color: payload.banner_color || prev.banner_color,
             display_name: payload.display_name || prev.display_name,
             status: payload.status || prev.status,
             listening: isOfflinePayload ? null : (payload.listening !== undefined ? payload.listening : prev.listening),
@@ -11463,7 +11541,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             }),
             username: profile.username || existing?.username || 'operative',
             display_name: profile.display_name || existing?.display_name || profile.username,
-            avatar: profile.avatar,
+            avatar: (profile.avatar && profile.avatar.trim()) ? profile.avatar : (existing?.avatar || null),
+            banner: profile.banner !== undefined ? (profile.banner || null) : (existing?.banner ?? null),
+            banner_color: profile.banner_color || existing?.banner_color || null,
             bio: profile.bio ?? existing?.bio ?? 'Thành viên cộng đồng Spytify.',
             thought: profile.thought,
             custom_status: profile.thought ?? undefined,
@@ -11472,7 +11552,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         const next = Array.from(byId.values());
         try {
           localStorage.setItem('spytify_registered_users', JSON.stringify(next));
-        } catch {}
+        } catch {
+          try {
+            const compactNext = next.map(u =>
+              u.banner && u.banner.startsWith('data:') ? { ...u, banner: null } : u
+            );
+            localStorage.setItem('spytify_registered_users', JSON.stringify(compactNext));
+          } catch {}
+        }
         return next;
       });
 
@@ -11494,7 +11581,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               id: profile.id,
               username: profile.username || presence.username,
               display_name: profile.display_name || presence.display_name,
-              avatar: profile.avatar,
+              avatar: (profile.avatar && profile.avatar.trim()) ? profile.avatar : presence.avatar,
+              banner: profile.banner !== undefined ? (profile.banner || null) : presence.banner,
+              banner_color: profile.banner_color || presence.banner_color,
               bio: profile.bio,
               thought: profile.thought,
               custom_status: profile.thought ?? undefined,
@@ -12235,6 +12324,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           custom_status: payload.custom_status ?? payload.thought ?? prev[payload.id]?.custom_status ?? null,
           bio: payload.bio ?? prev[payload.id]?.bio ?? null,
           avatar: (payload.avatar && payload.avatar.trim()) ? payload.avatar : (prev[payload.id]?.avatar || null),
+          banner: payload.banner !== undefined ? (payload.banner || null) : (prev[payload.id]?.banner ?? null),
+          banner_color: payload.banner_color || prev[payload.id]?.banner_color || null,
           tags: payload.tags ?? prev[payload.id]?.tags ?? null,
           lastSeen: now,
         },
@@ -26565,11 +26656,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           (currentUser && (hoveredProfile.member.id === currentUser.id || hoveredProfile.member.username === currentUser.username)) ||
           (myParticipantIdRef.current && hoveredProfile.member.id === myParticipantIdRef.current) ||
           hoveredProfile.member.name === myServerDisplayName;
-        const matchedReg = registeredUsers.find(u => u.id === hoveredProfile.member.id);
-        const memberBanner = isSelf ? myBanner : ((matchedReg as any)?.banner || null);
+        const matchedReg = registeredUsers.find(
+          u =>
+            u.id === hoveredProfile.member.id ||
+            (hoveredProfile.member.username && u.username && u.username.toLowerCase() === hoveredProfile.member.username.toLowerCase())
+        );
+        const rtHover =
+          realtimeUserPresences[hoveredProfile.member.id] ||
+          (hoveredProfile.member.username
+            ? Object.values(realtimeUserPresences).find(
+                p => p.username && p.username.toLowerCase() === hoveredProfile.member.username!.toLowerCase()
+              )
+            : undefined);
+        const memberBanner = isSelf
+          ? myBanner
+          : (rtHover?.banner !== undefined ? (rtHover.banner || null) : ((matchedReg as any)?.banner || null));
         const memberBannerColor = isSelf
           ? myBannerColor
-          : ((matchedReg as any)?.banner_color || (isLight ? '#e2e8f0' : '#1b1b22'));
+          : (rtHover?.banner_color || (matchedReg as any)?.banner_color || (isLight ? '#e2e8f0' : '#1b1b22'));
         const effectiveThought = isSelf
           ? myUserThought
           : ((hoveredProfile.member as any).thought || realtimeUserPresences[hoveredProfile.member.id]?.thought || null);
