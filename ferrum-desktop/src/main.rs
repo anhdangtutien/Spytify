@@ -195,6 +195,61 @@ fn join_livekit_voice_js(ws_url: &str, token: &str, room: &str, mic_enabled: boo
     let _ = document::eval(&js);
 }
 
+fn render_voice_tile_inner(
+    name: &str,
+    avatar: Option<&str>,
+    is_self: bool,
+    is_muted: bool,
+    is_speaking: bool,
+    is_sharing: bool,
+    vi: bool,
+) -> Element {
+    let initial = name
+        .trim()
+        .chars()
+        .next()
+        .unwrap_or('S')
+        .to_uppercase()
+        .to_string();
+    let av_opt = avatar.filter(|s| !s.trim().is_empty());
+    rsx! {
+        div {
+            class: "voice-tile-avatar-wrap",
+            div {
+                class: "voice-tile-avatar",
+                if let Some(av) = av_opt {
+                    img { src: "{av}" }
+                } else {
+                    span { "{initial}" }
+                }
+            }
+            if is_muted {
+                span {
+                    class: "voice-tile-muted-badge",
+                    SvgIcon { path_html: ICON_MIC_OFF, size: 13 }
+                }
+            }
+        }
+        div {
+            class: "voice-tile-tag",
+            span { class: "voice-tile-name", "{name}" }
+            if is_self {
+                span { class: "voice-tile-you", {if vi { "(Bạn)" } else { "(You)" }} }
+            }
+            if is_sharing {
+                span {
+                    class: "voice-badge-share",
+                    SvgIcon { path_html: ICON_MONITOR, size: 10 }
+                    span { "SHARE" }
+                }
+            }
+            if is_speaking {
+                span { class: "voice-speaking-dot" }
+            }
+        }
+    }
+}
+
 fn parse_track_from_peer_value(val: &serde_json::Value) -> Option<Track> {
     if let Ok(tr) = serde_json::from_value::<Track>(val.clone()) {
         if !tr.path_or_url.trim().is_empty() {
@@ -788,7 +843,7 @@ fn main() {
     let avatar_arc = Arc::new(avatar_bytes);
 
     let head = format!(
-        "<title>Spytify</title><link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin><link href=\"https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap\" rel=\"stylesheet\"><style>{}</style><script>{}</script><script>{}</script>",
+        "<meta charset=\"utf-8\"><title>Spytify</title><link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin><link href=\"https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap\" rel=\"stylesheet\"><style>{}</style><script>{}</script><script>{}</script>",
         styles::APP_CSS,
         PLAYER_JS,
         voice_bridge::VOICE_JS
@@ -1073,6 +1128,8 @@ fn app_root() -> Element {
     let mut voice_screen_fps = use_signal(|| 60u32);
     let mut voice_remote_screen = use_signal(String::new);
     let mut active_dj_bot = use_signal(|| Option::<String>::None);
+    let mut voice_controls_collapsed = use_signal(|| false);
+    let mut show_spyjam_members = use_signal(|| true);
     let mut drag_album_from = use_signal(|| Option::<usize>::None);
     let mut drag_album_over = use_signal(|| Option::<usize>::None);
     let mut drag_queue_from = use_signal(|| Option::<usize>::None);
@@ -1715,6 +1772,9 @@ fn app_root() -> Element {
                             if let Some(err) = vobj.get("error").and_then(|v| v.as_str()) {
                                 if !err.is_empty() {
                                     spyjam_notice.set(err.to_string());
+                                    let _ = document::eval(
+                                        "window.__spytifyVoice && window.__spytifyVoice.clearError();",
+                                    );
                                 }
                             }
                             let v_scr = vobj
@@ -5992,6 +6052,8 @@ fn app_root() -> Element {
                             let svc_voice = svc.clone();
                             let svc_dm = svc.clone();
                             let svc_dm_call = svc.clone();
+                            let svc_voice_btn = svc.clone();
+                            let svc_vbar = svc.clone();
                             let mut play_bot_cb = play_track_now.clone();
                             let play_listen_cb = play_track_now.clone();
                             let srv_header_name = active_srv
@@ -6325,19 +6387,22 @@ fn app_root() -> Element {
                                                             div { class: "nav-group-row", style: "padding:10px 4px 2px;", {if vi { "PHÒNG THOẠI" } else { "VOICE ROOMS" }} }
                                                             for ch in srv.channels.iter().filter(|c| c.kind == "voice") {
                                                                 {
+                                                                    let is_sel_ch = active_ch.as_ref().map(|a| &a.id) == Some(&ch.id);
                                                                     let is_in_this_v = active_voice().as_ref().map(|v| v.0 == srv.id && v.1 == ch.id).unwrap_or(false);
                                                                     let sid_del = srv.id.clone();
                                                                     let cid_del = ch.id.clone();
                                                                     let cfg_del = srv_del_v_cfg.clone();
                                                                     let ch_vpeers: Vec<&VoicePeer> = vpeers_now.values().filter(|vp| vp.channel_id == ch.id).collect();
                                                                     let self_speaking = speakers_now.contains(&svc.user_id);
+                                                                    let v_nav_cls = if is_sel_ch || is_in_this_v { "nav-item active" } else { "nav-item" };
+                                                                    let v_ico_style = if is_in_this_v { "color:var(--emerald);display:flex;" } else { "color:#71717a;display:flex;" };
                                                                     rsx! {
                                                                         div {
                                                                             key: "vwrap_{ch.id}",
                                                                             style: "display:flex;flex-direction:column;gap:2px;",
                                                                             button {
                                                                                 key: "{ch.id}",
-                                                                                class: if is_in_this_v { "nav-item active" } else { "nav-item" },
+                                                                                class: "{v_nav_cls}",
                                                                                 onclick: {
                                                                                     let sid = srv.id.clone();
                                                                                     let cid = ch.id.clone();
@@ -6345,6 +6410,10 @@ fn app_root() -> Element {
                                                                                     let s = svc_voice.clone();
                                                                                     let dname_now = profile_name();
                                                                                     move |_| {
+                                                                                        selected_channel_id.set(Some(cid.clone()));
+                                                                                        if is_in_this_v {
+                                                                                            return;
+                                                                                        }
                                                                                         let room = format!("spytify_{sid}_{cid}");
                                                                                         active_voice.set(Some((sid.clone(), cid.clone(), cname.clone())));
                                                                                         dm_call_connected.set(false);
@@ -6369,7 +6438,7 @@ fn app_root() -> Element {
                                                                                 },
                                                                                 div {
                                                                                     class: "nav-item-left",
-                                                                                    span { style: "color:var(--emerald);display:flex;", SvgIcon { path_html: ICON_MIC, size: 13 } }
+                                                                                    span { style: "{v_ico_style}", SvgIcon { path_html: ICON_VOLUME, size: 13 } }
                                                                                     span { class: "nav-item-label", "{ch.name}" }
                                                                                 }
                                                                                 if voice_ch_count > 1 {
@@ -6429,6 +6498,117 @@ fn app_root() -> Element {
                                                                         }
                                                                     }
                                                                 }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if let Some((ref vsid, ref vcid, ref cname)) = active_voice() {
+                                            {
+                                                let vsid_nav = vsid.clone();
+                                                let vcid_nav = vcid.clone();
+                                                let vsid_leave = vsid.clone();
+                                                let rt_leave = svc_vbar.rt_handle.clone();
+                                                let rt_mic = svc_vbar.rt_handle.clone();
+                                                let rt_deaf = svc_vbar.rt_handle.clone();
+                                                let vbar_status = if voice_lk_connecting() {
+                                                    if vi { "Đang kết nối..." } else { "Connecting..." }
+                                                } else if voice_lk_connected() {
+                                                    if vi { "Đã kết nối thoại" } else { "Voice Connected" }
+                                                } else {
+                                                    if vi { "Đang trong phòng" } else { "In Voice" }
+                                                };
+                                                let mic_mini_cls = if voice_muted() { "voice-mini-act danger" } else { "voice-mini-act" };
+                                                let deaf_mini_cls = if voice_deafened() { "voice-mini-act danger" } else { "voice-mini-act" };
+                                                let scr_mini_cls = if voice_screen_sharing() { "voice-mini-act active-white" } else { "voice-mini-act" };
+                                                rsx! {
+                                                    div {
+                                                        class: "voice-connected-bar",
+                                                        div {
+                                                            class: "voice-connected-top",
+                                                            button {
+                                                                class: "voice-connected-info",
+                                                                title: if vi { "Bấm để quay về phòng thoại" } else { "Click to open voice room" },
+                                                                onclick: move |_| {
+                                                                    spyjam_friends_mode.set(false);
+                                                                    selected_server_id.set(Some(vsid_nav.clone()));
+                                                                    selected_channel_id.set(Some(vcid_nav.clone()));
+                                                                },
+                                                                span { style: "color:#34d399;display:flex;flex-shrink:0;", SvgIcon { path_html: ICON_SIGNAL, size: 14 } }
+                                                                div {
+                                                                    style: "min-width:0;flex:1;",
+                                                                    div {
+                                                                        style: "font-size:11.5px;font-weight:700;display:flex;align-items:center;gap:5px;color:var(--text-primary);",
+                                                                        span { "{vbar_status}" }
+                                                                        if voice_lk_connected() {
+                                                                            span { style: "font-size:10px;color:#71717a;font-weight:500;", "18ms" }
+                                                                        }
+                                                                    }
+                                                                    div { style: "font-size:10.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{cname}" }
+                                                                }
+                                                            }
+                                                            button {
+                                                                class: "voice-connected-disconnect",
+                                                                title: if vi { "Ngắt kết nối" } else { "Disconnect" },
+                                                                onclick: move |_| {
+                                                                    let _ = document::eval("window.__spytifyVoice && (window.__spytifyVoice.stopRingtone(), window.__spytifyVoice.leave());");
+                                                                    if let Some(ref r) = rt_leave {
+                                                                        r.leave_voice(vsid_leave.clone());
+                                                                    }
+                                                                    active_voice.set(None);
+                                                                    dm_call_connected.set(false);
+                                                                    outgoing_call_target.set(None);
+                                                                    voice_muted.set(false);
+                                                                    voice_deafened.set(false);
+                                                                    voice_screen_sharing.set(false);
+                                                                    voice_remote_screen.set(String::new());
+                                                                },
+                                                                SvgIcon { path_html: ICON_PHONE_OFF, size: 13 }
+                                                            }
+                                                        }
+                                                        div {
+                                                            class: "voice-connected-actions",
+                                                            button {
+                                                                class: "{mic_mini_cls}",
+                                                                title: "{mic_btn_lbl}",
+                                                                onclick: move |_| {
+                                                                    let next = !voice_muted();
+                                                                    voice_muted.set(next);
+                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setMuted({next});"));
+                                                                    if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt_mic) {
+                                                                        r.set_voice_state(sid, cid, next);
+                                                                    }
+                                                                },
+                                                                SvgIcon { path_html: if voice_muted() { ICON_MIC_OFF } else { ICON_MIC }, size: 13 }
+                                                            }
+                                                            button {
+                                                                class: "{deaf_mini_cls}",
+                                                                title: "{deaf_btn_lbl}",
+                                                                onclick: move |_| {
+                                                                    let next = !voice_deafened();
+                                                                    voice_deafened.set(next);
+                                                                    if next { voice_muted.set(true); }
+                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setDeafened({next});"));
+                                                                    if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt_deaf) {
+                                                                        r.set_voice_state(sid, cid, voice_muted());
+                                                                    }
+                                                                },
+                                                                SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 13 }
+                                                            }
+                                                            button {
+                                                                class: "{scr_mini_cls}",
+                                                                title: if voice_screen_sharing() {
+                                                                    if vi { "Dừng chia sẻ màn hình" } else { "Stop Screen Share" }
+                                                                } else {
+                                                                    if vi { "Chia sẻ màn hình" } else { "Share Screen" }
+                                                                },
+                                                                onclick: move |_| {
+                                                                    let want = !voice_screen_sharing();
+                                                                    let fps = voice_screen_fps();
+                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare({want}, {fps});"));
+                                                                },
+                                                                SvgIcon { path_html: ICON_MONITOR, size: 13 }
                                                             }
                                                         }
                                                     }
@@ -7355,59 +7535,446 @@ fn app_root() -> Element {
                                             {
                                                 let cur_yt_srv = current_track().filter(|t| t.source == TrackSource::YouTube);
                                                 let srv_id_wp = active_srv.as_ref().map(|s| s.id.clone()).unwrap_or_default();
+                                                let ch_id_v = active_ch.as_ref().map(|c| c.id.clone()).unwrap_or_default();
+                                                let is_voice_ch = active_ch.as_ref().map(|c| c.kind == "voice").unwrap_or(false);
+                                                let is_connected_this_room = is_voice_ch && active_voice().as_ref().map(|v| v.0 == srv_id_wp && v.1 == ch_id_v).unwrap_or(false);
                                                 let swp_rt = svc.rt_handle.clone();
                                                 let dn_srv_wp = profile_name();
-                                                rsx! {
-                                                    div {
-                                                        class: "spyjam-chat-header",
+                                                let hdr_toggle_cls = if show_spyjam_members() { "voice-hdr-btn active" } else { "voice-hdr-btn" };
+                                                let profiles_now = spyjam_profiles();
+
+                                                if is_voice_ch {
+                                                    let room_vpeers: Vec<&VoicePeer> = vpeers_now.values().filter(|vp| vp.channel_id == ch_id_v).collect();
+                                                    let self_speaking = speakers_now.contains(&svc.user_id);
+                                                    let self_tile_cls = if self_speaking { "voice-tile speaking" } else { "voice-tile" };
+                                                    let my_disp = profile_name();
+                                                    let my_av_ref = effective_avatar_src.as_deref();
+                                                    let active_bot_opt = active_dj_bot().and_then(|bid| DJ_RADIO_BOTS.iter().find(|b| b.id == bid));
+
+                                                    let mic_dock_cls = if voice_muted() { "voice-ctrl-btn danger" } else { "voice-ctrl-btn" };
+                                                    let deaf_dock_cls = if voice_deafened() { "voice-ctrl-btn danger" } else { "voice-ctrl-btn" };
+                                                    let scr_dock_cls = if voice_screen_sharing() { "voice-ctrl-btn active-white" } else { "voice-ctrl-btn" };
+                                                    let wp_dock_cls = if active_watch_party().is_some() { "voice-ctrl-btn active-white" } else { "voice-ctrl-btn" };
+
+                                                    let sid_join = srv_id_wp.clone();
+                                                    let cid_join = ch_id_v.clone();
+                                                    let cname_join = ch_header_name.clone();
+                                                    let svc_join = svc_voice_btn.clone();
+                                                    let dname_join = profile_name();
+
+                                                    let rt_dock_mic = svc_voice_btn.rt_handle.clone();
+                                                    let rt_dock_deaf = svc_voice_btn.rt_handle.clone();
+                                                    let rt_dock_wp = svc_voice_btn.rt_handle.clone();
+                                                    let rt_dock_leave = svc_voice_btn.rt_handle.clone();
+                                                    let sid_dock_leave = srv_id_wp.clone();
+                                                    let sid_dock_wp = srv_id_wp.clone();
+                                                    let dn_dock_wp = profile_name();
+                                                    let cur_yt_dock = cur_yt_srv.clone();
+                                                    let voice_vol_ico_cls = if is_connected_this_room { "color:var(--emerald);display:flex;" } else { "color:#a1a1aa;display:flex;" };
+
+                                                    rsx! {
                                                         div {
-                                                            style: "display:flex;align-items:center;gap:8px;font-weight:700;",
-                                                            span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_HASH, size: 16 } }
-                                                            span { "{ch_header_name}" }
+                                                            class: "spyjam-chat-header",
+                                                            div {
+                                                                style: "display:flex;align-items:center;gap:8px;font-weight:700;min-width:0;",
+                                                                span { style: "{voice_vol_ico_cls}", SvgIcon { path_html: ICON_VOLUME, size: 16 } }
+                                                                span { style: "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{ch_header_name}" }
+                                                                span { style: "color:var(--border-bright);font-weight:400;", "|" }
+                                                                span { style: "font-size:12px;font-weight:400;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+                                                                    {if vi { "Phòng đàm thoại thời gian thực" } else { "Real-time voice room" }}
+                                                                }
+                                                            }
+                                                            button {
+                                                                class: "{hdr_toggle_cls}",
+                                                                title: if vi { "Hiện/ẩn danh sách thành viên" } else { "Toggle member list" },
+                                                                onclick: move |_| show_spyjam_members.set(!show_spyjam_members()),
+                                                                SvgIcon { path_html: ICON_USERS, size: 15 }
+                                                            }
                                                         }
-                                                        if let Some(ref yt_tr) = cur_yt_srv {
-                                                            {
-                                                                let ytr = yt_tr.clone();
-                                                                let sid_w = srv_id_wp.clone();
-                                                                let rt_w = swp_rt.clone();
-                                                                let dn_w = dn_srv_wp.clone();
-                                                                rsx! {
-                                                                    button {
-                                                                        class: "spyjam-listen-btn",
-                                                                        onclick: move |_| {
-                                                                            let wp = WatchPartyState {
-                                                                                room_id: sid_w.clone(),
-                                                                                video_id: ytr.path_or_url.clone(),
-                                                                                title: ytr.title.clone(),
-                                                                                host_name: dn_w.clone(),
-                                                                                is_playing: is_playing(),
-                                                                                position_secs: current_time(),
-                                                                                updated_ms: now_millis(),
-                                                                            };
-                                                                            active_watch_party.set(Some(wp.clone()));
-                                                                            show_mv_pip.set(true);
-                                                                            let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
-                                                                            if let Some(ref rt) = rt_w {
-                                                                                rt.send_watch_party_sync(sid_w.clone(), wp);
-                                                                            }
-                                                                        },
-                                                                        SvgIcon { path_html: ICON_TV, size: 13 }
-                                                                        span { style: "margin-left:5px;", {if vi { "Xem MV cùng" } else { "Watch Party" }} }
+                                                        if !spyjam_notice().is_empty() {
+                                                            div {
+                                                                class: "spyjam-notice-bar",
+                                                                span { style: "flex:1;min-width:0;", "{spyjam_notice()}" }
+                                                                button {
+                                                                    class: "ghost-icon-btn",
+                                                                    style: "width:22px;height:22px;flex-shrink:0;",
+                                                                    onclick: move |_| spyjam_notice.set(String::new()),
+                                                                    SvgIcon { path_html: ICON_CLOSE, size: 12 }
+                                                                }
+                                                            }
+                                                        }
+                                                        div {
+                                                            class: "voice-room-stage",
+                                                            div {
+                                                                class: "voice-stage-grid",
+                                                                if !is_connected_this_room && room_vpeers.is_empty() {
+                                                                    div {
+                                                                        class: "voice-stage-empty",
+                                                                        div {
+                                                                            class: "voice-stage-empty-ico",
+                                                                            SvgIcon { path_html: ICON_VOLUME, size: 28 }
+                                                                        }
+                                                                        h3 { style: "font-size:16px;font-weight:700;color:var(--text-primary);margin:2px 0 0;", "{ch_header_name}" }
+                                                                        p { style: "font-size:12.5px;color:var(--text-muted);line-height:1.5;",
+                                                                            {if vi {
+                                                                                "Chưa có ai trong phòng thoại này. Bấm Tham gia phòng thoại ở bên dưới để bắt đầu trò chuyện."
+                                                                            } else {
+                                                                                "Nobody is in this voice room yet. Click Join Voice Room below to start talking."
+                                                                            }}
+                                                                        }
                                                                     }
+                                                                }
+                                                                if is_connected_this_room {
+                                                                    div {
+                                                                        key: "vtile_self",
+                                                                        class: "{self_tile_cls}",
+                                                                        {render_voice_tile_inner(&my_disp, my_av_ref, true, voice_muted(), self_speaking, voice_screen_sharing(), vi)}
+                                                                    }
+                                                                }
+                                                                for vp in room_vpeers.iter() {
+                                                                    {
+                                                                        let is_sp = speakers_now.contains(&vp.id);
+                                                                        let vp_cls = if is_sp { "voice-tile speaking" } else { "voice-tile" };
+                                                                        let vp_av = profiles_now
+                                                                            .iter()
+                                                                            .find(|p| p.id == vp.id)
+                                                                            .and_then(|p| p.avatar.as_deref());
+                                                                        let vp_shr = !voice_remote_screen().is_empty() && voice_remote_screen() == vp.display_name;
+                                                                        rsx! {
+                                                                            div {
+                                                                                key: "vtile_vp_{vp.id}",
+                                                                                class: "{vp_cls}",
+                                                                                {render_voice_tile_inner(&vp.display_name, vp_av, false, vp.muted, is_sp, vp_shr, vi)}
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                if is_connected_this_room {
+                                                                    for (lk_id, lk_name) in lk_parts_now.iter() {
+                                                                        if !room_vpeers.iter().any(|vp| &vp.id == lk_id) {
+                                                                            {
+                                                                                let is_sp = speakers_now.contains(lk_id);
+                                                                                let lk_cls = if is_sp { "voice-tile speaking" } else { "voice-tile" };
+                                                                                let lk_av = profiles_now
+                                                                                    .iter()
+                                                                                    .find(|p| &p.id == lk_id)
+                                                                                    .and_then(|p| p.avatar.as_deref());
+                                                                                let lk_shr = !voice_remote_screen().is_empty() && &voice_remote_screen() == lk_name;
+                                                                                rsx! {
+                                                                                    div {
+                                                                                        key: "vtile_lk_{lk_id}",
+                                                                                        class: "{lk_cls}",
+                                                                                        {render_voice_tile_inner(lk_name, lk_av, false, false, is_sp, lk_shr, vi)}
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    if let Some(bot) = active_bot_opt {
+                                                                        div {
+                                                                            key: "vtile_dj_bot",
+                                                                            class: "voice-tile dj-bot speaking",
+                                                                            div {
+                                                                                class: "voice-dj-top",
+                                                                                div {
+                                                                                    class: "voice-dj-live-pill",
+                                                                                    span { style: "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;", "{bot.stream_title}" }
+                                                                                    span { class: "voice-dj-live-tag", "LIVE" }
+                                                                                }
+                                                                                button {
+                                                                                    class: "ghost-icon-btn",
+                                                                                    style: "width:24px;height:24px;background:rgba(0,0,0,0.8);border-radius:6px;color:#f87171;",
+                                                                                    title: if vi { "Dừng Radio DJ" } else { "Stop Radio DJ" },
+                                                                                    onclick: move |_| {
+                                                                                        active_dj_bot.set(None);
+                                                                                        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.pause();");
+                                                                                        is_playing.set(false);
+                                                                                    },
+                                                                                    SvgIcon { path_html: ICON_CLOSE, size: 12 }
+                                                                                }
+                                                                            }
+                                                                            div {
+                                                                                class: "voice-tile-avatar-wrap",
+                                                                                div {
+                                                                                    class: "voice-tile-avatar",
+                                                                                    style: "background:rgba(16,185,129,0.16);color:#34d399;",
+                                                                                    SvgIcon { path_html: ICON_RADIO, size: 34 }
+                                                                                }
+                                                                            }
+                                                                            div {
+                                                                                class: "voice-tile-tag",
+                                                                                span { class: "voice-tile-name", "{bot.name}" }
+                                                                                span {
+                                                                                    class: "voice-badge-dj",
+                                                                                    SvgIcon { path_html: ICON_RADIO, size: 10 }
+                                                                                    span { "DJ" }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            div {
+                                                                class: "voice-controls-dock-wrap",
+                                                                if !is_connected_this_room {
+                                                                    div {
+                                                                        class: "voice-reconnect-box",
+                                                                        button {
+                                                                            class: "voice-join-primary-btn",
+                                                                            onclick: move |_| {
+                                                                                let room = format!("spytify_{sid_join}_{cid_join}");
+                                                                                active_voice.set(Some((sid_join.clone(), cid_join.clone(), cname_join.clone())));
+                                                                                dm_call_connected.set(false);
+                                                                                outgoing_call_target.set(None);
+                                                                                let _ = document::eval("window.__spytifyVoice && window.__spytifyVoice.stopRingtone();");
+                                                                                if let Some(ref rt) = svc_join.rt_handle {
+                                                                                    rt.set_voice_state(sid_join.clone(), cid_join.clone(), voice_muted());
+                                                                                }
+                                                                                if svc_join.cloud_cfg.is_livekit_ready() {
+                                                                                    if let Ok(tok) = create_livekit_token(
+                                                                                        &svc_join.cloud_cfg.livekit_api_key,
+                                                                                        &svc_join.cloud_cfg.livekit_api_secret,
+                                                                                        &room,
+                                                                                        &svc_join.user_id,
+                                                                                        &dname_join,
+                                                                                        3600,
+                                                                                    ) {
+                                                                                        join_livekit_voice_js(&svc_join.cloud_cfg.livekit_url, &tok, &room, !voice_muted() && !voice_deafened());
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            SvgIcon { path_html: ICON_PHONE_CALL, size: 15 }
+                                                                            span { {if vi { "Tham gia phòng thoại" } else { "Join Voice Room" }} }
+                                                                        }
+                                                                        button {
+                                                                            class: "ghost-icon-btn",
+                                                                            style: "width:auto;height:auto;padding:4px 8px;gap:6px;font-size:11.5px;color:var(--text-muted);",
+                                                                            onclick: move |_| show_eq_modal.set(true),
+                                                                            SvgIcon { path_html: ICON_SLIDERS, size: 13 }
+                                                                            span { {if vi { "Cài đặt âm thanh" } else { "Audio Settings" }} }
+                                                                        }
+                                                                    }
+                                                                } else if voice_controls_collapsed() {
+                                                                    button {
+                                                                        class: "voice-collapsed-pill",
+                                                                        title: if vi { "Mở rộng bảng điều khiển cuộc gọi" } else { "Show voice controls" },
+                                                                        onclick: move |_| voice_controls_collapsed.set(false),
+                                                                        SvgIcon { path_html: ICON_CHEVRON_UP, size: 15 }
+                                                                        span { {if vi { "Hiện điều khiển" } else { "Show controls" }} }
+                                                                        if voice_screen_sharing() {
+                                                                            span { style: "width:7px;height:7px;border-radius:50%;background:#ef4444;" }
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    div {
+                                                                        class: "voice-controls-dock",
+                                                                        button {
+                                                                            class: "{mic_dock_cls}",
+                                                                            title: "{mic_btn_lbl}",
+                                                                            onclick: move |_| {
+                                                                                let next = !voice_muted();
+                                                                                voice_muted.set(next);
+                                                                                let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setMuted({next});"));
+                                                                                if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt_dock_mic) {
+                                                                                    r.set_voice_state(sid, cid, next);
+                                                                                }
+                                                                            },
+                                                                            SvgIcon { path_html: if voice_muted() { ICON_MIC_OFF } else { ICON_MIC }, size: 18 }
+                                                                        }
+                                                                        button {
+                                                                            class: "{deaf_dock_cls}",
+                                                                            title: "{deaf_btn_lbl}",
+                                                                            onclick: move |_| {
+                                                                                let next = !voice_deafened();
+                                                                                voice_deafened.set(next);
+                                                                                if next { voice_muted.set(true); }
+                                                                                let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setDeafened({next});"));
+                                                                                if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt_dock_deaf) {
+                                                                                    r.set_voice_state(sid, cid, voice_muted());
+                                                                                }
+                                                                            },
+                                                                            SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 18 }
+                                                                        }
+                                                                        button {
+                                                                            class: "{scr_dock_cls}",
+                                                                            title: if voice_screen_sharing() {
+                                                                                if vi { "Dừng chia sẻ màn hình" } else { "Stop Screen Share" }
+                                                                            } else {
+                                                                                if vi { "Chia sẻ màn hình" } else { "Share Screen" }
+                                                                            },
+                                                                            onclick: move |_| {
+                                                                                let want = !voice_screen_sharing();
+                                                                                let fps = voice_screen_fps();
+                                                                                let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare({want}, {fps});"));
+                                                                            },
+                                                                            SvgIcon { path_html: ICON_MONITOR, size: 18 }
+                                                                        }
+                                                                        if voice_screen_sharing() {
+                                                                            {
+                                                                                let fps_lbl = format!("{}fps", voice_screen_fps());
+                                                                                rsx! {
+                                                                                    button {
+                                                                                        class: "voice-fps-pill",
+                                                                                        title: if vi { "Đổi 30fps / 60fps" } else { "Toggle 30fps / 60fps" },
+                                                                                        onclick: move |_| {
+                                                                                            let next_fps = if voice_screen_fps() == 60 { 30 } else { 60 };
+                                                                                            voice_screen_fps.set(next_fps);
+                                                                                            let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare(true, {next_fps});"));
+                                                                                        },
+                                                                                        "{fps_lbl}"
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        button {
+                                                                            class: "{wp_dock_cls}",
+                                                                            title: if active_watch_party().is_some() {
+                                                                                if vi { "Đóng Watch Party" } else { "Close Watch Party" }
+                                                                            } else {
+                                                                                if vi { "Xem YouTube chung (Watch Party)" } else { "Watch YouTube Together" }
+                                                                            },
+                                                                            onclick: move |_| {
+                                                                                if active_watch_party().is_some() {
+                                                                                    active_watch_party.set(None);
+                                                                                    show_mv_pip.set(false);
+                                                                                    let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);");
+                                                                                } else if let Some(ref yt_tr) = cur_yt_dock {
+                                                                                    let wp = WatchPartyState {
+                                                                                        room_id: sid_dock_wp.clone(),
+                                                                                        video_id: yt_tr.path_or_url.clone(),
+                                                                                        title: yt_tr.title.clone(),
+                                                                                        host_name: dn_dock_wp.clone(),
+                                                                                        is_playing: is_playing(),
+                                                                                        position_secs: current_time(),
+                                                                                        updated_ms: now_millis(),
+                                                                                    };
+                                                                                    active_watch_party.set(Some(wp.clone()));
+                                                                                    show_mv_pip.set(true);
+                                                                                    let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
+                                                                                    if let Some(ref rt) = rt_dock_wp {
+                                                                                        rt.send_watch_party_sync(sid_dock_wp.clone(), wp);
+                                                                                    }
+                                                                                } else {
+                                                                                    spyjam_notice.set(if vi {
+                                                                                        "Vui lòng phát một bài YouTube trước để mở Watch Party.".to_string()
+                                                                                    } else {
+                                                                                        "Play a YouTube track first to start Watch Party.".to_string()
+                                                                                    });
+                                                                                }
+                                                                            },
+                                                                            SvgIcon { path_html: ICON_TV, size: 18 }
+                                                                        }
+                                                                        button {
+                                                                            class: "voice-ctrl-btn",
+                                                                            title: if vi { "Cài đặt âm thanh & EQ" } else { "Audio & EQ Settings" },
+                                                                            onclick: move |_| show_eq_modal.set(true),
+                                                                            SvgIcon { path_html: ICON_SLIDERS, size: 18 }
+                                                                        }
+                                                                        button {
+                                                                            class: "voice-ctrl-btn",
+                                                                            title: if vi { "Mời thành viên vào phòng thoại" } else { "Invite members" },
+                                                                            onclick: move |_| show_invite_server_modal.set(true),
+                                                                            SvgIcon { path_html: ICON_USER_PLUS, size: 18 }
+                                                                        }
+                                                                        button {
+                                                                            class: "voice-leave-pill",
+                                                                            title: if vi { "Rời phòng thoại" } else { "Leave Voice Room" },
+                                                                            onclick: move |_| {
+                                                                                let _ = document::eval("window.__spytifyVoice && (window.__spytifyVoice.stopRingtone(), window.__spytifyVoice.leave());");
+                                                                                if let Some(ref r) = rt_dock_leave {
+                                                                                    r.leave_voice(sid_dock_leave.clone());
+                                                                                }
+                                                                                active_voice.set(None);
+                                                                                dm_call_connected.set(false);
+                                                                                outgoing_call_target.set(None);
+                                                                                voice_muted.set(false);
+                                                                                voice_deafened.set(false);
+                                                                                voice_screen_sharing.set(false);
+                                                                                voice_remote_screen.set(String::new());
+                                                                            },
+                                                                            SvgIcon { path_html: ICON_PHONE_OFF, size: 16 }
+                                                                            span { {if vi { "Rời phòng" } else { "Leave" }} }
+                                                                        }
+                                                                        button {
+                                                                            class: "voice-collapse-btn",
+                                                                            title: if vi { "Ẩn thanh điều khiển" } else { "Collapse controls" },
+                                                                            onclick: move |_| voice_controls_collapsed.set(true),
+                                                                            SvgIcon { path_html: ICON_CHEVRON_DOWN, size: 16 }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    rsx! {
+                                                        div {
+                                                            class: "spyjam-chat-header",
+                                                            div {
+                                                                style: "display:flex;align-items:center;gap:8px;font-weight:700;",
+                                                                span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_HASH, size: 16 } }
+                                                                span { "{ch_header_name}" }
+                                                            }
+                                                            div {
+                                                                style: "display:flex;align-items:center;gap:8px;",
+                                                                if let Some(ref yt_tr) = cur_yt_srv {
+                                                                    {
+                                                                        let ytr = yt_tr.clone();
+                                                                        let sid_w = srv_id_wp.clone();
+                                                                        let rt_w = swp_rt.clone();
+                                                                        let dn_w = dn_srv_wp.clone();
+                                                                        rsx! {
+                                                                            button {
+                                                                                class: "spyjam-listen-btn",
+                                                                                onclick: move |_| {
+                                                                                    let wp = WatchPartyState {
+                                                                                        room_id: sid_w.clone(),
+                                                                                        video_id: ytr.path_or_url.clone(),
+                                                                                        title: ytr.title.clone(),
+                                                                                        host_name: dn_w.clone(),
+                                                                                        is_playing: is_playing(),
+                                                                                        position_secs: current_time(),
+                                                                                        updated_ms: now_millis(),
+                                                                                    };
+                                                                                    active_watch_party.set(Some(wp.clone()));
+                                                                                    show_mv_pip.set(true);
+                                                                                    let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
+                                                                                    if let Some(ref rt) = rt_w {
+                                                                                        rt.send_watch_party_sync(sid_w.clone(), wp);
+                                                                                    }
+                                                                                },
+                                                                                SvgIcon { path_html: ICON_TV, size: 13 }
+                                                                                span { style: "margin-left:5px;", {if vi { "Xem MV cùng" } else { "Watch Party" }} }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                button {
+                                                                    class: "{hdr_toggle_cls}",
+                                                                    title: if vi { "Hiện/ẩn bảng bên phải" } else { "Toggle right panel" },
+                                                                    onclick: move |_| show_spyjam_members.set(!show_spyjam_members()),
+                                                                    SvgIcon { path_html: ICON_USERS, size: 15 }
+                                                                }
+                                                            }
+                                                        }
+                                                        if !spyjam_notice().is_empty() {
+                                                            div {
+                                                                class: "spyjam-notice-bar",
+                                                                span { style: "flex:1;min-width:0;", "{spyjam_notice()}" }
+                                                                button {
+                                                                    class: "ghost-icon-btn",
+                                                                    style: "width:22px;height:22px;flex-shrink:0;",
+                                                                    onclick: move |_| spyjam_notice.set(String::new()),
+                                                                    SvgIcon { path_html: ICON_CLOSE, size: 12 }
                                                                 }
                                                             }
                                                         }
                                                     }
                                                 }
                                             }
-                                            if !spyjam_notice().is_empty() {
+                                            if !active_ch.as_ref().map(|c| c.kind == "voice").unwrap_or(false) {
                                                 div {
-                                                    style: "padding:6px 16px;font-size:11px;color:var(--text-secondary);background:rgba(255,255,255,0.02);border-bottom:1px solid var(--border);",
-                                                    "{spyjam_notice()}"
-                                                }
-                                            }
-                                            div {
-                                                class: "spyjam-messages",
+                                                    class: "spyjam-messages",
                                                 if spyjam_messages().is_empty() {
                                                     p {
                                                         style: "color:var(--text-muted);font-size:12px;",
@@ -7479,142 +8046,14 @@ fn app_root() -> Element {
                                                     }
                                                 }
                                             }
+                                            }
                                         }
                                     }
 
-                                    div {
-                                        class: "spyjam-rail-right",
-                                        "data-tour": "spyjam-active",
-                                        if let Some((ref vsid, _, ref cname)) = active_voice() {
-                                                div {
-                                                    class: "voice-card",
-                                                    div {
-                                                        style: "display:flex;align-items:center;gap:6px;color:var(--emerald);font-weight:700;font-size:12px;",
-                                                        SvgIcon { path_html: ICON_MIC, size: 13 }
-                                                        span { "{cname}" }
-                                                    }
-                                                    div { style: "font-size:10px;color:var(--text-muted);",
-                                                        {if voice_lk_connecting() {
-                                                            if vi { "Đang kết nối âm thanh..." } else { "Connecting audio..." }
-                                                        } else if voice_lk_connected() {
-                                                            if vi { "Đã kết nối thoại" } else { "Voice Connected" }
-                                                        } else {
-                                                            if vi { "Đang trong phòng thoại" } else { "In Voice Room" }
-                                                        }}
-                                                    }
-                                                    div {
-                                                        style: "display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;",
-                                                        button {
-                                                            class: "btn-secondary-pill",
-                                                            style: "padding:5px 9px;font-size:11px;",
-                                                            onclick: {
-                                                                let rt = svc.rt_handle.clone();
-                                                                move |_| {
-                                                                    let next = !voice_muted();
-                                                                    voice_muted.set(next);
-                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setMuted({next});"));
-                                                                    if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
-                                                                        r.set_voice_state(sid, cid, next);
-                                                                    }
-                                                                }
-                                                            },
-                                                            SvgIcon { path_html: if voice_muted() { ICON_MIC_OFF } else { ICON_MIC }, size: 12 }
-                                                            span { "{mic_btn_lbl}" }
-                                                        }
-                                                        button {
-                                                            class: if voice_deafened() { "btn-secondary-pill active" } else { "btn-secondary-pill" },
-                                                            style: "padding:5px 9px;font-size:11px;",
-                                                            title: "{deaf_btn_lbl}",
-                                                            onclick: {
-                                                                let rt = svc.rt_handle.clone();
-                                                                move |_| {
-                                                                    let next = !voice_deafened();
-                                                                    voice_deafened.set(next);
-                                                                    if next { voice_muted.set(true); }
-                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setDeafened({next});"));
-                                                                    if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
-                                                                        r.set_voice_state(sid, cid, voice_muted());
-                                                                    }
-                                                                }
-                                                            },
-                                                             SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 12 }
-                                                        }
-                                                        {
-                                                            let scr_active = voice_screen_sharing();
-                                                            let scr_fps = voice_screen_fps();
-                                                            let scr_lbl = if scr_active {
-                                                                if vi { "Dừng share" } else { "Stop Share" }
-                                                            } else {
-                                                                if vi { "Chia sẻ" } else { "Share" }
-                                                            };
-                                                            let scr_btn_cls = if scr_active { "btn-secondary-pill active" } else { "btn-secondary-pill" };
-                                                            let fps_txt = format!("{scr_fps}fps");
-                                                            rsx! {
-                                                                button {
-                                                                    class: "{scr_btn_cls}",
-                                                                    style: "padding:5px 9px;font-size:11px;",
-                                                                    title: if vi { "Chia sẻ màn hình trong phòng thoại" } else { "Share Screen in Voice Room" },
-                                                                    onclick: move |_| {
-                                                                        let want = !voice_screen_sharing();
-                                                                        let fps = voice_screen_fps();
-                                                                        let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare({want}, {fps});"));
-                                                                    },
-                                                                    SvgIcon { path_html: ICON_MONITOR, size: 12 }
-                                                                    span { "{scr_lbl}" }
-                                                                }
-                                                                button {
-                                                                    class: "btn-secondary-pill",
-                                                                    style: "padding:5px 7px;font-size:10.5px;font-weight:700;",
-                                                                    title: if vi { "Chuyển khung hình chia sẻ 30fps / 60fps" } else { "Toggle 30fps / 60fps" },
-                                                                    onclick: move |_| {
-                                                                        let next_fps = if voice_screen_fps() == 60 { 30 } else { 60 };
-                                                                        voice_screen_fps.set(next_fps);
-                                                                        if voice_screen_sharing() {
-                                                                            let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare(true, {next_fps});"));
-                                                                        }
-                                                                    },
-                                                                    "{fps_txt}"
-                                                                }
-                                                            }
-                                                        }
-                                                        button {
-                                                            class: "btn-secondary-pill",
-                                                            style: "padding:5px 9px;color:#ef4444;",
-                                                            onclick: {
-                                                                let rt = svc.rt_handle.clone();
-                                                                let sid_leave = vsid.clone();
-                                                                move |_| {
-                                                                    let _ = document::eval("window.__spytifyVoice && (window.__spytifyVoice.stopRingtone(), window.__spytifyVoice.leave());");
-                                                                    if let Some(ref r) = rt {
-                                                                        r.leave_voice(sid_leave.clone());
-                                                                    }
-                                                                    active_voice.set(None);
-                                                                    dm_call_connected.set(false);
-                                                                    outgoing_call_target.set(None);
-                                                                    voice_muted.set(false);
-                                                                    voice_screen_sharing.set(false);
-                                                                    voice_remote_screen.set(String::new());
-                                                                }
-                                                            },
-                                                            SvgIcon { path_html: ICON_PHONE_OFF, size: 12 }
-                                                        }
-                                                    }
-                                                    if voice_screen_sharing() || !voice_remote_screen().is_empty() {
-                                                        div {
-                                                            style: "margin-top:6px;font-size:10.5px;color:#34d399;display:flex;align-items:center;gap:6px;",
-                                                            SvgIcon { path_html: ICON_MONITOR, size: 11 }
-                                                            span {
-                                                                {if voice_screen_sharing() {
-                                                                    format!("Đang chia sẻ màn hình ({}fps)", voice_screen_fps())
-                                                                } else {
-                                                                    format!("{} đang chia sẻ màn hình", voice_remote_screen())
-                                                                }}
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-
+                                    if spyjam_friends_mode() || show_spyjam_members() {
+                                        div {
+                                            class: "spyjam-rail-right",
+                                            "data-tour": "spyjam-active",
                                             if !spyjam_friends_mode() {
                                                 div {
                                                     style: "display:flex;align-items:center;gap:6px;margin-top:4px;font-size:10.5px;color:var(--text-muted);font-weight:700;letter-spacing:0.05em;",
@@ -7770,6 +8209,7 @@ fn app_root() -> Element {
                                                     }
                                                 }
                                             }
+                                        }
                                     }
                                 }
                             }

@@ -378,6 +378,11 @@ pub const VOICE_JS: &str = r#"
         return Promise.resolve(false);
       }
       var want = !!enabled;
+      if (want && (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function')) {
+        state.screenSharing = false;
+        state.error = 'Trình phát WebView hiện chưa hỗ trợ chia sẻ màn hình trực tiếp.';
+        return Promise.resolve(false);
+      }
       try {
         var opts = want ? {
           audio: true,
@@ -431,6 +436,10 @@ pub const VOICE_JS: &str = r#"
         clearInterval(ringTimer);
         ringTimer = null;
       }
+    },
+
+    clearError: function () {
+      state.error = '';
     },
 
     getState: function () {
