@@ -411,6 +411,48 @@ pub fn reorder_vec<T>(items: &mut Vec<T>, from: usize, to: usize) -> bool {
     true
 }
 
+pub fn compute_effective_crossfade_secs(configured_secs: u32, track_duration_secs: f64) -> f64 {
+    if configured_secs == 0 {
+        return 0.0;
+    }
+    let cfg = configured_secs as f64;
+    if track_duration_secs.is_finite() && track_duration_secs > 10.0 {
+        cfg.min((track_duration_secs * 0.45).max(1.5))
+    } else {
+        0.0
+    }
+}
+
+pub fn should_crossfade_repeat_one(
+    is_manual_skip: bool,
+    repeat_mode: RepeatMode,
+    effective_cf_secs: f64,
+) -> bool {
+    !is_manual_skip && repeat_mode == RepeatMode::One && effective_cf_secs > 0.0
+}
+
+pub fn compute_crossfade_out_gain(remaining_secs: f64, effective_cf_secs: f64) -> f32 {
+    if effective_cf_secs <= 0.0 || remaining_secs >= effective_cf_secs {
+        return 1.0;
+    }
+    if remaining_secs <= 0.0 {
+        return 0.08;
+    }
+    let t = (remaining_secs / effective_cf_secs).clamp(0.0, 1.0);
+    ((t * std::f64::consts::FRAC_PI_2).sin() as f32).clamp(0.08, 1.0)
+}
+
+pub fn compute_crossfade_in_gain(elapsed_secs: f64, fade_in_secs: f64) -> f32 {
+    if fade_in_secs <= 0.0 || elapsed_secs >= fade_in_secs {
+        return 1.0;
+    }
+    if elapsed_secs <= 0.0 {
+        return 0.12;
+    }
+    let t = (elapsed_secs / fade_in_secs).clamp(0.0, 1.0);
+    ((t * std::f64::consts::FRAC_PI_2).sin() as f32).clamp(0.12, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,5 +637,30 @@ mod tests {
         assert!(q.move_track(3, 0));
         assert_eq!(q.current_index, Some(2));
         assert_eq!(q.tracks[2].id, "b");
+    }
+
+    #[test]
+    fn computes_clamped_crossfade_and_repeat_one_flag() {
+        assert_eq!(compute_effective_crossfade_secs(0, 180.0), 0.0);
+        assert_eq!(compute_effective_crossfade_secs(8, 0.0), 0.0);
+        assert_eq!(compute_effective_crossfade_secs(8, 200.0), 8.0);
+        assert!((compute_effective_crossfade_secs(12, 20.0) - 9.0).abs() < 0.01);
+
+        assert!(should_crossfade_repeat_one(false, RepeatMode::One, 5.0));
+        assert!(!should_crossfade_repeat_one(true, RepeatMode::One, 5.0));
+        assert!(!should_crossfade_repeat_one(false, RepeatMode::All, 5.0));
+    }
+
+    #[test]
+    fn equal_power_crossfade_gains_are_monotonic_and_bounded() {
+        assert_eq!(compute_crossfade_out_gain(10.0, 8.0), 1.0);
+        assert_eq!(compute_crossfade_out_gain(0.0, 8.0), 0.08);
+        let mid_out = compute_crossfade_out_gain(4.0, 8.0);
+        assert!(mid_out > 0.65 && mid_out < 0.80);
+
+        assert_eq!(compute_crossfade_in_gain(0.0, 2.5), 0.12);
+        assert_eq!(compute_crossfade_in_gain(2.5, 2.5), 1.0);
+        let mid_in = compute_crossfade_in_gain(1.25, 2.5);
+        assert!(mid_in > 0.65 && mid_in < 0.80);
     }
 }

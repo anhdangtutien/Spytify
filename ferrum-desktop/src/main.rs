@@ -66,9 +66,10 @@ use media_cache::{decode_data_url_image, format_bytes, DiskMediaCache, MediaKind
 use models::{RecommendationResult, Track, TrackSource, User as LocalUser};
 use offline_dl::{download_track_offline, open_folder_in_explorer, pick_folder_native};
 use player_state::{
+    compute_crossfade_in_gain, compute_crossfade_out_gain, compute_effective_crossfade_secs,
     filter_and_sort_tracks, format_duration, reorder_vec, search_result_to_track,
-    source_badge_label, AppView, NavHistory, QueueNavigator, RepeatMode, SearchSourceFilter,
-    TrackSortMode, WindowMode,
+    should_crossfade_repeat_one, source_badge_label, AppView, NavHistory, QueueNavigator,
+    RepeatMode, SearchSourceFilter, TrackSortMode, WindowMode,
 };
 use playlist_import::{
     detect_external_playlist_provider, import_external_playlist, pick_best_youtube_match,
@@ -993,6 +994,13 @@ fn app_root() -> Element {
     let mut lyric_offset = use_signal(|| 0.0f64);
     let mut show_whats_new = use_signal(|| false);
     let mut show_create_album_modal = use_signal(|| false);
+    let mut show_curate_album_modal = use_signal(|| false);
+    let mut curate_album_title = use_signal(String::new);
+    let mut curate_album_desc = use_signal(String::new);
+    let mut curate_album_search = use_signal(String::new);
+    let mut curate_selected_ids = use_signal(HashSet::<String>::new);
+    let mut crossfade_in_active = use_signal(|| false);
+    let mut crossfade_triggered_track = use_signal(String::new);
     let mut is_player_minimized = use_signal(|| false);
     let mut user_minimized_player = use_signal(|| false);
     let mut queue_source_filter = use_signal(|| (true, true, true));
@@ -1357,6 +1365,7 @@ fn app_root() -> Element {
 
     let svc_play_helper = svc.clone();
     let play_track_now = move |track: Track| {
+        crossfade_triggered_track.set(String::new());
         let svc_p = svc_play_helper.clone();
         let uid_now = active_user_id();
         if let Some(ref db) = svc_p.db {
@@ -1691,6 +1700,7 @@ fn app_root() -> Element {
                                     show_eq_modal.set(false);
                                     show_whats_new.set(false);
                                     show_create_album_modal.set(false);
+                                    show_curate_album_modal.set(false);
                                     show_import_album_modal.set(false);
                                     artist_mix_modal.set(None);
                                     album_modal_track.set(None);
@@ -2226,6 +2236,75 @@ fn app_root() -> Element {
                             if let Some(mv_vis) = obj.get("mvVisible").and_then(|v| v.as_bool()) {
                                 if show_mv_pip() != mv_vis {
                                     show_mv_pip.set(mv_vis);
+                                }
+                            }
+                        }
+                    }
+                    let eff_cf =
+                        compute_effective_crossfade_secs(crossfade_secs() as u32, duration());
+                    let ct_now = current_time();
+                    if ct_now < 2.0
+                        && !crossfade_triggered_track().is_empty()
+                        && crossfade_triggered_track() == tr.id
+                        && !crossfade_in_active()
+                    {
+                        crossfade_triggered_track.set(String::new());
+                    }
+                    if is_playing() && eff_cf > 0.0 {
+                        let dur_now = duration();
+                        let base_vol = if is_muted() { 0.0f32 } else { volume() };
+                        let fade_in_win = (eff_cf * 0.55).min(2.5);
+                        if crossfade_in_active() && ct_now < fade_in_win {
+                            let eff_v = base_vol * compute_crossfade_in_gain(ct_now, fade_in_win);
+                            if tr.source == TrackSource::Local {
+                                let _ = svc_tick.audio.set_volume(eff_v);
+                            } else {
+                                let _ = document::eval(&format!(
+                                    "window.__spytifyPlayer && window.__spytifyPlayer.setVolume({eff_v});"
+                                ));
+                            }
+                        } else if crossfade_in_active() && ct_now >= fade_in_win {
+                            crossfade_in_active.set(false);
+                            if crossfade_triggered_track() == tr.id {
+                                crossfade_triggered_track.set(String::new());
+                            }
+                            if tr.source == TrackSource::Local {
+                                let _ = svc_tick.audio.set_volume(base_vol);
+                            } else {
+                                let _ = document::eval(&format!(
+                                    "window.__spytifyPlayer && window.__spytifyPlayer.setVolume({base_vol});"
+                                ));
+                            }
+                        } else if dur_now > 10.0 {
+                            let rem = dur_now - ct_now;
+                            if rem > 0.0 && rem < eff_cf {
+                                let eff_v = base_vol * compute_crossfade_out_gain(rem, eff_cf);
+                                if tr.source == TrackSource::Local {
+                                    let _ = svc_tick.audio.set_volume(eff_v);
+                                } else {
+                                    let _ = document::eval(&format!(
+                                        "window.__spytifyPlayer && window.__spytifyPlayer.setVolume({eff_v});"
+                                    ));
+                                }
+                                if rem <= 0.75 && crossfade_triggered_track() != tr.id {
+                                    crossfade_triggered_track.set(tr.id.clone());
+                                    crossfade_in_active.set(true);
+                                    if should_crossfade_repeat_one(
+                                        false,
+                                        queue().repeat_mode,
+                                        eff_cf,
+                                    ) {
+                                        current_time.set(0.0);
+                                        if tr.source == TrackSource::Local {
+                                            let _ = svc_tick.audio.seek(0);
+                                        } else {
+                                            let _ = document::eval(
+                                                "window.__spytifyPlayer && window.__spytifyPlayer.seek(0);",
+                                            );
+                                        }
+                                    } else if let Some(next) = queue.write().next_track_auto() {
+                                        play_auto(next);
+                                    }
                                 }
                             }
                         }
@@ -3859,6 +3938,19 @@ fn app_root() -> Element {
                                                 span { {if vi { "Nhập từ Link" } else { "Import Link" }} }
                                             }
                                             button {
+                                                class: "btn-secondary-pill",
+                                                style: "padding:8px 14px;",
+                                                onclick: move |_| {
+                                                    curate_album_title.set(String::new());
+                                                    curate_album_desc.set(String::new());
+                                                    curate_album_search.set(String::new());
+                                                    curate_selected_ids.set(HashSet::new());
+                                                    show_curate_album_modal.set(true);
+                                                },
+                                                SvgIcon { path_html: ICON_FOLDER_PLUS, size: 14 }
+                                                span { {if vi { "Chọn bài tạo Album" } else { "Select Tracks" }} }
+                                            }
+                                            button {
                                                 class: "btn-primary-cta",
                                                 style: "padding:9px 16px;",
                                                 onclick: move |_| show_create_album_modal.set(true),
@@ -5004,7 +5096,7 @@ fn app_root() -> Element {
                                                                 }
                                                                 button {
                                                                     class: "settings-mode-card",
-                                                                    style: if theme_mode() == "light" { "background:#ffffff;border-color:#0f172a;" } else { "background:#ffffff;opacity:0.85;" },
+                                                                    style: if theme_mode() == "light" { "background:#f4f2ec;border-color:#1f242d;" } else { "background:#f4f2ec;opacity:0.9;" },
                                                                     onclick: {
                                                                         let db_c = svc_pref_theme.db.clone();
                                                                         move |_| {
@@ -5129,7 +5221,7 @@ fn app_root() -> Element {
                                                 class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Phát nhạc & Âm thanh" } else { "Playback & Audio" }} }
-                                                    p { class: "settings-section-sub", {if vi { "Điều chỉnh âm lượng phát chính, chuyển bài mượt (Crossfade) và Equalizer 5 băng tần." } else { "Configure master volume, crossfade duration, and 5-band Equalizer FX." }} }
+                                                    p { class: "settings-section-sub", {if vi { "Điều chỉnh âm lượng phát chính, chuyển bài mượt (Crossfade) và Equalizer 10 băng tần." } else { "Configure master volume, crossfade duration, and 10-band Equalizer FX." }} }
                                                 }
                                                 div {
                                                     class: "settings-panel",
@@ -10233,7 +10325,7 @@ fn app_root() -> Element {
                 }
             }
 
-            // WhatsNewModal
+            // WhatsNewModal (v1.3.2 parity)
             if show_whats_new() {
                 div {
                     class: "eq-modal-backdrop",
@@ -10242,13 +10334,23 @@ fn app_root() -> Element {
                         class: "eq-modal modal-card-lg",
                         onclick: move |e| e.stop_propagation(),
                         div {
-                            style: "display:flex;align-items:center;justify-content:space-between;",
+                            class: "whatsnew-banner",
                             div {
-                                style: "display:flex;align-items:center;gap:10px;",
-                                span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 18 } }
+                                style: "display:flex;align-items:center;gap:12px;",
                                 div {
-                                    span { class: "badge-pill badge-crimson", "v0.2-ferrum" }
-                                    h3 { style: "font-size:17px;font-weight:800;margin-top:4px;", {if vi { "Có gì mới trong Spytify Ferrum?" } else { "What's New in Spytify Ferrum" }} }
+                                    class: "whatsnew-ico",
+                                    style: "background:color-mix(in srgb, var(--accent) 18%, transparent);border:1px solid color-mix(in srgb, var(--accent) 45%, transparent);color:var(--accent);",
+                                    SvgIcon { path_html: ICON_SPARKLES, size: 20 }
+                                }
+                                div {
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;",
+                                        span { class: "badge-pill badge-crimson", {if vi { "Bản cập nhật mới" } else { "What's New" }} }
+                                        span { style: "font-size:11.5px;color:var(--text-muted);font-weight:600;", "v{CURRENT_FERRUM_VERSION}" }
+                                    }
+                                    h3 { style: "font-size:17px;font-weight:800;margin-top:4px;",
+                                        {if vi { "Có gì mới trong Spytify Ferrum?" } else { "What's New in Spytify Ferrum" }}
+                                    }
                                 }
                             }
                             button {
@@ -10258,34 +10360,84 @@ fn app_root() -> Element {
                             }
                         }
                         div {
-                            class: "whatsnew-item",
-                            div { style: "font-weight:700;font-size:13px;", "Equalizer 5 băng tần, Audio FX & Visualizer" }
-                            p { style: "font-size:12px;color:var(--text-secondary);", "Chỉnh bass/treble bằng BiquadFilterNode, tốc độ Slowed/Nightcore và dải sóng Visualizer ngay trên PlayerBar." }
+                            style: "display:flex;flex-direction:column;gap:8px;",
+                            div {
+                                class: "whatsnew-card",
+                                div {
+                                    class: "whatsnew-ico",
+                                    style: "background:rgba(245,158,11,0.14);color:#fbbf24;",
+                                    SvgIcon { path_html: ICON_SUN, size: 18 }
+                                }
+                                div {
+                                    div { class: "whatsnew-tag", "Soft Light Mode • Eye Comfort" }
+                                    div { style: "font-weight:700;font-size:13px;",
+                                        {if vi { "Chế độ sáng tông kem dịu mắt & tương phản chuẩn" } else { "Soft Warm Paper Light Mode & High Contrast" }}
+                                    }
+                                    p { style: "font-size:12px;color:var(--text-secondary);margin-top:3px;",
+                                        {if vi { "Bảng màu trắng kem (#ece9e2 / #f4f2ec) dịu mắt kết hợp giữ chữ trắng sắc nét trên toàn bộ nút tối và thẻ phương tiện." } else { "Warm off-white palette (#ece9e2 / #f4f2ec) with crisp contrast across dark controls and media tiles." }}
+                                    }
+                                }
+                            }
+                            div {
+                                class: "whatsnew-card",
+                                div {
+                                    class: "whatsnew-ico",
+                                    style: "background:rgba(255,42,85,0.14);color:#fb7185;",
+                                    SvgIcon { path_html: ICON_USERS, size: 18 }
+                                }
+                                div {
+                                    div { class: "whatsnew-tag", {if vi { "Spy Jam • Cộng đồng & Phòng thoại Discord" } else { "Spy Jam • Official Community & Voice Stage" }} }
+                                    div { style: "font-weight:700;font-size:13px;",
+                                        {if vi { "Cộng đồng Spytify, Phòng Thoại 4:3, Gọi DM & Lệnh /Bot" } else { "Official Spytify Server, Voice Stage, DM Call & Slash Commands" }}
+                                    }
+                                    p { style: "font-size:12px;color:var(--text-secondary);margin-top:3px;",
+                                        {if vi { "Tích hợp máy chủ Cộng đồng Spytify, sân khấu phòng thoại Discord, gợi ý lệnh `/play /skip /loop` và gọi thoại 1-1." } else { "Includes Cộng đồng Spytify server, Discord-style voice stage, `/command` autocomplete, and 1-on-1 DM calls." }}
+                                    }
+                                }
+                            }
+                            div {
+                                class: "whatsnew-card",
+                                div {
+                                    class: "whatsnew-ico",
+                                    style: "background:rgba(34,211,238,0.14);color:#22d3ee;",
+                                    SvgIcon { path_html: ICON_TV, size: 18 }
+                                }
+                                div {
+                                    div { class: "whatsnew-tag", "YouTube MV PiP • Google OAuth • EQ Studio" }
+                                    div { style: "font-weight:700;font-size:13px;",
+                                        {if vi { "YT Stream kéo thả 4 góc, Google OAuth & EQ 10 băng tần" } else { "Draggable 4-Corner YT PiP, Google OAuth & 10-Band EQ" }}
+                                    }
+                                    p { style: "font-size:12px;color:var(--text-secondary);margin-top:3px;",
+                                        {if vi { "Đăng nhập nhanh với Google PKCE, kéo thả video MV vào 4 góc màn hình và tinh chỉnh Equalizer 10 băng tần mượt mà." } else { "Instant Google PKCE sign-in, smooth draggable corner MV PiP, and 10-band studio Equalizer." }}
+                                    }
+                                }
+                            }
+                            div {
+                                class: "whatsnew-card",
+                                div {
+                                    class: "whatsnew-ico",
+                                    style: "background:rgba(16,185,129,0.14);color:#34d399;",
+                                    SvgIcon { path_html: ICON_REPEAT, size: 18 }
+                                }
+                                div {
+                                    div { class: "whatsnew-tag", "Repeat-One Crossfade • Album Tombstones" }
+                                    div { style: "font-weight:700;font-size:13px;",
+                                        {if vi { "Crossfade lặp lại 1 bài & đồng bộ xóa Album đa thiết bị" } else { "Equal-Power Repeat-One Crossfade & Album Tombstones" }}
+                                    }
+                                    p { style: "font-size:12px;color:var(--text-secondary);margin-top:3px;",
+                                        {if vi { "Chuyển đoạn mượt khi bật Lặp 1 bài hoặc hết bài, chọn nhiều bài tạo Album và khóa xóa Album khỏi Supabase để tránh hồi sinh." } else { "Smooth equal-power fades across Repeat-One and next-track transitions, multi-track album builder, and cloud album DELETE tombstones." }}
+                                    }
+                                }
+                            }
                         }
                         div {
-                            class: "whatsnew-item",
-                            div { style: "font-weight:700;font-size:13px;", "YouTube MV PiP 4 góc & Fullscreen Karaoke Studio" }
-                            p { style: "font-size:12px;color:var(--text-secondary);", "Ghim cửa sổ YouTube MV vào 4 góc màn hình (↖ ↗ ↙ ↘) và hát Karaoke toàn màn hình kèm chỉnh độ trễ lời (-0.5s / +0.5s)." }
-                        }
-                        div {
-                            class: "whatsnew-item",
-                            div { style: "font-weight:700;font-size:13px;", "Album CRUD, Artist Mix & Hàng đợi thông minh" }
-                            p { style: "font-size:12px;color:var(--text-secondary);", "Thêm bài hát vào Album tùy chọn, đổi tên/xóa Album, xem Artist Mix và quản lý xóa/trộn từng bài trong hàng đợi." }
-                        }
-                        div {
-                            class: "whatsnew-item",
-                            div { style: "font-weight:700;font-size:13px;", "Spy Jam Realtime + Thoại WebRTC + Cloud Sync" }
-                            p { style: "font-size:12px;color:var(--text-secondary);", "Đăng nhập / đồng bộ Đám mây, System Tray Windows, Phím Media toàn cục và điều khiển từ xa Spytify Remote." }
-                        }
-                        div {
-                            class: "whatsnew-item",
-                            div { style: "font-weight:700;font-size:13px;", "Tải nhạc Offline + Smart DJ AI + GitHub Auto-Updater" }
-                            p { style: "font-size:12px;color:var(--text-secondary);", "Tải bài hát về thư mục máy tính, hộp thoại chọn thư mục chuẩn Windows, Smart DJ gợi ý gu nhạc tại chỗ và phím tắt nhanh." }
-                        }
-                        div {
-                            class: "whatsnew-item",
-                            div { style: "font-weight:700;font-size:13px;", "Hướng dẫn tương tác + Nhập Link Album & Bìa Đĩa than 3 lớp" }
-                            p { style: "font-size:12px;color:var(--text-secondary);", "Sao chép Album từ link YouTube, Spotify & SoundCloud, hiệu ứng chồng 3 lớp đĩa than xoay tròn cùng bộ font/icon đồng bộ bản chính thức." }
+                            style: "display:flex;justify-content:flex-end;padding-top:4px;",
+                            button {
+                                class: "btn-primary-cta",
+                                style: "padding:9px 20px;font-size:12.5px;",
+                                onclick: move |_| show_whats_new.set(false),
+                                {if vi { "Bắt đầu trải nghiệm" } else { "Got It" }}
+                            }
                         }
                     }
                 }
@@ -10351,6 +10503,199 @@ fn app_root() -> Element {
                                         },
                                         SvgIcon { path_html: ICON_PLUS, size: 14 }
                                         span { {if vi { "Tạo Album" } else { "Create Album" }} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Multi-Select CreateAlbumFromSelectionModal
+            if show_curate_album_modal() {
+                {
+                    let svc_curate = svc.clone();
+                    let mut avail_tracks: Vec<Track> = Vec::new();
+                    let mut seen_ids = HashSet::new();
+                    for tr in local_tracks()
+                        .into_iter()
+                        .chain(favorites().into_iter())
+                        .chain(history_tracks().into_iter())
+                        .chain(albums().into_iter().flat_map(|a| a.tracks.into_iter()))
+                    {
+                        if seen_ids.insert(tr.id.clone()) {
+                            avail_tracks.push(tr);
+                        }
+                    }
+                    let q_cur = curate_album_search().trim().to_lowercase();
+                    let filtered_avail: Vec<Track> = if q_cur.is_empty() {
+                        avail_tracks.clone()
+                    } else {
+                        avail_tracks
+                            .iter()
+                            .filter(|t| {
+                                t.title.to_lowercase().contains(&q_cur)
+                                    || t.artist.to_lowercase().contains(&q_cur)
+                            })
+                            .cloned()
+                            .collect()
+                    };
+                    let sel_set = curate_selected_ids();
+                    let sel_count = sel_set.len();
+                    let all_filtered_ids: Vec<String> = filtered_avail.iter().map(|t| t.id.clone()).collect();
+                    let chosen_pool = avail_tracks;
+                    let can_submit = !curate_album_title().trim().is_empty() && sel_count > 0;
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| show_curate_album_modal.set(false),
+                            div {
+                                class: "eq-modal modal-card-lg",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:10px;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_FOLDER_PLUS, size: 18 } }
+                                        div {
+                                            h3 { style: "font-size:15px;font-weight:700;",
+                                                {if vi { "Tạo Album từ thư viện" } else { "Create Album from Selection" }}
+                                            }
+                                            div { style: "font-size:11px;color:var(--text-muted);",
+                                                {if vi { format!("Đã chọn {sel_count} bài hát") } else { format!("{sel_count} tracks selected") }}
+                                            }
+                                        }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| show_curate_album_modal.set(false),
+                                        SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                    }
+                                }
+                                div {
+                                    style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;",
+                                    input {
+                                        class: "plain-input",
+                                        placeholder: if vi { "Tên Album mới..." } else { "Album title..." },
+                                        value: "{curate_album_title()}",
+                                        oninput: move |e| curate_album_title.set(e.value()),
+                                    }
+                                    input {
+                                        class: "plain-input",
+                                        placeholder: if vi { "Mô tả ngắn (tuỳ chọn)..." } else { "Short description (optional)..." },
+                                        value: "{curate_album_desc()}",
+                                        oninput: move |e| curate_album_desc.set(e.value()),
+                                    }
+                                }
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;",
+                                    input {
+                                        class: "plain-input",
+                                        style: "flex:1;min-width:160px;",
+                                        placeholder: if vi { "Lọc nhanh theo tên bài hoặc nghệ sĩ..." } else { "Filter tracks by title or artist..." },
+                                        value: "{curate_album_search()}",
+                                        oninput: move |e| curate_album_search.set(e.value()),
+                                    }
+                                    div {
+                                        style: "display:flex;gap:6px;",
+                                        button {
+                                            class: "settings-btn-sec",
+                                            onclick: move |_| {
+                                                let mut w = curate_selected_ids.write();
+                                                for id in all_filtered_ids.iter() {
+                                                    w.insert(id.clone());
+                                                }
+                                            },
+                                            {if vi { "Chọn tất cả" } else { "Select all" }}
+                                        }
+                                        button {
+                                            class: "settings-btn-sec",
+                                            onclick: move |_| curate_selected_ids.write().clear(),
+                                            {if vi { "Bỏ chọn" } else { "Clear" }}
+                                        }
+                                    }
+                                }
+                                div {
+                                    class: "curate-track-list",
+                                    if filtered_avail.is_empty() {
+                                        p { style: "color:var(--text-muted);font-size:12px;padding:12px;",
+                                            {if vi { "Chưa có bài hát phù hợp trong thư viện." } else { "No matching tracks found in library." }}
+                                        }
+                                    }
+                                    for tr in filtered_avail.iter() {
+                                        {
+                                            let is_sel = sel_set.contains(&tr.id);
+                                            let row_cls = if is_sel { "curate-track-row selected" } else { "curate-track-row" };
+                                            let tid = tr.id.clone();
+                                            let dur_lbl = format_duration(tr.duration_secs as f64);
+                                            rsx! {
+                                                button {
+                                                    key: "cur_{tr.id}",
+                                                    class: "{row_cls}",
+                                                    onclick: move |_| {
+                                                        let mut w = curate_selected_ids.write();
+                                                        if !w.remove(&tid) {
+                                                            w.insert(tid.clone());
+                                                        }
+                                                    },
+                                                    span {
+                                                        class: "curate-check-box",
+                                                        if is_sel {
+                                                            SvgIcon { path_html: ICON_CHECK, size: 12 }
+                                                        }
+                                                    }
+                                                    div {
+                                                        style: "min-width:0;flex:1;",
+                                                        div { style: "font-size:12.5px;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{tr.title}" }
+                                                        div { style: "font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{tr.artist}" }
+                                                    }
+                                                    if tr.duration_secs > 0 {
+                                                        span { style: "font-size:11px;color:var(--text-muted);font-variant-numeric:tabular-nums;flex-shrink:0;", "{dur_lbl}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                div {
+                                    style: "display:flex;justify-content:flex-end;gap:8px;padding-top:4px;",
+                                    button {
+                                        class: "btn-secondary-pill",
+                                        onclick: move |_| show_curate_album_modal.set(false),
+                                        {if vi { "Hủy" } else { "Cancel" }}
+                                    }
+                                    button {
+                                        class: "btn-primary-cta",
+                                        style: "padding:8px 16px;font-size:12px;",
+                                        disabled: !can_submit,
+                                        onclick: move |_| {
+                                            let title = curate_album_title().trim().to_string();
+                                            let sel_now = curate_selected_ids();
+                                            if title.is_empty() || sel_now.is_empty() {
+                                                return;
+                                            }
+                                            let desc_t = curate_album_desc().trim().to_string();
+                                            let picked: Vec<Track> = chosen_pool
+                                                .iter()
+                                                .filter(|t| sel_now.contains(&t.id))
+                                                .cloned()
+                                                .collect();
+                                            let alb = FerrumAlbum {
+                                                id: format!("alb_{}", &Uuid::new_v4().simple().to_string()[..8]),
+                                                title,
+                                                tracks: picked,
+                                                cover_art: None,
+                                                description: if desc_t.is_empty() { None } else { Some(desc_t) },
+                                            };
+                                            let aid = alb.id.clone();
+                                            let mut w = albums.write();
+                                            w.insert(0, alb);
+                                            selected_album_id.set(Some(aid));
+                                            persist_albums(&svc_curate.db, &active_user_id(), &w);
+                                            show_curate_album_modal.set(false);
+                                        },
+                                        SvgIcon { path_html: ICON_PLUS, size: 14 }
+                                        span { {if vi { format!("Tạo Album ({sel_count})") } else { format!("Create ({sel_count})") }} }
                                     }
                                 }
                             }

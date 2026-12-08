@@ -92,33 +92,33 @@ input {
   color: var(--text-primary);
 }
 
-/* ─── Light Mode Parity ─────────────────────────────────────────── */
+/* ─── Soft Warm Light Mode Parity (v1.3.2 Paper Off-White) ──────── */
 .app-shell.light-mode {
   color-scheme: light;
-  --bg-black: #f1f5f9;
-  --bg-main: #f8fafc;
-  --bg-player: #ffffff;
-  --bg-card: #ffffff;
-  --bg-card-alt: #f1f5f9;
-  --bg-hover: #e2e8f0;
-  --bg-active: #e2e8f0;
-  --border: #e2e8f0;
-  --border-subtle: rgba(15, 23, 42, 0.10);
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  border-color: #cbd5e1;
+  --bg-black: #e5e1d8;
+  --bg-main: #ece9e2;
+  --bg-player: #f4f2ec;
+  --bg-card: #f4f2ec;
+  --bg-card-alt: #e5e1d8;
+  --bg-hover: #dcd7cc;
+  --bg-active: #dcd7cc;
+  --border: #d8d3c8;
+  --border-subtle: rgba(31, 36, 45, 0.12);
+  --text-primary: #1f242d;
+  --text-secondary: #434a56;
+  --text-muted: #69707d;
+  border-color: #d8d3c8;
 }
 .app-shell.light-mode .hero-showcase {
-  background: #0f172a;
+  background: #181a22;
   color: #fff;
 }
 .app-shell.light-mode .search-pill-wrap,
 .app-shell.light-mode .home-pill-btn,
 .app-shell.light-mode .user-pill,
 .app-shell.light-mode .lang-pill {
-  background: #e2e8f0;
-  color: #0f172a;
+  background: #e5e1d8;
+  color: #1f242d;
 }
 
 /* ─── TitleBar (CustomTitleBar.tsx exact) ───────────────────────── */
@@ -136,7 +136,7 @@ input {
   z-index: 50;
 }
 .app-shell.light-mode .titlebar {
-  border-bottom-color: #e2e8f0;
+  border-bottom-color: #d8d3c8;
 }
 
 .titlebar-left, .titlebar-right {
@@ -4843,34 +4843,34 @@ input {
   border-color: transparent;
 }
 .app-shell.light-mode .voice-room-stage {
-  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  background: linear-gradient(180deg, #ece9e2 0%, #e5e1d8 100%);
 }
 .app-shell.light-mode .voice-tile {
-  background: #ffffff;
-  border-color: #cbd5e1;
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.08);
+  background: #f4f2ec;
+  border-color: #d8d3c8;
+  box-shadow: 0 14px 32px rgba(31, 36, 45, 0.08);
 }
 .app-shell.light-mode .voice-tile-avatar {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
-  color: #0f172a;
+  background: #e5e1d8;
+  border-color: #d8d3c8;
+  color: #1f242d;
 }
 .app-shell.light-mode .voice-tile-tag {
-  background: rgba(255, 255, 255, 0.95);
-  border-color: #cbd5e1;
-  color: #0f172a;
+  background: rgba(244, 242, 236, 0.96);
+  border-color: #d8d3c8;
+  color: #1f242d;
 }
 .app-shell.light-mode .voice-tile-you {
-  color: #64748b;
+  color: #69707d;
 }
 .app-shell.light-mode .voice-connected-bar {
-  background: #f1f5f9;
-  border-top-color: #e2e8f0;
+  background: #e5e1d8;
+  border-top-color: #d8d3c8;
 }
 .app-shell.light-mode .voice-mini-act {
-  background: #ffffff;
-  border-color: #cbd5e1;
-  color: #334155;
+  background: #f4f2ec;
+  border-color: #d8d3c8;
+  color: #434a56;
 }
 
 /* ─── Chặng 13: Official Community, DM Call Stage & Slash Commands ── */
@@ -5015,14 +5015,109 @@ input {
   flex-shrink: 0;
 }
 .app-shell.light-mode .dm-call-stage {
-  background: radial-gradient(ellipse at top, rgba(15, 23, 42, 0.03), #f8fafc 75%);
+  background: radial-gradient(ellipse at top, rgba(31, 36, 45, 0.04), #ece9e2 75%);
 }
 .app-shell.light-mode .dm-call-controls,
 .app-shell.light-mode .slash-cmd-popover {
-  background: rgba(255, 255, 255, 0.96);
-  border-color: #cbd5e1;
+  background: rgba(244, 242, 236, 0.96);
+  border-color: #d8d3c8;
 }
 .app-shell.light-mode .slash-cmd-item:hover {
-  background: rgba(15, 23, 42, 0.05);
+  background: rgba(31, 36, 45, 0.06);
+}
+
+/* ─── Chặng 14: Curate Album Multi-Select & What's New v1.3.2 ─── */
+.curate-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.curate-track-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.curate-track-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.curate-track-row.selected {
+  background: color-mix(in srgb, var(--accent) 12%, rgba(255, 255, 255, 0.03));
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.curate-check-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: transparent;
+  transition: all 0.12s ease;
+}
+.curate-track-row.selected .curate-check-box {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #09090b;
+}
+.whatsnew-banner {
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 20%, transparent), transparent 72%);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -18px -18px 2px -18px;
+}
+.whatsnew-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.whatsnew-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.whatsnew-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+.app-shell.light-mode .curate-track-row {
+  background: rgba(31, 36, 45, 0.03);
+}
+.app-shell.light-mode .curate-track-row:hover {
+  background: rgba(31, 36, 45, 0.07);
+}
+.app-shell.light-mode .curate-check-box {
+  border-color: #69707d;
+}
+.app-shell.light-mode .whatsnew-card {
+  background: #e5e1d8;
+  border-color: #d8d3c8;
 }
 "#;
