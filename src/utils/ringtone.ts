@@ -1,48 +1,77 @@
-// Synthesizes a pleasant, looping Discord-style melodic ringtone for incoming Spy Jam calls.
+// Synthesizes a pleasant, looping Discord-style melodic ringtone for incoming & outgoing Spy Jam calls.
 // Uses Web Audio API so zero external MP3/WAV assets or extra network requests are required.
 
-export type RingtoneVariant = 'dm' | 'voice';
+export type RingtoneVariant = 'dm' | 'voice' | 'outgoing';
 
 let activeCtx: AudioContext | null = null;
 let activeTimer: ReturnType<typeof setInterval> | null = null;
 let activeVariant: RingtoneVariant | null = null;
+let activeOwner: string | null = null;
 let activeNodes: Set<{ osc: OscillatorNode; gain: GainNode }> = new Set();
+let unlockAttached = false;
+
+function getAudioContextConstructor(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  );
+}
+
+function attachUnlockListeners(): void {
+  if (typeof window === 'undefined' || unlockAttached) return;
+  unlockAttached = true;
+  const unlock = () => {
+    const AudioCtx = getAudioContextConstructor();
+    if (!AudioCtx) return;
+    if (!activeCtx || activeCtx.state === 'closed') {
+      activeCtx = new AudioCtx();
+    }
+    if (activeCtx.state === 'suspended') {
+      activeCtx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
+  window.addEventListener('keydown', unlock, { passive: true, capture: true });
+}
+
+if (typeof window !== 'undefined') {
+  attachUnlockListeners();
+}
 
 function ensureAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  attachUnlockListeners();
+  const AudioCtx = getAudioContextConstructor();
   if (!AudioCtx) return null;
   if (!activeCtx || activeCtx.state === 'closed') {
     activeCtx = new AudioCtx();
   }
-  if (activeCtx.state === 'suspended') {
-    activeCtx.resume().catch(() => {});
-  }
   return activeCtx;
 }
 
-function playMelodicBurst(variant: RingtoneVariant): void {
-  const ctx = ensureAudioContext();
-  if (!ctx) return;
-
-  // Gentle major-9th / pentatonic arpeggio patterns (non-harsh, distinct for DM vs Voice)
+function scheduleBurstNotes(ctx: AudioContext, variant: RingtoneVariant): void {
+  // Gentle major-9th / pentatonic arpeggio for incoming, soft dual-frequency tone for outgoing ringback
   const notes =
-    variant === 'dm'
+    variant === 'outgoing'
       ? [
-          { freq: 587.33, offset: 0, dur: 0.14 },    // D5
-          { freq: 739.99, offset: 0.12, dur: 0.14 }, // F#5
-          { freq: 880.0, offset: 0.24, dur: 0.18 },  // A5
-          { freq: 1174.66, offset: 0.42, dur: 0.34 }, // D6
+          { freq: 440.0, offset: 0, dur: 0.85, peak: 0.12, subRatio: 480 / 440, subGainVal: 0.85, subWave: 'sine' as OscillatorType },
+        ]
+      : variant === 'dm'
+      ? [
+          { freq: 587.33, offset: 0, dur: 0.14, peak: 0.24, subRatio: 2, subGainVal: 0.2, subWave: 'triangle' as OscillatorType },
+          { freq: 739.99, offset: 0.12, dur: 0.14, peak: 0.24, subRatio: 2, subGainVal: 0.2, subWave: 'triangle' as OscillatorType },
+          { freq: 880.0, offset: 0.24, dur: 0.18, peak: 0.24, subRatio: 2, subGainVal: 0.2, subWave: 'triangle' as OscillatorType },
+          { freq: 1174.66, offset: 0.42, dur: 0.34, peak: 0.24, subRatio: 2, subGainVal: 0.2, subWave: 'triangle' as OscillatorType },
         ]
       : [
-          { freq: 523.25, offset: 0, dur: 0.14 },    // C5
-          { freq: 659.25, offset: 0.13, dur: 0.14 }, // E5
-          { freq: 783.99, offset: 0.26, dur: 0.30 }, // G5
+          { freq: 523.25, offset: 0, dur: 0.14, peak: 0.22, subRatio: 2, subGainVal: 0.2, subWave: 'triangle' as OscillatorType },
+          { freq: 659.25, offset: 0.13, dur: 0.14, peak: 0.22, subRatio: 2, subGainVal: 0.2, subWave: 'triangle' as OscillatorType },
+          { freq: 783.99, offset: 0.26, dur: 0.3, peak: 0.22, subRatio: 2, subGainVal: 0.2, subWave: 'triangle' as OscillatorType },
         ];
 
   const baseTime = ctx.currentTime + 0.02;
 
-  notes.forEach(({ freq, offset, dur }) => {
+  notes.forEach(({ freq, offset, dur, peak, subRatio, subGainVal, subWave }) => {
     try {
       const osc = ctx.createOscillator();
       const subOsc = ctx.createOscillator();
@@ -51,14 +80,14 @@ function playMelodicBurst(variant: RingtoneVariant): void {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, baseTime + offset);
 
-      subOsc.type = 'triangle';
-      subOsc.frequency.setValueAtTime(freq * 2, baseTime + offset);
+      subOsc.type = subWave;
+      subOsc.frequency.setValueAtTime(freq * subRatio, baseTime + offset);
 
       const subGain = ctx.createGain();
-      subGain.gain.setValueAtTime(0.18, baseTime + offset);
+      subGain.gain.setValueAtTime(subGainVal, baseTime + offset);
 
       gain.gain.setValueAtTime(0.0001, baseTime + offset);
-      gain.gain.exponentialRampToValueAtTime(0.11, baseTime + offset + 0.025);
+      gain.gain.exponentialRampToValueAtTime(peak, baseTime + offset + 0.03);
       gain.gain.exponentialRampToValueAtTime(0.0001, baseTime + offset + dur);
 
       osc.connect(gain);
@@ -94,27 +123,51 @@ function playMelodicBurst(variant: RingtoneVariant): void {
   });
 }
 
-export function startIncomingRingtone(variant: RingtoneVariant = 'dm'): void {
+function playMelodicBurst(variant: RingtoneVariant, owner: string): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  if (ctx.state === 'suspended') {
+    ctx
+      .resume()
+      .then(() => {
+        if (activeTimer && activeVariant === variant && activeOwner === owner && ctx.state === 'running') {
+          scheduleBurstNotes(ctx, variant);
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  scheduleBurstNotes(ctx, variant);
+}
+
+export function startIncomingRingtone(variant: RingtoneVariant = 'dm', owner = 'default'): void {
   if (typeof window === 'undefined') return;
-  if (activeTimer && activeVariant === variant) {
-    // Already ringing with the same variant
-    ensureAudioContext();
+  if (activeTimer && activeVariant === variant && activeOwner === owner) {
+    ensureAudioContext()?.resume().catch(() => {});
     return;
   }
   stopIncomingRingtone();
   activeVariant = variant;
-  playMelodicBurst(variant);
+  activeOwner = owner;
+  const intervalMs = variant === 'outgoing' ? 3000 : 2600;
   activeTimer = setInterval(() => {
-    playMelodicBurst(variant);
-  }, 2600);
+    playMelodicBurst(variant, owner);
+  }, intervalMs);
+  playMelodicBurst(variant, owner);
 }
 
-export function stopIncomingRingtone(): void {
+export function stopIncomingRingtone(owner?: string): void {
+  if (owner && activeOwner !== null && activeOwner !== owner) {
+    return;
+  }
   if (activeTimer) {
     clearInterval(activeTimer);
     activeTimer = null;
   }
   activeVariant = null;
+  activeOwner = null;
   activeNodes.forEach(({ osc, gain }) => {
     try {
       gain.gain.setValueAtTime(0.0001, activeCtx?.currentTime || 0);

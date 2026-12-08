@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Tv className="w-5 h-5 text-zinc-200" />,
-      tag: isVi ? 'Tìm kiếm & Phát nhạc • Đa nguồn 48 bài' : 'Multi-Source Search & Playback',
-      title: isVi ? 'Tìm kiếm dọc 48 bài, lọc tick nguồn & sửa lỗi SoundCloud/Audius' : 'Vertical Search List, Source Ticks & SoundCloud/Audius Fixes',
+      icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Cộng đồng & Trạng thái thực' : 'Presence & Server Membership',
+      title: isVi ? 'Ẩn trạng thái nghe khi Offline & xóa thành viên rời máy chủ ngay' : 'Accurate Offline Presence & Instant Member Removal',
       desc: isVi
-        ? 'Trộn xen kẽ YouTube, SoundCloud và Audius tới 48 kết quả dạng danh sách dọc kèm bộ lọc tick nguồn vào hàng đợi; sửa triệt để lỗi thanh phát đứng ở 0:00 trên SoundCloud và tự động vượt CORS/fallback khi phát Audius.'
-        : 'Displays up to 48 interleaved YouTube, SoundCloud, and Audius results in a vertical list with tick-box source queue filters, plus fixes for SoundCloud sync and Audius fallback playback.',
-    },
-    {
-      icon: <Layout className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Cửa sổ YouTube & Quick EQ' : '4-Corner YouTube & Quick EQ',
-      title: isVi ? 'Kéo thả YouTube MV 4 góc & chỉnh nhanh Bass/Mid/Treble' : '4-Corner Draggable YouTube Window & Instant 3-Band EQ',
-      desc: isVi
-        ? 'Kéo thả hoặc chọn nhanh 4 góc cho cửa sổ video YouTube nổi trên desktop, kèm nút bấm trực tiếp BASS / MID / TREBLE trên thanh Visualizer để chỉnh EQ ngay lập tức.'
-        : 'Drag or snap the floating desktop YouTube MV window to any of the 4 screen corners, and adjust BASS / MID / TREBLE directly from the Visualizer bar.',
+        ? 'Bạn bè ngoại tuyến không còn hiển thị chấm xanh, bài hát đang nghe cũ hay nút Nghe cùng; đồng thời thành viên vừa rời máy chủ Spy Jam được gỡ khỏi danh sách ngay lập tức.'
+        : 'Offline friends no longer show stale listening tracks, green dots, or Listen Along buttons, and members who leave a Spy Jam server are removed immediately.',
     },
     {
       icon: <Volume2 className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Spy Jam • Screen Share & Watch Party' : 'Spy Jam • Minimize-to-Grid & Media',
-      title: isVi ? 'Thu nhỏ màn hình share kiểu Discord & đồng bộ ảnh Cloud' : 'Discord-Style Minimize-to-Grid & Normalized Cloud Images',
+      tag: isVi ? 'Tin nhắn DM & Cuộc gọi 1-1' : 'Stable DM Order & Call Ringtones',
+      title: isVi ? 'Cố định vị trí khung chat DM & nhạc chuông gọi đi/đến' : 'Stable DM Sidebar Order & Incoming/Outgoing Ringtones',
       desc: isVi
-        ? 'Thu nhỏ Screen Share hoặc Watch Party (1 host) ngang hàng với thẻ phòng thoại để chuyển xem nhanh, đồng thời chuẩn hóa ảnh đại diện, banner và ảnh chat để đồng bộ mượt mà và tải về 1 chạm.'
-        : 'Minimize Screen Share or single-host Watch Party into the voice grid for quick switching, plus normalized avatar/banner/chat images with 1-click download.',
+        ? 'Mở xem hội thoại không còn tự đẩy bạn bè lên đầu danh sách (chỉ ưu tiên tin nhắn mới), đồng thời sửa lỗi mất nhạc chuông gọi đến và bổ sung nhạc chuông chờ khi gọi DM 1-1.'
+        : 'Clicking a DM conversation preserves list order unless new messages arrive or are sent, with restored incoming ringtones and a new outgoing ringback tone.',
     },
     {
-      icon: <Sparkles className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Song ngữ & Giao diện • UI Pro Max' : 'i18n Sync & UI Pro Max',
-      title: isVi ? 'Đồng bộ toàn bộ tiếng Việt / Anh & chuẩn hóa Obsidian Studio' : 'Full Language Synchronization & Obsidian Studio Polish',
+      icon: <Tv className="w-5 h-5 text-zinc-200" />,
+      tag: isVi ? 'Tìm kiếm & Phát nhạc • Đa nguồn 48 bài' : 'Multi-Source Search & Playback',
+      title: isVi ? 'Tìm kiếm dọc 48 bài, lọc tick nguồn & đồng bộ SoundCloud/Audius' : 'Vertical Search List, Source Ticks & SoundCloud/Audius Sync',
       desc: isVi
-        ? 'Hoàn thiện đồng bộ ngôn ngữ trong Cài đặt, Phòng thoại/Video, Bảo mật tài khoản, Thông tin máy chủ và tinh gọn thanh tiêu đề + form tạo kênh theo phong cách Obsidian Studio.'
-        : 'Synchronized Vietnamese/English translations across settings, voice/video modals, security dialogs, and server headers with crisp Obsidian Studio UI polish.',
+        ? 'Trộn xen kẽ YouTube, SoundCloud và Audius tới 48 kết quả dạng danh sách dọc kèm bộ lọc tick nguồn vào hàng đợi; sửa triệt để lỗi thanh phát đứng ở 0:00 trên SoundCloud và fallback Audius.'
+        : 'Displays up to 48 interleaved YouTube, SoundCloud, and Audius results in a vertical list with tick-box source queue filters, plus SoundCloud/Audius playback fixes.',
+    },
+    {
+      icon: <Layout className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Cửa sổ YouTube & Song ngữ' : '4-Corner YouTube & Bilingual Site',
+      title: isVi ? 'Kéo thả YouTube MV 4 góc, thu nhỏ Share & www.spytify.stream' : '4-Corner YouTube MV, Minimize-to-Grid & Bilingual Website',
+      desc: isVi
+        ? 'Kéo thả cửa sổ YouTube MV 4 góc kèm quick EQ, thu nhỏ Screen Share/Watch Party kiểu Discord và đồng bộ đầy đủ song ngữ Việt/Anh trên app lẫn landing page www.spytify.stream.'
+        : '4-corner draggable YouTube MV window with quick EQ, Discord-style Screen Share/Watch Party minimize-to-grid, and full VI/EN support across the app and www.spytify.stream.',
     },
   ];
 

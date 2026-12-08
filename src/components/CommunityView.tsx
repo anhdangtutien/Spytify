@@ -2402,16 +2402,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   // Phát nhạc chuông lặp lại khi có lời mời gọi 1-1 hoặc mời vào phòng thoại
   useEffect(() => {
     if (!incomingVoiceInvite) {
-      stopIncomingRingtone();
+      stopIncomingRingtone('community');
       return;
     }
     const variant =
       incomingVoiceInvite.isDmCall || incomingVoiceInvite.serverId === 'dm_private'
         ? 'dm'
         : 'voice';
-    startIncomingRingtone(variant);
+    startIncomingRingtone(variant, 'community');
     return () => {
-      stopIncomingRingtone();
+      stopIncomingRingtone('community');
     };
   }, [incomingVoiceInvite]);
 
@@ -5434,15 +5434,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       registeredUsers.find(u => u.id === userId) ||
       INITIAL_USERS.find(u => u.id === userId);
     const rt = realtimeUserPresences[userId];
+    const isOfflineProfile =
+      !ACTIVE_BOT_IDS.has(userId) &&
+      (!rt || rt.status === 'offline' || (rt.status as string) === 'invisible' || (rt.status !== 'online' && rt.status !== 'dnd'));
     if (found) {
       setSelectedProfileUser({
         ...found,
         avatar: resolveUserAvatar(found.id, found.avatar || fallbackAvatar) || found.avatar || null,
+        status: isOfflineProfile ? 'offline' : ((rt?.status as CommunityUserProfile['status']) || found.status),
         bio: rt?.bio || found.bio || 'Thành viên cộng đồng Spytify.',
         thought: rt?.thought ?? rt?.custom_status ?? found.thought ?? found.custom_status ?? null,
         custom_status: rt?.custom_status ?? rt?.thought ?? found.custom_status ?? found.thought ?? undefined,
-        listening: rt?.listening ?? found.listening ?? null,
-        listeningTrack: rt?.listeningTrack ?? found.listeningTrack ?? null,
+        listening: isOfflineProfile ? null : (rt?.listening ?? found.listening ?? null),
+        listeningTrack: isOfflineProfile ? null : (rt?.listeningTrack ?? found.listeningTrack ?? null),
       });
       return;
     }
@@ -5456,12 +5460,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       display_name: displayName,
       avatar: resolveUserAvatar(userId, fallbackAvatar) || fallbackAvatar || null,
       role: fallbackRole || 'THÀNH VIÊN',
-      status: (rt?.status as CommunityUserProfile['status']) || 'online',
+      status: isOfflineProfile ? 'offline' : ((rt?.status as CommunityUserProfile['status']) || 'online'),
       bio: rt?.bio || 'Thành viên cộng đồng Spytify.',
       thought: rt?.thought ?? rt?.custom_status ?? null,
       custom_status: rt?.custom_status ?? rt?.thought ?? undefined,
-      listening: rt?.listening ?? null,
-      listeningTrack: rt?.listeningTrack ?? null,
+      listening: isOfflineProfile ? null : (rt?.listening ?? null),
+      listeningTrack: isOfflineProfile ? null : (rt?.listeningTrack ?? null),
       followsCurrentUser: false,
     });
   };
@@ -5510,6 +5514,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [dmAttachTrack, setDmAttachTrack] = useState(false);
   const [dmCallConnected, setDmCallConnected] = useState(false);
   const [dmCallCountdown, setDmCallCountdown] = useState(30);
+
+  // Nhạc chuông chờ kết nối khi gọi DM 1-1 đi và chờ đầu kia bắt máy
+  useEffect(() => {
+    const shouldRingOutgoing =
+      connectedVoiceServerId === 'dm_private' &&
+      !dmCallConnected &&
+      Boolean(activeDmFriend) &&
+      !ACTIVE_BOT_IDS.has(activeDmFriend?.id || '') &&
+      !incomingVoiceInvite;
+    if (!shouldRingOutgoing) {
+      stopIncomingRingtone('dm_outgoing');
+      return;
+    }
+    startIncomingRingtone('outgoing', 'dm_outgoing');
+    return () => {
+      stopIncomingRingtone('dm_outgoing');
+    };
+  }, [connectedVoiceServerId, dmCallConnected, activeDmFriend?.id, incomingVoiceInvite]);
   const [currentDmAutoDeleteHours, setCurrentDmAutoDeleteHours] = useState<0 | -1 | 6 | 12 | 24>(0);
   const [showDmSettingsMenu, setShowDmSettingsMenu] = useState(false);
   const currentDmAutoDeleteHoursRef = useRef<number>(0);
@@ -5598,6 +5620,41 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const next = Array.from(prevSet);
       try {
         localStorage.setItem(`spytify_chatted_dm_users_${currentUser.id}`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [currentUser?.id]);
+
+  // Theo dõi mốc thời gian nhắn tin gần nhất của từng bạn bè (chỉ cập nhật khi có tin nhắn mới gửi/nhận, không nhảy vị trí khi chỉ bấm vào xem)
+  const [dmLastActivityAt, setDmLastActivityAt] = useState<Record<string, number>>(() => {
+    if (!currentUser?.id) return {};
+    try {
+      const raw = localStorage.getItem(`spytify_dm_last_activity_${currentUser.id}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setDmLastActivityAt({});
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`spytify_dm_last_activity_${currentUser.id}`);
+      setDmLastActivityAt(raw ? JSON.parse(raw) : {});
+    } catch {
+      setDmLastActivityAt({});
+    }
+  }, [currentUser?.id]);
+
+  const touchDmActivity = useCallback((partnerId: string) => {
+    if (!currentUser?.id || !partnerId || partnerId === currentUser.id) return;
+    const now = Date.now();
+    setDmLastActivityAt(prev => {
+      const next = { ...prev, [partnerId]: now };
+      try {
+        localStorage.setItem(`spytify_dm_last_activity_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -8212,6 +8269,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     return 'offline';
   };
 
+  // Offline users must never display stale listening track metadata
+  const getEffectiveListening = (u: CommunityUserProfile): string | null => {
+    if (getEffectiveStatus(u) === 'offline' && !ACTIVE_BOT_IDS.has(u.id)) return null;
+    const rt = realtimeUserPresences[u.id] || Object.values(realtimeUserPresences).find(p => p.username && u.username && p.username.toLowerCase() === u.username.toLowerCase());
+    if (rt && rt.listening !== undefined) {
+      return rt.listening || null;
+    }
+    return u.listening || null;
+  };
+
   // Online & server members list synced with real-time presence + server nicknames + server membership
   const myEffectivePublicStatus: 'online' | 'dnd' | 'offline' = myStatus === 'invisible' ? 'offline' : myStatus;
   // Khi ở chế độ Vô hình (invisible): ẩn hoàn toàn trạng thái đang nghe bài hát gì đối với mọi người
@@ -9807,6 +9874,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
 
       // 2. Chuyển trạng thái offline cho user trong danh sách thành viên nếu tắt máy
+      const expiredIds: string[] = [];
       setRealtimeUserPresences(prev => {
         let changed = false;
         const next = { ...prev };
@@ -9816,11 +9884,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           const ls = (u as any).lastSeen;
           if (u.status !== 'offline' && ls && now - ls > STALE_TIMEOUT_MS) {
             next[uid] = { ...u, status: 'offline', listening: null, listeningTrack: null };
+            expiredIds.push(uid);
             changed = true;
           }
         });
         return changed ? next : prev;
       });
+      if (expiredIds.length > 0) {
+        const expiredSet = new Set(expiredIds);
+        setRegisteredUsers(prev => {
+          let changed = false;
+          const next = prev.map(u => {
+            if (!expiredSet.has(u.id)) return u;
+            if (u.status === 'offline' && !u.listening && !u.listeningTrack) return u;
+            changed = true;
+            return { ...u, status: 'offline' as const, listening: null, listeningTrack: null, listeningAlbumId: null };
+          });
+          return changed ? next : prev;
+        });
+        setActiveDmFriend(prev => {
+          if (!prev || !expiredSet.has(prev.id)) return prev;
+          return { ...prev, status: 'offline', listening: null, listeningTrack: null, listeningAlbumId: null };
+        });
+      }
     }, 8000);
 
     return () => clearInterval(staleInterval);
@@ -10183,6 +10269,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!currentUser?.id || !msg?.id || !senderId || senderId === currentUser.id) return;
 
     rememberChattedDmPartner(senderId);
+    touchDmActivity(senderId);
 
     // Lưu tin nhắn vào bộ nhớ cục bộ của phòng DM đó
     const storageKey = `spytify_dm_messages_${roomId}`;
@@ -14123,6 +14210,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!clean && !dmAttachTrack && !pendingDmImage) return;
 
     rememberChattedDmPartner(activeDmFriend.id);
+    touchDmActivity(activeDmFriend.id);
 
     const createdAtStr = new Date().toISOString();
     const newMsg: CommunityMessage = {
@@ -15326,8 +15414,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 .sort((a, b) => {
                   const unreadDiff = (unreadDmCounts[b.id] || 0) - (unreadDmCounts[a.id] || 0);
                   if (unreadDiff !== 0) return unreadDiff;
-                  if (activeDmFriend?.id === a.id) return -1;
-                  if (activeDmFriend?.id === b.id) return 1;
+                  const activityDiff = (dmLastActivityAt[b.id] || 0) - (dmLastActivityAt[a.id] || 0);
+                  if (activityDiff !== 0) return activityDiff;
                   return a.display_name.localeCompare(b.display_name);
                 })
                 .map(fr => {
@@ -15337,6 +15425,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     connectedVoiceServerId === 'dm_private' &&
                     connectedVoiceChannel === `dm_voice_${frRoomId}`;
                   const effSt = getEffectiveStatus(fr);
+                  const effListening = getEffectiveListening(fr);
                   const unreadCount = unreadDmCounts[fr.id] || 0;
                   return (
                     <div
@@ -15393,8 +15482,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               ? language === 'vi'
                                 ? `💬 ${unreadCount} tin nhắn mới`
                                 : `💬 ${unreadCount} new messages`
-                              : fr.listening
-                              ? `🎵 ${fr.listening}`
+                              : effListening
+                              ? `🎵 ${effListening}`
                               : `@${fr.username}`}
                           </p>
                         </div>
@@ -16824,37 +16913,45 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       )}
                     </div>
                     <p className="text-[11px] font-sans text-zinc-500 flex items-center gap-1.5 truncate mt-0.5">
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          activeDmFriend.listening || getEffectiveStatus(activeDmFriend) === 'online'
-                            ? 'bg-emerald-400'
-                            : getEffectiveStatus(activeDmFriend) === 'dnd'
-                            ? 'bg-red-400'
-                            : 'bg-zinc-500'
-                        }`}
-                      />
-                      <span className="truncate">
-                        {activeDmFriend.listening
-                          ? `${language === 'vi' ? 'Đang nghe' : 'Listening'} · ${activeDmFriend.listening}`
-                          : getEffectiveStatus(activeDmFriend) === 'online'
-                          ? language === 'vi'
-                            ? 'Đang trực tuyến'
-                            : 'Online'
-                          : getEffectiveStatus(activeDmFriend) === 'dnd'
-                          ? language === 'vi'
-                            ? 'Bận (Không làm phiền)'
-                            : 'Do Not Disturb'
-                          : language === 'vi'
-                          ? 'Ngoại tuyến'
-                          : 'Offline'}
-                      </span>
+                      {(() => {
+                        const dmEffSt = getEffectiveStatus(activeDmFriend);
+                        const dmEffListening = getEffectiveListening(activeDmFriend);
+                        return (
+                          <>
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                dmEffSt === 'online'
+                                  ? 'bg-emerald-400'
+                                  : dmEffSt === 'dnd'
+                                  ? 'bg-red-400'
+                                  : 'bg-zinc-500'
+                              }`}
+                            />
+                            <span className="truncate">
+                              {dmEffListening
+                                ? `${language === 'vi' ? 'Đang nghe' : 'Listening'} · ${dmEffListening}`
+                                : dmEffSt === 'online'
+                                ? language === 'vi'
+                                  ? 'Đang trực tuyến'
+                                  : 'Online'
+                                : dmEffSt === 'dnd'
+                                ? language === 'vi'
+                                  ? 'Bận (Không làm phiền)'
+                                  : 'Do Not Disturb'
+                                : language === 'vi'
+                                ? 'Ngoại tuyến'
+                                : 'Offline'}
+                            </span>
+                          </>
+                        );
+                      })()}
                     </p>
                   </div>
                 </div>
 
                 {/* DM Right Action Buttons */}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                  {activeDmFriend.listening && (
+                  {getEffectiveListening(activeDmFriend) && (
                     <button
                       type="button"
                       onClick={() => handlePlayMemberTrack(activeDmFriend)}
@@ -18467,6 +18564,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       .map(fr => {
                         const isFriend = isMutualFriend(fr);
                         const effSt = getEffectiveStatus(fr);
+                        const effListening = getEffectiveListening(fr);
                         return (
                           <div
                             key={fr.id}
@@ -18515,10 +18613,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   )}
                                 </div>
 
-                                {fr.listening ? (
+                                {effListening ? (
                                   <p className={`text-xs flex items-center gap-1.5 mt-0.5 truncate ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" />
-                                    <span className="truncate">Đang nghe · <span className="font-medium">{fr.listening}</span></span>
+                                    <span className="truncate">{language === 'vi' ? 'Đang nghe' : 'Listening'} · <span className="font-medium">{effListening}</span></span>
                                   </p>
                                 ) : (
                                   <p className="text-xs text-zinc-500 font-sans truncate mt-0.5">{fr.bio}</p>
@@ -18528,15 +18626,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                             {/* Friend Action Buttons */}
                             <div className="flex items-center gap-1.5 flex-shrink-0">
-                              {fr.listening && (
+                              {effListening && (
                                 <button
                                   onClick={() => handlePlayMemberTrack(fr)}
                                   className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                                     isLight ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-white text-zinc-950 hover:bg-zinc-200'
                                   }`}
-                                  title={`Nghe bài này cùng ${fr.display_name}`}
+                                  title={`${language === 'vi' ? 'Nghe bài này cùng' : 'Listen along with'} ${fr.display_name}`}
                                 >
-                                  Nghe cùng
+                                  {language === 'vi' ? 'Nghe cùng' : 'Listen Along'}
                                 </button>
                               )}
 

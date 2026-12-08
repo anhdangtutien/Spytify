@@ -4339,17 +4339,17 @@ export default function App() {
   // Tự động ẩn lời mời cuộc gọi nền nếu quá 30 giây chưa phản hồi & phát nhạc chuông lặp
   useEffect(() => {
     if (!bgVoiceInvite) {
-      stopIncomingRingtone();
+      stopIncomingRingtone('app');
       return;
     }
     const variant = bgVoiceInvite.isDmCall || bgVoiceInvite.serverId === 'dm_private' ? 'dm' : 'voice';
-    startIncomingRingtone(variant);
+    startIncomingRingtone(variant, 'app');
     const t = setTimeout(() => {
       setBgVoiceInvite(null);
     }, 30_000);
     return () => {
       clearTimeout(t);
-      stopIncomingRingtone();
+      stopIncomingRingtone('app');
     };
   }, [bgVoiceInvite]);
 

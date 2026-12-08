@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
     tags:
-      - 'v*' # Triggers once on new release tag like v1.2.7
+      - 'v*' # Triggers once on new release tag like v1.2.8
 
 permissions:
   contents: write
@@ -62,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.7: Tìm kiếm đa nguồn dọc tới 48 bài (YouTube, SoundCloud, Audius) kèm tick lọc nguồn và sửa triệt để lỗi đồng bộ SoundCloud/Audius; kéo thả cửa sổ YouTube MV 4 góc kèm nút chỉnh nhanh BASS/MID/TREBLE; thu nhỏ Screen Share 1080p 60 FPS miễn phí & Watch Party vào lưới thoại kiểu Discord, chuẩn hóa đồng bộ ảnh Cloud và Cài đặt cuộn scroll-spy; đồng bộ đầy đủ song ngữ Việt/Anh và chuyển tên miền chính thức sang www.spytify.stream.'
+          releaseBody: 'Spytify v1.2.8: Sửa hiển thị trạng thái bạn bè offline (ẩn bài hát đang nghe cũ, chấm xanh & nút Nghe cùng khi đã thoát), xóa ngay thành viên vừa rời máy chủ Spy Jam; giữ nguyên vị trí hội thoại DM khi bấm xem (chỉ đưa lên đầu khi có tin nhắn mới), sửa nhạc chuông gọi đến & bổ sung nhạc chuông chờ gọi DM 1-1; giữ trọn tìm kiếm đa nguồn 48 bài (YouTube/SoundCloud/Audius), kéo thả YouTube MV 4 góc, Screen Share 1080p 60 FPS & song ngữ Việt/Anh (www.spytify.stream).'
           releaseDraft: false
           prerelease: false
 
@@ -126,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.7: Tìm kiếm đa nguồn dọc tới 48 bài (YouTube, SoundCloud, Audius) kèm tick lọc nguồn và sửa triệt để lỗi đồng bộ SoundCloud/Audius; kéo thả cửa sổ YouTube MV 4 góc kèm nút chỉnh nhanh BASS/MID/TREBLE; thu nhỏ Screen Share 1080p 60 FPS miễn phí & Watch Party vào lưới thoại kiểu Discord, chuẩn hóa đồng bộ ảnh Cloud và Cài đặt cuộn scroll-spy; đồng bộ đầy đủ song ngữ Việt/Anh và chuyển tên miền chính thức sang www.spytify.stream. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.8: Sửa hiển thị trạng thái bạn bè offline (ẩn bài hát đang nghe cũ, chấm xanh & nút Nghe cùng khi đã thoát), xóa ngay thành viên vừa rời máy chủ Spy Jam; giữ nguyên vị trí hội thoại DM khi bấm xem (chỉ đưa lên đầu khi có tin nhắn mới), sửa nhạc chuông gọi đến & bổ sung nhạc chuông chờ gọi DM 1-1; giữ trọn tìm kiếm đa nguồn 48 bài (YouTube/SoundCloud/Audius), kéo thả YouTube MV 4 góc, Screen Share 1080p 60 FPS & song ngữ Việt/Anh (www.spytify.stream). Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
