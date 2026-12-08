@@ -1696,17 +1696,6 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none" />
                         <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none" />
 
-                        {/* Top-left Partial Downloaded Ratio Pill (only when partially downloaded) */}
-                        {!isAlbumFullyDownloaded && albumDownloadedCount > 0 && (
-                          <div
-                            className="absolute top-2 left-2 px-1.5 py-0.5 rounded-full bg-black/80 text-emerald-400 border border-emerald-500/35 text-[9.5px] font-mono font-bold flex items-center gap-1 shadow-md z-10"
-                            title={language === 'vi' ? `Đã tải ${albumDownloadedCount}/${albumCleanTracks.length} bài hát` : `Downloaded ${albumDownloadedCount}/${albumCleanTracks.length}`}
-                          >
-                            <CheckCircle2 className="w-2.5 h-2.5" />
-                            <span>{albumDownloadedCount}/{albumCleanTracks.length}</span>
-                          </div>
-                        )}
-
                         {/* Top-right Delete Album Button (opens confirmation pop-up) */}
                         <button
                           type="button"
@@ -1772,17 +1761,29 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       {album.title}
                     </p>
                     <div className="flex items-center justify-between gap-1 mt-0.5">
-                      <p className="text-[11px] text-[#777] font-mono">
+                      <p className="text-[11px] text-[#777] font-mono truncate">
                         {getTranslation(language, 'album.trackCount', { count: albumCleanTracks.length })}
                       </p>
-                      {isAlbumFullyDownloaded && (
+                      {isAlbumFullyDownloaded ? (
                         <span
                           className="w-4 h-4 rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0"
                           title={language === 'vi' ? 'Đã tải xuống toàn bộ album' : 'Album downloaded'}
                         >
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </span>
-                      )}
+                      ) : albumDownloadedCount > 0 ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-400 shrink-0 tabular-nums"
+                          title={
+                            language === 'vi'
+                              ? `Đã tải ${albumDownloadedCount}/${albumCleanTracks.length} bài hát`
+                              : `Downloaded ${albumDownloadedCount}/${albumCleanTracks.length}`
+                          }
+                        >
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          <span>{albumDownloadedCount}/{albumCleanTracks.length}</span>
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 );
