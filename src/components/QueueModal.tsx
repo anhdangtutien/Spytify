@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   X,
   ListMusic,
@@ -37,6 +37,7 @@ interface QueueModalProps {
   queue: Track[];
   onPlayTrack: (track: Track) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
+  onSetQueueOrder?: (nextQueue: Track[]) => void;
   onRemove: (trackId: string) => void;
   onClearQueue?: () => void;
   accentColor?: string;
@@ -46,6 +47,7 @@ interface QueueModalProps {
   smartDjTrack?: Track | null;
   smartDjAlternatives?: Track[];
   onAddToQueue?: (track: Track) => void;
+  onPlayNext?: (track: Track) => void;
   recommendMode?: 'fresh' | 'mix' | 'off';
   onCycleRecommendMode?: () => void;
   isAiLoadingSmartDj?: boolean;
@@ -60,6 +62,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
   queue,
   onPlayTrack,
   onReorder,
+  onSetQueueOrder,
   onRemove,
   onClearQueue,
   accentColor = '#ffffff',
@@ -69,6 +72,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
   smartDjTrack,
   smartDjAlternatives = [],
   onAddToQueue,
+  onPlayNext: _onPlayNext,
   recommendMode = 'fresh',
   onCycleRecommendMode,
   isAiLoadingSmartDj = false,
@@ -78,6 +82,16 @@ export const QueueModal: React.FC<QueueModalProps> = ({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
   const [queueSourceFilters, setQueueSourceFilters] = useState<QueueOnlineSource[]>(ALL_QUEUE_ONLINE_SOURCES);
+  const rowElementsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const suppressNextClickRef = useRef(false);
+  const pointerCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      pointerCleanupRef.current?.();
+    };
+  }, []);
 
   const toggleQueueSource = (src: QueueOnlineSource) => {
     setQueueSourceFilters(prev => {
@@ -143,8 +157,34 @@ export const QueueModal: React.FC<QueueModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Map reorder from upcomingTracks indices to actual queue indices
+  // Map reorder from upcomingTracks indices to actual queue ordering safely (handling wrap-around when currentTrack is mid-queue)
   const handleReorderUpcoming = (fromUpcomingIdx: number, toUpcomingIdx: number) => {
+    if (fromUpcomingIdx === toUpcomingIdx) return;
+    if (onSetQueueOrder && !isRemoteDesktop) {
+      const nextUpcoming = [...upcomingTracks];
+      if (fromUpcomingIdx < 0 || fromUpcomingIdx >= nextUpcoming.length || toUpcomingIdx < 0 || toUpcomingIdx >= nextUpcoming.length) {
+        return;
+      }
+      const [moved] = nextUpcoming.splice(fromUpcomingIdx, 1);
+      if (!moved) return;
+      nextUpcoming.splice(toUpcomingIdx, 0, moved);
+
+      let matchedCurrent: Track | null = null;
+      if (currentTrack) {
+        const curTitle = currentTrack.title.trim().toLowerCase();
+        const curArtist = currentTrack.artist.trim().toLowerCase();
+        matchedCurrent =
+          queue.find(
+            t =>
+              t.id === currentTrack.id ||
+              (Boolean(t.path_or_url) && Boolean(currentTrack.path_or_url) && t.path_or_url === currentTrack.path_or_url) ||
+              (t.title.trim().toLowerCase() === curTitle && t.artist.trim().toLowerCase() === curArtist)
+          ) || null;
+      }
+      onSetQueueOrder(matchedCurrent ? [matchedCurrent, ...nextUpcoming] : nextUpcoming);
+      return;
+    }
+
     const fromTrack = upcomingTracks[fromUpcomingIdx];
     const toTrack = upcomingTracks[toUpcomingIdx];
     if (!fromTrack || !toTrack) return;
@@ -155,32 +195,101 @@ export const QueueModal: React.FC<QueueModalProps> = ({
     }
   };
 
-  const handleDragStart = (e: React.DragEvent, index: number) => {
-    setDraggedIndex(index);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', String(index));
-  };
-
-  const handleDragOver = (e: React.DragEvent, index: number) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (dragOverIndex !== index) {
-      setDragOverIndex(index);
+  const resolveDropOrigIndex = (clientY: number): number | null => {
+    const entries = Array.from(rowElementsRef.current.entries())
+      .map(([origIdx, el]) => ({ origIdx, rect: el.getBoundingClientRect() }))
+      .filter(item => item.rect.height > 0)
+      .sort((a, b) => a.rect.top - b.rect.top);
+    if (entries.length === 0) return null;
+    if (clientY <= entries[0].rect.top) return entries[0].origIdx;
+    for (const item of entries) {
+      const mid = item.rect.top + item.rect.height / 2;
+      if (clientY <= item.rect.bottom) {
+        return clientY < mid ? item.origIdx : item.origIdx;
+      }
     }
+    return entries[entries.length - 1].origIdx;
   };
 
-  const handleDrop = (e: React.DragEvent, targetIndex: number) => {
-    e.preventDefault();
-    if (draggedIndex !== null && draggedIndex !== targetIndex) {
-      handleReorderUpcoming(draggedIndex, targetIndex);
+  const handleReorderRef = useRef(handleReorderUpcoming);
+  handleReorderRef.current = handleReorderUpcoming;
+
+  const startPointerDrag = (e: React.PointerEvent, origIdx: number, immediate: boolean) => {
+    if (e.button !== 0) return;
+    if (!immediate) {
+      const target = e.target as HTMLElement;
+      if (target.closest('button, a, input, select, textarea')) return;
     }
-    setDraggedIndex(null);
-    setDragOverIndex(null);
-  };
+    e.stopPropagation();
 
-  const handleDragEnd = () => {
-    setDraggedIndex(null);
-    setDragOverIndex(null);
+    pointerCleanupRef.current?.();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const threshold = immediate ? 2 : 6;
+    let dragActive = false;
+    let latestOverIdx: number | null = origIdx;
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      pointerCleanupRef.current = null;
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const dx = Math.abs(moveEvent.clientX - startX);
+      const dy = Math.abs(moveEvent.clientY - startY);
+      if (!dragActive) {
+        if (dx < threshold && dy < threshold) return;
+        dragActive = true;
+        document.body.style.userSelect = 'none';
+        document.body.style.cursor = 'grabbing';
+        setDraggedIndex(origIdx);
+        setDragOverIndex(origIdx);
+      }
+
+      const scroller = scrollContainerRef.current;
+      if (scroller) {
+        const sRect = scroller.getBoundingClientRect();
+        if (moveEvent.clientY < sRect.top + 48) {
+          scroller.scrollTop = Math.max(0, scroller.scrollTop - 12);
+        } else if (moveEvent.clientY > sRect.bottom - 48) {
+          scroller.scrollTop += 12;
+        }
+      }
+
+      const hoverIdx = resolveDropOrigIndex(moveEvent.clientY);
+      if (hoverIdx !== null) {
+        latestOverIdx = hoverIdx;
+        setDragOverIndex(hoverIdx);
+      }
+    };
+
+    const finishDrag = (commit: boolean) => {
+      cleanup();
+      if (dragActive) {
+        suppressNextClickRef.current = true;
+        setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 90);
+        if (commit && latestOverIdx !== null && latestOverIdx !== origIdx) {
+          handleReorderRef.current(origIdx, latestOverIdx);
+        }
+      }
+      setDraggedIndex(null);
+      setDragOverIndex(null);
+    };
+
+    const onPointerUp = () => finishDrag(true);
+    const onPointerCancel = () => finishDrag(false);
+
+    pointerCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
   };
 
   const handleMoveUp = (index: number) => {
@@ -289,7 +398,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
         </header>
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 space-y-5">
           
           {/* 1. NOW PLAYING */}
           {currentTrack && (
@@ -404,37 +513,36 @@ export const QueueModal: React.FC<QueueModalProps> = ({
               <div className="space-y-1.5">
                 {filteredUpcomingEntries.map(({ track, origIdx }, displayIdx) => {
                   const isBeingDragged = draggedIndex === origIdx;
-                  const isOver = dragOverIndex === origIdx;
+                  const isOver = dragOverIndex === origIdx && draggedIndex !== null && draggedIndex !== origIdx;
+                  const isDropAbove = isOver && draggedIndex! > origIdx;
+                  const isDropBelow = isOver && draggedIndex! < origIdx;
 
                   return (
                     <div
                       key={`${track.id}_${origIdx}`}
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, origIdx)}
-                      onDragOver={(e) => handleDragOver(e, origIdx)}
-                      onDrop={(e) => handleDrop(e, origIdx)}
-                      onDragEnd={handleDragEnd}
-                      data-tauri-drag-region="false"
-                      style={{ WebkitUserDrag: 'element', userSelect: 'none' } as any}
-                      className={`group flex items-center gap-2 p-2 rounded-xl transition-all border ${
+                      ref={(el) => {
+                        if (el) rowElementsRef.current.set(origIdx, el);
+                        else rowElementsRef.current.delete(origIdx);
+                      }}
+                      onPointerDown={(e) => startPointerDrag(e, origIdx, false)}
+                      style={{ userSelect: 'none', touchAction: 'pan-y' }}
+                      className={`group flex items-center gap-2 p-2 rounded-xl transition-colors border ${
                         isBeingDragged
-                          ? 'opacity-40 border-dashed border-white/40 bg-white/5'
-                          : isOver
-                          ? 'border-white/30 bg-white/10 scale-[1.01]'
+                          ? 'opacity-50 border-dashed border-white/40 bg-white/[0.06]'
+                          : isDropAbove
+                          ? 'border-white/20 border-t-2 border-t-white bg-white/10'
+                          : isDropBelow
+                          ? 'border-white/20 border-b-2 border-b-white bg-white/10'
                           : 'border-white/5 bg-zinc-900/40 hover:bg-zinc-800/60 hover:border-white/10'
                       }`}
                     >
                       {/* Drag Handle & Reorder Controls */}
                       <div className="flex items-center gap-0.5 shrink-0 text-zinc-500">
                         <div
-                          draggable
-                          onDragStart={(e) => {
-                            e.stopPropagation();
-                            handleDragStart(e, origIdx);
-                          }}
-                          className="cursor-grab active:cursor-grabbing p-1.5 hover:text-zinc-300 transition-colors"
-                          style={{ WebkitUserDrag: 'element' } as any}
-                          title={language === 'vi' ? 'Kéo để xếp lại' : 'Drag to reorder'}
+                          onPointerDown={(e) => startPointerDrag(e, origIdx, true)}
+                          style={{ touchAction: 'none' }}
+                          className="cursor-grab active:cursor-grabbing p-1.5 hover:text-zinc-200 transition-colors"
+                          title={language === 'vi' ? 'Giữ và kéo để đổi thứ tự' : 'Hold and drag to reorder'}
                         >
                           <GripVertical className="w-4 h-4 pointer-events-none" />
                         </div>
@@ -473,7 +581,10 @@ export const QueueModal: React.FC<QueueModalProps> = ({
 
                       {/* Thumbnail with Click to Play */}
                       <div 
-                        onClick={() => onPlayTrack(track)}
+                        onClick={() => {
+                          if (suppressNextClickRef.current) return;
+                          onPlayTrack(track);
+                        }}
                         className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-950 cursor-pointer group/thumb"
                       >
                         {track.cover_art ? (
@@ -490,7 +601,10 @@ export const QueueModal: React.FC<QueueModalProps> = ({
 
                       {/* Title & Artist */}
                       <div 
-                        onClick={() => onPlayTrack(track)}
+                        onClick={() => {
+                          if (suppressNextClickRef.current) return;
+                          onPlayTrack(track);
+                        }}
                         className="flex-1 min-w-0 pr-1 cursor-pointer"
                       >
                         <p className="text-xs font-semibold text-white truncate group-hover:text-zinc-200 transition-colors">

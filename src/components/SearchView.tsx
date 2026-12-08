@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Search, Loader2, Play, Music, Disc3, Sparkles, ArrowUpRight, X, History, FolderPlus, Check, ListMusic } from 'lucide-react';
+import { Search, Loader2, Play, Music, Disc3, Sparkles, ArrowUpRight, X, History, FolderPlus, Check, ListMusic, ListPlus, ListStart } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 import { SearchResult, Track } from '../types';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle } from '../utils/trackUtils';
@@ -17,6 +17,8 @@ interface SearchViewProps {
   initialQuery?: string;
   onQueryChange?: (query: string) => void;
   onAddToAlbum?: (track: Track) => void;
+  onAddToQueue?: (track: Track) => void;
+  onPlayNext?: (track: Track) => void;
 }
 
 const POPULAR = ['Die With A Smile', 'APT. ROSÉ', 'Sơn Tùng M-TP', 'Creepy Nuts', 'Alan Walker', 'V-Pop 2025', 'Lo-Fi Beats', 'Billie Eilish'];
@@ -118,7 +120,29 @@ export const SearchView: React.FC<SearchViewProps> = ({
   initialQuery = '',
   onQueryChange,
   onAddToAlbum,
+  onAddToQueue,
+  onPlayNext,
 }) => {
+  const [queuedBadgeKey, setQueuedBadgeKey] = useState<string | null>(null);
+  const queuedBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashQueuedBadge = (badgeKey: string) => {
+    setQueuedBadgeKey(badgeKey);
+    if (queuedBadgeTimerRef.current) clearTimeout(queuedBadgeTimerRef.current);
+    queuedBadgeTimerRef.current = setTimeout(() => setQueuedBadgeKey(null), 1200);
+  };
+
+  const searchResultToTrack = (r: SearchResult): Track => ({
+    id: r.url_or_id,
+    title: r.title,
+    artist: r.artist,
+    album: r.album || 'Spytify Search',
+    duration_secs: r.duration_secs || 210,
+    path_or_url: r.url_or_id,
+    cover_art: r.thumbnail,
+    source: r.source || 'youtube',
+    is_downloaded: false,
+  });
   const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<Filter>('all');
   const [loading, setLoading] = useState(false);
@@ -649,7 +673,37 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       <p className="text-[11px] text-[#777] truncate">{t.artist}</p>
                     </div>
                   </div>
-                  <Play className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
+                  <div className="flex items-center gap-0.5 flex-shrink-0">
+                    {onPlayNext && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onPlayNext(t);
+                          flashQueuedBadge(`local_next_${t.id}`);
+                        }}
+                        className="p-1 rounded-md text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+                        title={language === 'vi' ? 'Thêm vào đầu hàng chờ' : 'Play next'}
+                      >
+                        {queuedBadgeKey === `local_next_${t.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <ListStart className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
+                    {onAddToQueue && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddToQueue(t);
+                          flashQueuedBadge(`local_q_${t.id}`);
+                        }}
+                        className="p-1 rounded-md text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+                        title={language === 'vi' ? 'Thêm vào hàng chờ' : 'Add to queue'}
+                      >
+                        {queuedBadgeKey === `local_q_${t.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <ListPlus className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
+                    <Play className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 ml-0.5" />
+                  </div>
                 </div>
               );
             })}
@@ -819,21 +873,50 @@ export const SearchView: React.FC<SearchViewProps> = ({
                         </span>
                       )}
 
+                      {onPlayNext && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPlayNext(searchResultToTrack(r));
+                            flashQueuedBadge(`next_${r.source}_${r.url_or_id}`);
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                          title={language === 'vi' ? 'Thêm vào đầu hàng chờ' : 'Play next'}
+                        >
+                          {queuedBadgeKey === `next_${r.source}_${r.url_or_id}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <ListStart className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+
+                      {onAddToQueue && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAddToQueue(searchResultToTrack(r));
+                            flashQueuedBadge(`q_${r.source}_${r.url_or_id}`);
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                          title={language === 'vi' ? 'Thêm vào hàng chờ' : 'Add to queue'}
+                        >
+                          {queuedBadgeKey === `q_${r.source}_${r.url_or_id}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <ListPlus className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+
                       {onAddToAlbum && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onAddToAlbum({
-                              id: r.url_or_id,
-                              title: r.title,
-                              artist: r.artist,
-                              album: r.album || 'Spytify Search',
-                              duration_secs: r.duration_secs || 210,
-                              path_or_url: r.url_or_id,
-                              cover_art: r.thumbnail,
-                              source: r.source || 'youtube',
-                            });
+                            onAddToAlbum(searchResultToTrack(r));
                           }}
                           className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                           title={language === 'vi' ? 'Thêm vào Album' : 'Add to Album'}

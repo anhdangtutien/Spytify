@@ -7438,6 +7438,110 @@ export default function App() {
     });
   }, [isConnectHostActive, currentTrack, isPlaying, duration, volume, activeQueue]);
 
+  const isSameTrackForQueue = (a: Track, b: Track): boolean => {
+    if (a.id && b.id && a.id === b.id) return true;
+    if (a.path_or_url && b.path_or_url && a.path_or_url === b.path_or_url) return true;
+    const at = (a.title || '').trim().toLowerCase();
+    const bt = (b.title || '').trim().toLowerCase();
+    const aa = (a.artist || '').trim().toLowerCase();
+    const ba = (b.artist || '').trim().toLowerCase();
+    return Boolean(at && bt && at === bt && aa === ba);
+  };
+
+  const normalizeQueueAroundCurrent = (baseQueue: Track[], cur: Track | null): Track[] => {
+    const clean = deduplicateTracks(baseQueue);
+    if (!cur || clean.length === 0) return clean;
+    const curIdx = clean.findIndex(t => isSameTrackForQueue(t, cur));
+    if (curIdx <= 0) return clean;
+    return [clean[curIdx], ...clean.slice(curIdx + 1), ...clean.slice(0, curIdx)];
+  };
+
+  const broadcastDesktopQueue = (nextQueue: Track[]) => {
+    if (!isConnectHostActiveRef.current) return;
+    spytifyConnect.broadcastPlaybackState({
+      currentTrack: currentTrackRef.current,
+      isPlaying: isPlayingRef.current,
+      currentTime: currentTimeRef.current,
+      duration: durationRef.current,
+      volume: volumeRef.current,
+      queue: nextQueue.slice(0, 50),
+      lanStreamBaseUrl: lanStreamBaseUrlRef.current,
+      activeDeviceId: 'desktop',
+      activeDeviceName: 'Spytify Desktop',
+      timestamp: Date.now(),
+    }, true);
+  };
+
+  const handleSetQueueOrder = useCallback((nextQueue: Track[]) => {
+    const clean = deduplicateTracks(nextQueue);
+    activeQueueRef.current = clean;
+    setActiveQueue(clean);
+    lockedPlaylistNextRef.current = { forTrackId: null, isShuffle: false, ctx: '', track: null };
+    broadcastDesktopQueue(clean);
+  }, []);
+
+  const handlePlayNextInQueue = useCallback((track: Track) => {
+    const base = activeQueueRef.current.length > 0 ? activeQueueRef.current : getEffectiveQueue();
+    const cur = currentTrackRef.current;
+    const normalized = normalizeQueueAroundCurrent(base, cur);
+    const hasCurAtHead = Boolean(cur && normalized[0] && isSameTrackForQueue(normalized[0], cur));
+
+    let nextList: Track[];
+    if (hasCurAtHead) {
+      const head = normalized[0];
+      if (isSameTrackForQueue(head, track)) {
+        showNotification(language === 'vi' ? `Đang phát "${track.title}" rồi` : `"${track.title}" is already playing`);
+        return;
+      }
+      const rest = normalized.slice(1).filter(t => !isSameTrackForQueue(t, track));
+      nextList = [head, track, ...rest];
+    } else {
+      const rest = normalized.filter(t => !isSameTrackForQueue(t, track));
+      nextList = [track, ...rest];
+    }
+
+    activeQueueRef.current = nextList;
+    setActiveQueue(nextList);
+    lockedPlaylistNextRef.current = { forTrackId: null, isShuffle: false, ctx: '', track: null };
+    broadcastDesktopQueue(nextList);
+    showNotification(
+      language === 'vi'
+        ? `⏭ Đã thêm "${track.title}" vào đầu hàng chờ`
+        : `⏭ Playing next: "${track.title}"`
+    );
+  }, [language]);
+
+  const handleAddTrackToQueue = useCallback((track: Track) => {
+    const base = activeQueueRef.current.length > 0 ? activeQueueRef.current : getEffectiveQueue();
+    const cur = currentTrackRef.current;
+    const normalized = normalizeQueueAroundCurrent(base, cur);
+    const hasCurAtHead = Boolean(cur && normalized[0] && isSameTrackForQueue(normalized[0], cur));
+
+    let nextList: Track[];
+    if (hasCurAtHead) {
+      const head = normalized[0];
+      if (isSameTrackForQueue(head, track)) {
+        nextList = normalized;
+      } else {
+        const rest = normalized.slice(1).filter(t => !isSameTrackForQueue(t, track));
+        nextList = [head, ...rest, track];
+      }
+    } else {
+      const rest = normalized.filter(t => !isSameTrackForQueue(t, track));
+      nextList = [...rest, track];
+    }
+
+    activeQueueRef.current = nextList;
+    setActiveQueue(nextList);
+    lockedPlaylistNextRef.current = { forTrackId: null, isShuffle: false, ctx: '', track: null };
+    broadcastDesktopQueue(nextList);
+    showNotification(
+      language === 'vi'
+        ? `➕ Đã thêm "${track.title}" vào hàng chờ`
+        : `➕ Added "${track.title}" to queue`
+    );
+  }, [language]);
+
   const handleReorderQueue = useCallback((fromIndex: number, toIndex: number) => {
     if (!isTauriApp && connectPlaybackTargetRef.current === 'desktop') {
       setRemoteQueue(prev => {
@@ -9644,6 +9748,8 @@ export default function App() {
                 accentColor={activeAccentColor}
                 initialQuery={topSearchQuery}
                 onQueryChange={setTopSearchQuery}
+                onAddToQueue={handleAddTrackToQueue}
+                onPlayNext={handlePlayNextInQueue}
                 onAddToAlbum={(track) => {
                   setTrackToAddToAlbum(track);
                   setIsAddToAlbumModalOpen(true);
@@ -10237,6 +10343,7 @@ export default function App() {
                 queue={connectPlaybackTarget === 'desktop' && !isTauriApp && remoteQueue.length > 0 ? remoteQueue : (activeQueue.length > 0 ? activeQueue : getEffectiveQueue())}
                 onPlayTrack={handlePlayQueueTrack}
                 onReorder={handleReorderQueue}
+                onSetQueueOrder={handleSetQueueOrder}
                 onRemove={handleRemoveFromQueue}
                 onClearQueue={() => {
                   setActiveQueue([]);
@@ -10248,10 +10355,8 @@ export default function App() {
                 isRemoteDesktop={connectPlaybackTarget === 'desktop' && !isTauriApp}
                 smartDjTrack={preloadedNextTrack}
                 smartDjAlternatives={preloadedAlternatives.length > 0 ? preloadedAlternatives : preloadedAlternativesRef.current}
-                onAddToQueue={(track) => {
-                  setActiveQueue(prev => deduplicateTracks([...prev, track]));
-                  showNotification(language === 'vi' ? `Đã thêm "${track.title}" vào hàng đợi` : `Added "${track.title}" to queue`);
-                }}
+                onAddToQueue={handleAddTrackToQueue}
+                onPlayNext={handlePlayNextInQueue}
                 recommendMode={recommendMode}
                 onCycleRecommendMode={handleCycleRecommendMode}
                 isAiLoadingSmartDj={isAiLoadingNext}
