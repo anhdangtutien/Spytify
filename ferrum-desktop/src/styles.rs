@@ -5279,4 +5279,116 @@ input {
   border-color: #d8d3c8;
   color: #1f242d;
 }
+.crop-modal-card {
+  width: 440px;
+  max-width: 94vw;
+  background: #111118;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+.crop-stage {
+  position: relative;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #07070b;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  user-select: none;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.crop-stage.dragging {
+  cursor: grabbing;
+}
+.crop-viewport-frame {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.58);
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  pointer-events: none;
+  z-index: 2;
+}
+.crop-viewport-frame.circle {
+  border-radius: 50%;
+}
+.crop-viewport-frame.rect {
+  border-radius: 12px;
+}
+.crop-zoom-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.crop-zoom-slider {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.profile-banner-card {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  min-height: 112px;
+  max-height: 180px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.28), rgba(16, 185, 129, 0.22), #12121a);
+  margin-bottom: 12px;
+}
+.profile-banner-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.profile-banner-actions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  z-index: 3;
+}
+.chat-msg-text {
+  color: #d4d4d8;
+  font-size: 12.5px;
+  margin-top: 2px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.chat-sender-other {
+  font-weight: 700;
+  color: #fff;
+}
+.app-shell.light-mode .chat-msg-text {
+  color: #1f242d;
+}
+.app-shell.light-mode .chat-sender-other {
+  color: #1f242d;
+}
+.app-shell.light-mode .crop-modal-card {
+  background: #f4f2ec;
+  border-color: #d8d3c8;
+  color: #1f242d;
+}
+.app-shell.light-mode .crop-stage {
+  background: #e5e1d8;
+  border-color: #d8d3c8;
+}
+.app-shell.light-mode .profile-banner-card {
+  border-color: #d8d3c8;
+}
+.app-shell.light-mode .spyjam-invite-card {
+  background: #f4f2ec;
+  border-color: #d8d3c8;
+  color: #1f242d;
+}
 "#;

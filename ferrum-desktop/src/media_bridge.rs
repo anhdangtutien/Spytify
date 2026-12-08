@@ -167,6 +167,31 @@ pub const PLAYER_JS: &str = r##"
   var volumePct = 80;
   var keyQueue = [];
   var pastedImages = [];
+  var cropSources = [];
+
+  function loadCropSourceFile(file, kind, targetId) {
+    if (!file || typeof FileReader === 'undefined') return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var rawUrl = String(reader.result || '');
+      if (!rawUrl) return;
+      var img = new Image();
+      img.onload = function () {
+        try {
+          cropSources.push({
+            kind: kind || 'avatar',
+            targetId: targetId || '',
+            dataUrl: rawUrl,
+            naturalW: img.naturalWidth || img.width || 512,
+            naturalH: img.naturalHeight || img.height || 512
+          });
+          if (cropSources.length > 2) cropSources.shift();
+        } catch (_) {}
+      };
+      img.src = rawUrl;
+    };
+    try { reader.readAsDataURL(file); } catch (_) {}
+  }
 
   function compressChatImageFile(file, target) {
     if (!file || typeof FileReader === 'undefined') return;
@@ -619,6 +644,43 @@ pub const PLAYER_JS: &str = r##"
       var out = pastedImages.slice();
       pastedImages.length = 0;
       return out;
+    },
+
+    pickCropImage: function (kind, targetId) {
+      var inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = 'image/*';
+      inp.onchange = function () {
+        var file = inp.files && inp.files[0];
+        if (file) loadCropSourceFile(file, kind || 'avatar', targetId || '');
+      };
+      inp.click();
+    },
+
+    popCropSources: function () {
+      var out = cropSources.slice();
+      cropSources.length = 0;
+      return out;
+    },
+
+    exportCroppedImgEl: function (elId, sx, sy, sw, sh, outW, outH) {
+      var img = document.getElementById(elId);
+      if (!img) return '';
+      try {
+        var cvs = document.createElement('canvas');
+        cvs.width = Math.max(1, outW || 256);
+        cvs.height = Math.max(1, outH || 256);
+        var ctx = cvs.getContext('2d');
+        if (!ctx) return '';
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, cvs.width, cvs.height);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cvs.width, cvs.height);
+        return cvs.toDataURL('image/jpeg', 0.88);
+      } catch (_) {
+        return '';
+      }
     },
 
     measureTourTarget: function (sel, fallbackSel, maxH) {

@@ -297,6 +297,118 @@ fn collect_files_in_dir(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CropKind {
+    Avatar,
+    Banner,
+    AlbumCover,
+}
+
+impl CropKind {
+    pub fn viewport_size(self) -> (f64, f64) {
+        match self {
+            CropKind::Avatar | CropKind::AlbumCover => (260.0, 260.0),
+            CropKind::Banner => (348.0, 116.0),
+        }
+    }
+
+    pub fn stage_size(self) -> (f64, f64) {
+        match self {
+            CropKind::Avatar | CropKind::AlbumCover => (320.0, 300.0),
+            CropKind::Banner => (380.0, 220.0),
+        }
+    }
+
+    pub fn output_size(self) -> (u32, u32) {
+        match self {
+            CropKind::Avatar => (256, 256),
+            CropKind::Banner => (960, 320),
+            CropKind::AlbumCover => (512, 512),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoverCropRect {
+    pub sx: u32,
+    pub sy: u32,
+    pub sw: u32,
+    pub sh: u32,
+}
+
+/// Clamp interactive pan offsets (in CSS viewport pixels) so the scaled image always covers the crop viewport.
+pub fn clamp_crop_pan(
+    pan_x: f64,
+    pan_y: f64,
+    natural_w: f64,
+    natural_h: f64,
+    viewport_w: f64,
+    viewport_h: f64,
+    zoom: f64,
+) -> (f64, f64) {
+    let safe_w = natural_w.max(1.0);
+    let safe_h = natural_h.max(1.0);
+    let safe_vp_w = viewport_w.max(1.0);
+    let safe_vp_h = viewport_h.max(1.0);
+    let safe_zoom = if zoom.is_finite() { zoom.max(1.0) } else { 1.0 };
+
+    let base_scale = (safe_vp_w / safe_w).max(safe_vp_h / safe_h);
+    let disp_w = safe_w * base_scale * safe_zoom;
+    let disp_h = safe_h * base_scale * safe_zoom;
+
+    let max_x = ((disp_w - safe_vp_w) / 2.0).max(0.0);
+    let max_y = ((disp_h - safe_vp_h) / 2.0).max(0.0);
+
+    let px = if pan_x.is_finite() { pan_x } else { 0.0 };
+    let py = if pan_y.is_finite() { pan_y } else { 0.0 };
+
+    let clamped_x = px.clamp(-max_x, max_x);
+    let clamped_y = py.clamp(-max_y, max_y);
+
+    (
+        if clamped_x == 0.0 { 0.0 } else { clamped_x },
+        if clamped_y == 0.0 { 0.0 } else { clamped_y },
+    )
+}
+
+/// Convert viewport zoom & pan offsets back into source pixel crop coordinates.
+pub fn compute_interactive_crop_rect(
+    natural_w: f64,
+    natural_h: f64,
+    viewport_w: f64,
+    viewport_h: f64,
+    zoom: f64,
+    pan_x: f64,
+    pan_y: f64,
+) -> CoverCropRect {
+    let safe_w = natural_w.max(1.0);
+    let safe_h = natural_h.max(1.0);
+    let safe_vp_w = viewport_w.max(1.0);
+    let safe_vp_h = viewport_h.max(1.0);
+    let safe_zoom = if zoom.is_finite() { zoom.max(1.0) } else { 1.0 };
+
+    let (cx, cy) = clamp_crop_pan(pan_x, pan_y, safe_w, safe_h, safe_vp_w, safe_vp_h, safe_zoom);
+    let base_scale = (safe_vp_w / safe_w).max(safe_vp_h / safe_h);
+    let scale = base_scale * safe_zoom;
+    let disp_w = safe_w * scale;
+    let disp_h = safe_h * scale;
+
+    let img_left = (safe_vp_w - disp_w) / 2.0 + cx;
+    let img_top = (safe_vp_h - disp_h) / 2.0 + cy;
+
+    let max_sx = (safe_w.round() as i64).saturating_sub(1).max(0);
+    let max_sy = (safe_h.round() as i64).saturating_sub(1).max(0);
+    let sx = ((-img_left / scale).round() as i64).clamp(0, max_sx) as u32;
+    let sy = ((-img_top / scale).round() as i64).clamp(0, max_sy) as u32;
+
+    let rem_w = ((safe_w.round() as i64) - sx as i64).max(1);
+    let rem_h = ((safe_h.round() as i64) - sy as i64).max(1);
+    let sw = ((safe_vp_w / scale).round() as i64).clamp(1, rem_w) as u32;
+    let sh = ((safe_vp_h / scale).round() as i64).clamp(1, rem_h) as u32;
+
+    CoverCropRect { sx, sy, sw, sh }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,5 +510,37 @@ mod tests {
         assert_eq!(format_bytes(512), "512 B");
         assert_eq!(format_bytes(2048), "2.0 KB");
         assert_eq!(format_bytes(3 * 1024 * 1024), "3.0 MB");
+    }
+
+    #[test]
+    fn clamps_crop_pan_within_zoomed_bounds() {
+        // 1000x500 in 260x260 viewport -> baseScale = 260/500 = 0.52 -> disp 520x260
+        let (px, py) = clamp_crop_pan(250.0, 40.0, 1000.0, 500.0, 260.0, 260.0, 1.0);
+        assert!((px - 130.0).abs() < 0.01);
+        assert!(py.abs() < 0.01);
+
+        // Zoom 2x -> disp 1040x520 -> maxX = 390, maxY = 130
+        let (px2, py2) = clamp_crop_pan(-999.0, 200.0, 1000.0, 500.0, 260.0, 260.0, 2.0);
+        assert!((px2 + 390.0).abs() < 0.01);
+        assert!((py2 - 130.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn computes_interactive_crop_rect_for_avatar_and_banner() {
+        // Centered 1:1 crop on 1200x800 in 260x260 viewport -> center 800x800 at sx=200
+        let av = compute_interactive_crop_rect(1200.0, 800.0, 260.0, 260.0, 1.0, 0.0, 0.0);
+        assert_eq!(av, CoverCropRect { sx: 200, sy: 0, sw: 800, sh: 800 });
+
+        // Zoomed & panned avatar stays strictly inside natural bounds
+        let av_pan = compute_interactive_crop_rect(1200.0, 800.0, 260.0, 260.0, 2.0, -50.0, -40.0);
+        assert!(av_pan.sx + av_pan.sw <= 1200);
+        assert!(av_pan.sy + av_pan.sh <= 800);
+        assert!(av_pan.sw < 800);
+
+        // Centered 3:1 banner crop on 1200x800 in 348x116 viewport -> 1200x400 at sy=200
+        let bn = compute_interactive_crop_rect(1200.0, 800.0, 348.0, 116.0, 1.0, 0.0, 0.0);
+        assert_eq!(bn.sw, 1200);
+        assert_eq!(bn.sh, 400);
+        assert_eq!(bn.sy, 200);
     }
 }

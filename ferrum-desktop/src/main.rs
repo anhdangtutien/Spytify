@@ -62,7 +62,10 @@ use media_bridge::{
     EQ_PRESETS, GENRE_CATEGORIES, PLAYER_JS, POPULAR_SEARCHES, SPY_PRESET_AVATARS,
     THEMED_COLLECTIONS, THEME_PALETTE,
 };
-use media_cache::{decode_data_url_image, format_bytes, DiskMediaCache, MediaKind};
+use media_cache::{
+    clamp_crop_pan, compute_interactive_crop_rect, decode_data_url_image, format_bytes, CropKind,
+    DiskMediaCache, MediaKind,
+};
 use models::{RecommendationResult, Track, TrackSource, User as LocalUser};
 use offline_dl::{download_track_offline, open_folder_in_explorer, pick_folder_native};
 use player_state::{
@@ -418,9 +421,20 @@ struct AppServices {
     initial_local_dir: String,
     initial_bio: String,
     initial_avatar_preset: String,
+    initial_custom_avatar: String,
+    initial_profile_banner: String,
     initial_search_history: Vec<String>,
     initial_tour_seen: bool,
     initial_tour_auto_show: bool,
+}
+
+#[derive(Clone, Debug)]
+struct CropModalState {
+    kind: CropKind,
+    target_id: String,
+    src_data_url: String,
+    natural_w: f64,
+    natural_h: f64,
 }
 
 fn load_window_icon() -> Option<Icon> {
@@ -716,6 +730,15 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         None
     };
 
+    let initial_custom_avatar = db
+        .as_ref()
+        .and_then(|d| d.kv_get("ferrum_prefs", "ferrum_custom_avatar").ok().flatten())
+        .unwrap_or_default();
+    let initial_profile_banner = db
+        .as_ref()
+        .and_then(|d| d.kv_get("ferrum_prefs", "ferrum_profile_banner").ok().flatten())
+        .unwrap_or_default();
+
     let services = AppServices {
         audio,
         db,
@@ -740,6 +763,8 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         initial_local_dir: local_dir,
         initial_bio: profile_bio,
         initial_avatar_preset: avatar_preset,
+        initial_custom_avatar,
+        initial_profile_banner,
         initial_search_history: search_hist,
         initial_tour_seen,
         initial_tour_auto_show,
@@ -1188,6 +1213,13 @@ fn app_root() -> Element {
     let mut pending_chat_image = use_signal(|| Option::<String>::None);
     let mut pending_dm_image = use_signal(|| Option::<String>::None);
     let mut lightbox_image_url = use_signal(|| Option::<String>::None);
+    let mut custom_avatar = use_signal(|| svc.initial_custom_avatar.clone());
+    let mut profile_banner = use_signal(|| svc.initial_profile_banner.clone());
+    let mut crop_modal = use_signal(|| Option::<CropModalState>::None);
+    let mut crop_zoom = use_signal(|| 1.0f64);
+    let mut crop_pan = use_signal(|| (0.0f64, 0.0f64));
+    let mut crop_dragging = use_signal(|| false);
+    let mut crop_drag_anchor = use_signal(|| (0.0f64, 0.0f64, 0.0f64, 0.0f64));
     let mut wp_expanded = use_signal(|| true);
     let mut wp_search_input = use_signal(String::new);
     let mut wp_search_results = use_signal(Vec::<Track>::new);
@@ -1718,6 +1750,8 @@ fn app_root() -> Element {
                                     show_remote_modal.set(false);
                                     show_update_modal.set(false);
                                     lightbox_image_url.set(None);
+                                    crop_modal.set(None);
+                                    crop_dragging.set(false);
                                     if show_tour() {
                                         show_tour.set(false);
                                         let _ = document::eval("window.__spytifyTourOpen = false;");
@@ -1788,6 +1822,56 @@ fn app_root() -> Element {
                                     } else {
                                         pending_chat_image.set(Some(data_url.to_string()));
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Ok(cval) = document::eval(
+                    "return window.__spytifyPlayer ? window.__spytifyPlayer.popCropSources() : [];",
+                )
+                .join::<serde_json::Value>()
+                .await
+                {
+                    if let Some(arr) = cval.as_array() {
+                        for item in arr {
+                            let kind_str = item
+                                .get("kind")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("avatar");
+                            let kind = match kind_str {
+                                "banner" => CropKind::Banner,
+                                "album" => CropKind::AlbumCover,
+                                _ => CropKind::Avatar,
+                            };
+                            let target_id = item
+                                .get("targetId")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let natural_w = item
+                                .get("naturalW")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(512.0)
+                                .max(1.0);
+                            let natural_h = item
+                                .get("naturalH")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(512.0)
+                                .max(1.0);
+                            if let Some(data_url) = item.get("dataUrl").and_then(|v| v.as_str()) {
+                                if !data_url.is_empty() {
+                                    crop_zoom.set(1.0);
+                                    crop_pan.set((0.0, 0.0));
+                                    crop_dragging.set(false);
+                                    crop_modal.set(Some(CropModalState {
+                                        kind,
+                                        target_id,
+                                        src_data_url: data_url.to_string(),
+                                        natural_w,
+                                        natural_h,
+                                    }));
                                 }
                             }
                         }
@@ -2831,8 +2915,11 @@ fn app_root() -> Element {
         .unwrap_or("Tất cả Top Hits");
 
     let effective_avatar_src: Option<String> = {
+        let custom_av = custom_avatar();
         let preset_id = avatar_preset();
-        if let Some((_, _, url)) = SPY_PRESET_AVATARS.iter().find(|(id, _, _)| *id == preset_id) {
+        if !custom_av.is_empty() {
+            Some(custom_av)
+        } else if let Some((_, _, url)) = SPY_PRESET_AVATARS.iter().find(|(id, _, _)| *id == preset_id) {
             Some((*url).to_string())
         } else if svc.has_avatar {
             Some(avatar_url.clone())
@@ -4000,6 +4087,7 @@ fn app_root() -> Element {
                                         {
                                             let alb_id_del = alb.id.clone();
                                             let alb_id_ren = alb.id.clone();
+                                            let alb_id_cov = alb.id.clone();
                                             let alb_tracks = alb.tracks.clone();
                                             let (hero_cov, layer2_cov, layer3_cov) = get_album_cover_layers(&alb);
                                             let shown_alb = filter_and_sort_tracks(&alb_tracks, &table_filter(), table_sort());
@@ -4142,6 +4230,17 @@ fn app_root() -> Element {
                                                                     },
                                                                     SvgIcon { path_html: ICON_EDIT, size: 13 }
                                                                     span { {if vi { "Đổi tên" } else { "Rename" }} }
+                                                                }
+                                                                button {
+                                                                    class: "btn-secondary-pill",
+                                                                    onclick: move |_| {
+                                                                        let aid_js = serde_json::to_string(&alb_id_cov).unwrap_or_else(|_| "\"\"".to_string());
+                                                                        let _ = document::eval(&format!(
+                                                                            "window.__spytifyPlayer && window.__spytifyPlayer.pickCropImage('album', {aid_js});"
+                                                                        ));
+                                                                    },
+                                                                    SvgIcon { path_html: ICON_CROP, size: 13 }
+                                                                    span { {if vi { "Đổi ảnh bìa" } else { "Change Cover" }} }
                                                                 }
                                                                 button {
                                                                     class: "btn-secondary-pill",
@@ -4718,6 +4817,40 @@ fn app_root() -> Element {
                                                     p { class: "settings-section-sub", {if vi { "Quản lý danh tính Đặc vụ, tiểu sử và trạng thái phiên đăng nhập cục bộ." } else { "Manage your agent identity, bio, and local account session." }} }
                                                 }
                                                 div {
+                                                    class: "profile-banner-card",
+                                                    if !profile_banner().is_empty() {
+                                                        img { src: "{profile_banner()}" }
+                                                    }
+                                                    div {
+                                                        class: "profile-banner-actions",
+                                                        button {
+                                                            class: "settings-btn-sec",
+                                                            style: "backdrop-filter:blur(8px);background:rgba(12,12,18,0.72);color:#fff;border-color:rgba(255,255,255,0.2);",
+                                                            onclick: move |_| {
+                                                                let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.pickCropImage('banner', '');");
+                                                            },
+                                                            SvgIcon { path_html: ICON_CROP, size: 12 }
+                                                            span { {if vi { "Đổi ảnh bìa (3:1)" } else { "Change Banner (3:1)" }} }
+                                                        }
+                                                        if !profile_banner().is_empty() {
+                                                            button {
+                                                                class: "settings-btn-sec",
+                                                                style: "backdrop-filter:blur(8px);background:rgba(12,12,18,0.72);color:#fb7185;border-color:rgba(244,63,94,0.35);",
+                                                                onclick: {
+                                                                    let db_bn = svc.db.clone();
+                                                                    move |_| {
+                                                                        profile_banner.set(String::new());
+                                                                        if let Some(ref db) = db_bn {
+                                                                            let _ = db.kv_set("ferrum_prefs", "ferrum_profile_banner", "");
+                                                                        }
+                                                                    }
+                                                                },
+                                                                {if vi { "Xóa bìa" } else { "Remove" }}
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                div {
                                                     class: "settings-panel",
                                                     div {
                                                         class: "settings-row",
@@ -5049,21 +5182,34 @@ fn app_root() -> Element {
                                                         class: "settings-row",
                                                         style: "flex-direction:column;align-items:stretch;gap:12px;",
                                                         div {
-                                                            style: "display:flex;align-items:center;justify-content:space-between;",
+                                                            style: "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;",
                                                             span { style: "font-size:12px;font-weight:600;", {if vi { "Avatar Đặc vụ Spytify" } else { "Spy Agent Avatars" }} }
-                                                            if svc.has_avatar {
+                                                            div {
+                                                                style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap;",
                                                                 button {
-                                                                    class: "settings-btn-sec",
-                                                                    onclick: {
-                                                                        let db_c = svc_pref_av.db.clone();
-                                                                        move |_| {
-                                                                            avatar_preset.set(String::new());
-                                                                            if let Some(ref db) = db_c {
-                                                                                let _ = db.kv_set("ferrum_prefs", "ferrum_profile_avatar_preset", "");
-                                                                            }
-                                                                        }
+                                                                    class: "btn-secondary-pill",
+                                                                    onclick: move |_| {
+                                                                        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.pickCropImage('avatar', '');");
                                                                     },
-                                                                    {if vi { "Dùng ảnh gốc tài khoản" } else { "Use Original Avatar" }}
+                                                                    SvgIcon { path_html: ICON_UPLOAD, size: 12 }
+                                                                    span { {if vi { "Tải ảnh lên (Cắt 1:1)" } else { "Upload Photo (1:1 Crop)" }} }
+                                                                }
+                                                                if svc.has_avatar || !custom_avatar().is_empty() {
+                                                                    button {
+                                                                        class: "settings-btn-sec",
+                                                                        onclick: {
+                                                                            let db_c = svc_pref_av.db.clone();
+                                                                            move |_| {
+                                                                                avatar_preset.set(String::new());
+                                                                                custom_avatar.set(String::new());
+                                                                                if let Some(ref db) = db_c {
+                                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_profile_avatar_preset", "");
+                                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_custom_avatar", "");
+                                                                                }
+                                                                            }
+                                                                        },
+                                                                        {if vi { "Dùng ảnh gốc tài khoản" } else { "Use Original Avatar" }}
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -5071,7 +5217,7 @@ fn app_root() -> Element {
                                                             class: "settings-avatar-grid",
                                                             for (aid, alabel, aurl) in SPY_PRESET_AVATARS {
                                                                 {
-                                                                    let is_sel = avatar_preset() == *aid;
+                                                                    let is_sel = custom_avatar().is_empty() && avatar_preset() == *aid;
                                                                     let aid_s = (*aid).to_string();
                                                                     let db_c = svc_pref_av.db.clone();
                                                                     rsx! {
@@ -5080,8 +5226,10 @@ fn app_root() -> Element {
                                                                             class: if is_sel { "settings-avatar-card active" } else { "settings-avatar-card" },
                                                                             title: "{alabel}",
                                                                             onclick: move |_| {
+                                                                                custom_avatar.set(String::new());
                                                                                 avatar_preset.set(aid_s.clone());
                                                                                 if let Some(ref db) = db_c {
+                                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_custom_avatar", "");
                                                                                     let _ = db.kv_set("ferrum_prefs", "ferrum_profile_avatar_preset", &aid_s);
                                                                                 }
                                                                             },
@@ -7476,13 +7624,17 @@ fn app_root() -> Element {
                                                                             }
                                                                             div {
                                                                                 style: "min-width:0;flex:1;",
-                                                                                div {
+                                                                                 div {
                                                                                     class: "spyjam-msg-head",
-                                                                                    span { style: if is_me { "font-weight:700;color:var(--accent);" } else { "font-weight:700;color:#fff;" }, "{s_name}" }
+                                                                                    span {
+                                                                                        class: if is_me { "" } else { "chat-sender-other" },
+                                                                                        style: if is_me { "font-weight:700;color:var(--accent);" } else { "" },
+                                                                                        "{s_name}"
+                                                                                    }
                                                                                     span { style: "font-size:10px;color:var(--text-muted);", "@{dm.sender_username}" }
                                                                                 }
                                                                                 if !dm.content.is_empty() {
-                                                                                    p { style: "color:#d4d4d8;font-size:12.5px;margin-top:2px;", "{dm.content}" }
+                                                                                    p { class: "chat-msg-text", "{dm.content}" }
                                                                                 }
                                                                                 if let Some(ref img_u) = dm.image_url.as_ref().filter(|s| !s.is_empty()) {
                                                                                     {
@@ -7502,7 +7654,7 @@ fn app_root() -> Element {
                                                                                         div {
                                                                                             style: "min-width:0;",
                                                                                             div { style: "font-size:10px;font-weight:700;color:#10b981;letter-spacing:0.05em;", {if vi { "LỜI MỜI THAM GIA MÁY CHỦ" } else { "SERVER INVITATION" }} }
-                                                                                            div { style: "font-size:13px;font-weight:700;color:#fff;margin-top:2px;", "{inv_sname}" }
+                                                                                            div { style: "font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;", "{inv_sname}" }
                                                                                         }
                                                                                         button {
                                                                                             class: "spyjam-join-btn",
@@ -8821,12 +8973,12 @@ fn app_root() -> Element {
                                                 }
                                                 for m in spyjam_messages().iter() {
                                                     {
-                                                        let sender_style = if m.sender_id == "usr_music_bot" {
-                                                            "font-weight:700;color:var(--emerald);"
+                                                        let (sender_cls, sender_style) = if m.sender_id == "usr_music_bot" {
+                                                            ("", "font-weight:700;color:var(--emerald);")
                                                         } else if m.sender_id == svc.user_id {
-                                                            "font-weight:700;color:var(--accent);"
+                                                            ("", "font-weight:700;color:var(--accent);")
                                                         } else {
-                                                            "font-weight:700;color:#fff;"
+                                                            ("chat-sender-other", "")
                                                         };
                                                         let sender_name = if m.sender_display_name.is_empty() {
                                                             m.sender_username.clone()
@@ -8847,11 +8999,11 @@ fn app_root() -> Element {
                                                                     style: "min-width:0;flex:1;",
                                                                     div {
                                                                         class: "spyjam-msg-head",
-                                                                        span { style: "{sender_style}", "{sender_name}" }
+                                                                        span { class: "{sender_cls}", style: "{sender_style}", "{sender_name}" }
                                                                         span { style: "font-size:10px;color:var(--text-muted);", "@{m.sender_username}" }
                                                                     }
                                                                     if !m.content.is_empty() {
-                                                                        p { style: "color:#d4d4d8;font-size:12.5px;margin-top:2px;", "{m.content}" }
+                                                                        p { class: "chat-msg-text", "{m.content}" }
                                                                     }
                                                                     if let Some(ref img_u) = m.image_url.as_ref().filter(|s| !s.is_empty()) {
                                                                         {
@@ -11174,6 +11326,239 @@ fn app_root() -> Element {
                         class: "chat-lightbox-img",
                         src: "{lb_img}",
                         onclick: move |e| e.stop_propagation(),
+                    }
+                }
+            }
+
+            // Interactive 1:1 & 3:1 Image Crop Modal (Chặng 16)
+            if let Some(st) = crop_modal() {
+                {
+                    let (vp_w, vp_h) = st.kind.viewport_size();
+                    let (st_w, st_h) = st.kind.stage_size();
+                    let (out_w, out_h) = st.kind.output_size();
+                    let z = crop_zoom().clamp(1.0, 3.0);
+                    let (px, py) = clamp_crop_pan(
+                        crop_pan().0,
+                        crop_pan().1,
+                        st.natural_w,
+                        st.natural_h,
+                        vp_w,
+                        vp_h,
+                        z,
+                    );
+                    let base_scale = (vp_w / st.natural_w.max(1.0)).max(vp_h / st.natural_h.max(1.0));
+                    let scale = base_scale * z;
+                    let disp_w = st.natural_w * scale;
+                    let disp_h = st.natural_h * scale;
+                    let modal_title = match st.kind {
+                        CropKind::Avatar => if vi { "Cắt ảnh đại diện (1:1)" } else { "Crop Avatar (1:1)" },
+                        CropKind::Banner => if vi { "Cắt ảnh bìa hồ sơ (3:1)" } else { "Crop Profile Banner (3:1)" },
+                        CropKind::AlbumCover => if vi { "Cắt ảnh bìa Album (1:1)" } else { "Crop Album Cover (1:1)" },
+                    };
+                    let vp_class = if matches!(st.kind, CropKind::Avatar) {
+                        "crop-viewport-frame circle"
+                    } else {
+                        "crop-viewport-frame rect"
+                    };
+                    let stage_class = if crop_dragging() { "crop-stage dragging" } else { "crop-stage" };
+                    let nat_w = st.natural_w;
+                    let nat_h = st.natural_h;
+                    let kind_apply = st.kind;
+                    let tid_apply = st.target_id.clone();
+                    let db_apply = svc.db.clone();
+                    rsx! {
+                        div {
+                            class: "modal-overlay",
+                            onclick: move |_| {
+                                crop_modal.set(None);
+                                crop_dragging.set(false);
+                            },
+                            div {
+                                class: "crop-modal-card",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;gap:10px;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_CROP, size: 17 } }
+                                        span { "{modal_title}" }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| {
+                                            crop_modal.set(None);
+                                            crop_dragging.set(false);
+                                        },
+                                        SvgIcon { path_html: ICON_CLOSE, size: 16 }
+                                    }
+                                }
+                                div {
+                                    class: "{stage_class}",
+                                    style: "width:{st_w}px;height:{st_h}px;",
+                                    onmousedown: move |e| {
+                                        let coords = e.client_coordinates();
+                                        crop_drag_anchor.set((coords.x, coords.y, px, py));
+                                        crop_dragging.set(true);
+                                    },
+                                    onmousemove: move |e| {
+                                        if crop_dragging() {
+                                            let coords = e.client_coordinates();
+                                            let (ax, ay, spx, spy) = crop_drag_anchor();
+                                            let next_pan = clamp_crop_pan(
+                                                spx + (coords.x - ax),
+                                                spy + (coords.y - ay),
+                                                nat_w,
+                                                nat_h,
+                                                vp_w,
+                                                vp_h,
+                                                z,
+                                            );
+                                            crop_pan.set(next_pan);
+                                        }
+                                    },
+                                    onmouseup: move |_| crop_dragging.set(false),
+                                    onmouseleave: move |_| crop_dragging.set(false),
+                                    onwheel: move |e| {
+                                        e.stop_propagation();
+                                        let dy = e.delta().strip_units().y;
+                                        let step = if dy < 0.0 { 0.12 } else { -0.12 };
+                                        let nz = (crop_zoom() + step).clamp(1.0, 3.0);
+                                        crop_zoom.set(nz);
+                                        let cur_p = crop_pan();
+                                        crop_pan.set(clamp_crop_pan(cur_p.0, cur_p.1, nat_w, nat_h, vp_w, vp_h, nz));
+                                    },
+                                    img {
+                                        id: "spytify-crop-img",
+                                        src: "{st.src_data_url}",
+                                        draggable: "false",
+                                        style: "position:absolute;left:50%;top:50%;width:{disp_w:.2}px;height:{disp_h:.2}px;max-width:none;max-height:none;transform:translate(calc(-50% + {px:.2}px), calc(-50% + {py:.2}px));pointer-events:none;user-select:none;",
+                                    }
+                                    div {
+                                        class: "{vp_class}",
+                                        style: "width:{vp_w}px;height:{vp_h}px;",
+                                    }
+                                }
+                                div {
+                                    style: "font-size:11px;color:var(--text-muted);text-align:center;",
+                                    {if vi { "Kéo ảnh để căn chỉnh • Cuộn chuột hoặc kéo thanh trượt để phóng to" } else { "Drag to position • Scroll or slide to zoom" }}
+                                }
+                                div {
+                                    class: "crop-zoom-bar",
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        title: if vi { "Thu nhỏ" } else { "Zoom out" },
+                                        onclick: move |_| {
+                                            let nz = (crop_zoom() - 0.15).clamp(1.0, 3.0);
+                                            crop_zoom.set(nz);
+                                            let cur_p = crop_pan();
+                                            crop_pan.set(clamp_crop_pan(cur_p.0, cur_p.1, nat_w, nat_h, vp_w, vp_h, nz));
+                                        },
+                                        SvgIcon { path_html: ICON_ZOOM_OUT, size: 15 }
+                                    }
+                                    input {
+                                        r#type: "range",
+                                        class: "crop-zoom-slider",
+                                        min: "1.0",
+                                        max: "3.0",
+                                        step: "0.02",
+                                        value: "{z:.2}",
+                                        oninput: move |e| {
+                                            if let Ok(nz) = e.value().parse::<f64>() {
+                                                let clamped = nz.clamp(1.0, 3.0);
+                                                crop_zoom.set(clamped);
+                                                let cur_p = crop_pan();
+                                                crop_pan.set(clamp_crop_pan(cur_p.0, cur_p.1, nat_w, nat_h, vp_w, vp_h, clamped));
+                                            }
+                                        },
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        title: if vi { "Phóng to" } else { "Zoom in" },
+                                        onclick: move |_| {
+                                            let nz = (crop_zoom() + 0.15).clamp(1.0, 3.0);
+                                            crop_zoom.set(nz);
+                                            let cur_p = crop_pan();
+                                            crop_pan.set(clamp_crop_pan(cur_p.0, cur_p.1, nat_w, nat_h, vp_w, vp_h, nz));
+                                        },
+                                        SvgIcon { path_html: ICON_ZOOM_IN, size: 15 }
+                                    }
+                                    span {
+                                        style: "font-size:11px;color:var(--text-muted);min-width:38px;text-align:right;font-variant-numeric:tabular-nums;",
+                                        "{(z * 100.0).round() as i32}%"
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        title: if vi { "Đặt lại" } else { "Reset" },
+                                        onclick: move |_| {
+                                            crop_zoom.set(1.0);
+                                            crop_pan.set((0.0, 0.0));
+                                        },
+                                        SvgIcon { path_html: ICON_ROTATE_CCW, size: 14 }
+                                    }
+                                }
+                                div {
+                                    style: "display:flex;justify-content:flex-end;gap:8px;margin-top:2px;",
+                                    button {
+                                        class: "settings-btn-sec",
+                                        onclick: move |_| {
+                                            crop_modal.set(None);
+                                            crop_dragging.set(false);
+                                        },
+                                        {if vi { "Hủy" } else { "Cancel" }}
+                                    }
+                                    button {
+                                        class: "btn-primary-cta",
+                                        style: "padding:8px 16px;",
+                                        onclick: move |_| {
+                                            let rect = compute_interactive_crop_rect(nat_w, nat_h, vp_w, vp_h, z, px, py);
+                                            let db_c = db_apply.clone();
+                                            let tid_c = tid_apply.clone();
+                                            spawn(async move {
+                                                let js = format!(
+                                                    "return window.__spytifyPlayer ? window.__spytifyPlayer.exportCroppedImgEl('spytify-crop-img', {}, {}, {}, {}, {}, {}) : '';",
+                                                    rect.sx, rect.sy, rect.sw, rect.sh, out_w, out_h
+                                                );
+                                                if let Ok(out) = document::eval(&js).join::<String>().await {
+                                                    if out.starts_with("data:image/") {
+                                                        match kind_apply {
+                                                            CropKind::Avatar => {
+                                                                custom_avatar.set(out.clone());
+                                                                avatar_preset.set(String::new());
+                                                                if let Some(ref db) = db_c {
+                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_custom_avatar", &out);
+                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_profile_avatar_preset", "");
+                                                                }
+                                                                status_note.set(if vi { "Đã cập nhật ảnh đại diện mới.".to_string() } else { "Avatar updated.".to_string() });
+                                                            }
+                                                            CropKind::Banner => {
+                                                                profile_banner.set(out.clone());
+                                                                if let Some(ref db) = db_c {
+                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_profile_banner", &out);
+                                                                }
+                                                                status_note.set(if vi { "Đã cập nhật ảnh bìa hồ sơ.".to_string() } else { "Profile banner updated.".to_string() });
+                                                            }
+                                                            CropKind::AlbumCover => {
+                                                                let uid_now = active_user_id();
+                                                                let mut w = albums.write();
+                                                                if let Some(a) = w.iter_mut().find(|a| a.id == tid_c) {
+                                                                    a.cover_art = Some(out);
+                                                                }
+                                                                persist_albums(&db_c, &uid_now, &w);
+                                                                status_note.set(if vi { "Đã cập nhật ảnh bìa Album.".to_string() } else { "Album cover updated.".to_string() });
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                crop_modal.set(None);
+                                                crop_dragging.set(false);
+                                            });
+                                        },
+                                        SvgIcon { path_html: ICON_CHECK, size: 14 }
+                                        span { {if vi { "Áp dụng cắt ảnh" } else { "Apply Crop" }} }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
