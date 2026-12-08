@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, Zap, GripVertical, Tv, AudioLines, Volume2, Volume1, VolumeX } from 'lucide-react';
+import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, Zap, GripVertical, AudioLines } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 import { Track } from '../types';
 import { HoverMarquee } from './HoverMarquee';
@@ -48,10 +48,6 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   language = 'vi',
   onReorderTracks,
   onOpenMobilePlayer,
-  onToggleMv,
-  showMv = false,
-  volume = 0.8,
-  onVolumeChange,
   recommendMode = 'fresh',
   onCycleRecommendMode,
 }) => {
@@ -370,79 +366,6 @@ export const TrackTable: React.FC<TrackTableProps> = ({
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[#666] hover:text-white text-xs cursor-pointer"
               >
                 ✕
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Volume Control on TrackTable */}
-            {onVolumeChange !== undefined && (
-              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#101016] border border-[#1c1c28]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const safe = Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8));
-                    if (safe > 0) {
-                      onVolumeChange(0);
-                    } else {
-                      onVolumeChange(0.8);
-                    }
-                  }}
-                  title={volume === 0 ? (language === 'vi' ? 'Bật âm lượng' : 'Unmute') : (language === 'vi' ? 'Tắt tiếng' : 'Mute')}
-                  className="text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  {(volume ?? 0.8) === 0 ? (
-                    <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                  ) : (volume ?? 0.8) < 0.5 ? (
-                    <Volume1 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                <div
-                  onWheel={(e) => {
-                    const safe = Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8));
-                    const delta = safe <= 0.15 ? 0.01 : 0.02;
-                    const step = e.deltaY < 0 ? delta : -delta;
-                    onVolumeChange(Math.max(0, Math.min(1, Math.round((safe + step) * 200) / 200)));
-                  }}
-                  title={`${language === 'vi' ? 'Âm lượng' : 'Volume'}: ${Math.round((volume ?? 0.8) * 100)}%`}
-                  className="w-24 h-4 flex items-center cursor-pointer group/vol relative"
-                >
-                  <div className="w-full h-[3px] group-hover/vol:h-[5px] bg-white/20 rounded-full overflow-hidden transition-all">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{ width: `${Math.max(0, Math.min(1, volume ?? 0.8)) * 100}%`, backgroundColor: accentColor }}
-                    />
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.005}
-                    value={Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8))}
-                    onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Desktop MV Theater Toggle Button on TrackTable */}
-            {currentTrack?.source === 'youtube' && onToggleMv && (
-              <button
-                type="button"
-                onClick={onToggleMv}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer shadow-md ${
-                  showMv
-                    ? 'bg-rose-500 text-white border-rose-400 shadow-rose-500/30 ring-2 ring-rose-500/20'
-                    : 'bg-[#151520] hover:bg-[#1e1e2c] text-zinc-300 hover:text-white border-white/10'
-                }`}
-                title={language === 'vi' ? (showMv ? 'Thu nhỏ cửa sổ MV trên máy tính' : 'Phát Video MV với layout máy tính') : (showMv ? 'Minimize Desktop MV' : 'Play Music Video')}
-              >
-                <Tv className="w-3.5 h-3.5 text-rose-400" style={showMv ? { color: '#ffffff' } : undefined} />
-                <span>{showMv ? (language === 'vi' ? 'Thu nhỏ MV' : 'Hide MV') : (language === 'vi' ? 'Phát Video MV' : 'Play Music Video')}</span>
-                {showMv && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
               </button>
             )}
           </div>
