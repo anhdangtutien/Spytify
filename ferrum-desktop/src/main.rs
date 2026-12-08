@@ -53,9 +53,10 @@ use dioxus::prelude::*;
 use env_config::FerrumCloudConfig;
 use livekit_auth::create_livekit_token;
 use media_bridge::{
-    default_featured_tracks, fetch_lyrics_native, interleave_search_tracks, scan_local_audio_dir,
-    LyricLine, DJ_RADIO_BOTS, EQ_BAND_LABELS, EQ_PRESETS, GENRE_CATEGORIES, PLAYER_JS,
-    POPULAR_SEARCHES, SPY_PRESET_AVATARS, THEMED_COLLECTIONS, THEME_PALETTE,
+    build_eq_curve_svg_paths, default_featured_tracks, fetch_lyrics_native,
+    interleave_search_tracks, scan_local_audio_dir, LyricLine, DJ_RADIO_BOTS, EQ_BAND_LABELS,
+    EQ_PRESETS, GENRE_CATEGORIES, PLAYER_JS, POPULAR_SEARCHES, SPY_PRESET_AVATARS,
+    THEMED_COLLECTIONS, THEME_PALETTE,
 };
 use media_cache::{decode_data_url_image, format_bytes, DiskMediaCache, MediaKind};
 use models::{RecommendationResult, Track, TrackSource, User as LocalUser};
@@ -770,6 +771,15 @@ fn build_smartdj_recommendations(
     recs
 }
 
+fn apply_eq_to_webview(enabled: bool, gains: [f32; 10]) {
+    let en_js = if enabled { "true" } else { "false" };
+    let js = format!(
+        "window.__spytifyPlayer && (window.__spytifyPlayer.setEqEnabled({en_js}), window.__spytifyPlayer.setEqGains([{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1}]));",
+        gains[0], gains[1], gains[2], gains[3], gains[4], gains[5], gains[6], gains[7], gains[8], gains[9]
+    );
+    let _ = document::eval(&js);
+}
+
 fn main() {
     let (services, avatar_bytes) = init_services();
     let avatar_arc = Arc::new(avatar_bytes);
@@ -852,7 +862,7 @@ fn app_root() -> Element {
     let win = use_window();
 
     let mut nav = use_signal(|| NavHistory::new(AppView::Home));
-    let mut sidebar_collapsed = use_signal(|| false);
+    let mut sidebar_collapsed = use_signal(|| true);
     let mut window_mode = use_signal(|| WindowMode::Full);
     let mut always_on_top = use_signal(|| false);
 
@@ -875,6 +885,8 @@ fn app_root() -> Element {
     let mut show_whats_new = use_signal(|| false);
     let mut show_create_album_modal = use_signal(|| false);
     let mut is_player_minimized = use_signal(|| false);
+    let mut user_minimized_player = use_signal(|| false);
+    let mut queue_source_filter = use_signal(|| (true, true, true));
     let mut downloading_track_id = use_signal(|| Option::<String>::None);
     let mut downloaded_track_ids = use_signal(HashSet::<String>::new);
     let mut smartdj_picks = use_signal(Vec::<RecommendationResult>::new);
@@ -900,8 +912,19 @@ fn app_root() -> Element {
     let mut artist_mix_modal = use_signal(|| Option::<(String, String)>::None);
     let mut artist_mix_tracks = use_signal(Vec::<Track>::new);
     let mut is_loading_artist_mix = use_signal(|| false);
+    let mut eq_enabled = use_signal(|| true);
     let mut eq_preset = use_signal(|| "flat".to_string());
-    let mut eq_gains = use_signal(|| [0.0f32; 5]);
+    let mut eq_gains = use_signal(|| [0.0f32; 10]);
+    let mut eq_fx_preset = use_signal(|| "normal".to_string());
+    let mut eq_custom_presets = use_signal(|| {
+        svc.db
+            .as_ref()
+            .and_then(|d| d.kv_get("ferrum_prefs", "ferrum_eq_custom_presets").ok().flatten())
+            .and_then(|j| serde_json::from_str::<Vec<(String, [f32; 10])>>(&j).ok())
+            .unwrap_or_default()
+    });
+    let mut eq_saving_custom = use_signal(|| false);
+    let mut eq_new_preset_name = use_signal(String::new);
     let mut playback_rate = use_signal(|| 1.0f32);
     let mut settings_tab = use_signal(|| "account".to_string());
     let mut settings_search = use_signal(String::new);
@@ -2226,12 +2249,21 @@ fn app_root() -> Element {
     };
 
     let navigate_view = move |target: AppView| {
+        let prev_view = nav().current();
         is_menu_open.set(false);
         is_lang_menu_open.set(false);
         is_genre_menu_open.set(false);
         table_filter.set(String::new());
         if target != AppView::Search && search_query().trim().is_empty() {
             is_search_expanded.set(false);
+        }
+        if target == AppView::SpyJam {
+            sidebar_collapsed.set(true);
+            if !user_minimized_player() {
+                is_player_minimized.set(true);
+            }
+        } else if prev_view == AppView::SpyJam && !user_minimized_player() {
+            is_player_minimized.set(false);
         }
         nav.write().navigate(target);
         match target {
@@ -2698,14 +2730,38 @@ fn app_root() -> Element {
                         class: "nav-circle-btn",
                         disabled: !nav().can_back(),
                         title: "Quay lại",
-                        onclick: move |_| { nav.write().back(); },
+                        onclick: move |_| {
+                            let prev = nav().current();
+                            if let Some(next_v) = nav.write().back() {
+                                if next_v == AppView::SpyJam {
+                                    sidebar_collapsed.set(true);
+                                    if !user_minimized_player() {
+                                        is_player_minimized.set(true);
+                                    }
+                                } else if prev == AppView::SpyJam && !user_minimized_player() {
+                                    is_player_minimized.set(false);
+                                }
+                            }
+                        },
                         SvgIcon { path_html: ICON_CHEVRON_LEFT, size: 15 }
                     }
                     button {
                         class: "nav-circle-btn",
                         disabled: !nav().can_forward(),
                         title: "Tiến lên",
-                        onclick: move |_| { nav.write().forward(); },
+                        onclick: move |_| {
+                            let prev = nav().current();
+                            if let Some(next_v) = nav.write().forward() {
+                                if next_v == AppView::SpyJam {
+                                    sidebar_collapsed.set(true);
+                                    if !user_minimized_player() {
+                                        is_player_minimized.set(true);
+                                    }
+                                } else if prev == AppView::SpyJam && !user_minimized_player() {
+                                    is_player_minimized.set(false);
+                                }
+                            }
+                        },
                         SvgIcon { path_html: ICON_CHEVRON_RIGHT, size: 15 }
                     }
                     div {
@@ -2803,6 +2859,29 @@ fn app_root() -> Element {
                         class: "titlebar-drag",
                         onmousedown: move |_| win_title_drag.drag(),
                     }
+                    {
+                        let rem_pill_cls = if remote_host_enabled() {
+                            "titlebar-remote-pill active"
+                        } else {
+                            "titlebar-remote-pill"
+                        };
+                        let rem_pill_tip = if remote_host_enabled() {
+                            if vi { "Spytify Remote: Đang bật (Bấm để xem cài đặt)" } else { "Spytify Remote: Active" }
+                        } else if vi {
+                            "Spytify Remote: Điều khiển nhạc trên máy tính từ xa"
+                        } else {
+                            "Spytify Remote: Control Desktop remotely"
+                        };
+                        rsx! {
+                            button {
+                                class: "{rem_pill_cls}",
+                                title: "{rem_pill_tip}",
+                                onclick: move |_| show_remote_modal.set(true),
+                                span { class: "remote-pill-dot" }
+                                span { "Remote" }
+                            }
+                        }
+                    }
                     div {
                         style: "position:relative;",
                         button {
@@ -2840,18 +2919,6 @@ fn app_root() -> Element {
                                     }
                                 }
                             }
-                        }
-                    }
-                    div {
-                        style: "position:relative;",
-                        button {
-                            class: "titlebar-circle-btn",
-                            title: "Spytify Remote",
-                            onclick: move |_| show_remote_modal.set(true),
-                            SvgIcon { path_html: ICON_SMARTPHONE, size: 15 }
-                        }
-                        if remote_host_enabled() {
-                            span { class: "remote-dot-badge" }
                         }
                     }
                     if is_guest_session() {
@@ -4977,7 +5044,7 @@ fn app_root() -> Element {
                                                     div {
                                                         class: "settings-row",
                                                         div {
-                                                            div { style: "font-size:12px;font-weight:600;", {if vi { "Bộ chỉnh âm 5 băng tần (Equalizer FX)" } else { "5-Band Equalizer & Speed FX" }} }
+                                                            div { style: "font-size:12px;font-weight:600;", {if vi { "Bộ chỉnh âm 10 băng tần (Equalizer FX)" } else { "10-Band Equalizer & Speed FX" }} }
                                                             div { style: "font-size:11px;color:var(--text-muted);margin-top:2px;", {if vi { "Điều chỉnh Bass, Mid, Treble và Slowed / Nightcore." } else { "Adjust Bass, Mid, Treble, and playback speed presets." }} }
                                                         }
                                                         button {
@@ -7692,7 +7759,7 @@ fn app_root() -> Element {
                     }
                 }
 
-                // Slide-in Queue Drawer (Hàng đợi & Smart DJ — QueueModal.tsx parity)
+                // Slide-in Queue Drawer (Hàng đợi & Smart DJ — QueueModal.tsx exact parity)
                 if show_queue_drawer() {
                     {
                         let mode_now = smartdj_mode();
@@ -7701,113 +7768,85 @@ fn app_root() -> Element {
                             "mix" => "MIX",
                             _ => if vi { "Tắt" } else { "Off" },
                         };
-                        let mode_pill_cls = match mode_now.as_str() {
-                            "fresh" => "queue-mode-pill fresh",
-                            "mix" => "queue-mode-pill mix",
-                            _ => "queue-mode-pill",
+                        let mode_pill_cls = if mode_now != "off" {
+                            "queue-mode-pill fresh"
+                        } else {
+                            "queue-mode-pill"
                         };
                         let sdj_picks_now = smartdj_picks();
-                        let q_len = queue().tracks.len();
-                        let q_title = if vi {
-                            format!("Hàng đợi & Smart DJ ({q_len})")
+                        let q_snap = queue();
+                        let q_all = q_snap.tracks.clone();
+                        let cur_pos_opt = cur_track.as_ref().and_then(|c| {
+                            q_all.iter().position(|t| t.id == c.id)
+                        });
+                        let upcoming_entries: Vec<(usize, Track)> = if let Some(ci) = cur_pos_opt {
+                            ((ci + 1)..q_all.len())
+                                .chain(0..ci)
+                                .map(|i| (i, q_all[i].clone()))
+                                .collect()
                         } else {
-                            format!("Queue & Smart DJ ({q_len})")
+                            q_all.iter().cloned().enumerate().collect()
+                        };
+                        let upcoming_len = upcoming_entries.len();
+                        let (mut cnt_yt, mut cnt_sc, mut cnt_aud) = (0usize, 0usize, 0usize);
+                        for (_, ut) in &upcoming_entries {
+                            match ut.source {
+                                TrackSource::YouTube => cnt_yt += 1,
+                                TrackSource::SoundCloud => cnt_sc += 1,
+                                TrackSource::Audius => cnt_aud += 1,
+                                TrackSource::Local => {}
+                            }
+                        }
+                        let has_online_q = cnt_yt > 0 || cnt_sc > 0 || cnt_aud > 0;
+                        let (flt_yt, flt_sc, flt_aud) = queue_source_filter();
+                        let filtered_upcoming: Vec<(usize, usize, Track)> = upcoming_entries
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, (_, ut))| match ut.source {
+                                TrackSource::YouTube => flt_yt,
+                                TrackSource::SoundCloud => flt_sc,
+                                TrackSource::Audius => flt_aud,
+                                TrackSource::Local => true,
+                            })
+                            .map(|(up_pos, (orig_idx, ut))| (up_pos, *orig_idx, ut.clone()))
+                            .collect();
+                        let q_sub = if upcoming_len > 0 {
+                            if vi {
+                                format!("{upcoming_len} bài hát trong danh sách")
+                            } else {
+                                format!("{upcoming_len} tracks in queue")
+                            }
+                        } else if vi {
+                            "Smart DJ tự động nối tiếp".to_string()
+                        } else {
+                            "Smart DJ auto-advancing".to_string()
                         };
                         let refresh_title = if vi { "Làm mới gợi ý Smart DJ" } else { "Refresh Smart DJ picks" };
-                        let mode_btn_title = if vi { "Đổi chế độ Smart DJ: FRESH / MIX / Tắt" } else { "Cycle Smart DJ mode: FRESH / MIX / Off" };
+                        let mode_btn_title = if vi { "Bấm để đổi chế độ Smart DJ (Fresh / Mix / Tắt)" } else { "Cycle Smart DJ mode: FRESH / MIX / Off" };
                         rsx! {
+                            div {
+                                class: "queue-backdrop",
+                                onclick: move |_| show_queue_drawer.set(false),
+                            }
                             aside {
                                 class: "side-drawer",
                                 "data-tour": "queue-drawer",
                                 div {
                                     class: "drawer-head",
                                     div {
-                                        style: "display:flex;align-items:center;gap:8px;min-width:0;",
-                                        span { "{q_title}" }
+                                        style: "display:flex;align-items:center;gap:10px;min-width:0;",
+                                        span { class: "queue-icon-tile", SvgIcon { path_html: ICON_QUEUE, size: 15 } }
+                                        div {
+                                            style: "min-width:0;",
+                                            div { style: "font-size:13.5px;font-weight:700;color:#fff;",
+                                                {if vi { "Hàng đợi & Smart DJ" } else { "Queue & Smart DJ" }}
+                                            }
+                                            div { style: "font-size:11px;color:var(--text-muted);font-variant-numeric:tabular-nums;", "{q_sub}" }
+                                        }
                                     }
                                     div {
                                         style: "display:flex;align-items:center;gap:6px;",
-                                        button {
-                                            class: "ghost-icon-btn",
-                                            style: "width:26px;height:26px;color:var(--accent);",
-                                            title: if vi { "Smart DJ gợi ý bài tiếp" } else { "Smart DJ Pick Next" },
-                                            onclick: {
-                                                let mut p_sdj = play_track_now.clone();
-                                                let cand_top = top_list.clone();
-                                                let cand_fav = favorites();
-                                                let cand_loc = local_tracks();
-                                                move |_| {
-                                                    let mut cands = Vec::new();
-                                                    let mut seen = HashSet::new();
-                                                    for t in cand_top.iter().chain(cand_fav.iter()).chain(cand_loc.iter()) {
-                                                        if seen.insert(t.id.clone()) {
-                                                            cands.push(t.clone());
-                                                        }
-                                                    }
-                                                    if let Some(ref cur) = current_track() {
-                                                        if let Some(next_tr) = MusicAiEngine::smart_dj_next(cur, &cands) {
-                                                            let next_tr_clone = next_tr.clone();
-                                                            {
-                                                                let mut q = queue.write();
-                                                                q.tracks.retain(|x| x.id != next_tr.id);
-                                                                q.tracks.push(next_tr);
-                                                                q.current_index = Some(q.tracks.len().saturating_sub(1));
-                                                            }
-                                                            p_sdj(next_tr_clone.clone());
-                                                            status_note.set(format!("Smart DJ chọn: {}", next_tr_clone.title));
-                                                        }
-                                                    } else if let Some(first) = cands.into_iter().next() {
-                                                        p_sdj(first);
-                                                    }
-                                                }
-                                            },
-                                            SvgIcon { path_html: ICON_BRAIN, size: 13 }
-                                        }
-                                        button {
-                                            class: if queue().is_shuffle { "ghost-icon-btn active" } else { "ghost-icon-btn" },
-                                            style: "width:26px;height:26px;",
-                                            title: "Trộn bài",
-                                            onclick: move |_| {
-                                                let mut q = queue.write();
-                                                q.is_shuffle = !q.is_shuffle;
-                                            },
-                                            SvgIcon { path_html: ICON_SHUFFLE, size: 13 }
-                                        }
-                                        button {
-                                            class: if queue().repeat_mode != RepeatMode::Off { "ghost-icon-btn active" } else { "ghost-icon-btn" },
-                                            style: "width:26px;height:26px;",
-                                            title: "Lặp lại",
-                                            onclick: move |_| {
-                                                let mut q = queue.write();
-                                                q.repeat_mode = q.repeat_mode.cycle();
-                                            },
-                                            SvgIcon { path_html: ICON_REPEAT, size: 13 }
-                                        }
-                                        button {
-                                            class: "ghost-icon-btn",
-                                            style: "width:26px;height:26px;color:#fb7185;",
-                                            title: if vi { "Xóa hàng đợi" } else { "Clear Queue" },
-                                            onclick: move |_| queue.write().clear(),
-                                            SvgIcon { path_html: ICON_TRASH, size: 13 }
-                                        }
-                                        button {
-                                            class: "ghost-icon-btn",
-                                            style: "width:26px;height:26px;",
-                                            onclick: move |_| show_queue_drawer.set(false),
-                                            SvgIcon { path_html: ICON_CLOSE, size: 15 }
-                                        }
-                                    }
-                                }
-                                div {
-                                    class: "queue-smartdj-bar",
-                                    "data-tour": "queue-smartdj-controls",
-                                    div {
-                                        style: "display:flex;align-items:center;gap:6px;",
-                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 13 } }
-                                        span { style: "font-size:11.5px;font-weight:700;", "Smart DJ" }
-                                    }
-                                    div {
-                                        style: "display:flex;align-items:center;gap:6px;",
+                                        "data-tour": "queue-smartdj-controls",
                                         button {
                                             class: "{mode_pill_cls}",
                                             title: "{mode_btn_title}",
@@ -7823,11 +7862,12 @@ fn app_root() -> Element {
                                                     r_mode(Some(next_mode), false);
                                                 }
                                             },
+                                            SvgIcon { path_html: ICON_AUDIO_LINES, size: 12 }
                                             span { "{mode_label}" }
                                         }
                                         button {
                                             class: "ghost-icon-btn",
-                                            style: "width:24px;height:24px;",
+                                            style: "width:26px;height:26px;",
                                             title: "{refresh_title}",
                                             onclick: {
                                                 let mut r_ref = ref_sdj_refresh_btn.clone();
@@ -7842,6 +7882,12 @@ fn app_root() -> Element {
                                             },
                                             SvgIcon { path_html: ICON_REFRESH, size: 13 }
                                         }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            style: "width:26px;height:26px;",
+                                            onclick: move |_| show_queue_drawer.set(false),
+                                            SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                        }
                                     }
                                 }
                                 div {
@@ -7854,41 +7900,180 @@ fn app_root() -> Element {
                                         drag_queue_from.set(None);
                                         drag_queue_over.set(None);
                                     },
-                                    if queue().tracks.is_empty() {
-                                        p { style: "color:var(--text-muted);font-size:12px;", {if vi { "Hàng đợi đang trống." } else { "Queue is empty." }} }
-                                    } else {
-                                        {
-                                            let q_tracks = queue().tracks.clone();
-                                            rsx! {
-                                                for (idx, tr) in q_tracks.iter().enumerate() {
+
+                                    // 1. NOW PLAYING
+                                    if let Some(ref cur_q) = cur_track {
+                                        div {
+                                            div {
+                                                class: "queue-rec-heading",
+                                                span { {if vi { "ĐANG PHÁT" } else { "NOW PLAYING" }} }
+                                                if is_playing() {
+                                                    span { style: "color:var(--emerald);display:flex;align-items:center;gap:5px;font-size:10px;text-transform:none;",
+                                                        span { class: "emerald-dot" }
+                                                        span { {if vi { "Đang phát" } else { "Playing" }} }
+                                                    }
+                                                }
+                                            }
+                                            div {
+                                                class: "queue-now-card",
+                                                div {
+                                                    class: "queue-now-art",
+                                                    if let Some(ref cov) = cur_q.cover_art {
+                                                        img { src: "{cov}" }
+                                                    } else {
+                                                        SvgIcon { path_html: ICON_MUSIC, size: 16 }
+                                                    }
+                                                    if is_playing() {
+                                                        div {
+                                                            class: "queue-now-spin-overlay",
+                                                            span { class: "disc-spin", style: "display:flex;", SvgIcon { path_html: ICON_DISC, size: 18 } }
+                                                        }
+                                                    }
+                                                }
+                                                div {
+                                                    style: "flex:1;min-width:0;",
+                                                    div { class: "track-title", style: "font-size:12.5px;", "{cur_q.title}" }
+                                                    div { class: "track-artist", style: "font-size:11px;", "{cur_q.artist}" }
+                                                }
+                                                if cur_q.duration_secs > 0 {
+                                                    span { class: "track-dur", "{format_duration(cur_q.duration_secs as f64)}" }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 2. UP NEXT QUEUE
+                                    div {
+                                        div {
+                                            class: "queue-rec-heading",
+                                            div {
+                                                style: "display:flex;align-items:center;gap:6px;",
+                                                SvgIcon { path_html: ICON_QUEUE, size: 13 }
+                                                span { {if vi { "BÀI TIẾP THEO" } else { "UP NEXT" }} }
+                                            }
+                                            div {
+                                                style: "display:flex;align-items:center;gap:4px;",
+                                                button {
+                                                    class: if q_snap.is_shuffle { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                                    style: "width:22px;height:22px;",
+                                                    title: if vi { "Trộn bài" } else { "Shuffle" },
+                                                    onclick: move |_| {
+                                                        let mut q = queue.write();
+                                                        q.is_shuffle = !q.is_shuffle;
+                                                    },
+                                                    SvgIcon { path_html: ICON_SHUFFLE, size: 12 }
+                                                }
+                                                button {
+                                                    class: if q_snap.repeat_mode != RepeatMode::Off { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                                    style: "width:22px;height:22px;",
+                                                    title: if vi { "Lặp lại" } else { "Repeat" },
+                                                    onclick: move |_| {
+                                                        let mut q = queue.write();
+                                                        q.repeat_mode = q.repeat_mode.cycle();
+                                                    },
+                                                    SvgIcon { path_html: ICON_REPEAT, size: 12 }
+                                                }
+                                                if upcoming_len > 0 {
+                                                    button {
+                                                        class: "settings-btn-sec",
+                                                        style: "padding:2px 7px;font-size:10px;",
+                                                        onclick: move |_| queue.write().clear(),
+                                                        {if vi { "Xoá hết" } else { "Clear" }}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if has_online_q {
+                                            div {
+                                                class: "queue-src-filters",
+                                                if cnt_yt > 0 {
                                                     {
-                                                        let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
-                                                        let list_click = q_tracks.clone();
+                                                        let c_cls = if flt_yt { "queue-src-chip active" } else { "queue-src-chip" };
+                                                        rsx! {
+                                                            button {
+                                                                class: "{c_cls}",
+                                                                onclick: move |_| {
+                                                                    let (y, s, a) = queue_source_filter();
+                                                                    if y && !s && !a { return; }
+                                                                    queue_source_filter.set((!y, s, a));
+                                                                },
+                                                                span { style: "color:#ff4e6b;display:flex;", SvgIcon { path_html: ICON_YOUTUBE, size: 11 } }
+                                                                span { "YouTube ({cnt_yt})" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if cnt_sc > 0 {
+                                                    {
+                                                        let c_cls = if flt_sc { "queue-src-chip active" } else { "queue-src-chip" };
+                                                        rsx! {
+                                                            button {
+                                                                class: "{c_cls}",
+                                                                onclick: move |_| {
+                                                                    let (y, s, a) = queue_source_filter();
+                                                                    if !y && s && !a { return; }
+                                                                    queue_source_filter.set((y, !s, a));
+                                                                },
+                                                                span { style: "color:#fb923c;display:flex;", SvgIcon { path_html: ICON_SOUNDCLOUD, size: 11 } }
+                                                                span { "SoundCloud ({cnt_sc})" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if cnt_aud > 0 {
+                                                    {
+                                                        let c_cls = if flt_aud { "queue-src-chip active" } else { "queue-src-chip" };
+                                                        rsx! {
+                                                            button {
+                                                                class: "{c_cls}",
+                                                                onclick: move |_| {
+                                                                    let (y, s, a) = queue_source_filter();
+                                                                    if !y && !s && a { return; }
+                                                                    queue_source_filter.set((y, s, !a));
+                                                                },
+                                                                span { style: "color:#e4e4e7;display:flex;", SvgIcon { path_html: ICON_AUDIUS, size: 11 } }
+                                                                span { "Audius ({cnt_aud})" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if filtered_upcoming.is_empty() {
+                                            p { style: "color:var(--text-muted);font-size:12px;",
+                                                {if vi { "Chưa có bài hát kế tiếp." } else { "No upcoming tracks in queue." }}
+                                            }
+                                        } else {
+                                            div {
+                                                style: "display:flex;flex-direction:column;gap:4px;",
+                                                for (up_pos, orig_idx, tr) in filtered_upcoming.iter().cloned() {
+                                                    {
+                                                        let list_click = q_all.clone();
                                                         let mut play_fn = play_track_now.clone();
-                                                        let is_q_drag = drag_queue_from() == Some(idx);
-                                                        let is_q_over = drag_queue_over() == Some(idx) && drag_queue_from().is_some() && !is_q_drag;
+                                                        let is_q_drag = drag_queue_from() == Some(orig_idx);
+                                                        let is_q_over = drag_queue_over() == Some(orig_idx) && drag_queue_from().is_some() && !is_q_drag;
                                                         let q_row_cls = if is_q_over {
-                                                            if is_active { "track-row active drag-over-row" } else { "track-row drag-over-row" }
+                                                            "track-row drag-over-row"
                                                         } else if is_q_drag {
-                                                            if is_active { "track-row active dragging-row" } else { "track-row dragging-row" }
-                                                        } else if is_active {
-                                                            "track-row active"
+                                                            "track-row dragging-row"
                                                         } else {
                                                             "track-row"
                                                         };
+                                                        let up_target = up_pos.checked_sub(1).and_then(|p| upcoming_entries.get(p)).map(|(i, _)| *i);
+                                                        let dn_target = upcoming_entries.get(up_pos + 1).map(|(i, _)| *i);
                                                         rsx! {
                                                             div {
-                                                                key: "q_{tr.id}_{idx}",
+                                                                key: "q_{tr.id}_{orig_idx}",
                                                                 class: "{q_row_cls}",
                                                                 onmouseenter: move |_| {
                                                                     if drag_queue_from().is_some() {
-                                                                        drag_queue_over.set(Some(idx));
+                                                                        drag_queue_over.set(Some(orig_idx));
                                                                     }
                                                                 },
                                                                 onmouseup: move |_| {
                                                                     if let Some(from_idx) = drag_queue_from() {
-                                                                        if from_idx != idx {
-                                                                            queue.write().move_track(from_idx, idx);
+                                                                        if from_idx != orig_idx {
+                                                                            queue.write().move_track(from_idx, orig_idx);
                                                                         }
                                                                     }
                                                                     drag_queue_from.set(None);
@@ -7899,23 +8084,18 @@ fn app_root() -> Element {
                                                                     title: if vi { "Kéo để đổi thứ tự" } else { "Drag to reorder" },
                                                                     onmousedown: move |e| {
                                                                         e.stop_propagation();
-                                                                        drag_queue_from.set(Some(idx));
-                                                                        drag_queue_over.set(Some(idx));
+                                                                        drag_queue_from.set(Some(orig_idx));
+                                                                        drag_queue_over.set(Some(orig_idx));
                                                                     },
                                                                     SvgIcon { path_html: ICON_GRIP_VERTICAL, size: 12 }
                                                                 }
                                                                 button {
                                                                     class: "track-row-main",
                                                                     onclick: move |_| {
-                                                                        if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), idx) {
+                                                                        if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), orig_idx) {
                                                                             play_fn(picked);
                                                                         }
                                                                     },
-                                                                    if is_active && is_playing() {
-                                                                        div { class: "eq-bars", span {} span {} span {} }
-                                                                    } else {
-                                                                        span { class: "track-idx", "{idx + 1}" }
-                                                                    }
                                                                     div {
                                                                         class: "track-cover",
                                                                         if let Some(ref cov) = tr.cover_art {
@@ -7930,11 +8110,29 @@ fn app_root() -> Element {
                                                                         div { class: "track-artist", "{tr.artist}" }
                                                                     }
                                                                 }
+                                                                if let Some(t_up) = up_target {
+                                                                    button {
+                                                                        class: "ghost-icon-btn",
+                                                                        style: "width:20px;height:20px;",
+                                                                        title: if vi { "Đưa lên trên" } else { "Move up" },
+                                                                        onclick: move |_| { queue.write().move_track(orig_idx, t_up); },
+                                                                        SvgIcon { path_html: ICON_CHEVRON_UP, size: 11 }
+                                                                    }
+                                                                }
+                                                                if let Some(t_dn) = dn_target {
+                                                                    button {
+                                                                        class: "ghost-icon-btn",
+                                                                        style: "width:20px;height:20px;",
+                                                                        title: if vi { "Đưa xuống dưới" } else { "Move down" },
+                                                                        onclick: move |_| { queue.write().move_track(orig_idx, t_dn); },
+                                                                        SvgIcon { path_html: ICON_CHEVRON_DOWN, size: 11 }
+                                                                    }
+                                                                }
                                                                 button {
                                                                     class: "ghost-icon-btn",
-                                                                    style: "width:24px;height:24px;color:#fb7185;",
+                                                                    style: "width:22px;height:22px;color:#fb7185;",
                                                                     title: if vi { "Xóa khỏi hàng đợi" } else { "Remove" },
-                                                                    onclick: move |_| queue.write().remove_at(idx),
+                                                                    onclick: move |_| queue.write().remove_at(orig_idx),
                                                                     SvgIcon { path_html: ICON_CLOSE, size: 12 }
                                                                 }
                                                             }
@@ -7945,13 +8143,45 @@ fn app_root() -> Element {
                                         }
                                     }
 
+                                    // 3. SMART DJ UP NEXT
                                     if mode_now != "off" {
                                         div {
                                             class: "queue-rec-section",
                                             div {
                                                 class: "queue-rec-heading",
-                                                span { {if vi { "Smart DJ gợi ý bài tiếp theo" } else { "Smart DJ Up Next" }} }
-                                                span { style: "color:var(--accent);font-size:10px;", "{mode_label}" }
+                                                div {
+                                                    style: "display:flex;align-items:center;gap:6px;",
+                                                    span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 12 } }
+                                                    span { {if vi { "Smart DJ gợi ý bài tiếp theo" } else { "Smart DJ Up Next" }} }
+                                                }
+                                                if !sdj_picks_now.is_empty() {
+                                                    {
+                                                        let picks_all = sdj_picks_now.clone();
+                                                        rsx! {
+                                                            button {
+                                                                class: "settings-btn-sec",
+                                                                style: "padding:2px 8px;font-size:10px;text-transform:none;",
+                                                                onclick: move |_| {
+                                                                    let mut added_cnt = 0usize;
+                                                                    {
+                                                                        let mut q = queue.write();
+                                                                        for rec in &picks_all {
+                                                                            if q.enqueue(rec.track.clone()) {
+                                                                                added_cnt += 1;
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    status_note.set(if vi {
+                                                                        format!("Đã thêm {added_cnt} bài gợi ý vào hàng đợi")
+                                                                    } else {
+                                                                        format!("Added {added_cnt} Smart DJ picks to queue")
+                                                                    });
+                                                                },
+                                                                {if vi { "+ Thêm tất cả" } else { "+ Add All" }}
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                             if sdj_picks_now.is_empty() {
                                                 p { style: "color:var(--text-muted);font-size:11.5px;",
@@ -8220,39 +8450,109 @@ fn app_root() -> Element {
                 }
             }
 
-            // Full Equalizer & Audio FX Modal (EqualizerModal.tsx parity)
+            // Full 2-Column 10-Band Equalizer & Audio FX Studio (EqualizerModal.tsx exact parity)
             if show_eq_modal() {
                 {
+                    let is_eq_on = eq_enabled();
                     let cur_gains = eq_gains();
                     let cur_rate = playback_rate();
+                    let fx_now = eq_fx_preset();
+                    let preset_id_now = eq_preset();
+                    let custom_list = eq_custom_presets();
+                    let active_preset_title = custom_list
+                        .iter()
+                        .find(|(nm, _)| *nm == preset_id_now)
+                        .map(|(nm, _)| nm.clone())
+                        .or_else(|| EQ_PRESETS.iter().find(|(id, _, _)| *id == preset_id_now).map(|(_, l, _)| (*l).to_string()))
+                        .unwrap_or_else(|| if vi { "Tùy chỉnh".to_string() } else { "Custom".to_string() });
+                    let (curve_stroke, curve_fill, curve_pts) = build_eq_curve_svg_paths(&cur_gains, is_eq_on);
+                    let src_status_kind = cur_track.as_ref().map(|t| &t.source);
+                    let src_dot_cls = match src_status_kind {
+                        Some(TrackSource::YouTube) => "background:#fbbf24;",
+                        Some(TrackSource::Local | TrackSource::Audius) => "background:#34d399;",
+                        _ => "background:#71717a;",
+                    };
+                    let src_status_txt = match src_status_kind {
+                        Some(TrackSource::YouTube) => if vi {
+                            "YouTube Iframe không hỗ trợ EQ — phát Audius hoặc nhạc máy để dùng EQ.".to_string()
+                        } else {
+                            "YouTube iframe bypasses Web Audio — play Audius or local audio for EQ.".to_string()
+                        },
+                        Some(TrackSource::Local | TrackSource::Audius) => format!(
+                            "{}: {}",
+                            if vi { "Đang xử lý âm thanh trực tiếp" } else { "Realtime DSP active" },
+                            cur_track.as_ref().map(|t| t.title.as_str()).unwrap_or("")
+                        ),
+                        _ => if vi {
+                            "Chọn bài từ thư viện máy hoặc Audius để nghe rõ hiệu ứng EQ.".to_string()
+                        } else {
+                            "Play local or Audius tracks to hear live EQ filtering.".to_string()
+                        },
+                    };
+                    let eq_toggle_cls = if is_eq_on { "eq-seg-btn active" } else { "eq-seg-btn" };
+                    let eq_toggle_lbl = if is_eq_on {
+                        if vi { "EQ: Bật" } else { "EQ: On" }
+                    } else if vi {
+                        "EQ: Tắt"
+                    } else {
+                        "EQ: Off"
+                    };
+                    let cf_now = crossfade_secs();
+                    let sleep_rem = sleep_timer_end_ms().map(|end_ms| {
+                        let rem_s = end_ms.saturating_sub(now_millis()) / 1000;
+                        format!("{}:{:02}", rem_s / 60, rem_s % 60)
+                    });
+                    let svc_eq_cf = svc.clone();
+                    let svc_eq_save = svc.clone();
+                    let svc_eq_del = svc.clone();
+                    let speed_pct_txt = format!("{:.2}x", cur_rate);
+                    let speed_label = match fx_now.as_str() {
+                        "nightcore" => "Nightcore",
+                        "slowed" => "Slowed",
+                        _ => if vi { "Chuẩn" } else { "Normal" },
+                    };
+                    let curve_stroke_color = if is_eq_on { "var(--accent)".to_string() } else { "#52525b".to_string() };
                     rsx! {
                         div {
                             class: "eq-modal-backdrop",
                             onclick: move |_| show_eq_modal.set(false),
                             div {
-                                class: "eq-modal",
+                                class: "eq-modal-studio",
                                 onclick: move |e| e.stop_propagation(),
+
+                                // Studio Header
                                 div {
-                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    class: "eq-studio-head",
                                     div {
-                                        style: "display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;",
-                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SLIDERS, size: 17 } }
-                                        span { {if vi { "Bộ chỉnh âm & Hiệu ứng (Equalizer FX)" } else { "Equalizer & Audio FX" }} }
+                                        style: "display:flex;align-items:center;gap:10px;min-width:0;",
+                                        span { style: "font-size:14px;font-weight:700;", {if vi { "Âm thanh & Equalizer" } else { "Audio & Equalizer" }} }
+                                        span { class: "badge-pill", "{active_preset_title}" }
                                     }
                                     div {
-                                        style: "display:flex;align-items:center;gap:6px;",
+                                        style: "display:flex;align-items:center;gap:8px;",
                                         button {
-                                            class: "ghost-icon-btn",
-                                            title: if vi { "Đặt lại Flat 1.0x" } else { "Reset Flat 1.0x" },
+                                            class: "{eq_toggle_cls}",
                                             onclick: move |_| {
-                                                eq_preset.set("flat".to_string());
-                                                eq_gains.set([0.0; 5]);
-                                                playback_rate.set(1.0);
-                                                let _ = document::eval(
-                                                    "window.__spytifyPlayer && window.__spytifyPlayer.setEqGains([0,0,0,0,0]); window.__spytifyPlayer && window.__spytifyPlayer.setPlaybackRate(1.0);"
-                                                );
+                                                let next = !eq_enabled();
+                                                eq_enabled.set(next);
+                                                apply_eq_to_webview(next, eq_gains());
                                             },
-                                            SvgIcon { path_html: ICON_ROTATE_CCW, size: 14 }
+                                            "{eq_toggle_lbl}"
+                                        }
+                                        button {
+                                            class: "eq-seg-btn",
+                                            style: "display:inline-flex;align-items:center;gap:5px;",
+                                            onclick: move |_| {
+                                                eq_enabled.set(true);
+                                                eq_preset.set("flat".to_string());
+                                                eq_gains.set([0.0; 10]);
+                                                eq_fx_preset.set("normal".to_string());
+                                                playback_rate.set(1.0);
+                                                apply_eq_to_webview(true, [0.0; 10]);
+                                                let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setPlaybackRate(1.0);");
+                                            },
+                                            SvgIcon { path_html: ICON_ROTATE_CCW, size: 13 }
+                                            span { {if vi { "Đặt lại" } else { "Reset" }} }
                                         }
                                         button {
                                             class: "ghost-icon-btn",
@@ -8262,132 +8562,376 @@ fn app_root() -> Element {
                                     }
                                 }
 
-                                // EQ Presets
+                                // 2-Column Studio Body (5/12 Left + 7/12 Right)
                                 div {
-                                    class: "chip-row",
-                                    style: "margin-bottom:0;",
-                                    for (pid, plabel, pgains) in EQ_PRESETS {
-                                        {
-                                            let is_p = eq_preset() == *pid;
-                                            let pid_s = (*pid).to_string();
-                                            let g_arr = *pgains;
-                                            rsx! {
+                                    class: "eq-studio-body",
+
+                                    // LEFT COLUMN: Source status, Presets, Crossfade, Sleep Timer, Playback Speed
+                                    div {
+                                        class: "eq-studio-col",
+
+                                        div {
+                                            class: "eq-surface-card",
+                                            style: "flex-direction:row;align-items:center;gap:8px;padding:9px 12px;",
+                                            span { style: "width:7px;height:7px;border-radius:50%;flex-shrink:0;{src_dot_cls}" }
+                                            span { style: "font-size:11.5px;color:#d4d4d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{src_status_txt}" }
+                                        }
+
+                                        // Presets Card
+                                        div {
+                                            class: "eq-surface-card",
+                                            div {
+                                                style: "display:flex;align-items:center;justify-content:space-between;gap:8px;",
+                                                span { style: "font-size:12px;font-weight:700;", {if vi { "Cấu hình âm thanh" } else { "Sound Presets" }} }
                                                 button {
-                                                    key: "{pid}",
-                                                    class: if is_p { "btn-secondary-pill active" } else { "btn-secondary-pill" },
-                                                    style: "padding:5px 11px;font-size:11px;",
-                                                    onclick: move |_| {
-                                                        eq_preset.set(pid_s.clone());
-                                                        eq_gains.set(g_arr);
-                                                        let js = format!(
-                                                            "window.__spytifyPlayer && window.__spytifyPlayer.setEqGains([{:.1},{:.1},{:.1},{:.1},{:.1}]);",
-                                                            g_arr[0], g_arr[1], g_arr[2], g_arr[3], g_arr[4]
-                                                        );
-                                                        let _ = document::eval(&js);
-                                                    },
-                                                    "{plabel}"
+                                                    class: if eq_saving_custom() { "eq-seg-btn active" } else { "eq-seg-btn" },
+                                                    onclick: move |_| eq_saving_custom.set(!eq_saving_custom()),
+                                                    {if vi { "Lưu mới" } else { "Save" }}
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-
-                                // 5-Band Equalizer Sliders
-                                div {
-                                    class: "eq-band-grid",
-                                    for idx in 0..5usize {
-                                        {
-                                            let band_lbl = EQ_BAND_LABELS[idx];
-                                            let val_db = cur_gains[idx];
-                                            rsx! {
+                                            if eq_saving_custom() {
                                                 div {
-                                                    key: "band_{idx}",
-                                                    class: "eq-band-col",
-                                                    span { style: "font-size:11px;font-weight:700;color:var(--accent);", "{val_db:+.0} dB" }
+                                                    style: "display:flex;gap:6px;align-items:center;",
                                                     input {
-                                                        r#type: "range",
-                                                        class: "eq-slider-track",
-                                                        min: "-12",
-                                                        max: "12",
-                                                        step: "0.5",
-                                                        value: "{val_db}",
-                                                        oninput: move |e| {
-                                                            if let Ok(v) = e.value().parse::<f32>() {
-                                                                eq_preset.set("custom".to_string());
-                                                                let mut g = eq_gains();
-                                                                g[idx] = v.clamp(-12.0, 12.0);
-                                                                eq_gains.set(g);
-                                                                let js = format!(
-                                                                    "window.__spytifyPlayer && window.__spytifyPlayer.setEqGains([{:.1},{:.1},{:.1},{:.1},{:.1}]);",
-                                                                    g[0], g[1], g[2], g[3], g[4]
-                                                                );
-                                                                let _ = document::eval(&js);
+                                                        class: "plain-input",
+                                                        style: "height:30px;font-size:12px;",
+                                                        placeholder: if vi { "Tên cấu hình..." } else { "Preset name..." },
+                                                        value: "{eq_new_preset_name()}",
+                                                        oninput: move |e| eq_new_preset_name.set(e.value()),
+                                                    }
+                                                    button {
+                                                        class: "eq-seg-btn active",
+                                                        onclick: move |_| {
+                                                            let nm = eq_new_preset_name().trim().to_string();
+                                                            if nm.is_empty() { return; }
+                                                            let g_now = eq_gains();
+                                                            let mut next_custom = eq_custom_presets();
+                                                            next_custom.retain(|(x, _)| x != &nm);
+                                                            next_custom.push((nm.clone(), g_now));
+                                                            if let Some(ref db) = svc_eq_save.db {
+                                                                if let Ok(json) = serde_json::to_string(&next_custom) {
+                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_eq_custom_presets", &json);
+                                                                }
+                                                            }
+                                                            eq_custom_presets.set(next_custom);
+                                                            eq_preset.set(nm);
+                                                            eq_saving_custom.set(false);
+                                                            eq_new_preset_name.set(String::new());
+                                                        },
+                                                        {if vi { "Lưu" } else { "Save" }}
+                                                    }
+                                                }
+                                            }
+                                            div {
+                                                class: "eq-presets-scroll",
+                                                for (cnm, cgains) in custom_list.iter() {
+                                                    {
+                                                        let is_sel = preset_id_now == *cnm;
+                                                        let p_cls = if is_sel { "eq-seg-btn active" } else { "eq-seg-btn" };
+                                                        let nm_sel = cnm.clone();
+                                                        let nm_del = cnm.clone();
+                                                        let cg = *cgains;
+                                                        let db_d = svc_eq_del.db.clone();
+                                                        rsx! {
+                                                            div {
+                                                                key: "ceq_{cnm}",
+                                                                class: "{p_cls}",
+                                                                style: "display:inline-flex;align-items:center;gap:5px;cursor:pointer;",
+                                                                onclick: move |_| {
+                                                                    eq_enabled.set(true);
+                                                                    eq_preset.set(nm_sel.clone());
+                                                                    eq_gains.set(cg);
+                                                                    apply_eq_to_webview(true, cg);
+                                                                },
+                                                                span { "{cnm}" }
+                                                                span {
+                                                                    style: "opacity:0.7;font-size:10px;",
+                                                                    onclick: move |e| {
+                                                                        e.stop_propagation();
+                                                                        let mut next_c = eq_custom_presets();
+                                                                        next_c.retain(|(x, _)| x != &nm_del);
+                                                                        if let Some(ref db) = db_d {
+                                                                            if let Ok(json) = serde_json::to_string(&next_c) {
+                                                                                let _ = db.kv_set("ferrum_prefs", "ferrum_eq_custom_presets", &json);
+                                                                            }
+                                                                        }
+                                                                        eq_custom_presets.set(next_c);
+                                                                    },
+                                                                    "✕"
+                                                                }
                                                             }
                                                         }
                                                     }
-                                                    span { style: "font-size:10px;font-variant-numeric:tabular-nums;color:var(--text-muted);", "{band_lbl}" }
                                                 }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Audio Speed / Nightcore / Slowed
-                                div {
-                                    class: "eq-fx-row",
-                                    div {
-                                        style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap;",
-                                        for (rate, fx_lbl) in [(0.85f32, "0.85x Slowed"), (1.0f32, "1.0x Normal"), (1.15f32, "1.15x Fast"), (1.22f32, "1.22x Nightcore")] {
-                                            {
-                                                let is_r = (cur_rate - rate).abs() < 0.02;
-                                                rsx! {
-                                                    button {
-                                                        key: "{fx_lbl}",
-                                                        class: if is_r { "btn-secondary-pill active" } else { "btn-secondary-pill" },
-                                                        style: "padding:5px 9px;font-size:11px;",
-                                                        onclick: move |_| {
-                                                            playback_rate.set(rate);
-                                                            let _ = document::eval(&format!(
-                                                                "window.__spytifyPlayer && window.__spytifyPlayer.setPlaybackRate({rate});"
-                                                            ));
-                                                        },
-                                                        "{fx_lbl}"
+                                                for (pid, plabel, pgains) in EQ_PRESETS {
+                                                    {
+                                                        let is_p = preset_id_now == *pid;
+                                                        let p_cls = if is_p { "eq-seg-btn active" } else { "eq-seg-btn" };
+                                                        let pid_s = (*pid).to_string();
+                                                        let g_arr = *pgains;
+                                                        rsx! {
+                                                            button {
+                                                                key: "eqp_{pid}",
+                                                                class: "{p_cls}",
+                                                                style: "display:inline-flex;align-items:center;gap:4px;",
+                                                                onclick: move |_| {
+                                                                    eq_enabled.set(true);
+                                                                    eq_preset.set(pid_s.clone());
+                                                                    eq_gains.set(g_arr);
+                                                                    apply_eq_to_webview(true, g_arr);
+                                                                },
+                                                                if is_p {
+                                                                    SvgIcon { path_html: ICON_CHECK, size: 11 }
+                                                                }
+                                                                span { "{plabel}" }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                }
 
-                                // Sleep Timer
-                                div {
-                                    class: "eq-fx-row",
-                                    div {
-                                        style: "display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;",
-                                        SvgIcon { path_html: ICON_CLOCK, size: 14 }
-                                        span { {if vi { "Hẹn giờ tắt nhạc:" } else { "Sleep Timer:" }} }
-                                    }
-                                    div {
-                                        style: "display:flex;gap:6px;flex-wrap:wrap;",
-                                        for mins in [15u64, 30, 45, 60] {
-                                            button {
-                                                key: "{mins}",
-                                                class: "btn-secondary-pill",
-                                                style: "padding:4px 10px;font-size:11px;",
-                                                onclick: move |_| {
-                                                    sleep_timer_end_ms.set(Some(now_millis() + mins * 60_000));
-                                                    show_eq_modal.set(false);
-                                                    status_note.set(format!("Đã hẹn giờ tắt nhạc sau {mins} phút."));
-                                                },
-                                                "{mins}m"
+                                        // Crossfade Card (5-grid)
+                                        div {
+                                            class: "eq-surface-card",
+                                            div {
+                                                style: "display:flex;align-items:center;justify-content:space-between;",
+                                                span { style: "font-size:12px;font-weight:700;", {if vi { "Chuyển bài mượt" } else { "Crossfade" }} }
+                                                span { style: "font-size:11.5px;color:var(--text-muted);font-variant-numeric:tabular-nums;",
+                                                    {if cf_now > 0 { format!("{cf_now}s") } else if vi { "Tắt".to_string() } else { "Off".to_string() }}
+                                                }
+                                            }
+                                            div {
+                                                style: "display:grid;grid-template-columns:repeat(5,1fr);gap:6px;",
+                                                for sec in [0u8, 3, 5, 8, 12] {
+                                                    {
+                                                        let is_cf = cf_now == sec;
+                                                        let cf_cls = if is_cf { "eq-seg-btn active" } else { "eq-seg-btn" };
+                                                        let db_c = svc_eq_cf.db.clone();
+                                                        let lbl = if sec == 0 {
+                                                            if vi { "Tắt".to_string() } else { "Off".to_string() }
+                                                        } else {
+                                                            format!("{sec}s")
+                                                        };
+                                                        rsx! {
+                                                            button {
+                                                                key: "eq_cf_{sec}",
+                                                                class: "{cf_cls}",
+                                                                style: "text-align:center;",
+                                                                onclick: move |_| {
+                                                                    crossfade_secs.set(sec);
+                                                                    if let Some(ref db) = db_c {
+                                                                        let _ = db.kv_set("ferrum_prefs", "ferrum_crossfade", &sec.to_string());
+                                                                    }
+                                                                },
+                                                                "{lbl}"
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
-                                        if sleep_timer_end_ms().is_some() {
-                                            button {
-                                                class: "btn-secondary-pill",
-                                                style: "padding:4px 10px;font-size:11px;color:#fb7185;",
-                                                onclick: move |_| sleep_timer_end_ms.set(None),
-                                                {if vi { "Hủy" } else { "Cancel" }}
+
+                                        // Sleep Timer Card
+                                        div {
+                                            class: "eq-surface-card",
+                                            div {
+                                                style: "display:flex;align-items:center;justify-content:space-between;",
+                                                span { style: "font-size:12px;font-weight:700;", {if vi { "Hẹn giờ tắt nhạc" } else { "Sleep Timer" }} }
+                                                span { style: "font-size:11.5px;color:var(--text-muted);font-variant-numeric:tabular-nums;",
+                                                    {sleep_rem.unwrap_or_else(|| if vi { "Tắt".to_string() } else { "Off".to_string() })}
+                                                }
+                                            }
+                                            div {
+                                                style: "display:grid;grid-template-columns:repeat(5,1fr);gap:5px;",
+                                                button {
+                                                    class: if sleep_timer_end_ms().is_none() { "eq-seg-btn active" } else { "eq-seg-btn" },
+                                                    style: "text-align:center;",
+                                                    onclick: move |_| sleep_timer_end_ms.set(None),
+                                                    {if vi { "Tắt" } else { "Off" }}
+                                                }
+                                                for mins in [15u64, 30, 45, 60] {
+                                                    button {
+                                                        key: "slp_{mins}",
+                                                        class: "eq-seg-btn",
+                                                        style: "text-align:center;",
+                                                        onclick: move |_| {
+                                                            sleep_timer_end_ms.set(Some(now_millis() + mins * 60_000));
+                                                            status_note.set(format!("Đã hẹn giờ tắt nhạc sau {mins} phút."));
+                                                        },
+                                                        "{mins}m"
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Playback Speed & Sound FX Card
+                                        div {
+                                            class: "eq-surface-card",
+                                            style: "margin-top:auto;",
+                                            div {
+                                                style: "display:flex;align-items:center;justify-content:space-between;",
+                                                span { style: "font-size:12px;font-weight:700;", {if vi { "Tốc độ phát" } else { "Playback Speed" }} }
+                                                span { style: "font-size:11.5px;color:var(--text-muted);font-variant-numeric:tabular-nums;", "{speed_pct_txt} · {speed_label}" }
+                                            }
+                                            div {
+                                                style: "display:grid;grid-template-columns:repeat(3,1fr);gap:6px;",
+                                                for (fx_id, rate, fx_lbl) in [
+                                                    ("normal", 1.0f32, if vi { "Chuẩn 1.0x" } else { "Normal 1.0x" }),
+                                                    ("nightcore", 1.2f32, "Nightcore 1.2x"),
+                                                    ("slowed", 0.85f32, "Slowed 0.85x"),
+                                                ] {
+                                                    {
+                                                        let is_fx = fx_now == fx_id && (cur_rate - rate).abs() < 0.03;
+                                                        let fx_cls = if is_fx { "eq-seg-btn active" } else { "eq-seg-btn" };
+                                                        let fx_s = fx_id.to_string();
+                                                        rsx! {
+                                                            button {
+                                                                key: "fx_{fx_id}",
+                                                                class: "{fx_cls}",
+                                                                style: "text-align:center;",
+                                                                onclick: move |_| {
+                                                                    playback_rate.set(rate);
+                                                                    eq_fx_preset.set(fx_s.clone());
+                                                                    let _ = document::eval(&format!("window.__spytifyPlayer && window.__spytifyPlayer.setPlaybackRate({rate});"));
+                                                                },
+                                                                "{fx_lbl}"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            div {
+                                                style: "display:flex;align-items:center;gap:8px;padding-top:2px;",
+                                                span { style: "font-size:10.5px;color:var(--text-muted);font-variant-numeric:tabular-nums;", "0.75x" }
+                                                input {
+                                                    r#type: "range",
+                                                    class: "eq-slider-track",
+                                                    min: "0.75",
+                                                    max: "1.50",
+                                                    step: "0.05",
+                                                    value: "{cur_rate}",
+                                                    oninput: move |e| {
+                                                        if let Ok(val) = e.value().parse::<f32>() {
+                                                            let clamped = val.clamp(0.75, 1.50);
+                                                            playback_rate.set(clamped);
+                                                            if (clamped - 1.0).abs() < 0.02 {
+                                                                eq_fx_preset.set("normal".to_string());
+                                                            } else if clamped > 1.0 {
+                                                                eq_fx_preset.set("nightcore".to_string());
+                                                            } else {
+                                                                eq_fx_preset.set("slowed".to_string());
+                                                            }
+                                                            let _ = document::eval(&format!("window.__spytifyPlayer && window.__spytifyPlayer.setPlaybackRate({clamped:.2});"));
+                                                        }
+                                                    }
+                                                }
+                                                span { style: "font-size:10.5px;color:var(--text-muted);font-variant-numeric:tabular-nums;", "1.50x" }
+                                            }
+                                        }
+                                    }
+
+                                    // RIGHT COLUMN: SVG Frequency Response Curve + 10 Vertical Faders
+                                    div {
+                                        class: "eq-studio-col",
+
+                                        div {
+                                            class: "eq-curve-box",
+                                            div {
+                                                style: "display:flex;align-items:center;justify-content:space-between;padding:0 4px 4px;font-size:11px;color:var(--text-muted);",
+                                                span { {if vi { "Đáp tuyến tần số" } else { "Frequency Response" }} }
+                                                span { "{active_preset_title}" }
+                                            }
+                                            div {
+                                                style: "position:relative;",
+                                                svg {
+                                                    view_box: "0 0 640 116",
+                                                    width: "100%",
+                                                    height: "116",
+                                                    defs {
+                                                        linearGradient {
+                                                            id: "eqCurveGrad",
+                                                            x1: "0", y1: "0", x2: "0", y2: "1",
+                                                            stop { offset: "0%", stop_color: "{curve_stroke_color}", stop_opacity: "0.24" }
+                                                            stop { offset: "100%", stop_color: "{curve_stroke_color}", stop_opacity: "0.0" }
+                                                        }
+                                                    }
+                                                    line { x1: "0", y1: "29", x2: "640", y2: "29", stroke: "rgba(255,255,255,0.05)", stroke_width: "1" }
+                                                    line { x1: "0", y1: "87", x2: "640", y2: "87", stroke: "rgba(255,255,255,0.05)", stroke_width: "1" }
+                                                    line { x1: "0", y1: "58", x2: "640", y2: "58", stroke: "rgba(255,255,255,0.16)", stroke_width: "1", stroke_dasharray: "4 4" }
+                                                    path { d: "{curve_fill}", fill: "url(#eqCurveGrad)" }
+                                                    path { d: "{curve_stroke}", fill: "none", stroke: "{curve_stroke_color}", stroke_width: "2" }
+                                                    for (p_idx, (px, py)) in curve_pts.iter().enumerate() {
+                                                        circle {
+                                                            key: "eq_pt_{p_idx}",
+                                                            cx: "{px:.1}",
+                                                            cy: "{py:.1}",
+                                                            r: "3",
+                                                            fill: "#0b0b0f",
+                                                            stroke: "{curve_stroke_color}",
+                                                            stroke_width: "1.8",
+                                                        }
+                                                    }
+                                                }
+                                                span { style: "position:absolute;top:4px;left:6px;font-size:10px;color:var(--text-muted);pointer-events:none;", "+15 dB" }
+                                                span { style: "position:absolute;bottom:4px;left:6px;font-size:10px;color:var(--text-muted);pointer-events:none;", "-15 dB" }
+                                            }
+                                        }
+
+                                        // 10 Tall Vertical Studio Faders (32Hz..16kHz)
+                                        div {
+                                            class: "eq-10band-panel",
+                                            for idx in 0..10usize {
+                                                {
+                                                    let band_lbl = EQ_BAND_LABELS[idx];
+                                                    let val_db = cur_gains[idx];
+                                                    let db_txt = if val_db > 0.0 { format!("+{val_db:.0}") } else { format!("{val_db:.0}") };
+                                                    let db_col = if val_db.abs() < 0.05 { "color:#71717a;" } else { "color:#f4f4f5;" };
+                                                    let top_pct = ((15.0 - val_db) / 30.0 * 100.0).clamp(0.0, 100.0);
+                                                    let fill_top = if val_db >= 0.0 { top_pct } else { 50.0 };
+                                                    let fill_h = if val_db >= 0.0 { 50.0 - top_pct } else { top_pct - 50.0 };
+                                                    let fill_style = if is_eq_on {
+                                                        format!("top:{fill_top:.1}%;height:{fill_h:.1}%;")
+                                                    } else {
+                                                        format!("top:{fill_top:.1}%;height:{fill_h:.1}%;background:#52525b;")
+                                                    };
+                                                    let thumb_style = format!("top:{top_pct:.1}%;");
+                                                    rsx! {
+                                                        div {
+                                                            key: "band10_{idx}",
+                                                            class: "eq-fader-col",
+                                                            span { style: "font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;{db_col}", "{db_txt}" }
+                                                            div {
+                                                                class: "eq-fader-stage",
+                                                                div {
+                                                                    class: "eq-fader-rail",
+                                                                    div { class: "eq-fader-fill", style: "{fill_style}" }
+                                                                }
+                                                                div { class: "eq-fader-zero-tick" }
+                                                                div { class: "eq-fader-thumb", style: "{thumb_style}" }
+                                                                input {
+                                                                    r#type: "range",
+                                                                    class: "eq-fader-input",
+                                                                    min: "-15",
+                                                                    max: "15",
+                                                                    step: "0.5",
+                                                                    value: "{val_db}",
+                                                                    oninput: move |e| {
+                                                                        if let Ok(v) = e.value().parse::<f32>() {
+                                                                            eq_enabled.set(true);
+                                                                            eq_preset.set("custom".to_string());
+                                                                            let mut g = eq_gains();
+                                                                            g[idx] = v.clamp(-15.0, 15.0);
+                                                                            eq_gains.set(g);
+                                                                            apply_eq_to_webview(true, g);
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            span { style: "font-size:10px;font-variant-numeric:tabular-nums;color:var(--text-muted);", "{band_lbl}" }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -8425,7 +8969,10 @@ fn app_root() -> Element {
                         // Layer 1: Minimized Bar (slides down smoothly)
                         div {
                             class: "playerbar-minibar",
-                            onclick: move |_| is_player_minimized.set(false),
+                            onclick: move |_| {
+                                user_minimized_player.set(false);
+                                is_player_minimized.set(false);
+                            },
                             div {
                                 style: "display:flex;align-items:center;gap:8px;min-width:0;flex:1;",
                                 span {
@@ -8703,7 +9250,10 @@ fn app_root() -> Element {
                                 button {
                                     class: "minimize-bar-btn",
                                     title: if vi { "Thu gọn thanh phát nhạc" } else { "Minimize Player Bar" },
-                                    onclick: move |_| is_player_minimized.set(true),
+                                    onclick: move |_| {
+                                        user_minimized_player.set(true);
+                                        is_player_minimized.set(true);
+                                    },
                                     SvgIcon { path_html: ICON_CHEVRON_DOWN, size: 15 }
                                 }
                             }
@@ -9875,25 +10425,43 @@ fn app_root() -> Element {
                 }
             }
 
-            // SpytifyRemoteModal (Connect / Desktop Remote Host)
+            // SpytifyRemoteModal (ConnectModal.tsx exact parity)
             if show_remote_modal() {
                 {
                     let svc_rem = svc.clone();
                     let svc_rem_push = svc.clone();
                     let is_on = remote_host_enabled();
+                    let host_dot_cls = if is_on { "background:#34d399;" } else { "background:#52525b;" };
+                    let host_stat_txt = if is_on {
+                        if vi { "· Đang bật" } else { "· Active" }
+                    } else if vi {
+                        "· Đang tắt"
+                    } else {
+                        "· Off"
+                    };
+                    let host_stat_col = if is_on { "color:#34d399;" } else { "color:#71717a;" };
+                    let main_btn_style = if is_on {
+                        "width:100%;padding:10px 14px;border-radius:12px;font-size:12px;font-weight:600;border:1px solid rgba(239,68,68,0.28);background:rgba(239,68,68,0.1);color:#f87171;cursor:pointer;"
+                    } else {
+                        "width:100%;padding:10px 14px;border-radius:12px;font-size:12px;font-weight:700;border:1px solid #fff;background:#ffffff;color:#09090b;cursor:pointer;"
+                    };
                     rsx! {
                         div {
                             class: "eq-modal-backdrop",
                             onclick: move |_| show_remote_modal.set(false),
                             div {
                                 class: "eq-modal modal-card-sm",
+                                style: "background:#111115;border:1px solid rgba(255,255,255,0.08);gap:14px;",
                                 onclick: move |e| e.stop_propagation(),
+
+                                // Header
                                 div {
-                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    style: "display:flex;align-items:flex-start;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.07);",
                                     div {
-                                        style: "display:flex;align-items:center;gap:10px;",
-                                        span { style: "color:var(--emerald);display:flex;", SvgIcon { path_html: ICON_SMARTPHONE, size: 18 } }
-                                        h3 { style: "font-size:15px;font-weight:700;", "Spytify Remote Host" }
+                                        h3 { style: "font-size:14px;font-weight:600;color:#fff;", {if vi { "Chế độ Remote" } else { "Spytify Remote" }} }
+                                        p { style: "font-size:12px;color:#a1a1aa;margin-top:2px;",
+                                            {if vi { "Điều khiển phát nhạc từ xa trên máy tính" } else { "Remote playback control for Desktop" }}
+                                        }
                                     }
                                     button {
                                         class: "ghost-icon-btn",
@@ -9901,76 +10469,111 @@ fn app_root() -> Element {
                                         SvgIcon { path_html: ICON_CLOSE, size: 15 }
                                     }
                                 }
-                                div {
-                                    class: "remote-status-box",
+
+                                // Current Track Card
+                                if let Some(ref tr_now) = cur_track {
                                     div {
-                                        style: "min-width:0;",
-                                        div { style: "font-size:13px;font-weight:700;", {if vi { "Bật nhận lệnh điều khiển từ xa" } else { "Enable Mobile Remote Control" }} }
-                                        div { style: "font-size:11px;color:var(--text-muted);margin-top:2px;",
-                                            {if is_guest_session() {
-                                                if vi { "Cần đăng nhập tài khoản Spytify để ghép nối với điện thoại.".to_string() } else { "Sign in with your Spytify account to pair mobile devices.".to_string() }
+                                        style: "padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);display:flex;align-items:center;gap:10px;",
+                                        div {
+                                            style: "width:40px;height:40px;border-radius:8px;overflow:hidden;background:#27272a;border:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;flex-shrink:0;",
+                                            if let Some(ref cov) = tr_now.cover_art {
+                                                img { src: "{cov}", style: "width:100%;height:100%;object-fit:cover;" }
                                             } else {
-                                                format!("Tài khoản ghép nối: {}", active_user_label())
+                                                SvgIcon { path_html: ICON_MUSIC, size: 14 }
+                                            }
+                                        }
+                                        div {
+                                            style: "flex:1;min-width:0;",
+                                            div { class: "track-title", style: "font-size:12px;", "{tr_now.title}" }
+                                            div { class: "track-artist", style: "font-size:11px;", "{tr_now.artist}" }
+                                        }
+                                        span {
+                                            style: "font-size:10px;font-weight:600;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);color:#d4d4d8;flex-shrink:0;",
+                                            "Desktop"
+                                        }
+                                    }
+                                }
+
+                                // Desktop Host Card
+                                div {
+                                    style: "padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);display:flex;align-items:center;gap:10px;",
+                                    span { style: "width:8px;height:8px;border-radius:50%;flex-shrink:0;{host_dot_cls}" }
+                                    div {
+                                        style: "flex:1;min-width:0;",
+                                        div {
+                                            style: "display:flex;align-items:center;gap:6px;",
+                                            span { style: "font-size:12px;font-weight:600;color:#fff;", "Spytify Desktop" }
+                                            span { style: "font-size:11px;font-weight:500;{host_stat_col}", "{host_stat_txt}" }
+                                        }
+                                        div { style: "font-size:11px;color:#a1a1aa;margin-top:2px;",
+                                            {if is_guest_session() {
+                                                if vi { "Đăng nhập tài khoản để ghép nối với điện thoại".to_string() } else { "Sign in to pair with your phone".to_string() }
+                                            } else if vi {
+                                                format!("Tài khoản {} • Cho phép điện thoại điều khiển từ xa", active_user_label())
+                                            } else {
+                                                format!("Account {} • Allow phone remote control", active_user_label())
                                             }}
                                         }
-                                    }
-                                    button {
-                                        class: if is_on { "toggle-switch on" } else { "toggle-switch" },
-                                        disabled: is_guest_session(),
-                                        onclick: move |_| {
-                                            let next = !remote_host_enabled();
-                                            remote_host_enabled.set(next);
-                                            if let Some(ref db) = svc_rem.db {
-                                                let _ = db.kv_set("ferrum_prefs", "remote_host_enabled", if next { "true" } else { "false" });
+                                        if !remote_last_cmd().is_empty() {
+                                            div { style: "font-size:10px;color:var(--accent);margin-top:3px;font-variant-numeric:tabular-nums;",
+                                                "Lệnh gần nhất: {remote_last_cmd()}"
                                             }
-                                            if let Some(ref rt) = svc_rem.rt_handle {
-                                                rt.set_remote_host(next, "Spytify Ferrum Desktop".to_string());
-                                                if next {
-                                                    rt.broadcast_remote_state(build_remote_state_snapshot());
-                                                }
-                                            }
-                                        },
-                                        span { class: "toggle-switch-knob" }
-                                    }
-                                }
-                                div {
-                                    class: "whatsnew-item",
-                                    div { style: "display:flex;justify-content:space-between;font-size:12px;",
-                                        span { style: "color:var(--text-muted);", {if vi { "Thiết bị Host:" } else { "Host Device:" }} }
-                                        span { style: "font-weight:600;", "Spytify Ferrum Desktop" }
-                                    }
-                                    div { style: "display:flex;justify-content:space-between;font-size:12px;",
-                                        span { style: "color:var(--text-muted);", {if vi { "Trạng thái:" } else { "Status:" }} }
-                                        span { style: if is_on { "color:var(--emerald);font-weight:600;" } else { "color:var(--text-muted);" },
-                                            {if is_on { if vi { "Đang lắng nghe lệnh từ Mobile" } else { "Listening for Remote commands" } } else { if vi { "Đã tắt" } else { "Disabled" } }}
-                                        }
-                                    }
-                                    if !remote_last_cmd().is_empty() {
-                                        div { style: "display:flex;justify-content:space-between;font-size:12px;",
-                                            span { style: "color:var(--text-muted);", {if vi { "Lệnh gần nhất:" } else { "Last Command:" }} }
-                                            span { style: "font-variant-numeric:tabular-nums;color:var(--accent);", "{remote_last_cmd()}" }
                                         }
                                     }
                                 }
+
+                                // Primary Action Button (exact ConnectModal style)
                                 div {
-                                    style: "display:flex;justify-content:flex-end;gap:8px;",
-                                    if is_on {
+                                    style: "display:flex;flex-direction:column;gap:8px;",
+                                    if is_guest_session() {
                                         button {
-                                            class: "settings-btn-sec",
+                                            style: "{main_btn_style}",
                                             onclick: move |_| {
-                                                if let Some(ref rt) = svc_rem_push.rt_handle {
-                                                    rt.broadcast_remote_state(build_remote_state_snapshot());
-                                                    remote_last_cmd.set("STATE PUSHED".to_string());
+                                                show_remote_modal.set(false);
+                                                auth_error.set(String::new());
+                                                auth_success.set(String::new());
+                                                show_auth_modal.set(true);
+                                            },
+                                            {if vi { "Đăng nhập để bật Remote" } else { "Sign In to Enable Remote" }}
+                                        }
+                                    } else {
+                                        button {
+                                            style: "{main_btn_style}",
+                                            onclick: move |_| {
+                                                let next = !remote_host_enabled();
+                                                remote_host_enabled.set(next);
+                                                if let Some(ref db) = svc_rem.db {
+                                                    let _ = db.kv_set("ferrum_prefs", "remote_host_enabled", if next { "true" } else { "false" });
+                                                }
+                                                if let Some(ref rt) = svc_rem.rt_handle {
+                                                    rt.set_remote_host(next, "Spytify Ferrum Desktop".to_string());
+                                                    if next {
+                                                        rt.broadcast_remote_state(build_remote_state_snapshot());
+                                                    }
                                                 }
                                             },
-                                            SvgIcon { path_html: ICON_REFRESH, size: 13 }
-                                            span { {if vi { "Đồng bộ trạng thái ngay" } else { "Broadcast State" }} }
+                                            {if is_on {
+                                                if vi { "Tắt chế độ Remote" } else { "Turn Off Remote" }
+                                            } else if vi {
+                                                "Bật chế độ Remote"
+                                            } else {
+                                                "Enable Remote Mode"
+                                            }}
                                         }
-                                    }
-                                    button {
-                                        class: "spyjam-call-btn",
-                                        onclick: move |_| show_remote_modal.set(false),
-                                        {if vi { "Xong" } else { "Done" }}
+                                        if is_on {
+                                            button {
+                                                class: "settings-btn-sec",
+                                                style: "width:100%;justify-content:center;",
+                                                onclick: move |_| {
+                                                    if let Some(ref rt) = svc_rem_push.rt_handle {
+                                                        rt.broadcast_remote_state(build_remote_state_snapshot());
+                                                        remote_last_cmd.set("STATE PUSHED".to_string());
+                                                    }
+                                                },
+                                                SvgIcon { path_html: ICON_REFRESH, size: 13 }
+                                                span { {if vi { "Đồng bộ trạng thái ngay" } else { "Broadcast State Now" }} }
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -29,8 +29,9 @@ pub const PLAYER_JS: &str = r#"
   var mvCorner = 'br';
   var keyQueue = [];
   var playbackRate = 1.0;
-  var eqGains = [0, 0, 0, 0, 0];
-  var eqFreqs = [60, 230, 910, 3600, 14000];
+  var eqEnabled = true;
+  var eqGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  var eqFreqs = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   var audioCtx = null;
   var eqSource = null;
   var eqFilters = [];
@@ -58,8 +59,8 @@ pub const PLAYER_JS: &str = r#"
           var f = audioCtx.createBiquadFilter();
           f.type = 'peaking';
           f.frequency.value = freq;
-          f.Q.value = 1.0;
-          f.gain.value = eqGains[idx] || 0;
+          f.Q.value = 1.2;
+          f.gain.value = eqEnabled ? (eqGains[idx] || 0) : 0;
           return f;
         });
         var prev = eqSource;
@@ -77,7 +78,7 @@ pub const PLAYER_JS: &str = r#"
       try { audioCtx.resume(); } catch (_) {}
     }
     eqFilters.forEach(function (f, idx) {
-      try { f.gain.value = eqGains[idx] || 0; } catch (_) {}
+      try { f.gain.value = eqEnabled ? (eqGains[idx] || 0) : 0; } catch (_) {}
     });
   }
 
@@ -349,10 +350,21 @@ pub const PLAYER_JS: &str = r#"
       }
     },
 
+    setEqEnabled: function (enabled) {
+      eqEnabled = !!enabled;
+      if (eqSource || eqEnabled) {
+        ensureEqGraph();
+      }
+    },
+
     setEqGains: function (gains) {
-      if (Array.isArray(gains) && gains.length === 5) {
+      if (Array.isArray(gains) && gains.length === 10) {
         eqGains = gains.map(function (g) {
-          return Math.max(-12, Math.min(12, Number(g) || 0));
+          return Math.max(-15, Math.min(15, Number(g) || 0));
+        });
+      } else if (Array.isArray(gains) && gains.length === 5) {
+        eqGains = [gains[0], gains[0], gains[1], gains[1], gains[2], gains[2], gains[3], gains[3], gains[4], gains[4]].map(function (g) {
+          return Math.max(-15, Math.min(15, Number(g) || 0));
         });
       }
       if (eqGains.some(function (g) { return Math.abs(g) > 0.05; }) || eqSource) {
@@ -642,16 +654,56 @@ pub const THEME_PALETTE: &[(&str, &str)] = &[
     ("#3B82F6", "Cobalt Blue"),
 ];
 
-pub const EQ_BAND_LABELS: &[&str] = &["60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz"];
-
-pub const EQ_PRESETS: &[(&str, &str, [f32; 5])] = &[
-    ("flat", "Flat", [0.0, 0.0, 0.0, 0.0, 0.0]),
-    ("bass", "Bass Boost", [7.0, 4.5, 0.0, 1.0, 2.0]),
-    ("vocal", "Vocal Clear", [-2.0, 0.0, 4.5, 5.0, 1.5]),
-    ("electronic", "Electronic", [5.0, 2.0, -1.0, 3.5, 5.5]),
-    ("lofi", "Lo-Fi Warm", [3.5, 2.5, 0.5, -3.5, -5.0]),
-    ("rock", "Rock Punch", [4.5, 1.5, -1.5, 3.0, 4.5]),
+pub const EQ_BAND_LABELS: &[&str] = &[
+    "32Hz", "64Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz",
 ];
+
+pub const EQ_PRESETS: &[(&str, &str, [f32; 10])] = &[
+    ("flat", "Cân bằng (Flat)", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+    ("bass_boost", "Siêu trầm (Bass)", [7.0, 6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 1.0, 2.0, 3.0]),
+    ("vocal_booster", "Tôn giọng (Vocal)", [-2.0, -1.0, 0.0, 2.0, 4.0, 5.0, 3.0, 1.0, 0.0, -1.0]),
+    ("electronic", "EDM / Dance", [6.0, 5.0, 2.0, 0.0, -2.0, 1.0, 2.0, 4.0, 5.0, 5.0]),
+    ("rock", "Rock & Metal", [5.0, 4.0, 3.0, 1.0, -1.0, 0.0, 2.0, 4.0, 5.0, 5.0]),
+    ("hiphop", "Hip-Hop & R&B", [6.0, 5.0, 3.0, 1.0, -1.0, 0.0, 1.0, 2.0, 4.0, 4.0]),
+    ("treble_booster", "Sáng tiếng (Treble)", [-1.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]),
+    ("lofi", "Lo-Fi Chill", [3.5, 3.0, 2.0, 1.0, 0.0, -1.5, -3.0, -4.0, -5.0, -6.0]),
+    ("acoustic", "Acoustic", [2.0, 1.5, 1.0, 2.5, 3.0, 2.0, 2.5, 3.0, 2.0, 1.5]),
+];
+
+pub fn build_eq_curve_svg_paths(gains: &[f32; 10], enabled: bool) -> (String, String, Vec<(f64, f64)>) {
+    let width = 640.0f64;
+    let height = 116.0f64;
+    let zero_y = height * 0.5;
+    let pad_x = 28.0f64;
+    let step_x = (width - pad_x * 2.0) / 9.0;
+
+    let mut pts = Vec::with_capacity(10);
+    for (i, &raw) in gains.iter().enumerate() {
+        let g = if enabled {
+            (raw.clamp(-15.0, 15.0)) as f64
+        } else {
+            0.0
+        };
+        let y = zero_y + (-g / 15.0) * (zero_y - 14.0);
+        let x = pad_x + (i as f64) * step_x;
+        pts.push((x, y));
+    }
+
+    let mut stroke_d = format!("M {:.1} {:.1}", pts[0].0, pts[0].1);
+    for w in pts.windows(2) {
+        let (x0, y0) = w[0];
+        let (x1, y1) = w[1];
+        let cpx = (x0 + x1) * 0.5;
+        stroke_d.push_str(&format!(
+            " C {cpx:.1} {y0:.1}, {cpx:.1} {y1:.1}, {x1:.1} {y1:.1}"
+        ));
+    }
+    let fill_d = format!(
+        "{stroke_d} L {:.1} {height:.0} L {:.1} {height:.0} Z",
+        pts[9].0, pts[0].0
+    );
+    (stroke_d, fill_d, pts)
+}
 
 pub const SPY_PRESET_AVATARS: &[(&str, &str, &str)] = &[
     (
@@ -1175,6 +1227,24 @@ mod tests {
         assert_eq!(split.0, "NGỌT");
         assert_eq!(split.1, "LẦN CUỐI");
         assert_eq!(clean_lyrics_artist("Sơn Tùng M-TP - Topic"), "Sơn Tùng M-TP");
+    }
+
+    #[test]
+    fn builds_10_band_eq_curve_svg_paths() {
+        let flat = [0.0f32; 10];
+        let (stroke_flat, fill_flat, pts_flat) = build_eq_curve_svg_paths(&flat, true);
+        assert_eq!(pts_flat.len(), 10);
+        assert!((pts_flat[0].1 - 58.0).abs() < 0.1);
+        assert!(stroke_flat.starts_with("M 28.0 58.0"));
+        assert!(fill_flat.ends_with("L 28.0 116 Z"));
+
+        let boosted = [15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -15.0];
+        let (_s, _f, pts_b) = build_eq_curve_svg_paths(&boosted, true);
+        assert!((pts_b[0].1 - 14.0).abs() < 0.1);
+        assert!((pts_b[9].1 - 102.0).abs() < 0.1);
+
+        let (_s_off, _f_off, pts_off) = build_eq_curve_svg_paths(&boosted, false);
+        assert!((pts_off[0].1 - 58.0).abs() < 0.1);
     }
 }
 
