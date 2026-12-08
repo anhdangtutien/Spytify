@@ -221,6 +221,19 @@ async fn get_or_fetch_client_id(client: &reqwest::Client) -> Option<String> {
     None
 }
 
+pub(crate) async fn get_candidate_client_ids(client: &reqwest::Client) -> Vec<String> {
+    let mut ids = Vec::new();
+    if let Some(dyn_id) = get_or_fetch_client_id(client).await {
+        ids.push(dyn_id);
+    }
+    for &cid in FALLBACK_CLIENT_IDS {
+        if !ids.iter().any(|existing| existing == cid) {
+            ids.push(cid.to_string());
+        }
+    }
+    ids
+}
+
 async fn search_via_api_v2(client: &reqwest::Client, query: &str) -> Result<Vec<SearchResult>, String> {
     let encoded = urlencoding_simple(query);
 
@@ -508,7 +521,7 @@ fn clean_html_text(raw: &str) -> String {
         .to_string()
 }
 
-fn urlencoding_simple(s: &str) -> String {
+pub(crate) fn urlencoding_simple(s: &str) -> String {
     let mut encoded = String::new();
     for b in s.bytes() {
         match b {

@@ -40,6 +40,24 @@ describe('detectExternalPlaylistProvider', () => {
       )
     ).toBeNull();
   });
+
+  it('detects SoundCloud playlist, likes, track, and short links', () => {
+    expect(
+      detectExternalPlaylistProvider(
+        'https://soundcloud.com/mrsuicidesheep/sets/chilled-vibes?si=abc123'
+      )
+    ).toBe('soundcloud');
+    expect(
+      detectExternalPlaylistProvider('https://on.soundcloud.com/xYz123Abc')
+    ).toBe('soundcloud');
+    expect(
+      detectExternalPlaylistProvider('https://m.soundcloud.com/joji-official/likes')
+    ).toBe('soundcloud');
+    expect(detectExternalPlaylistProvider('https://soundcloud.com/')).toBeNull();
+    expect(
+      detectExternalPlaylistProvider('https://soundcloud.com/search?q=lofi')
+    ).toBeNull();
+  });
 });
 
 describe('pickBestYoutubeMatchForImportedTrack', () => {

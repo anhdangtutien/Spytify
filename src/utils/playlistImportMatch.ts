@@ -5,18 +5,34 @@ export interface ImportedPlaylistTrack {
   artist: string;
   duration_secs: number;
   video_id?: string | null;
+  source_url?: string | null;
   thumbnail?: string | null;
 }
 
+export type ExternalPlaylistProvider = 'youtube' | 'spotify' | 'soundcloud';
+
 export interface ImportedPlaylistMetadata {
-  provider: 'youtube' | 'spotify';
+  provider: ExternalPlaylistProvider;
   title: string;
   description: string;
   cover_art?: string | null;
   tracks: ImportedPlaylistTrack[];
 }
 
-export function detectExternalPlaylistProvider(url: string): 'youtube' | 'spotify' | null {
+const SOUNDCLOUD_UTILITY_SEGMENTS = new Set([
+  'search',
+  'discover',
+  'stream',
+  'upload',
+  'charts',
+  'stations',
+  'you',
+  'settings',
+  'terms-of-use',
+  'pages',
+]);
+
+export function detectExternalPlaylistProvider(url: string): ExternalPlaylistProvider | null {
   const trimmed = (url || '').trim();
   if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
@@ -37,6 +53,22 @@ export function detectExternalPlaylistProvider(url: string): 'youtube' | 'spotif
 
   if (lower.includes('spotify.link/') || lower.includes('spoti.fi/')) {
     return 'spotify';
+  }
+
+  if (lower.includes('on.soundcloud.com/') || lower.includes('soundcloud.app.goo.gl/')) {
+    return 'soundcloud';
+  }
+
+  if (lower.includes('soundcloud.com/')) {
+    const afterHost = trimmed.split(/soundcloud\.com\//i)[1] || '';
+    const pathOnly = afterHost.split(/[?#]/)[0] || '';
+    const segments = pathOnly.split('/').filter(Boolean);
+    if (segments.length >= 1) {
+      const firstSeg = segments[0].toLowerCase();
+      if (!SOUNDCLOUD_UTILITY_SEGMENTS.has(firstSeg)) {
+        return 'soundcloud';
+      }
+    }
   }
 
   return null;

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportedPlaylistTrack {
@@ -8,12 +8,14 @@ pub struct ImportedPlaylistTrack {
     pub artist: String,
     pub duration_secs: u64,
     pub video_id: Option<String>,
+    #[serde(default)]
+    pub source_url: Option<String>,
     pub thumbnail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportedPlaylistMetadata {
-    pub provider: String, // "youtube" | "spotify"
+    pub provider: String, // "youtube" | "spotify" | "soundcloud"
     pub title: String,
     pub description: String,
     pub cover_art: Option<String>,
@@ -130,12 +132,23 @@ fn collect_youtube_playlist_items(
 ) {
     match value {
         Value::Object(map) => {
-            // Continuation token for loading pages beyond first 100 tracks
-            if let Some(cont_cmd) = map.get("continuationCommand").and_then(|v| v.as_object()) {
-                if let Some(token) = cont_cmd.get("token").and_then(|t| t.as_str()) {
-                    if !token.is_empty() && !continuation_tokens.iter().any(|x| x == token) {
-                        continuation_tokens.push(token.to_string());
-                    }
+            // Continuation token specifically from the playlist track list pager
+            if let Some(token) = map
+                .get("continuationItemRenderer")
+                .and_then(|c| c.pointer("/continuationEndpoint/continuationCommand/token"))
+                .and_then(|t| t.as_str())
+            {
+                if !token.is_empty() && !continuation_tokens.iter().any(|x| x == token) {
+                    continuation_tokens.push(token.to_string());
+                }
+            }
+            if let Some(token) = map
+                .get("nextContinuationData")
+                .and_then(|c| c.get("continuation"))
+                .and_then(|t| t.as_str())
+            {
+                if !token.is_empty() && !continuation_tokens.iter().any(|x| x == token) {
+                    continuation_tokens.push(token.to_string());
                 }
             }
 
@@ -206,6 +219,7 @@ fn collect_youtube_playlist_items(
                             artist,
                             duration_secs,
                             video_id: Some(video_id.to_string()),
+                            source_url: None,
                             thumbnail: Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id)),
                         });
                         return;
@@ -253,6 +267,7 @@ fn collect_youtube_playlist_items(
                             artist,
                             duration_secs,
                             video_id: Some(video_id.to_string()),
+                            source_url: None,
                             thumbnail: Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id)),
                         });
                         return;
@@ -370,11 +385,12 @@ async fn fetch_youtube_playlist(
         &mut continuation_tokens,
     );
 
-    // Load up to 2 continuation pages (~250-300 tracks total) without risking timeouts
+    // Load up to 10 continuation pages (up to ~1,000 tracks)
     let mut page_idx = 0usize;
-    while page_idx < 2 && page_idx < continuation_tokens.len() {
+    while page_idx < 10 && page_idx < continuation_tokens.len() && tracks.len() < 1000 {
         let token = continuation_tokens[page_idx].clone();
         page_idx += 1;
+        let prev_len = tracks.len();
 
         let cont_payload = json!({
             "context": context,
@@ -406,6 +422,14 @@ async fn fetch_youtube_playlist(
                 }
             }
         }
+
+        if tracks.len() == prev_len {
+            break;
+        }
+    }
+
+    if tracks.len() > 1000 {
+        tracks.truncate(1000);
     }
 
     if cover_art.is_none() {
@@ -572,6 +596,7 @@ async fn fetch_spotify_embed(
                 },
                 duration_secs,
                 video_id: None,
+                source_url: None,
                 thumbnail: cover_art.clone(),
             });
         }
@@ -597,10 +622,568 @@ async fn fetch_spotify_embed(
     })
 }
 
+const SOUNDCLOUD_UTILITY_SEGMENTS: &[&str] = &[
+    "search",
+    "discover",
+    "stream",
+    "upload",
+    "charts",
+    "stations",
+    "you",
+    "settings",
+    "terms-of-use",
+    "pages",
+];
+
+pub fn is_soundcloud_import_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_lowercase();
+    if lower.contains("on.soundcloud.com/") || lower.contains("soundcloud.app.goo.gl/") {
+        return true;
+    }
+    if lower.contains("soundcloud.com/") {
+        if let Some(after) = trimmed.split("soundcloud.com/").nth(1).or_else(|| {
+            let pos = lower.find("soundcloud.com/")?;
+            Some(&trimmed[pos + "soundcloud.com/".len()..])
+        }) {
+            let path = after.split(&['?', '#'][..]).next().unwrap_or("");
+            let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+            if let Some(first) = segments.first() {
+                let first_lower = first.to_lowercase();
+                return !SOUNDCLOUD_UTILITY_SEGMENTS.iter().any(|&u| u == first_lower);
+            }
+        }
+    }
+    false
+}
+
+pub fn sanitize_soundcloud_url(raw_url: &str) -> String {
+    let mut url = raw_url.trim().to_string();
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        url = format!("https://{}", url);
+    }
+    if let Some(pos) = url.to_lowercase().find("m.soundcloud.com/") {
+        let end = pos + "m.soundcloud.com/".len();
+        url.replace_range(pos..end, "soundcloud.com/");
+    }
+
+    let without_hash = url.split('#').next().unwrap_or(&url);
+    let mut parts = without_hash.splitn(2, '?');
+    let base = parts.next().unwrap_or(without_hash).trim_end_matches('/');
+    let query = parts.next().unwrap_or("");
+
+    let secret_token = query
+        .split('&')
+        .find(|kv| kv.starts_with("secret_token="))
+        .map(|s| s.to_string());
+
+    if let Some(token_param) = secret_token {
+        format!("{}?{}", base, token_param)
+    } else {
+        base.to_string()
+    }
+}
+
+fn normalize_sc_artwork(url: &str) -> String {
+    url.replace("-large.", "-t500x500.")
+        .replace("-t67x67.", "-t500x500.")
+        .replace("-large", "-t500x500")
+        .replace("-t67x67", "-t500x500")
+}
+
+fn parse_sc_imported_track(
+    track: &Value,
+    fallback_cover: Option<&str>,
+) -> Option<ImportedPlaylistTrack> {
+    let title = track
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
+    let permalink_url = track
+        .get("permalink_url")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
+
+    let artist = track
+        .pointer("/user/username")
+        .and_then(|v| v.as_str())
+        .map(clean_artist_text)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "SoundCloud Artist".to_string());
+
+    let duration_secs = track
+        .get("duration")
+        .and_then(|v| v.as_u64())
+        .map(|ms| ms / 1000)
+        .unwrap_or(0);
+
+    let thumbnail = track
+        .get("artwork_url")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(normalize_sc_artwork)
+        .or_else(|| {
+            track
+                .pointer("/user/avatar_url")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(normalize_sc_artwork)
+        })
+        .or_else(|| fallback_cover.map(|s| s.to_string()));
+
+    Some(ImportedPlaylistTrack {
+        title,
+        artist,
+        duration_secs,
+        video_id: None,
+        source_url: Some(permalink_url),
+        thumbnail,
+    })
+}
+
+async fn hydrate_soundcloud_tracks(
+    client: &reqwest::Client,
+    raw_tracks: &[Value],
+    client_id: &str,
+    fallback_cover: Option<&str>,
+) -> Vec<ImportedPlaylistTrack> {
+    enum TrackSlot {
+        Full(ImportedPlaylistTrack),
+        Stub(u64),
+    }
+
+    let capped = &raw_tracks[..raw_tracks.len().min(500)];
+    let mut slots: Vec<TrackSlot> = Vec::with_capacity(capped.len());
+    let mut stub_ids: Vec<u64> = Vec::new();
+
+    for item in capped {
+        if let Some(full) = parse_sc_imported_track(item, fallback_cover) {
+            slots.push(TrackSlot::Full(full));
+        } else if let Some(id) = item.get("id").and_then(|v| v.as_u64()) {
+            slots.push(TrackSlot::Stub(id));
+            stub_ids.push(id);
+        }
+    }
+
+    let mut hydrated_map: HashMap<u64, ImportedPlaylistTrack> = HashMap::new();
+    for chunk in stub_ids.chunks(50) {
+        let csv = chunk
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let tracks_url = format!(
+            "https://api-v2.soundcloud.com/tracks?ids={}&client_id={}",
+            csv, client_id
+        );
+        if let Ok(Ok(res)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client
+                .get(&tracks_url)
+                .header("Accept", "application/json")
+                .header("Origin", "https://soundcloud.com")
+                .header("Referer", "https://soundcloud.com/")
+                .send(),
+        )
+        .await
+        {
+            if res.status().is_success() {
+                if let Ok(items) = res.json::<Vec<Value>>().await {
+                    for val in items {
+                        if let Some(id) = val.get("id").and_then(|v| v.as_u64()) {
+                            if let Some(parsed) = parse_sc_imported_track(&val, fallback_cover) {
+                                hydrated_map.insert(id, parsed);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(slots.len());
+    for slot in slots {
+        match slot {
+            TrackSlot::Full(track) => out.push(track),
+            TrackSlot::Stub(id) => {
+                if let Some(track) = hydrated_map.remove(&id) {
+                    out.push(track);
+                }
+            }
+        }
+    }
+    out
+}
+
+async fn fetch_soundcloud_collection_paginated(
+    client: &reqwest::Client,
+    first_url: &str,
+    client_id: &str,
+    max_tracks: usize,
+    fallback_cover: Option<&str>,
+) -> Vec<ImportedPlaylistTrack> {
+    let mut tracks = Vec::new();
+    let mut seen_urls = HashSet::new();
+    let mut next_url = Some(first_url.to_string());
+    let mut page = 0usize;
+
+    while page < 5 && tracks.len() < max_tracks {
+        let Some(current_url) = next_url.take() else {
+            break;
+        };
+        page += 1;
+
+        let request_url = if current_url.contains("client_id=") {
+            current_url
+        } else if current_url.contains('?') {
+            format!("{}&client_id={}", current_url, client_id)
+        } else {
+            format!("{}?client_id={}", current_url, client_id)
+        };
+
+        let Ok(Ok(res)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client
+                .get(&request_url)
+                .header("Accept", "application/json")
+                .header("Origin", "https://soundcloud.com")
+                .header("Referer", "https://soundcloud.com/")
+                .send(),
+        )
+        .await
+        else {
+            break;
+        };
+
+        if !res.status().is_success() {
+            break;
+        }
+
+        let Ok(val) = res.json::<Value>().await else {
+            break;
+        };
+
+        if let Some(collection) = val.get("collection").and_then(|v| v.as_array()) {
+            for item in collection {
+                if tracks.len() >= max_tracks {
+                    break;
+                }
+                let candidate = item.get("track").unwrap_or(item);
+                if let Some(parsed) = parse_sc_imported_track(candidate, fallback_cover) {
+                    if let Some(ref src) = parsed.source_url {
+                        if seen_urls.insert(src.clone()) {
+                            tracks.push(parsed);
+                        }
+                    }
+                }
+            }
+        }
+
+        next_url = val
+            .get("next_href")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+    }
+
+    tracks
+}
+
+async fn fetch_soundcloud_playlist(
+    client: &reqwest::Client,
+    raw_url: &str,
+) -> Result<ImportedPlaylistMetadata, String> {
+    let mut clean_url = raw_url.trim().to_string();
+    if !clean_url.starts_with("http://") && !clean_url.starts_with("https://") {
+        clean_url = format!("https://{}", clean_url);
+    }
+
+    let lower_initial = clean_url.to_lowercase();
+    if lower_initial.contains("on.soundcloud.com/") || lower_initial.contains("soundcloud.app.goo.gl/") {
+        if let Ok(Ok(res)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client
+                .get(&clean_url)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                )
+                .send(),
+        )
+        .await
+        {
+            let final_url = res.url().as_str().to_string();
+            if final_url.to_lowercase().contains("soundcloud.com/") {
+                clean_url = final_url;
+            }
+        }
+    }
+
+    clean_url = sanitize_soundcloud_url(&clean_url);
+
+    let (base_no_query, _) = clean_url.split_once('?').unwrap_or((&clean_url, ""));
+    let wants_likes = base_no_query.ends_with("/likes");
+    let resolve_target = if wants_likes {
+        base_no_query.trim_end_matches("/likes").to_string()
+    } else {
+        clean_url.clone()
+    };
+
+    let encoded_url = super::soundcloud::urlencoding_simple(&resolve_target);
+    let candidate_ids = super::soundcloud::get_candidate_client_ids(client).await;
+
+    for cid in &candidate_ids {
+        let resolve_api = format!(
+            "https://api-v2.soundcloud.com/resolve?url={}&client_id={}",
+            encoded_url, cid
+        );
+        let Ok(Ok(res)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client
+                .get(&resolve_api)
+                .header("Accept", "application/json")
+                .header("Origin", "https://soundcloud.com")
+                .header("Referer", "https://soundcloud.com/")
+                .send(),
+        )
+        .await
+        else {
+            continue;
+        };
+
+        if !res.status().is_success() {
+            continue;
+        }
+
+        let Ok(val) = res.json::<Value>().await else {
+            continue;
+        };
+
+        let kind = val.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        if kind == "playlist" || kind == "system-playlist" {
+            let title = val
+                .get("title")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "SoundCloud Playlist".to_string());
+
+            let description = val
+                .get("description")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+
+            let cover_art = val
+                .get("artwork_url")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(normalize_sc_artwork)
+                .or_else(|| {
+                    val.pointer("/user/avatar_url")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(normalize_sc_artwork)
+                });
+
+            let raw_tracks = val
+                .get("tracks")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+
+            let tracks = hydrate_soundcloud_tracks(
+                client,
+                &raw_tracks,
+                cid,
+                cover_art.as_deref(),
+            )
+            .await;
+
+            if !tracks.is_empty() {
+                let final_cover = cover_art.or_else(|| tracks.first().and_then(|t| t.thumbnail.clone()));
+                return Ok(ImportedPlaylistMetadata {
+                    provider: "soundcloud".to_string(),
+                    title,
+                    description,
+                    cover_art: final_cover,
+                    tracks,
+                });
+            }
+        } else if kind == "track" {
+            if let Some(track) = parse_sc_imported_track(&val, None) {
+                let title = track.title.clone();
+                let cover_art = track.thumbnail.clone();
+                let description = format!("Imported from SoundCloud • {}", track.artist);
+                return Ok(ImportedPlaylistMetadata {
+                    provider: "soundcloud".to_string(),
+                    title,
+                    description,
+                    cover_art,
+                    tracks: vec![track],
+                });
+            }
+        } else if kind == "user" {
+            if let Some(user_id) = val.get("id").and_then(|v| v.as_u64()) {
+                let username = val
+                    .get("username")
+                    .and_then(|v| v.as_str())
+                    .map(clean_artist_text)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "SoundCloud".to_string());
+                let avatar_url = val
+                    .get("avatar_url")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(normalize_sc_artwork);
+
+                let first_url = if wants_likes {
+                    format!(
+                        "https://api-v2.soundcloud.com/users/{}/track_likes?client_id={}&limit=100&linked_partitioning=1",
+                        user_id, cid
+                    )
+                } else {
+                    format!(
+                        "https://api-v2.soundcloud.com/users/{}/tracks?client_id={}&limit=100&linked_partitioning=1",
+                        user_id, cid
+                    )
+                };
+
+                let tracks = fetch_soundcloud_collection_paginated(
+                    client,
+                    &first_url,
+                    cid,
+                    500,
+                    avatar_url.as_deref(),
+                )
+                .await;
+
+                if !tracks.is_empty() {
+                    let album_title = if wants_likes {
+                        format!("{} — SoundCloud Likes", username)
+                    } else {
+                        format!("{} — SoundCloud", username)
+                    };
+                    let cover_art = avatar_url.or_else(|| tracks.first().and_then(|t| t.thumbnail.clone()));
+                    return Ok(ImportedPlaylistMetadata {
+                        provider: "soundcloud".to_string(),
+                        title: album_title,
+                        description: format!("Imported from SoundCloud ({} tracks)", tracks.len()),
+                        cover_art,
+                        tracks,
+                    });
+                }
+            }
+        }
+    }
+
+    // HTML Hydration fallback when API v2 /resolve fails across client IDs
+    if let Ok(Ok(res)) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        client
+            .get(&clean_url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            )
+            .send(),
+    )
+    .await
+    {
+        if res.status().is_success() {
+            if let Ok(html) = res.text().await {
+                let marker = "window.__sc_hydration = ";
+                if let Some(start) = html.find(marker) {
+                    let after_marker = &html[start + marker.len()..];
+                    if after_marker.starts_with('[') {
+                        let json_slice = if let Some(end_script) = after_marker.find("</script>") {
+                            let s = after_marker[..end_script].trim();
+                            s.strip_suffix(';').unwrap_or(s)
+                        } else {
+                            after_marker
+                        };
+
+                        if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json_slice) {
+                            for entry in items {
+                                let hydratable = entry
+                                    .get("hydratable")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                if hydratable == "playlist" {
+                                    if let Some(data) = entry.get("data") {
+                                        let title = data
+                                            .get("title")
+                                            .and_then(|v| v.as_str())
+                                            .map(|s| s.trim().to_string())
+                                            .filter(|s| !s.is_empty())
+                                            .unwrap_or_else(|| "SoundCloud Playlist".to_string());
+                                        let cover_art = data
+                                            .get("artwork_url")
+                                            .and_then(|v| v.as_str())
+                                            .filter(|s| !s.is_empty())
+                                            .map(normalize_sc_artwork);
+                                        let parsed_tracks: Vec<ImportedPlaylistTrack> = data
+                                            .get("tracks")
+                                            .and_then(|t| t.as_array())
+                                            .map(|arr| {
+                                                arr.iter()
+                                                    .filter_map(|it| {
+                                                        parse_sc_imported_track(it, cover_art.as_deref())
+                                                    })
+                                                    .collect()
+                                            })
+                                            .unwrap_or_default();
+                                        if !parsed_tracks.is_empty() {
+                                            return Ok(ImportedPlaylistMetadata {
+                                                provider: "soundcloud".to_string(),
+                                                title,
+                                                description: String::new(),
+                                                cover_art: cover_art.or_else(|| {
+                                                    parsed_tracks.first().and_then(|t| t.thumbnail.clone())
+                                                }),
+                                                tracks: parsed_tracks,
+                                            });
+                                        }
+                                    }
+                                } else if hydratable == "sound" {
+                                    if let Some(data) = entry.get("data") {
+                                        if let Some(track) = parse_sc_imported_track(data, None) {
+                                            return Ok(ImportedPlaylistMetadata {
+                                                provider: "soundcloud".to_string(),
+                                                title: track.title.clone(),
+                                                description: format!("Imported from SoundCloud • {}", track.artist),
+                                                cover_art: track.thumbnail.clone(),
+                                                tracks: vec![track],
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Err(
+        "Không đọc được danh sách bài hát từ link SoundCloud này (playlist có thể ở chế độ Riêng tư hoặc link chưa hợp lệ)."
+            .to_string(),
+    )
+}
+
 pub async fn import_external_playlist(url: &str) -> Result<ImportedPlaylistMetadata, String> {
     let trimmed = url.trim();
     if trimmed.is_empty() {
-        return Err("Vui lòng dán đường link YouTube Playlist hoặc Spotify Playlist/Album.".to_string());
+        return Err(
+            "Vui lòng dán đường link YouTube Playlist, Spotify Playlist/Album hoặc SoundCloud."
+                .to_string(),
+        );
     }
 
     let client = reqwest::Client::builder()
@@ -637,8 +1220,12 @@ pub async fn import_external_playlist(url: &str) -> Result<ImportedPlaylistMetad
         }
     }
 
+    if is_soundcloud_import_url(trimmed) {
+        return fetch_soundcloud_playlist(&client, trimmed).await;
+    }
+
     Err(
-        "Link chưa hợp lệ. Hãy dán link YouTube Playlist (?list=...) hoặc link Spotify Playlist / Album công khai."
+        "Link chưa hợp lệ. Hãy dán link YouTube Playlist (?list=...), Spotify Playlist/Album công khai hoặc SoundCloud Playlist/Likes."
             .to_string(),
     )
 }
@@ -702,5 +1289,58 @@ mod tests {
         assert_eq!(parse_duration_text("3:10"), 190);
         assert_eq!(parse_duration_text("1:02:05"), 3725);
         assert_eq!(parse_duration_text("invalid"), 0);
+    }
+
+    #[test]
+    fn parses_soundcloud_urls_and_sanitizes() {
+        assert!(is_soundcloud_import_url(
+            "https://soundcloud.com/mrsuicidesheep/sets/chilled-vibes"
+        ));
+        assert!(is_soundcloud_import_url(
+            "https://on.soundcloud.com/xYz123"
+        ));
+        assert!(is_soundcloud_import_url(
+            "https://m.soundcloud.com/joji-official/likes"
+        ));
+        assert!(!is_soundcloud_import_url("https://soundcloud.com/"));
+        assert!(!is_soundcloud_import_url(
+            "https://soundcloud.com/search?q=lofi"
+        ));
+
+        assert_eq!(
+            sanitize_soundcloud_url(
+                "https://m.soundcloud.com/artist-name/sets/my-set?si=abc123&utm_source=web#t=10"
+            ),
+            "https://soundcloud.com/artist-name/sets/my-set"
+        );
+        assert_eq!(
+            sanitize_soundcloud_url(
+                "https://soundcloud.com/artist/sets/private-set/s-AbC12?secret_token=s-AbC12&si=track"
+            ),
+            "https://soundcloud.com/artist/sets/private-set/s-AbC12?secret_token=s-AbC12"
+        );
+    }
+
+    #[test]
+    fn ignores_non_list_youtube_continuation_tokens() {
+        let sample = json!({
+            "topbar": {
+                "continuationCommand": { "token": "UNRELATED_TOPBAR_TOKEN" }
+            },
+            "contents": [
+                {
+                    "continuationItemRenderer": {
+                        "continuationEndpoint": {
+                            "continuationCommand": { "token": "PLAYLIST_PAGE_2_TOKEN" }
+                        }
+                    }
+                }
+            ]
+        });
+        let mut seen = HashSet::new();
+        let mut tracks = Vec::new();
+        let mut tokens = Vec::new();
+        collect_youtube_playlist_items(&sample, &mut seen, &mut tracks, &mut tokens);
+        assert_eq!(tokens, vec!["PLAYLIST_PAGE_2_TOKEN".to_string()]);
     }
 }

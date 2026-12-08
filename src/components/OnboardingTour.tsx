@@ -214,9 +214,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         titleVi: 'Tạo Album, đổi bìa & tải trọn bộ Offline',
         titleEn: 'Create Albums, Customize Covers & Download Offline',
         descVi:
-          'Bấm "+ Tạo Album mới" để gom bài hát hoặc "Nhập từ YouTube / Spotify" để kéo thẳng playlist vào thư viện. Rê chuột vào bìa vuông để mở hiệu ứng hộp đĩa than 3 tầng; mở chi tiết Album để kéo-thả đổi vị trí bài, đổi ảnh bìa, lọc bài hoặc tải toàn bộ Album Lossless.',
+          'Bấm "+ Tạo Album mới" để gom bài hát hoặc "Nhập YT / Spotify / SoundCloud" để kéo thẳng playlist vào thư viện. Rê chuột vào bìa vuông để mở hiệu ứng hộp đĩa than 3 tầng; mở chi tiết Album để kéo-thả đổi vị trí bài, đổi ảnh bìa, lọc bài hoặc tải toàn bộ Album Lossless.',
         descEn:
-          'Click "+ Create New Album" to organize tracks or "Import from YouTube / Spotify" to pull playlists straight in. Hover any square cover for the 3-layer vinyl stack effect, and open an album to reorder songs, edit art, or batch-download Lossless.',
+          'Click "+ Create New Album" to organize tracks or "Import YT / Spotify / SoundCloud" to pull playlists straight in. Hover any square cover for the 3-layer vinyl stack effect, and open an album to reorder songs, edit art, or batch-download Lossless.',
       },
       {
         id: 'playerbar',

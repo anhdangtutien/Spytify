@@ -462,6 +462,45 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
         return;
       }
 
+      if (meta.provider === 'soundcloud') {
+        const mappedTracks: Track[] = meta.tracks
+          .filter((t) => Boolean(t.source_url))
+          .map((t, idx) => ({
+            id: `sc_${Date.now()}_${idx}`,
+            title: t.title,
+            artist: t.artist || 'SoundCloud',
+            album: finalTitle,
+            duration_secs: t.duration_secs || 210,
+            path_or_url: t.source_url || '',
+            cover_art: t.thumbnail || meta.cover_art || undefined,
+            source: 'soundcloud',
+          }));
+
+        if (mappedTracks.length === 0) {
+          throw new Error(
+            language === 'vi'
+              ? 'Không trích xuất được bài hát hợp lệ từ link SoundCloud này.'
+              : 'No playable tracks found in this SoundCloud link.'
+          );
+        }
+
+        const dedupedTracks = deduplicateTracks(mappedTracks);
+        const created = onImportAlbum(
+          finalTitle,
+          meta.description ||
+            (language === 'vi'
+              ? `Nhập từ SoundCloud (${dedupedTracks.length} bài)`
+              : `Imported from SoundCloud (${dedupedTracks.length} tracks)`),
+          dedupedTracks,
+          meta.cover_art || dedupedTracks[0]?.cover_art || null
+        );
+        setIsImportModalOpen(false);
+        setIsImporting(false);
+        setImportPhase('idle');
+        setSelectedAlbumId(created.id);
+        return;
+      }
+
       // Spotify Playlist / Album -> match tracks concurrently to YouTube playback sources
       setImportPhase('matching');
       setImportPreviewMeta({
@@ -730,8 +769,8 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               <div>
                 <h3 className="text-[15px] font-semibold text-white tracking-tight">
                   {language === 'vi'
-                    ? 'Nhập Album từ Link YouTube / Spotify'
-                    : 'Import Album from YouTube / Spotify'}
+                    ? 'Nhập Album từ YouTube / Spotify / SoundCloud'
+                    : 'Import Album from YouTube / Spotify / SoundCloud'}
                 </h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   {language === 'vi'
@@ -753,10 +792,18 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
                         detectedImportProvider === 'spotify'
                           ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                          : detectedImportProvider === 'soundcloud'
+                          ? 'bg-orange-500/15 text-orange-400 border-orange-500/30'
                           : 'bg-red-500/15 text-red-400 border-red-500/30'
                       }`}
                     >
-                      {detectedImportProvider === 'spotify' ? 'Spotify Public' : 'YouTube Playlist'}
+                      {detectedImportProvider === 'spotify'
+                        ? language === 'vi'
+                          ? 'Spotify Public (≤100 bài)'
+                          : 'Spotify Public (max 100)'
+                        : detectedImportProvider === 'soundcloud'
+                        ? 'SoundCloud'
+                        : 'YouTube Playlist'}
                     </span>
                   )}
                 </div>
@@ -767,13 +814,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   disabled={isImporting}
                   value={importUrl}
                   onChange={(e) => setImportUrl(e.target.value)}
-                  placeholder="https://open.spotify.com/playlist/... hoặc https://www.youtube.com/playlist?list=..."
+                  placeholder="https://soundcloud.com/.../sets/..., https://open.spotify.com/playlist/..., https://youtube.com/playlist?list=..."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs focus:outline-none focus:border-white/30 transition-colors disabled:opacity-60"
                 />
                 <p className="text-[11px] text-zinc-500 mt-1.5 leading-relaxed">
                   {language === 'vi'
-                    ? 'Hỗ trợ YouTube / YouTube Music Playlist (?list=...) và Spotify Playlist / Album công khai (chế độ Public).'
-                    : 'Supports YouTube / YouTube Music Playlists (?list=...) and public Spotify Playlists / Albums.'}
+                    ? 'Hỗ trợ YouTube Playlist (tới 1.000 bài), SoundCloud Playlist / Likes / link rút gọn (tới 500 bài, phát trực tiếp) và Spotify Playlist / Album công khai (Spotify giới hạn tối đa 100 bài đầu).'
+                    : 'Supports YouTube Playlists (up to 1,000 tracks), SoundCloud Playlists / Likes / shortlinks (up to 500 tracks, native playback), and public Spotify Playlists / Albums (Spotify embed caps at 100 tracks).'}
                 </p>
               </div>
 
@@ -790,7 +837,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   onChange={(e) => setImportCustomTitle(e.target.value)}
                   placeholder={
                     language === 'vi'
-                      ? 'Để trống sẽ giữ nguyên tên gốc từ YouTube / Spotify'
+                      ? 'Để trống sẽ giữ nguyên tên gốc từ YouTube / Spotify / SoundCloud'
                       : 'Leave empty to keep original title'
                   }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090c] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs focus:outline-none focus:border-white/30 transition-colors disabled:opacity-60"
@@ -2004,13 +2051,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] text-white border border-white/[0.1] transition-colors cursor-pointer flex items-center gap-2"
                   title={
                     language === 'vi'
-                      ? 'Dán link YouTube Playlist hoặc Spotify Playlist/Album để lưu nhanh thành Album'
-                      : 'Paste a YouTube or Spotify link to import as an Album'
+                      ? 'Dán link YouTube Playlist, Spotify Playlist/Album hoặc SoundCloud để lưu nhanh thành Album'
+                      : 'Paste a YouTube, Spotify, or SoundCloud link to import as an Album'
                   }
                 >
                   <Link2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
                   <span>
-                    {language === 'vi' ? 'Nhập từ YouTube / Spotify' : 'Import from Link'}
+                    {language === 'vi' ? 'Nhập YT / Spotify / SoundCloud' : 'Import YT / Spotify / SC'}
                   </span>
                 </button>
               )}
