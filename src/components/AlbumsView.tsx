@@ -903,44 +903,44 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </button>
             </div>
 
-            {/* Main Hero Content: 3-Layer Vinyl Sleeve Cover + Bottom-Aligned Typography */}
+            {/* Main Hero Content: Clean Square Cover -> 3-Layer Vinyl Fan on Hover */}
             <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7">
               <div
                 onClick={() => handleOpenEditModal(selectedAlbum)}
                 title={language === 'vi' ? 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album' : 'Click to edit cover or album details'}
-                className="relative pt-4 shrink-0 group/cover cursor-pointer"
+                className="relative w-40 h-40 sm:w-48 sm:h-48 lg:w-[216px] lg:h-[216px] shrink-0 group/cover cursor-pointer"
               >
-                {/* Layer 3 (Back-most sleeve) */}
-                <div className="absolute top-0 inset-x-4 h-8 rounded-t-xl overflow-hidden bg-[#22222e] border border-white/[0.1] shadow-sm transition-transform duration-300 ease-out group-hover/cover:-translate-y-1 pointer-events-none">
+                {/* Layer 3 (Back-most square sleeve on hover) */}
+                <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#1e1e28] border border-white/[0.1] shadow-sm pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-3 group-hover/cover:translate-y-3">
                   {selectedAlbumLayers.layer3Cover && (
                     <img
                       src={selectedAlbumLayers.layer3Cover}
                       alt=""
                       aria-hidden="true"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover opacity-40 brightness-75 scale-105"
+                      className="w-full h-full object-cover opacity-45 brightness-75"
                     />
                   )}
                   <div className="absolute inset-0 bg-gradient-to-b from-black/20 to-black/70" />
                 </div>
 
-                {/* Layer 2 (Middle sleeve) */}
-                <div className="absolute top-2 inset-x-2 h-9 rounded-t-xl overflow-hidden bg-[#1a1a24] border border-white/[0.14] shadow-md transition-transform duration-300 ease-out group-hover/cover:-translate-y-0.5 pointer-events-none">
+                {/* Layer 2 (Middle square sleeve on hover) */}
+                <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#161620] border border-white/[0.14] shadow-md pointer-events-none z-[2] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-1.5 group-hover/cover:translate-y-1.5">
                   {selectedAlbumLayers.layer2Cover && (
                     <img
                       src={selectedAlbumLayers.layer2Cover}
                       alt=""
                       aria-hidden="true"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover opacity-65 brightness-90 scale-105"
+                      className="w-full h-full object-cover opacity-70 brightness-90"
                     />
                   )}
                   <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
                 </div>
 
-                {/* Peeking Vinyl Record Disc */}
+                {/* Peeking Vinyl Record Disc (rises out of middle top on hover) */}
                 <div
-                  className="absolute top-3 left-1/2 -translate-x-1/2 w-[80%] aspect-square rounded-full pointer-events-none transition-transform duration-500 ease-out group-hover/cover:-translate-y-5 group-hover/cover:rotate-[36deg] shadow-[0_8px_24px_rgba(0,0,0,0.85)] ring-1 ring-white/15 flex items-center justify-center"
+                  className="absolute top-1 left-1/2 -translate-x-1/2 w-[82%] aspect-square rounded-full pointer-events-none z-[5] opacity-0 translate-y-2 scale-90 transition-all duration-500 ease-out group-hover/cover:opacity-100 group-hover/cover:-translate-y-[22%] group-hover/cover:scale-100 group-hover/cover:rotate-[40deg] shadow-[0_8px_24px_rgba(0,0,0,0.85)] ring-1 ring-white/20 flex items-center justify-center"
                   style={{
                     background:
                       'repeating-radial-gradient(circle at center, #0b0b0f 0px, #0b0b0f 2px, #1d1d26 3px, #101016 4px)',
@@ -970,22 +970,22 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   </div>
                 </div>
 
-                {/* Layer 1 (Front Vinyl Outer Sleeve) */}
-                <div className="w-40 h-40 sm:w-48 sm:h-48 lg:w-[216px] lg:h-[216px] rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.14] relative z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] flex items-center justify-center">
+                {/* Layer 1 (Front Square Outer Sleeve) */}
+                <div className="w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] relative z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:-translate-y-0.5 flex items-center justify-center">
                   {heroCoverUrl ? (
                     <img
                       src={heroCoverUrl}
                       alt={selectedAlbum.title}
                       referrerPolicy="no-referrer"
                       onError={(e) => handleImageError(e, selectedAlbum.id)}
-                      className="w-full h-full object-cover group-hover/cover:scale-[1.03] transition-transform duration-300"
+                      className="w-full h-full object-cover"
                     />
                   ) : (
                     <Disc className="w-16 h-16" style={{ color: accentColor }} />
                   )}
-                  <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-white/[0.14] via-black/35 to-transparent pointer-events-none" />
-                  <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none" />
-                  <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none" />
+                  <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-white/[0.14] via-black/35 to-transparent pointer-events-none opacity-0 group-hover/cover:opacity-100 transition-opacity duration-300" />
+                  <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none opacity-0 group-hover/cover:opacity-100 transition-opacity duration-300" />
+                  <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none opacity-0 group-hover/cover:opacity-100 transition-opacity duration-300" />
                   <div className="absolute inset-0 opacity-0 group-hover/cover:opacity-100 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-white transition-opacity">
                     <Pencil className="w-5 h-5" />
                     <span className="text-xs font-medium">
@@ -1611,41 +1611,41 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <div
                     key={album.id}
                     onClick={() => setSelectedAlbumId(album.id)}
-                    className="p-3 pt-4 rounded-2xl bg-zinc-900/35 hover:bg-zinc-900/75 border border-white/[0.06] hover:border-white/[0.14] transition-all duration-300 flex flex-col group cursor-pointer"
+                    className="p-3.5 rounded-2xl bg-zinc-900/35 hover:bg-zinc-900/75 border border-white/[0.06] hover:border-white/[0.14] transition-all duration-300 flex flex-col group cursor-pointer"
                   >
-                    {/* 3-Layer Stacked Vinyl Sleeve + Peeking Vinyl Record */}
-                    <div className="relative w-full pt-3.5 mb-3">
-                      {/* Layer 3 (Back-most sleeve) */}
-                      <div className="absolute top-0 inset-x-4 h-7 rounded-t-xl overflow-hidden bg-[#22222e] border border-white/[0.08] shadow-sm transition-transform duration-300 ease-out group-hover:-translate-y-1 pointer-events-none">
+                    {/* Clean Square Cover at rest -> 3-Layer Fan + Rising Vinyl Disc on hover */}
+                    <div className="relative aspect-square w-full mb-3.5">
+                      {/* Layer 3 (Back-most square sleeve) */}
+                      <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#1e1e28] border border-white/[0.1] shadow-sm pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-2.5 group-hover:translate-y-3">
                         {layer3Cover && (
                           <img
                             src={layer3Cover}
                             alt=""
                             aria-hidden="true"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover opacity-40 brightness-75 scale-105"
+                            className="w-full h-full object-cover opacity-45 brightness-75"
                           />
                         )}
                         <div className="absolute inset-0 bg-gradient-to-b from-black/20 to-black/70" />
                       </div>
 
-                      {/* Layer 2 (Middle sleeve) */}
-                      <div className="absolute top-1.5 inset-x-2 h-8 rounded-t-xl overflow-hidden bg-[#1a1a24] border border-white/[0.12] shadow-md transition-transform duration-300 ease-out group-hover:-translate-y-0.5 pointer-events-none">
+                      {/* Layer 2 (Middle square sleeve) */}
+                      <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#161620] border border-white/[0.14] shadow-md pointer-events-none z-[2] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-1 group-hover:translate-y-1.5">
                         {layer2Cover && (
                           <img
                             src={layer2Cover}
                             alt=""
                             aria-hidden="true"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover opacity-65 brightness-90 scale-105"
+                            className="w-full h-full object-cover opacity-70 brightness-90"
                           />
                         )}
                         <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
                       </div>
 
-                      {/* Peeking Vinyl Disc (slides up & rotates gently on hover) */}
+                      {/* Vinyl Disc in middle (rises out top edge on hover) */}
                       <div
-                        className="absolute top-2.5 left-1/2 -translate-x-1/2 w-[80%] aspect-square rounded-full pointer-events-none transition-transform duration-500 ease-out group-hover:-translate-y-5 group-hover:rotate-[36deg] shadow-[0_8px_22px_rgba(0,0,0,0.85)] ring-1 ring-white/15 flex items-center justify-center"
+                        className="absolute top-1 left-1/2 -translate-x-1/2 w-[82%] aspect-square rounded-full pointer-events-none z-[5] opacity-0 translate-y-2 scale-90 transition-all duration-500 ease-out group-hover:opacity-100 group-hover:-translate-y-[24%] group-hover:scale-100 group-hover:rotate-[40deg] shadow-[0_8px_22px_rgba(0,0,0,0.85)] ring-1 ring-white/20 flex items-center justify-center"
                         style={{
                           background:
                             'repeating-radial-gradient(circle at center, #0b0b0f 0px, #0b0b0f 2px, #1d1d26 3px, #101016 4px)',
@@ -1675,15 +1675,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Layer 1 (Front Vinyl Outer Sleeve) */}
-                      <div className="relative z-10 aspect-square w-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] shadow-[0_12px_28px_rgba(0,0,0,0.68)]">
+                      {/* Layer 1 (Front Square Cover) */}
+                      <div className="relative z-10 w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] shadow-[0_10px_24px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out group-hover:-translate-x-1 group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_32px_rgba(0,0,0,0.78)]">
                         {primaryCover ? (
                           <img
                             src={primaryCover}
                             alt={album.title}
                             referrerPolicy="no-referrer"
                             onError={(e) => handleImageError(e, album.id)}
-                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                            className="w-full h-full object-cover"
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-[#444] bg-zinc-900">
@@ -1691,10 +1691,10 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                           </div>
                         )}
 
-                        {/* Tactile LP sleeve overlays */}
-                        <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-white/[0.14] via-black/35 to-transparent pointer-events-none" />
-                        <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none" />
-                        <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none" />
+                        {/* Tactile LP sleeve overlays fade in on hover */}
+                        <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-white/[0.14] via-black/35 to-transparent pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                        <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                        <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
 
                         {/* Top-right Delete Album Button (opens confirmation pop-up) */}
                         <button
