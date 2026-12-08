@@ -71,6 +71,7 @@ pub enum AppView {
     SoundCloud,
     Audius,
     Favorites,
+    #[allow(dead_code)]
     History,
     #[allow(dead_code)]
     Queue,
@@ -372,6 +373,14 @@ impl QueueNavigator {
     pub fn clear(&mut self) {
         self.tracks.clear();
         self.current_index = None;
+    }
+
+    pub fn enqueue(&mut self, track: Track) -> bool {
+        if self.tracks.iter().any(|t| t.id == track.id) {
+            return false;
+        }
+        self.tracks.push(track);
+        true
     }
 }
 

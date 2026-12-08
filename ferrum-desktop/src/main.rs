@@ -304,6 +304,7 @@ struct AppServices {
     initial_avatar_preset: String,
     initial_search_history: Vec<String>,
     initial_tour_seen: bool,
+    initial_tour_auto_show: bool,
 }
 
 fn load_window_icon() -> Option<Icon> {
@@ -364,6 +365,7 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         avatar_preset,
         search_hist,
         initial_tour_seen,
+        initial_tour_auto_show,
     ) = if let Some(ref db_arc) = db {
         let saved_active_id = db_arc
             .kv_get("ferrum_auth", "active_user_id")
@@ -511,6 +513,12 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
             .flatten()
             .as_deref()
             == Some(CURRENT_FERRUM_VERSION);
+        let tour_auto_show = db_arc
+            .kv_get("ferrum_prefs", "onboarding_auto_show")
+            .ok()
+            .flatten()
+            .as_deref()
+            != Some("false");
 
         (
             uid,
@@ -533,6 +541,7 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
             av_preset,
             s_hist,
             tour_seen,
+            tour_auto_show,
         )
     } else {
         (
@@ -556,6 +565,7 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
             String::new(),
             Vec::new(),
             false,
+            true,
         )
     };
 
@@ -616,6 +626,7 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         initial_avatar_preset: avatar_preset,
         initial_search_history: search_hist,
         initial_tour_seen,
+        initial_tour_auto_show,
     };
 
     (services, avatar_bytes)
@@ -675,6 +686,85 @@ fn build_recent_artists(
         }
     }
     cards
+}
+
+fn build_smartdj_recommendations(
+    mode: &str,
+    seed: u64,
+    user_id: &str,
+    db: Option<&Arc<DatabaseManager>>,
+    queue_tracks: &[Track],
+    trending: &[Track],
+    favorites: &[Track],
+    local_tracks: &[Track],
+    history: &[Track],
+) -> Vec<RecommendationResult> {
+    if mode == "off" {
+        return Vec::new();
+    }
+    let queued_ids: HashSet<&str> = queue_tracks.iter().map(|t| t.id.as_str()).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut cands: Vec<Track> = Vec::new();
+    let source_iter: Box<dyn Iterator<Item = &Track>> = if mode == "mix" {
+        Box::new(
+            favorites
+                .iter()
+                .chain(history.iter())
+                .chain(trending.iter())
+                .chain(local_tracks.iter()),
+        )
+    } else {
+        Box::new(
+            trending
+                .iter()
+                .chain(favorites.iter())
+                .chain(local_tracks.iter())
+                .chain(history.iter()),
+        )
+    };
+    for tr in source_iter {
+        if mode == "fresh" && queued_ids.contains(tr.id.as_str()) {
+            continue;
+        }
+        if seen.insert(tr.id.clone()) {
+            cands.push(tr.clone());
+        }
+    }
+    if cands.is_empty() {
+        for tr in trending.iter().chain(favorites.iter()).chain(local_tracks.iter()) {
+            if seen.insert(tr.id.clone()) {
+                cands.push(tr.clone());
+            }
+        }
+    }
+    if cands.is_empty() {
+        return Vec::new();
+    }
+
+    let mut recs = if let Some(db_arc) = db {
+        MusicAiEngine::recommend(user_id, &cands, db_arc)
+    } else {
+        cands
+            .into_iter()
+            .enumerate()
+            .map(|(i, track)| RecommendationResult {
+                track,
+                match_score: (94.0 - (i as f32) * 2.5).max(60.0),
+                reason: if mode == "mix" {
+                    "Smart DJ Mix".to_string()
+                } else {
+                    "Fresh Discovery".to_string()
+                },
+            })
+            .collect()
+    };
+
+    if recs.len() > 1 && seed > 0 {
+        let shift = ((seed as usize) * 3) % recs.len();
+        recs.rotate_left(shift);
+    }
+    recs.truncate(8);
+    recs
 }
 
 fn main() {
@@ -784,13 +874,9 @@ fn app_root() -> Element {
     let mut is_player_minimized = use_signal(|| false);
     let mut downloading_track_id = use_signal(|| Option::<String>::None);
     let mut downloaded_track_ids = use_signal(HashSet::<String>::new);
-    let mut smartdj_report = use_signal(|| {
-        svc.db
-            .as_ref()
-            .map(|db| MusicAiEngine::train_model(&svc.user_id, db))
-    });
     let mut smartdj_picks = use_signal(Vec::<RecommendationResult>::new);
-    let mut show_smartdj_picks = use_signal(|| false);
+    let mut smartdj_mode = use_signal(|| "fresh".to_string());
+    let mut smartdj_seed = use_signal(|| 0u64);
     let mut update_checking = use_signal(|| false);
     let mut update_status_msg = use_signal(String::new);
     let mut update_modal_info = use_signal(|| Option::<UpdateInfo>::None);
@@ -803,7 +889,8 @@ fn app_root() -> Element {
     let mut import_album_progress = use_signal(|| (0usize, 0usize, 0usize));
     let mut import_album_error = use_signal(String::new);
     let import_cancel_flag = use_signal(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
-    let mut show_tour = use_signal(|| !svc.initial_tour_seen);
+    let mut tour_auto_show = use_signal(|| svc.initial_tour_auto_show);
+    let mut show_tour = use_signal(|| svc.initial_tour_auto_show && !svc.initial_tour_seen);
     let mut tour_step_idx = use_signal(|| 0usize);
     let mut tour_rect = use_signal(|| Option::<TourSpotlightRect>::None);
     let mut tour_opened_queue = use_signal(|| false);
@@ -2150,7 +2237,38 @@ fn app_root() -> Element {
         }
     };
 
+    let db_sdj_refresh = svc.db.clone();
+    let refresh_smartdj_picks = move |mode_override: Option<&str>, bump_seed: bool| {
+        let mode = mode_override
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| smartdj_mode());
+        if mode == "off" {
+            smartdj_picks.set(Vec::new());
+            return;
+        }
+        let seed = if bump_seed {
+            let next_s = smartdj_seed().wrapping_add(1);
+            smartdj_seed.set(next_s);
+            next_s
+        } else {
+            smartdj_seed()
+        };
+        let recs = build_smartdj_recommendations(
+            &mode,
+            seed,
+            &active_user_id(),
+            db_sdj_refresh.as_ref(),
+            &queue().tracks,
+            &trending_tracks(),
+            &favorites(),
+            &local_tracks(),
+            &history_tracks(),
+        );
+        smartdj_picks.set(recs);
+    };
+
     let mut nav_for_tour = navigate_view.clone();
+    let mut ref_sdj_tour = refresh_smartdj_picks.clone();
     let go_to_tour_step = move |idx: usize| {
         let steps = tour_steps();
         if steps.is_empty() {
@@ -2165,6 +2283,7 @@ fn app_root() -> Element {
                 nav_for_tour(v);
             }
             if step.requires_queue_open {
+                ref_sdj_tour(None, false);
                 show_queue_drawer.set(true);
                 tour_opened_queue.set(true);
             } else if tour_opened_queue() {
@@ -2359,6 +2478,11 @@ fn app_root() -> Element {
     let mut nav_browse = navigate_view.clone();
     let mut nav_prof = navigate_view.clone();
     let mut nav_local_btn = navigate_view.clone();
+    let nav_sb_pick = navigate_view.clone();
+    let db_sb_pick = svc.db.clone();
+    let mut ref_sdj_pb = refresh_smartdj_picks.clone();
+    let ref_sdj_mode_btn = refresh_smartdj_picks.clone();
+    let ref_sdj_refresh_btn = refresh_smartdj_picks.clone();
     let mut nav_yt_find = navigate_view.clone();
     let mut nav_sc_find = navigate_view.clone();
     let mut nav_aud_find = navigate_view.clone();
@@ -2804,8 +2928,34 @@ fn app_root() -> Element {
                             button {
                                 class: "ghost-icon-btn",
                                 style: "width:22px;height:22px;",
-                                title: "Quét thư mục nhạc máy tính",
-                                onclick: move |_| nav_local_btn(AppView::Local),
+                                title: if vi { "Chọn thư mục nhạc máy tính" } else { "Pick local music folder" },
+                                onclick: {
+                                    let db_save = db_sb_pick.clone();
+                                    let nav_done = nav_sb_pick.clone();
+                                    move |_| {
+                                        let cur_dir = local_folder_input().trim().to_string();
+                                        let db_s = db_save.clone();
+                                        let mut nav_d = nav_done.clone();
+                                        spawn(async move {
+                                            if let Ok(Some(picked)) = tokio::task::spawn_blocking(move || {
+                                                pick_folder_native(if cur_dir.is_empty() { None } else { Some(cur_dir.as_str()) })
+                                            })
+                                            .await
+                                            {
+                                                local_folder_input.set(picked.clone());
+                                                if let Some(ref db) = db_s {
+                                                    let _ = db.kv_set("ferrum_prefs", "local_dir", &picked);
+                                                }
+                                                let p = PathBuf::from(picked);
+                                                if let Ok(found) = tokio::task::spawn_blocking(move || scan_local_audio_dir(&p)).await {
+                                                    status_note.set(format!("Đã quét {} bài hát từ thư mục vừa chọn", found.len()));
+                                                    local_tracks.set(found);
+                                                }
+                                                nav_d(AppView::Local);
+                                            }
+                                        });
+                                    }
+                                },
                                 SvgIcon { path_html: ICON_FOLDER_PLUS, size: 13 }
                             }
                         }
@@ -2818,7 +2968,6 @@ fn app_root() -> Element {
                         {sidebar_btn(AppView::SoundCloud, "SoundCloud", ICON_SOUNDCLOUD, Some(("SC".to_string(), "badge-pill badge-sc")), cur_view == AppView::SoundCloud, sidebar_collapsed(), navigate_view.clone())}
                         {sidebar_btn(AppView::Audius, "Audius (320k)", ICON_AUDIUS, Some(("320K".to_string(), "badge-pill badge-aud")), cur_view == AppView::Audius, sidebar_collapsed(), navigate_view.clone())}
                         {sidebar_btn(AppView::Favorites, if vi { "Bài hát yêu thích" } else { "Favorites" }, ICON_HEART, Some((format!("{}", favorites().len()), "nav-count-plain")), cur_view == AppView::Favorites, sidebar_collapsed(), navigate_view.clone())}
-                        {sidebar_btn(AppView::History, if vi { "Lịch sử nghe" } else { "History" }, ICON_HISTORY, Some((format!("{}", history_tracks().len()), "nav-count-plain")), cur_view == AppView::History, sidebar_collapsed(), navigate_view.clone())}
                     }
 
                     div {
@@ -2864,136 +3013,6 @@ fn app_root() -> Element {
                                         h1 {
                                             class: "smartdj-h1",
                                             {if vi { "Khám phá âm nhạc cùng Smart DJ" } else { "Discover Music & Smart DJ" }}
-                                        }
-                                    }
-                                }
-
-                                // Smart DJ On-Device AI Taste Studio
-                                {
-                                    let svc_ai = svc.clone();
-                                    let rep_opt = smartdj_report();
-                                    let picks_list = smartdj_picks();
-                                    let top_cand = top_list.clone();
-                                    let fav_cand = favorites();
-                                    let loc_cand = local_tracks();
-                                    let hist_cand = history_tracks();
-                                    rsx! {
-                                        div {
-                                            class: "smartdj-ai-card",
-                                            div {
-                                                class: "smartdj-ai-top",
-                                                div {
-                                                    style: "display:flex;flex-direction:column;gap:6px;",
-                                                    div {
-                                                        style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;",
-                                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_BRAIN, size: 16 } }
-                                                        span { style: "font-size:13.5px;font-weight:700;", "Smart DJ AI Studio" }
-                                                        if let Some(ref rep) = rep_opt {
-                                                            span {
-                                                                class: "smartdj-match-pill",
-                                                                "{rep.tracks_analyzed} mẫu · {rep.accuracy:.0}%"
-                                                            }
-                                                        }
-                                                    }
-                                                    div {
-                                                        class: "smartdj-genre-row",
-                                                        if let Some(ref rep) = rep_opt {
-                                                            for g in rep.top_genres.iter().take(4) {
-                                                                span { class: "smartdj-genre-chip", "{g}" }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                div {
-                                                    style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;",
-                                                    if !picks_list.is_empty() {
-                                                        button {
-                                                            class: "settings-btn-sec",
-                                                            onclick: move |_| show_smartdj_picks.set(!show_smartdj_picks()),
-                                                            {if show_smartdj_picks() { if vi { "Thu gọn gợi ý" } else { "Hide Picks" } } else { if vi { "Xem gợi ý" } else { "Show Picks" } }}
-                                                        }
-                                                    }
-                                                    button {
-                                                        class: "btn-primary-cta",
-                                                        style: "padding:7px 14px;font-size:12px;",
-                                                        onclick: {
-                                                            let mut p_ai = play_track_now.clone();
-                                                            move |_| {
-                                                                let mut seen = HashSet::new();
-                                                                let mut cands = Vec::new();
-                                                                for tr in top_cand
-                                                                    .iter()
-                                                                    .chain(fav_cand.iter())
-                                                                    .chain(loc_cand.iter())
-                                                                    .chain(hist_cand.iter())
-                                                                {
-                                                                    if seen.insert(tr.id.clone()) {
-                                                                        cands.push(tr.clone());
-                                                                    }
-                                                                }
-                                                                if cands.is_empty() {
-                                                                    return;
-                                                                }
-                                                                let uid_now = active_user_id();
-                                                                if let Some(ref db) = svc_ai.db {
-                                                                    let rep = MusicAiEngine::train_model(&uid_now, db);
-                                                                    smartdj_report.set(Some(rep));
-                                                                    let recs = MusicAiEngine::recommend(&uid_now, &cands, db);
-                                                                    let ranked_tracks: Vec<Track> = recs.iter().take(20).map(|r| r.track.clone()).collect();
-                                                                    smartdj_picks.set(recs.into_iter().take(12).collect());
-                                                                    show_smartdj_picks.set(true);
-                                                                    if let Some(picked) = queue.write().set_queue_and_play(ranked_tracks, 0) {
-                                                                        p_ai(picked);
-                                                                        status_note.set(if vi { "Đang phát Smart DJ Mix cá nhân hóa!".to_string() } else { "Playing personalized Smart DJ Mix!".to_string() });
-                                                                    }
-                                                                } else if let Some(picked) = queue.write().set_queue_and_play(cands, 0) {
-                                                                    p_ai(picked);
-                                                                }
-                                                            }
-                                                        },
-                                                        SvgIcon { path_html: ICON_SPARKLES, size: 14 }
-                                                        span { {if vi { "Phát Smart DJ Mix" } else { "Play Smart DJ Mix" }} }
-                                                    }
-                                                }
-                                            }
-                                            if show_smartdj_picks() && !picks_list.is_empty() {
-                                                div {
-                                                    class: "smartdj-pick-grid",
-                                                    for (p_idx, rec) in picks_list.iter().take(6).enumerate() {
-                                                        {
-                                                            let mut p_card = play_track_now.clone();
-                                                            let mix_tracks: Vec<Track> = picks_list.iter().map(|r| r.track.clone()).collect();
-                                                            rsx! {
-                                                                button {
-                                                                    key: "sdj_{rec.track.id}_{p_idx}",
-                                                                    class: "smartdj-pick-card",
-                                                                    onclick: move |_| {
-                                                                        if let Some(picked) = queue.write().set_queue_and_play(mix_tracks.clone(), p_idx) {
-                                                                            p_card(picked);
-                                                                        }
-                                                                    },
-                                                                    div {
-                                                                        class: "player-art",
-                                                                        style: "width:40px;height:40px;border-radius:8px;",
-                                                                        if let Some(ref cov) = rec.track.cover_art {
-                                                                            img { src: "{cov}" }
-                                                                        } else {
-                                                                            SvgIcon { path_html: ICON_MUSIC, size: 16 }
-                                                                        }
-                                                                    }
-                                                                    div {
-                                                                        class: "track-meta",
-                                                                        style: "flex:1;min-width:0;",
-                                                                        div { class: "track-title", style: "font-size:12px;", "{rec.track.title}" }
-                                                                        div { class: "track-artist", style: "font-size:10.5px;", "{rec.track.artist} • {rec.reason}" }
-                                                                    }
-                                                                    span { class: "smartdj-match-pill", "{rec.match_score:.0}%" }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
                                         }
                                     }
                                 }
@@ -4892,6 +4911,28 @@ fn app_root() -> Element {
                                                                 SvgIcon { path_html: ICON_REFRESH, size: 13 }
                                                                 span { {if update_checking() { if vi { "Đang kiểm tra..." } else { "Checking..." } } else { if vi { "Kiểm tra cập nhật" } else { "Check Updates" } }} }
                                                             }
+                                                             button {
+                                                                class: "settings-btn-sec",
+                                                                onclick: move |_| show_whats_new.set(true),
+                                                                SvgIcon { path_html: ICON_SPARKLES, size: 13 }
+                                                                span { {if vi { "Có gì mới" } else { "What's New" }} }
+                                                            }
+                                                        }
+                                                    }
+                                                    div {
+                                                        class: "settings-row",
+                                                        style: "flex-wrap:wrap;gap:10px;",
+                                                        div {
+                                                            div { style: "font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;",
+                                                                SvgIcon { path_html: ICON_COMPASS, size: 14 }
+                                                                span { {if vi { "Hướng dẫn sử dụng tương tác" } else { "Interactive Walkthrough" }} }
+                                                            }
+                                                            div { style: "font-size:11.5px;color:var(--text-muted);margin-top:2px;",
+                                                                {if vi { "Mở lại hướng dẫn 12 bước hoặc nhảy thẳng tới Spy Jam." } else { "Replay the 12-step tour or jump directly to Spy Jam." }}
+                                                            }
+                                                        }
+                                                        div {
+                                                            style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;",
                                                             button {
                                                                 class: "settings-btn-sec",
                                                                 onclick: {
@@ -4899,13 +4940,34 @@ fn app_root() -> Element {
                                                                     move |_| gt_set(0)
                                                                 },
                                                                 SvgIcon { path_html: ICON_COMPASS, size: 13 }
-                                                                span { {if vi { "Hướng dẫn" } else { "Tour" }} }
+                                                                span { {if vi { "Mở hướng dẫn" } else { "Open Tour" }} }
                                                             }
                                                             button {
                                                                 class: "settings-btn-sec",
-                                                                onclick: move |_| show_whats_new.set(true),
-                                                                SvgIcon { path_html: ICON_SPARKLES, size: 13 }
-                                                                span { {if vi { "Có gì mới" } else { "What's New" }} }
+                                                                onclick: {
+                                                                    let mut gt_sj = go_to_tour_step.clone();
+                                                                    move |_| gt_sj(9)
+                                                                },
+                                                                SvgIcon { path_html: ICON_RADIO, size: 13 }
+                                                                span { {if vi { "Hướng dẫn Spy Jam" } else { "Spy Jam Tour" }} }
+                                                            }
+                                                            div {
+                                                                style: "display:flex;align-items:center;gap:6px;margin-left:4px;",
+                                                                span { style: "font-size:11.5px;color:var(--text-secondary);", {if vi { "Hiện khi mở app" } else { "Show on startup" }} }
+                                                                button {
+                                                                    class: if tour_auto_show() { "toggle-switch on" } else { "toggle-switch" },
+                                                                    onclick: {
+                                                                        let db_tour_pref = svc.db.clone();
+                                                                        move |_| {
+                                                                            let next = !tour_auto_show();
+                                                                            tour_auto_show.set(next);
+                                                                            if let Some(ref db) = db_tour_pref {
+                                                                                let _ = db.kv_set("ferrum_prefs", "onboarding_auto_show", if next { "true" } else { "false" });
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    span { class: "toggle-switch-knob" }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -7128,139 +7190,292 @@ fn app_root() -> Element {
                     }
                 }
 
-                // Slide-in Queue Drawer (with Shuffle / Repeat / Remove / Clear)
+                // Slide-in Queue Drawer (Hàng đợi & Smart DJ — QueueModal.tsx parity)
                 if show_queue_drawer() {
-                    aside {
-                        class: "side-drawer",
-                        "data-tour": "queue-drawer",
-                        div {
-                            class: "drawer-head",
-                            div {
-                                style: "display:flex;align-items:center;gap:8px;",
-                                span { "Hàng đợi phát ({queue().tracks.len()})" }
-                            }
-                            div {
-                                style: "display:flex;align-items:center;gap:6px;",
-                                button {
-                                    class: "ghost-icon-btn",
-                                    style: "width:26px;height:26px;color:var(--accent);",
-                                    title: if vi { "Smart DJ gợi ý bài tiếp" } else { "Smart DJ Pick Next" },
-                                    onclick: {
-                                        let mut p_sdj = play_track_now.clone();
-                                        let cand_top = top_list.clone();
-                                        let cand_fav = favorites();
-                                        let cand_loc = local_tracks();
-                                        move |_| {
-                                            let mut cands = Vec::new();
-                                            let mut seen = HashSet::new();
-                                            for t in cand_top.iter().chain(cand_fav.iter()).chain(cand_loc.iter()) {
-                                                if seen.insert(t.id.clone()) {
-                                                    cands.push(t.clone());
-                                                }
-                                            }
-                                            if let Some(ref cur) = current_track() {
-                                                if let Some(next_tr) = MusicAiEngine::smart_dj_next(cur, &cands) {
-                                                    let next_tr_clone = next_tr.clone();
-                                                    {
-                                                        let mut q = queue.write();
-                                                        q.tracks.retain(|x| x.id != next_tr.id);
-                                                        q.tracks.push(next_tr);
-                                                        q.current_index = Some(q.tracks.len().saturating_sub(1));
+                    {
+                        let mode_now = smartdj_mode();
+                        let mode_label = match mode_now.as_str() {
+                            "fresh" => "FRESH",
+                            "mix" => "MIX",
+                            _ => if vi { "Tắt" } else { "Off" },
+                        };
+                        let mode_pill_cls = match mode_now.as_str() {
+                            "fresh" => "queue-mode-pill fresh",
+                            "mix" => "queue-mode-pill mix",
+                            _ => "queue-mode-pill",
+                        };
+                        let sdj_picks_now = smartdj_picks();
+                        let q_len = queue().tracks.len();
+                        let q_title = if vi {
+                            format!("Hàng đợi & Smart DJ ({q_len})")
+                        } else {
+                            format!("Queue & Smart DJ ({q_len})")
+                        };
+                        let refresh_title = if vi { "Làm mới gợi ý Smart DJ" } else { "Refresh Smart DJ picks" };
+                        let mode_btn_title = if vi { "Đổi chế độ Smart DJ: FRESH / MIX / Tắt" } else { "Cycle Smart DJ mode: FRESH / MIX / Off" };
+                        rsx! {
+                            aside {
+                                class: "side-drawer",
+                                "data-tour": "queue-drawer",
+                                div {
+                                    class: "drawer-head",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;min-width:0;",
+                                        span { "{q_title}" }
+                                    }
+                                    div {
+                                        style: "display:flex;align-items:center;gap:6px;",
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            style: "width:26px;height:26px;color:var(--accent);",
+                                            title: if vi { "Smart DJ gợi ý bài tiếp" } else { "Smart DJ Pick Next" },
+                                            onclick: {
+                                                let mut p_sdj = play_track_now.clone();
+                                                let cand_top = top_list.clone();
+                                                let cand_fav = favorites();
+                                                let cand_loc = local_tracks();
+                                                move |_| {
+                                                    let mut cands = Vec::new();
+                                                    let mut seen = HashSet::new();
+                                                    for t in cand_top.iter().chain(cand_fav.iter()).chain(cand_loc.iter()) {
+                                                        if seen.insert(t.id.clone()) {
+                                                            cands.push(t.clone());
+                                                        }
                                                     }
-                                                    p_sdj(next_tr_clone.clone());
-                                                    status_note.set(format!("Smart DJ chọn: {}", next_tr_clone.title));
+                                                    if let Some(ref cur) = current_track() {
+                                                        if let Some(next_tr) = MusicAiEngine::smart_dj_next(cur, &cands) {
+                                                            let next_tr_clone = next_tr.clone();
+                                                            {
+                                                                let mut q = queue.write();
+                                                                q.tracks.retain(|x| x.id != next_tr.id);
+                                                                q.tracks.push(next_tr);
+                                                                q.current_index = Some(q.tracks.len().saturating_sub(1));
+                                                            }
+                                                            p_sdj(next_tr_clone.clone());
+                                                            status_note.set(format!("Smart DJ chọn: {}", next_tr_clone.title));
+                                                        }
+                                                    } else if let Some(first) = cands.into_iter().next() {
+                                                        p_sdj(first);
+                                                    }
                                                 }
-                                            } else if let Some(first) = cands.into_iter().next() {
-                                                p_sdj(first);
-                                            }
+                                            },
+                                            SvgIcon { path_html: ICON_BRAIN, size: 13 }
                                         }
-                                    },
-                                    SvgIcon { path_html: ICON_BRAIN, size: 13 }
+                                        button {
+                                            class: if queue().is_shuffle { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                            style: "width:26px;height:26px;",
+                                            title: "Trộn bài",
+                                            onclick: move |_| {
+                                                let mut q = queue.write();
+                                                q.is_shuffle = !q.is_shuffle;
+                                            },
+                                            SvgIcon { path_html: ICON_SHUFFLE, size: 13 }
+                                        }
+                                        button {
+                                            class: if queue().repeat_mode != RepeatMode::Off { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                            style: "width:26px;height:26px;",
+                                            title: "Lặp lại",
+                                            onclick: move |_| {
+                                                let mut q = queue.write();
+                                                q.repeat_mode = q.repeat_mode.cycle();
+                                            },
+                                            SvgIcon { path_html: ICON_REPEAT, size: 13 }
+                                        }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            style: "width:26px;height:26px;color:#fb7185;",
+                                            title: if vi { "Xóa hàng đợi" } else { "Clear Queue" },
+                                            onclick: move |_| queue.write().clear(),
+                                            SvgIcon { path_html: ICON_TRASH, size: 13 }
+                                        }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            style: "width:26px;height:26px;",
+                                            onclick: move |_| show_queue_drawer.set(false),
+                                            SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                        }
+                                    }
                                 }
-                                button {
-                                    class: if queue().is_shuffle { "ghost-icon-btn active" } else { "ghost-icon-btn" },
-                                    style: "width:26px;height:26px;",
-                                    title: "Trộn bài",
-                                    onclick: move |_| {
-                                        let mut q = queue.write();
-                                        q.is_shuffle = !q.is_shuffle;
-                                    },
-                                    SvgIcon { path_html: ICON_SHUFFLE, size: 13 }
+                                div {
+                                    class: "queue-smartdj-bar",
+                                    "data-tour": "queue-smartdj-controls",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:6px;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 13 } }
+                                        span { style: "font-size:11.5px;font-weight:700;", "Smart DJ" }
+                                    }
+                                    div {
+                                        style: "display:flex;align-items:center;gap:6px;",
+                                        button {
+                                            class: "{mode_pill_cls}",
+                                            title: "{mode_btn_title}",
+                                            onclick: {
+                                                let mut r_mode = ref_sdj_mode_btn.clone();
+                                                move |_| {
+                                                    let next_mode = match smartdj_mode().as_str() {
+                                                        "fresh" => "mix",
+                                                        "mix" => "off",
+                                                        _ => "fresh",
+                                                    };
+                                                    smartdj_mode.set(next_mode.to_string());
+                                                    r_mode(Some(next_mode), false);
+                                                }
+                                            },
+                                            span { "{mode_label}" }
+                                        }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            style: "width:24px;height:24px;",
+                                            title: "{refresh_title}",
+                                            onclick: {
+                                                let mut r_ref = ref_sdj_refresh_btn.clone();
+                                                move |_| {
+                                                    if smartdj_mode() == "off" {
+                                                        smartdj_mode.set("fresh".to_string());
+                                                        r_ref(Some("fresh"), true);
+                                                    } else {
+                                                        r_ref(None, true);
+                                                    }
+                                                }
+                                            },
+                                            SvgIcon { path_html: ICON_REFRESH, size: 13 }
+                                        }
+                                    }
                                 }
-                                button {
-                                    class: if queue().repeat_mode != RepeatMode::Off { "ghost-icon-btn active" } else { "ghost-icon-btn" },
-                                    style: "width:26px;height:26px;",
-                                    title: "Lặp lại",
-                                    onclick: move |_| {
-                                        let mut q = queue.write();
-                                        q.repeat_mode = q.repeat_mode.cycle();
-                                    },
-                                    SvgIcon { path_html: ICON_REPEAT, size: 13 }
-                                }
-                                button {
-                                    class: "ghost-icon-btn",
-                                    style: "width:26px;height:26px;color:#fb7185;",
-                                    title: if vi { "Xóa hàng đợi" } else { "Clear Queue" },
-                                    onclick: move |_| queue.write().clear(),
-                                    SvgIcon { path_html: ICON_TRASH, size: 13 }
-                                }
-                                button {
-                                    class: "ghost-icon-btn",
-                                    style: "width:26px;height:26px;",
-                                    onclick: move |_| show_queue_drawer.set(false),
-                                    SvgIcon { path_html: ICON_CLOSE, size: 15 }
-                                }
-                            }
-                        }
-                        div {
-                            class: "drawer-body",
-                            if queue().tracks.is_empty() {
-                                p { style: "color:var(--text-muted);font-size:12px;", {if vi { "Hàng đợi đang trống." } else { "Queue is empty." }} }
-                            } else {
-                                {
-                                    let q_tracks = queue().tracks.clone();
-                                    rsx! {
-                                        for (idx, tr) in q_tracks.iter().enumerate() {
-                                            {
-                                                let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
-                                                let list_click = q_tracks.clone();
-                                                let mut play_fn = play_track_now.clone();
-                                                rsx! {
-                                                    div {
-                                                        key: "q_{tr.id}_{idx}",
-                                                        class: if is_active { "track-row active" } else { "track-row" },
-                                                        button {
-                                                            class: "track-row-main",
-                                                            onclick: move |_| {
-                                                                if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), idx) {
-                                                                    play_fn(picked);
-                                                                }
-                                                            },
-                                                            if is_active && is_playing() {
-                                                                div { class: "eq-bars", span {} span {} span {} }
-                                                            } else {
-                                                                span { class: "track-idx", "{idx + 1}" }
-                                                            }
+                                div {
+                                    class: "drawer-body",
+                                    if queue().tracks.is_empty() {
+                                        p { style: "color:var(--text-muted);font-size:12px;", {if vi { "Hàng đợi đang trống." } else { "Queue is empty." }} }
+                                    } else {
+                                        {
+                                            let q_tracks = queue().tracks.clone();
+                                            rsx! {
+                                                for (idx, tr) in q_tracks.iter().enumerate() {
+                                                    {
+                                                        let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
+                                                        let list_click = q_tracks.clone();
+                                                        let mut play_fn = play_track_now.clone();
+                                                        rsx! {
                                                             div {
-                                                                class: "track-cover",
-                                                                if let Some(ref cov) = tr.cover_art {
-                                                                    img { src: "{cov}" }
-                                                                } else {
-                                                                    SvgIcon { path_html: ICON_MUSIC, size: 14 }
+                                                                key: "q_{tr.id}_{idx}",
+                                                                class: if is_active { "track-row active" } else { "track-row" },
+                                                                button {
+                                                                    class: "track-row-main",
+                                                                    onclick: move |_| {
+                                                                        if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), idx) {
+                                                                            play_fn(picked);
+                                                                        }
+                                                                    },
+                                                                    if is_active && is_playing() {
+                                                                        div { class: "eq-bars", span {} span {} span {} }
+                                                                    } else {
+                                                                        span { class: "track-idx", "{idx + 1}" }
+                                                                    }
+                                                                    div {
+                                                                        class: "track-cover",
+                                                                        if let Some(ref cov) = tr.cover_art {
+                                                                            img { src: "{cov}" }
+                                                                        } else {
+                                                                            SvgIcon { path_html: ICON_MUSIC, size: 14 }
+                                                                        }
+                                                                    }
+                                                                    div {
+                                                                        class: "track-meta",
+                                                                        div { class: "track-title", "{tr.title}" }
+                                                                        div { class: "track-artist", "{tr.artist}" }
+                                                                    }
                                                                 }
-                                                            }
-                                                            div {
-                                                                class: "track-meta",
-                                                                div { class: "track-title", "{tr.title}" }
-                                                                div { class: "track-artist", "{tr.artist}" }
+                                                                button {
+                                                                    class: "ghost-icon-btn",
+                                                                    style: "width:24px;height:24px;color:#fb7185;",
+                                                                    title: if vi { "Xóa khỏi hàng đợi" } else { "Remove" },
+                                                                    onclick: move |_| queue.write().remove_at(idx),
+                                                                    SvgIcon { path_html: ICON_CLOSE, size: 12 }
+                                                                }
                                                             }
                                                         }
-                                                        button {
-                                                            class: "ghost-icon-btn",
-                                                            style: "width:24px;height:24px;color:#fb7185;",
-                                                            title: if vi { "Xóa khỏi hàng đợi" } else { "Remove" },
-                                                            onclick: move |_| queue.write().remove_at(idx),
-                                                            SvgIcon { path_html: ICON_CLOSE, size: 12 }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if mode_now != "off" {
+                                        div {
+                                            class: "queue-rec-section",
+                                            div {
+                                                class: "queue-rec-heading",
+                                                span { {if vi { "Smart DJ gợi ý bài tiếp theo" } else { "Smart DJ Up Next" }} }
+                                                span { style: "color:var(--accent);font-size:10px;", "{mode_label}" }
+                                            }
+                                            if sdj_picks_now.is_empty() {
+                                                p { style: "color:var(--text-muted);font-size:11.5px;",
+                                                    {if vi { "Chưa có gợi ý phù hợp — bấm Làm mới để quét lại." } else { "No picks yet — click Refresh to update." }}
+                                                }
+                                            } else {
+                                                for (r_idx, rec) in sdj_picks_now.iter().enumerate() {
+                                                    {
+                                                        let rec_track = rec.track.clone();
+                                                        let rec_add = rec.track.clone();
+                                                        let mut p_rec = play_track_now.clone();
+                                                        let add_tip = if vi { "Thêm vào hàng đợi" } else { "Add to queue" };
+                                                        let rec_sub = format!("{} • {}", rec.track.artist, rec.reason);
+                                                        let rec_pct = format!("{:.0}%", rec.match_score);
+                                                        rsx! {
+                                                            div {
+                                                                key: "sdj_q_{rec.track.id}_{r_idx}",
+                                                                class: "track-row",
+                                                                button {
+                                                                    class: "track-row-main",
+                                                                    onclick: move |_| {
+                                                                        let chosen = rec_track.clone();
+                                                                        {
+                                                                            let mut q = queue.write();
+                                                                            q.tracks.retain(|x| x.id != chosen.id);
+                                                                            q.tracks.push(chosen.clone());
+                                                                            q.current_index = Some(q.tracks.len().saturating_sub(1));
+                                                                        }
+                                                                        p_rec(chosen);
+                                                                    },
+                                                                    div {
+                                                                        class: "track-cover",
+                                                                        if let Some(ref cov) = rec.track.cover_art {
+                                                                            img { src: "{cov}" }
+                                                                        } else {
+                                                                            SvgIcon { path_html: ICON_MUSIC, size: 14 }
+                                                                        }
+                                                                    }
+                                                                    div {
+                                                                        class: "track-meta",
+                                                                        div { class: "track-title", "{rec.track.title}" }
+                                                                        div { class: "track-artist", "{rec_sub}" }
+                                                                    }
+                                                                    span { class: "smartdj-match-pill", "{rec_pct}" }
+                                                                }
+                                                                button {
+                                                                    class: "ghost-icon-btn",
+                                                                    style: "width:24px;height:24px;",
+                                                                    title: "{add_tip}",
+                                                                    onclick: move |_| {
+                                                                        let tr_title = rec_add.title.clone();
+                                                                        let added = queue.write().enqueue(rec_add.clone());
+                                                                        if added {
+                                                                            status_note.set(if vi {
+                                                                                format!("Đã thêm vào hàng đợi: {tr_title}")
+                                                                            } else {
+                                                                                format!("Added to queue: {tr_title}")
+                                                                            });
+                                                                        } else {
+                                                                            status_note.set(if vi {
+                                                                                format!("Bài này đã có trong hàng đợi: {tr_title}")
+                                                                            } else {
+                                                                                format!("Already in queue: {tr_title}")
+                                                                            });
+                                                                        }
+                                                                    },
+                                                                    SvgIcon { path_html: ICON_PLUS, size: 12 }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -7882,6 +8097,7 @@ fn app_root() -> Element {
                                         show_queue_drawer.set(next);
                                         if next {
                                             show_lyrics_drawer.set(false);
+                                            ref_sdj_pb(None, false);
                                         }
                                     },
                                     SvgIcon { path_html: ICON_QUEUE, size: 15 }
@@ -9587,7 +9803,7 @@ fn sidebar_btn(
     collapsed: bool,
     mut on_nav: impl FnMut(AppView) + 'static,
 ) -> Element {
-    let icon_style = if active {
+    let icon_style = if active || view == AppView::Favorites {
         "color:var(--accent);display:flex;"
     } else {
         "color:#777788;display:flex;"
