@@ -1,6 +1,7 @@
 import React from 'react';
-import { Link2, Crop, Disc, Volume2, X, CheckCircle2, Sparkles } from 'lucide-react';
+import { Sun, Users, Image as ImageIcon, Repeat, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { LanguageCode } from '../locales/i18n';
+import { getContrastTextColor } from '../utils/trackUtils';
 
 interface WhatsNewModalProps {
   isOpen: boolean;
@@ -23,36 +24,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Link2 className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'SoundCloud • YouTube 1000+' : 'SoundCloud • YouTube 1000+',
-      title: isVi ? 'Nhập Album SoundCloud & Nâng YouTube lên 1.000 bài' : 'SoundCloud Album Import & 1,000-Track YouTube',
+      icon: <Sun className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Soft Light Mode • Eye Comfort' : 'Soft Light Mode • Eye Comfort',
+      title: isVi ? 'Chế độ sáng tông kem dịu mắt & sửa tương phản toàn App' : 'Soft Warm Light Mode & App-Wide Contrast Fix',
       desc: isVi
-        ? 'Dán link SoundCloud Playlist/Set, Likes, Artist hoặc link rút gọn (on.soundcloud.com) để lưu thẳng tới 500 bài phát trực tiếp; sửa phân trang YouTube hỗ trợ playlist dài lên tới 1.000 bài.'
-        : 'Paste SoundCloud Playlists/Sets, Likes, Artist pages, or shortlinks (on.soundcloud.com) to import up to 500 native tracks directly, plus fixed YouTube pagination supporting up to 1,000 songs.',
+        ? 'Chuyển sang bảng màu trắng kem dịu mắt (#ece9e2 / #f4f2ec), khắc phục triệt để lỗi trùng màu chữ ở chế độ sáng và giữ chữ trắng rõ nét trên mọi nút tối, badge và vùng media.'
+        : 'Introduces a soothing warm off-white palette (#ece9e2 / #f4f2ec), fixing washed-out labels and keeping crisp white text across dark buttons, badges, and media overlays.',
     },
     {
-      icon: <Crop className="w-5 h-5 text-cyan-400" />,
-      tag: isVi ? 'Profile Cropper • Pan & Zoom' : 'Profile Cropper • Pan & Zoom',
-      title: isVi ? 'Chế độ Cắt & Thu phóng Avatar / Banner Hồ sơ' : 'Interactive Avatar & Banner Crop / Zoom Mode',
+      icon: <Users className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Spy Jam • Cộng đồng chính thức' : 'Spy Jam • Official Community',
+      title: isVi ? 'Máy chủ Cộng đồng Spytify mặc định cho mọi tài khoản' : 'Official Spytify Community Server in Spy Jam',
       desc: isVi
-        ? 'Kéo căn chỉnh vị trí và phóng to/thu nhỏ (100%–300%) trực tiếp ngay khi đổi ảnh đại diện hoặc ảnh nền trong Spy Jam và Cài đặt Hồ sơ, xuất ảnh siêu nét chuẩn tỉ lệ.'
-        : 'Drag to reposition and zoom (100%–300%) directly when updating your Avatar or Banner in both Spy Jam Profile Editor and Settings, exporting crisp ratio-locked images.',
+        ? 'Tất cả người dùng (mới & cũ) đều được thêm vào Cộng đồng Spytify với lời cảm ơn chân thành, kênh giao lưu, chia sẻ nhạc và có thể tự do rời máy chủ bất cứ lúc nào.'
+        : 'All new and existing accounts join Cộng đồng Spytify automatically with a sincere thank-you message, music/chat channels, and freedom to leave permanently anytime.',
     },
     {
-      icon: <Disc className="w-5 h-5 text-fuchsia-400" />,
-      tag: isVi ? '1:1 Cover Lock • Vinyl UI' : '1:1 Cover Lock • Vinyl UI',
-      title: isVi ? 'Chuẩn hóa tỉ lệ hình ảnh 1:1 toàn ứng dụng' : 'Strict 1:1 Image Aspect Ratios Across Views',
+      icon: <ImageIcon className="w-5 h-5 text-cyan-400" />,
+      tag: isVi ? 'Chat Ctrl+V • Image Paste' : 'Chat Ctrl+V • Image Paste',
+      title: isVi ? 'Dán ảnh (Ctrl+V) trực tiếp vào khung chat Server & DM' : 'Copy-Paste Images Directly into Server & DM Chat',
       desc: isVi
-        ? 'Khóa cứng tỉ lệ vuông 1:1 cho toàn bộ bìa Album, đĩa than 3 tầng, trang Chủ và AI Mix để ảnh dọc hoặc ảnh siêu rộng không còn làm lệch/biến dạng khung thẻ.'
-        : 'Locks strict 1:1 square frames across Albums, 3-layer spinning Vinyl discs, Home Trending, and AI Mix so portrait or ultrawide artwork never stretches or distorts cards.',
+        ? 'Hỗ trợ dán ảnh chụp màn hình hoặc file ảnh từ clipboard trực tiếp vào ô nhập tin nhắn trong phòng chat máy chủ và tin nhắn riêng (DM), tự động nén mượt trước khi gửi.'
+        : 'Paste screenshots or copied image files directly into Spy Jam server chat and DM inputs with automatic resizing and compression before sending.',
     },
     {
-      icon: <Volume2 className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Smooth Seekbar • Playback' : 'Smooth Seekbar • Playback',
-      title: isVi ? 'Thanh thời gian (Timeline) chuyển bài mượt, không nháy' : 'Flicker-Free Timeline Transitions on Track Switch',
+      icon: <Repeat className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Repeat-One Crossfade • Cloud Sync' : 'Repeat-One Crossfade • Cloud Sync',
+      title: isVi ? 'Crossfade 12s khi Lặp bài & đồng bộ xóa Album đa thiết bị' : 'Parallel Repeat-One Crossfade & Multi-Device Album Sync',
       desc: isVi
-        ? 'Loại bỏ hoàn toàn hiện tượng giật, quét ngược hoặc nháy trạng thái đang tải khi chuyển bài YouTube, SoundCloud, Audius và nhạc cục bộ nhờ lọc gói thời gian cũ.'
-        : 'Eliminates progress bar sweeps, stale timestamp jumps, and buffering flashes when switching between YouTube, SoundCloud, Audius, and local audio tracks.',
+        ? 'Bật lặp lại 1 bài giờ chạy song song 2 kênh hòa âm mượt 12s thay vì cắt ngang, đồng thời khóa chặt đồng bộ xóa Album đa thiết bị tránh hồi sinh album cũ.'
+        : 'Repeat-One now launches seamless dual-channel equal-power crossfades instead of cutting off abruptly, plus authoritative tombstone sync prevents deleted albums from resurrecting.',
     },
   ];
 
@@ -151,9 +152,10 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
             onClick={onClose}
             style={{
               backgroundColor: accentColor,
+              color: getContrastTextColor(accentColor),
               boxShadow: `0 0 16px ${accentColor}40`,
             }}
-            className="px-5 py-2 rounded-xl text-xs font-bold text-white hover:scale-105 active:scale-95 transition-all cursor-pointer"
+            className="px-5 py-2 rounded-xl text-xs font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer"
           >
             {isVi ? 'Bắt đầu trải nghiệm' : 'Got it, let’s go!'}
           </button>

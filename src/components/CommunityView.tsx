@@ -58,6 +58,17 @@ import {
   isSupabaseConfigured,
   CloudServerInvite,
 } from '../services/supabase';
+import {
+  OFFICIAL_COMMUNITY_SERVER_ID,
+  OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID,
+  hasOptedOutOfficialServer,
+  markOfficialServerOptedOut,
+  clearOfficialServerOptOut,
+  createOfficialCommunityServerTemplate,
+  buildOfficialWelcomeMessage,
+  ensureOfficialCommunityServerForUser,
+  leaveOfficialCommunityServer,
+} from '../services/officialCommunityServer';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, deduplicateTracks } from '../utils/trackUtils';
 import { resolveUnblockedAudioVideoId } from '../services/sevenCloudsResolver';
@@ -67,7 +78,7 @@ import { MarqueeText } from './MarqueeText';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
 import { startIncomingRingtone, stopIncomingRingtone } from '../utils/ringtone';
 import { ImageCropModal } from './ImageCropModal';
-import { ProfileImageKind, normalizeChatImage, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
+import { ProfileImageKind, normalizeChatImage, extractPastedImageFile, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
 import {
   SlashCommandItem,
   BOT_SLASH_COMMANDS,
@@ -862,16 +873,23 @@ const loadUserServersFromStorage = (userId?: string | null): CommunityServer[] =
     } else if (legacySaved) {
       localStorage.removeItem('spytify_user_servers');
     }
+    const deletedIds = getDeletedServerIds(userId);
+    const optedOutOfficial = hasOptedOutOfficialServer(userId);
+    let cleaned: CommunityServer[] = [];
+
     if (saved) {
       const migratedFlag = localStorage.getItem('spytify_custom_srv_zero_members_v1');
       const parsed: CommunityServer[] = JSON.parse(saved);
-      const deletedIds = getDeletedServerIds(userId);
-      const cleaned = parsed
+      cleaned = parsed
         .filter(s => !deletedIds.has(s.id))
-        .filter(s => s.id.startsWith('srv_custom_') || s.is_custom)
+        .filter(s => !(optedOutOfficial && s.id === OFFICIAL_COMMUNITY_SERVER_ID))
+        .filter(s => s.id === OFFICIAL_COMMUNITY_SERVER_ID || s.id.startsWith('srv_custom_') || s.is_custom)
         .filter(s => {
           const resolvedOwner = !s.owner_id || s.owner_id === 'usr_me' ? userId : s.owner_id;
           if (resolvedOwner !== userId && Array.isArray(s.kicked_ids) && s.kicked_ids.includes(userId)) {
+            return false;
+          }
+          if (s.id === OFFICIAL_COMMUNITY_SERVER_ID && Array.isArray(s.opted_out_ids) && s.opted_out_ids.includes(userId)) {
             return false;
           }
           const isOwnedByMe = resolvedOwner === userId;
@@ -909,13 +927,22 @@ const loadUserServersFromStorage = (userId?: string | null): CommunityServer[] =
             badge,
           };
         });
-      const ordered = applySavedServerOrder(userId, dedupeServersById(cleaned));
       if (!migratedFlag) {
         localStorage.setItem('spytify_custom_srv_zero_members_v1', '1');
       }
-      localStorage.setItem(userKey, JSON.stringify(ordered));
-      return ordered;
     }
+
+    if (
+      !optedOutOfficial &&
+      !deletedIds.has(OFFICIAL_COMMUNITY_SERVER_ID) &&
+      !cleaned.some(s => s.id === OFFICIAL_COMMUNITY_SERVER_ID)
+    ) {
+      cleaned.push(createOfficialCommunityServerTemplate(userId));
+    }
+
+    const ordered = applySavedServerOrder(userId, dedupeServersById(cleaned));
+    localStorage.setItem(userKey, JSON.stringify(ordered));
+    return ordered;
   } catch {}
   return [];
 };
@@ -7558,10 +7585,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     const userId = currentUser?.id || 'usr_me';
     const departingName = myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên';
+    const isOfficialSrv = srvId === OFFICIAL_COMMUNITY_SERVER_ID;
+    if (isOfficialSrv) {
+      markOfficialServerOptedOut(userId);
+    }
     const updatedServer: CommunityServer = {
       ...serverToLeave,
       member_ids: (serverToLeave.member_ids || []).filter(id => id !== userId && id !== 'usr_me'),
       moderator_ids: (serverToLeave.moderator_ids || []).filter(id => id !== userId && id !== 'usr_me'),
+      ...(isOfficialSrv
+        ? {
+            opted_out_ids: Array.from(
+              new Set([...(Array.isArray(serverToLeave.opted_out_ids) ? serverToLeave.opted_out_ids : []), userId])
+            ),
+          }
+        : {}),
     };
     voluntaryServerLeaveRef.current.add(srvId);
     window.setTimeout(() => voluntaryServerLeaveRef.current.delete(srvId), 5000);
@@ -7577,7 +7615,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       display_name: departingName,
       avatar: currentUser?.avatar || null,
     });
-    pushCloudServer(updatedServer).catch(() => {});
+    if (isOfficialSrv) {
+      leaveOfficialCommunityServer(userId, serverToLeave).catch(() => {});
+    } else {
+      pushCloudServer(updatedServer).catch(() => {});
+    }
     try {
       activeChannelRef.current?.send({
         type: 'broadcast',
@@ -8176,6 +8218,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const alreadyMember = alreadyMemberInCloud || alreadyMemberLocally;
 
       const nextKicked = existingKicked.filter(id => id !== currentUser.id);
+      const isJoiningOfficial = targetSrv.id === OFFICIAL_COMMUNITY_SERVER_ID;
+      if (isJoiningOfficial) {
+        clearOfficialServerOptOut(currentUser.id);
+      }
+      const nextOptedOut = isJoiningOfficial
+        ? (Array.isArray(targetSrv.opted_out_ids) ? targetSrv.opted_out_ids.filter(id => id !== currentUser.id) : [])
+        : targetSrv.opted_out_ids;
       const nextMembers = Array.from(
         new Set([...existingMembers, currentUser.id, ...(targetSrv.owner_id ? [targetSrv.owner_id] : [])])
       ).filter(id => id && id !== 'usr_me' && !nextKicked.includes(id));
@@ -8191,6 +8240,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             : 'MEMBER',
         member_ids: nextMembers,
         kicked_ids: nextKicked,
+        ...(nextOptedOut !== undefined ? { opted_out_ids: nextOptedOut } : {}),
       };
 
       setServers(prev => {
@@ -10489,9 +10539,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     try {
       const savedMsgs = localStorage.getItem(`spytify_server_messages_${currentUser.id}`);
-      setMessages(savedMsgs ? JSON.parse(savedMsgs) : []);
+      const parsedMsgs: CommunityMessage[] = savedMsgs ? JSON.parse(savedMsgs) : [];
+      if (
+        !hasOptedOutOfficialServer(currentUser.id) &&
+        !parsedMsgs.some(m => m.id === OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)
+      ) {
+        parsedMsgs.unshift(buildOfficialWelcomeMessage());
+      }
+      setMessages(parsedMsgs);
     } catch {
-      setMessages([]);
+      setMessages(hasOptedOutOfficialServer(currentUser.id) ? [] : [buildOfficialWelcomeMessage()]);
     }
 
     try {
@@ -10752,7 +10809,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             profileSyncSince = localStorage.getItem(profileSyncCursorKey) || profileSyncSince;
           } catch {}
         }
-        const [cloudProfiles, profileUpdates, followGraph, serverInvites, serverAudit] = await Promise.all([
+        const [cloudProfiles, profileUpdates, followGraph, serverInvites, serverAudit, officialSrv] = await Promise.all([
           !syncProfileChanges ? fetchAllCloudProfiles() : Promise.resolve([]),
           syncProfileChanges
             ? fetchCloudProfileUpdatesSince(profileSyncSince)
@@ -10760,6 +10817,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           fetchCloudFollowGraph(currentUser.id),
           fetchCloudServerInvites(currentUser.id),
           fetchCloudServerMembershipAudit(currentUser.id),
+          ensureOfficialCommunityServerForUser(currentUser.id, currentUser.username).catch(() => null),
         ]);
 
         if (!isMounted) return;
@@ -10811,12 +10869,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
         // 0. Đồng bộ lời mời vào Server (incoming / outgoing) & các Server của user từ Cloud
         const deletedIds = getDeletedServerIds(currentUser.id);
+        const optedOutOfficial =
+          hasOptedOutOfficialServer(currentUser.id) ||
+          Boolean(officialSrv?.opted_out_ids?.includes(currentUser.id));
+        const filteredAuditRemoved = (serverAudit.removedServerIds || []).filter(
+          id => !(officialSrv && !optedOutOfficial && id === OFFICIAL_COMMUNITY_SERVER_ID)
+        );
         const removedServerSet = new Set<string>([
-          ...(serverAudit.removedServerIds || []),
+          ...filteredAuditRemoved,
           ...Array.from(deletedIds),
+          ...(optedOutOfficial ? [OFFICIAL_COMMUNITY_SERVER_ID] : []),
         ]);
+        const mergedAuditActive = [...(serverAudit.activeServers || [])];
+        if (
+          officialSrv &&
+          !optedOutOfficial &&
+          !removedServerSet.has(OFFICIAL_COMMUNITY_SERVER_ID) &&
+          !mergedAuditActive.some(cs => cs?.id === OFFICIAL_COMMUNITY_SERVER_ID)
+        ) {
+          mergedAuditActive.push(officialSrv);
+        }
         const joinedServerIds = new Set<string>(
-          (serverAudit.ok ? serverAudit.activeServers : serversRef.current)
+          (serverAudit.ok ? mergedAuditActive : serversRef.current)
             .filter((cs: CommunityServer) => cs?.id && !removedServerSet.has(cs.id))
             .map((cs: CommunityServer) => cs.id)
         );
@@ -10830,11 +10904,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         setIncomingServerInvites(filteredIncomingInvites);
         setOutgoingServerInvites(serverInvites.outgoing);
         // KHÔNG gọi recordDeletedServerId cho server chỉ vì mình chưa tham gia — chỉ đuổi khỏi rail/cache hiện tại
-        serverAudit.removedServerIds.forEach(removedSrvId => {
+        filteredAuditRemoved.forEach(removedSrvId => {
           evictSelfFromKickedServerRef.current(removedSrvId);
         });
+        if (optedOutOfficial) {
+          evictSelfFromKickedServerRef.current(OFFICIAL_COMMUNITY_SERVER_ID);
+        }
 
-        const cloudServers = (serverAudit.activeServers || []).filter(
+        const cloudServers = mergedAuditActive.filter(
           (cs: CommunityServer) => cs?.id && !removedServerSet.has(cs.id)
         );
         if (serverAudit.ok) {
@@ -11639,11 +11716,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       if (!payload || !payload.id || !currentUser) return;
       if (isServerDeleted(payload.id, currentUser.id)) return;
       const upd: CommunityServer = payload;
-      if (
+      const isOfficialPayload = upd.id === OFFICIAL_COMMUNITY_SERVER_ID;
+      const isRemovedOfficial =
+        isOfficialPayload &&
+        (hasOptedOutOfficialServer(currentUser.id) ||
+          upd.opted_out_ids?.includes(currentUser.id) ||
+          upd.kicked_ids?.includes(currentUser.id));
+      const isRemovedRegular =
+        !isOfficialPayload &&
         upd.owner_id !== currentUser.id &&
         (upd.kicked_ids?.includes(currentUser.id) ||
-          (Array.isArray(upd.member_ids) && !upd.member_ids.includes(currentUser.id)))
-      ) {
+          (Array.isArray(upd.member_ids) && !upd.member_ids.includes(currentUser.id)));
+      if (isRemovedOfficial || isRemovedRegular) {
         evictSelfFromKickedServerRef.current(upd.id, 'Bạn đã bị quản trị viên mời ra khỏi máy chủ.');
         return;
       }
@@ -12152,36 +12236,72 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!client) return;
 
     const currentSrvId = selectedServer.id;
+    if (
+      currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID &&
+      !hasOptedOutOfficialServer(currentUser.id) &&
+      !messagesRef.current.some(m => m.id === OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)
+    ) {
+      setMessages(prev => {
+        if (prev.some(m => m.id === OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)) return prev;
+        return sortMessagesChronologically([buildOfficialWelcomeMessage(), ...prev]);
+      });
+    }
 
     // Tải cấu hình Server mới nhất trên Cloud + lịch sử tin nhắn để đối chiếu 1 chiều Cloud -> Cache cục bộ
     Promise.all([
       fetchCloudServerById(currentSrvId),
       fetchCloudDirectMessagesAuthoritative(`spytify_srv_chat_${currentSrvId}`),
-    ]).then(([cloudSrv, cloudMsgRes]) => {
-      // Nếu server này đã bị xóa hoặc không còn tồn tại trên Cloud -> Trục xuất và dọn dẹp ngay
-      if (!cloudSrv || isServerDeleted(currentSrvId, currentUser.id)) {
-        recordDeletedServerId(currentSrvId, currentUser.id);
-        evictSelfFromKickedServerRef.current(
-          currentSrvId,
-          'Máy chủ này đã bị xóa hoặc không còn tồn tại.'
-        );
-        return;
-      }
-
-      // Nếu bản ghi Cloud cho thấy user hiện tại đã bị kick hoặc bị xóa khỏi danh sách thành viên -> trục xuất ngay lập tức
-      if (cloudSrv && cloudSrv.owner_id !== currentUser.id) {
-        const cloudKicked =
-          Array.isArray(cloudSrv.kicked_ids) && cloudSrv.kicked_ids.includes(currentUser.id);
-        const cloudMemberMissing =
-          Array.isArray(cloudSrv.member_ids) &&
-          !cloudSrv.member_ids.includes(currentUser.id) &&
-          !(Array.isArray(cloudSrv.moderator_ids) && cloudSrv.moderator_ids.includes(currentUser.id));
-        if (cloudKicked || cloudMemberMissing) {
+    ]).then(async ([fetchedCloudSrv, cloudMsgRes]) => {
+      let cloudSrv = fetchedCloudSrv;
+      if (currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID) {
+        if (hasOptedOutOfficialServer(currentUser.id)) {
+          evictSelfFromKickedServerRef.current(currentSrvId);
+          return;
+        }
+        if (!cloudSrv && !isServerDeleted(currentSrvId, currentUser.id)) {
+          cloudSrv = await ensureOfficialCommunityServerForUser(currentUser.id, currentUser.username).catch(() => null);
+        }
+        if (
+          !cloudSrv ||
+          cloudSrv.opted_out_ids?.includes(currentUser.id) ||
+          cloudSrv.kicked_ids?.includes(currentUser.id)
+        ) {
+          if (cloudSrv?.opted_out_ids?.includes(currentUser.id)) {
+            markOfficialServerOptedOut(currentUser.id);
+          }
+          evictSelfFromKickedServerRef.current(currentSrvId);
+          return;
+        }
+        if (!Array.isArray(cloudSrv.member_ids) || !cloudSrv.member_ids.includes(currentUser.id)) {
+          const rejoined = await ensureOfficialCommunityServerForUser(currentUser.id, currentUser.username).catch(() => null);
+          if (rejoined) cloudSrv = rejoined;
+        }
+      } else {
+        // Nếu server này đã bị xóa hoặc không còn tồn tại trên Cloud -> Trục xuất và dọn dẹp ngay
+        if (!cloudSrv || isServerDeleted(currentSrvId, currentUser.id)) {
+          recordDeletedServerId(currentSrvId, currentUser.id);
           evictSelfFromKickedServerRef.current(
             currentSrvId,
-            'Bạn không còn là thành viên của máy chủ này.'
+            'Máy chủ này đã bị xóa hoặc không còn tồn tại.'
           );
           return;
+        }
+
+        // Nếu bản ghi Cloud cho thấy user hiện tại đã bị kick hoặc bị xóa khỏi danh sách thành viên -> trục xuất ngay lập tức
+        if (cloudSrv && cloudSrv.owner_id !== currentUser.id) {
+          const cloudKicked =
+            Array.isArray(cloudSrv.kicked_ids) && cloudSrv.kicked_ids.includes(currentUser.id);
+          const cloudMemberMissing =
+            Array.isArray(cloudSrv.member_ids) &&
+            !cloudSrv.member_ids.includes(currentUser.id) &&
+            !(Array.isArray(cloudSrv.moderator_ids) && cloudSrv.moderator_ids.includes(currentUser.id));
+          if (cloudKicked || cloudMemberMissing) {
+            evictSelfFromKickedServerRef.current(
+              currentSrvId,
+              'Bạn không còn là thành viên của máy chủ này.'
+            );
+            return;
+          }
         }
       }
 
@@ -12221,6 +12341,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           cloudRows.forEach(row => {
             if (
               !row.id ||
+              row.id === OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID ||
               row.sender_id === currentUser.id ||
               row.sender_id === 'usr_me' ||
               seenMessageIdsRef.current.has(row.id)
@@ -12324,6 +12445,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             }
           });
 
+          if (currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID && !cloudMap.has(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)) {
+            cloudMap.set(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID, buildOfficialWelcomeMessage());
+          }
+
           const thisSrvMsgs = dedupeSystemNoticeMessages(Array.from(cloudMap.values()))
             .slice(-MAX_CHAT_MESSAGES_LIMIT);
           const otherSrvMsgs = prev.filter(m => (m.server_id || selectedServer.id) !== currentSrvId);
@@ -12415,12 +12540,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       if (payload && payload.id === selectedServer.id) {
         const upd: CommunityServer = payload;
         // Kiểm tra xem người dùng hiện tại có bị loại hoặc kick khỏi server không
-        if (
+        const isOfficialChannelUpd = upd.id === OFFICIAL_COMMUNITY_SERVER_ID;
+        const shouldEvictOfficial =
+          isOfficialChannelUpd &&
+          currentUser &&
+          (hasOptedOutOfficialServer(currentUser.id) ||
+            upd.opted_out_ids?.includes(currentUser.id) ||
+            upd.kicked_ids?.includes(currentUser.id));
+        const shouldEvictRegular =
+          !isOfficialChannelUpd &&
           currentUser &&
           upd.owner_id !== currentUser.id &&
           (upd.kicked_ids?.includes(currentUser.id) ||
-            (Array.isArray(upd.member_ids) && !upd.member_ids.includes(currentUser.id)))
-        ) {
+            (Array.isArray(upd.member_ids) && !upd.member_ids.includes(currentUser.id)));
+        if (shouldEvictOfficial || shouldEvictRegular) {
           evictSelfFromKickedServerRef.current(
             upd.id,
             'Bạn đã bị quản trị viên mời ra khỏi máy chủ.'
@@ -13870,6 +14003,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (e.target) e.target.value = '';
   };
 
+  const handlePasteChatImage = async (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const imageFile = extractPastedImageFile(e.clipboardData);
+    if (!imageFile) return;
+    const plainText = e.clipboardData?.getData('text/plain') || '';
+    if (!plainText.trim()) {
+      e.preventDefault();
+    }
+    try {
+      const dataUrl = await normalizeChatImage(imageFile);
+      setPendingChatImage(dataUrl);
+    } catch (err) {
+      console.warn('Failed to normalize pasted chat image:', err);
+      showVoiceToast(language === 'vi' ? 'Không thể xử lý ảnh vừa dán.' : 'Could not process pasted image.');
+    }
+  };
+
   const handleSaveChatImage = async (imageUrl: string) => {
     if (!imageUrl) return;
     try {
@@ -13945,6 +14094,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       showVoiceToast(language === 'vi' ? 'Không thể xử lý ảnh này.' : 'Could not process this image.');
     }
     if (e.target) e.target.value = '';
+  };
+
+  const handlePasteDmImage = async (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const imageFile = extractPastedImageFile(e.clipboardData);
+    if (!imageFile) return;
+    const plainText = e.clipboardData?.getData('text/plain') || '';
+    if (!plainText.trim()) {
+      e.preventDefault();
+    }
+    try {
+      const dataUrl = await normalizeChatImage(imageFile);
+      setPendingDmImage(dataUrl);
+    } catch (err) {
+      console.warn('Failed to normalize pasted DM image:', err);
+      showVoiceToast(language === 'vi' ? 'Không thể xử lý ảnh vừa dán.' : 'Could not process pasted image.');
+    }
   };
   const currentDmRoomId =
     currentUser && activeDmFriend ? getDmRoomId(currentUser.id, activeDmFriend.id) : null;
@@ -18468,6 +18633,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     type="text"
                     value={dmInputText}
                     onChange={e => setDmInputText(e.target.value)}
+                    onPaste={handlePasteDmImage}
                     placeholder={
                       currentDmAutoDeleteHours === -1
                         ? language === 'vi'
@@ -20580,7 +20746,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         ) : (
                           msg.content && !isPureInviteLink && (
                             <p
-                              className={`text-xs leading-relaxed break-words ${
+                              className={`text-xs leading-relaxed break-words whitespace-pre-wrap ${
                                 isWelcomeMsg
                                   ? isLight
                                     ? 'text-emerald-900 font-semibold'
@@ -21328,6 +21494,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   ref={chatTextInputRef}
                   type="text"
                   value={inputText}
+                  onPaste={handlePasteChatImage}
                   onFocus={() => setIsChatAutocompleteHiddenByBlur(false)}
                   onClick={() => setIsChatAutocompleteHiddenByBlur(false)}
                   onChange={e => {

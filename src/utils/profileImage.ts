@@ -195,7 +195,7 @@ function getPreferredOutputMime(): 'image/webp' | 'image/jpeg' {
 }
 
 async function decodeImageSource(
-  file: File
+  file: Blob
 ): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> {
   if (typeof createImageBitmap === 'function') {
     try {
@@ -426,7 +426,7 @@ export function computeContainDimensions(
 /**
  * Downscale a chat/DM image proportionally through progressive halving steps into a crisp WebP/JPEG within byte budget.
  */
-export async function normalizeChatImage(file: File): Promise<string> {
+export async function normalizeChatImage(file: Blob): Promise<string> {
   const decoded = await decodeImageSource(file);
   try {
     const target = computeContainDimensions(
@@ -508,4 +508,36 @@ export function getImageExtensionFromUrl(imageUrl: string, mimeType?: string): s
   if (pathOnly.endsWith('.png')) return 'png';
   if (pathOnly.endsWith('.gif')) return 'gif';
   return 'jpg';
+}
+
+const IMAGE_FILE_EXT_REGEX = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
+
+/**
+ * Extract an image File from clipboard paste DataTransfer (supports both screenshot items and copied image files).
+ */
+export function extractPastedImageFile(
+  clipboardData: Pick<DataTransfer, 'items' | 'files'> | null | undefined
+): File | null {
+  if (!clipboardData) return null;
+
+  if (clipboardData.items && clipboardData.items.length > 0) {
+    for (let i = 0; i < clipboardData.items.length; i++) {
+      const item = clipboardData.items[i];
+      if (item && item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) return file;
+      }
+    }
+  }
+
+  if (clipboardData.files && clipboardData.files.length > 0) {
+    for (let i = 0; i < clipboardData.files.length; i++) {
+      const file = clipboardData.files[i];
+      if (file && (file.type.startsWith('image/') || IMAGE_FILE_EXT_REGEX.test(file.name))) {
+        return file;
+      }
+    }
+  }
+
+  return null;
 }

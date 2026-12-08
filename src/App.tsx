@@ -68,9 +68,11 @@ import {
   extractGoogleAvatarFromSessionUser,
   isRealPasswordHash,
 } from './services/supabase';
+import { ensureOfficialCommunityServerForUser } from './services/officialCommunityServer';
 import { isValidUsername, isValidDisplayName, hasValidEmail } from './utils/authValidation';
 import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
+import { computeEffectiveCrossfadeSecs, selectCrossfadeCandidate } from './utils/crossfade';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix } from './types';
 import { FolderPlus, FolderOpen, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, Phone, PhoneOff, MessageCircle, GripHorizontal } from 'lucide-react';
@@ -1178,13 +1180,17 @@ export default function App() {
   const [isAddToAlbumModalOpen, setIsAddToAlbumModalOpen] = useState(false);
   const [isCreateAlbumFromSelectionOpen, setIsCreateAlbumFromSelectionOpen] = useState(false);
 
-  const syncAlbumsToRemoteHost = (updatedAlbums: UserAlbum[]) => {
+  const syncAlbumsToRemoteHost = (updatedAlbums: UserAlbum[], deletedAlbumId?: string) => {
     const isDesktopNative =
       typeof window !== 'undefined' &&
       Boolean((window as any).__TAURI_INTERNALS__) &&
       !Boolean((window as any).__TAURI_WEB_SHIM__);
     if (!isDesktopNative) {
-      spytifyConnect.sendCommand({ type: 'SYNC_ALBUMS', albums: updatedAlbums });
+      spytifyConnect.sendCommand({
+        type: 'SYNC_ALBUMS',
+        albums: updatedAlbums,
+        ...(deletedAlbumId ? { deletedAlbumId } : {}),
+      });
     }
   };
 
@@ -1252,15 +1258,14 @@ export default function App() {
   const handleDeleteAlbum = (albumId: string) => {
     const userId = currentUserRef.current?.id;
     recordDeletedAlbumId(userId, albumId);
-    setAlbums(prev => {
-      const updated = prev.filter(a => a.id !== albumId);
-      persistAlbumsForUser(userId, updated);
-      if (userId && isSupabaseConfigured()) {
-        deleteCloudAlbum(userId, albumId).catch(console.error);
-      }
-      syncAlbumsToRemoteHost(updated);
-      return updated;
-    });
+    const updated = (albumsRef.current || []).filter(a => a.id !== albumId);
+    albumsRef.current = updated;
+    persistAlbumsForUser(userId, updated);
+    setAlbums(prev => prev.filter(a => a.id !== albumId));
+    if (userId && isSupabaseConfigured()) {
+      deleteCloudAlbum(userId, albumId).catch(console.error);
+    }
+    syncAlbumsToRemoteHost(updated, albumId);
     showNotification(getTranslation(language, 'toast.albumDeleted'));
   };
 
@@ -2398,6 +2403,7 @@ export default function App() {
                   albums: localAlbums,
                 }).catch(() => {});
               }).catch(() => {});
+              ensureOfficialCommunityServerForUser(user.id, user.username).catch(() => {});
 
               cloudSyncPull(user.id).then(cloudData => {
                 if (typeof cloudData?.displayName === 'string' && cloudData.displayName.trim()) {
@@ -2441,9 +2447,14 @@ export default function App() {
                     setCurrentUser(prev => prev ? { ...prev, thought: cloudData.thought } : null);
                   }
                 }
-                if (cloudData?.albums?.length) {
+                if (cloudData?.albumsLoadedFromCloud || (cloudData?.albums && cloudData.albums.length > 0)) {
                   const localAlbums = loadAlbumsForUser(user.id);
-                  const mergedAlbums = mergeCloudAlbumsWithLocal(user.id, localAlbums, cloudData.albums);
+                  const mergedAlbums = mergeCloudAlbumsWithLocal(
+                    user.id,
+                    localAlbums,
+                    cloudData.albums || [],
+                    { cloudAlbumsAuthoritative: Boolean(cloudData.albumsLoadedFromCloud) }
+                  );
                   persistAlbumsForUser(user.id, mergedAlbums);
                   if (currentUserRef.current?.id === user.id) setAlbums(mergedAlbums);
                 }
@@ -2623,6 +2634,7 @@ export default function App() {
           }
         })
         .catch(() => {});
+      ensureOfficialCommunityServerForUser(user.id, user.username).catch(() => {});
 
       cloudSyncPull(user.id).then(cloudData => {
         if (cloudData) {
@@ -2667,9 +2679,14 @@ export default function App() {
               setCurrentUser(prev => prev ? { ...prev, thought: cloudData.thought } : null);
             }
           }
-          if (cloudData.albums && cloudData.albums.length > 0) {
+          if (cloudData.albumsLoadedFromCloud || (cloudData.albums && cloudData.albums.length > 0)) {
             const localAlbums = loadAlbumsForUser(user.id);
-            const mergedAlbums = mergeCloudAlbumsWithLocal(user.id, localAlbums, cloudData.albums);
+            const mergedAlbums = mergeCloudAlbumsWithLocal(
+              user.id,
+              localAlbums,
+              cloudData.albums || [],
+              { cloudAlbumsAuthoritative: Boolean(cloudData.albumsLoadedFromCloud) }
+            );
             persistAlbumsForUser(user.id, mergedAlbums);
             if (currentUserRef.current?.id === user.id) setAlbums(mergedAlbums);
           }
@@ -2898,9 +2915,11 @@ export default function App() {
 
       // 1. Repeat single track mode (only when track ends naturally, not on manual skip)
       if (!isManualSkip && repeatModeRef.current === 'one' && cur) {
-        crossfadeActiveRef.current = false;
-        setIsCrossfading(false);
-        playTrackInternal(cur, false, false);
+        if (!isCrossfade) {
+          crossfadeActiveRef.current = false;
+          setIsCrossfading(false);
+        }
+        playTrackInternal(cur, false, isCrossfade);
         return;
       }
 
@@ -3393,16 +3412,23 @@ export default function App() {
       // Triggering 12s early would abruptly cut off the last 12s of the song!
       // Only trigger early if we have true dual audio channels (desktop) or dual HTML5 audio elements.
       const canDoEarlyOverlap = !isMobileWeb || !isPlayingViaIframe;
-      const effectiveCfSecs = canDoEarlyOverlap ? cfSecs : 1.2;
+      const isRepeatOne = repeatModeRef.current === 'one';
+      const effectiveCfSecs = computeEffectiveCrossfadeSecs(cfSecs, trueDur, canDoEarlyOverlap);
       const remaining = trueDur - curTime;
-      const nextCrossfadeCandidate =
+      const upcomingCandidate =
         effectiveUpcomingTrackRef.current ||
         (shouldNextBeNewDiscovery()
           ? (preloadedNextTrackRef.current || upcomingTrack)
           : (upcomingTrack || preloadedNextTrackRef.current));
+      const nextCrossfadeCandidate = selectCrossfadeCandidate(
+        repeatModeRef.current,
+        currentTrack,
+        upcomingCandidate
+      );
 
       // Proactive pre-crossfade runway (up to max 12s crossfade + 15s runway): pre-verify & resolve blocked track before overlap begins
       if (
+        !isRepeatOne &&
         !crossfadeActiveRef.current &&
         !isSkippingRef.current &&
         trueDur > 12 &&
@@ -3425,7 +3451,7 @@ export default function App() {
         remaining >= 0.2
       ) {
         let shouldWaitForPrecheck = false;
-        if (nextCrossfadeCandidate?.source === 'youtube' && !checkIsLiveTrack(nextCrossfadeCandidate)) {
+        if (!isRepeatOne && nextCrossfadeCandidate?.source === 'youtube' && !checkIsLiveTrack(nextCrossfadeCandidate)) {
           const nextVid = extractCleanYtId(nextCrossfadeCandidate.path_or_url || nextCrossfadeCandidate.id);
           if (nextVid) {
             const existingAlt = blockedYtVideoIdsRef.current.has(nextVid)
@@ -3449,7 +3475,7 @@ export default function App() {
       }
 
       // Update real-time countdown when 10s or less remains
-      if (trueDur > 15 && curTime > 5) {
+      if (!isRepeatOne && trueDur > 15 && curTime > 5) {
         const remaining = trueDur - curTime;
         if (remaining <= 10 && remaining >= 1) {
           if (isNextTrackPopupEnabledRef.current) {
@@ -3798,7 +3824,7 @@ export default function App() {
                 if (!isTrayModeRef.current) setDuration(data.info.duration);
               }
             }
-            if (data.info.muted === true && volumeRef.current > 0) {
+            if (data.info.muted === true && volumeRef.current > 0 && !crossfadeActiveRef.current) {
               sendYtCmd('unMute', [], ytChannel);
               sendYtCmd('setVolume', [toPerceptualPlayerPercent(volumeRef.current)], ytChannel);
             }
@@ -6422,6 +6448,7 @@ export default function App() {
        preloadedNextTrackRef.current.title.trim().toLowerCase() === trackTitleNorm)
     );
 
+    const isSameTrackRepeat = Boolean(previousTrack && previousTrack.id === track.id);
     let nextPreloaded: Track | null = null;
     if (isAdvancingToPreloaded && preloadedAlternativesRef.current.length > 0) {
       // Natural progression: promote next alternative to preloaded
@@ -6429,6 +6456,8 @@ export default function App() {
       const remaining = preloadedAlternativesRef.current.slice(1);
       preloadedAlternativesRef.current = remaining;
       setPreloadedAlternatives(remaining);
+    } else if (isSameTrackRepeat && preloadedNextTrackRef.current) {
+      nextPreloaded = preloadedNextTrackRef.current;
     } else {
       // User clicked a new track / artist: wipe stale recommendations completely
       nextPreloaded = null;
@@ -6444,9 +6473,9 @@ export default function App() {
     setDuration(initialDur);
 
     // Smart DJ always fetches high-relevance upcoming tracks for the current song
-    if (nextPreloaded && preloadedAlternativesRef.current.length >= 4) {
+    if ((nextPreloaded && preloadedAlternativesRef.current.length >= 4) || (isSameTrackRepeat && nextPreloaded)) {
       setIsAiLoadingNext(false);
-      if (isNextTrackPopupEnabledRef.current && !isTrayModeRef.current) {
+      if (isNextTrackPopupEnabledRef.current && !isTrayModeRef.current && !isSameTrackRepeat) {
         const immediateData = buildImmediatePopupData();
         if (immediateData) {
           setNextTrackPopup(immediateData);
@@ -6858,6 +6887,7 @@ export default function App() {
           if (isWebShim) inAudio.removeAttribute('crossorigin');
           else inAudio.crossOrigin = 'anonymous';
           inAudio.src = fileUrl;
+          inAudio.currentTime = 0;
           inAudio.volume = 0;
           await inAudio.play();
           isPlayingRef.current = true;
@@ -6878,10 +6908,22 @@ export default function App() {
         rawVid && blockedYtVideoIdsRef.current.has(rawVid)
           ? getCachedUnblockedVideoId(track.title, track.artist, rawVid, blockedYtVideoIdsRef.current)
           : null;
+      const sameTrackFallbackStream =
+        previousTrack?.id === track.id &&
+        previousYtWasFallbackAudio &&
+        outAudio?.src &&
+        !outAudio.src.startsWith('data:') &&
+        inAudio
+          ? {
+              streamUrl: outAudio.src,
+              proxyUrl: outAudio.src,
+              durationSecs: durationRef.current || track.duration_secs || 0,
+            }
+          : undefined;
       const preloadedStream =
         rawVid && blockedYtVideoIdsRef.current.has(rawVid) && !cachedUnblocked
-          ? preloadedYtStreamsRef.current.get(rawVid)
-          : undefined;
+          ? (preloadedYtStreamsRef.current.get(rawVid) || sameTrackFallbackStream)
+          : sameTrackFallbackStream;
 
       if (preloadedStream && inAudio) {
         inYtUsesDirectStream = true;
@@ -7026,6 +7068,8 @@ export default function App() {
 
     } else if (track.source === 'soundcloud') {
       activeScChannelRef.current = inScChannel;
+      scLastSwitchAtRef.current = Date.now();
+      scHasStartedPlayingRef.current = false;
       let scUrl = track.path_or_url;
       if (scUrl) {
         if (inScChannel === 1) {
@@ -7875,6 +7919,9 @@ export default function App() {
           case 'SYNC_ALBUMS':
             if (Array.isArray(cmd.albums)) {
               const uid = currentUserRef.current?.id;
+              if (cmd.deletedAlbumId) {
+                recordDeletedAlbumId(uid, cmd.deletedAlbumId);
+              }
               const deletedIds = getDeletedAlbumIds(uid);
               const filteredAlbums = cmd.albums.filter(alb => alb && !deletedIds.has(alb.id));
               setAlbums(filteredAlbums);
@@ -8979,7 +9026,7 @@ export default function App() {
               : 'bottom-[calc(116px+env(safe-area-inset-bottom,0px))] md:bottom-[60px]'
           } left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1.5rem)] px-4 sm:px-5 py-2 sm:py-2.5 rounded-full font-mono text-[11px] sm:text-xs flex items-center gap-2 sm:gap-2.5 transition-all duration-300 animate-in fade-in slide-in-from-bottom-3 border shadow-2xl backdrop-blur-xl whitespace-nowrap pointer-events-none`}
           style={{
-            backgroundColor: themeMode === 'light' ? 'rgba(255, 255, 255, 0.95)' : 'rgba(14, 14, 20, 0.95)',
+            backgroundColor: themeMode === 'light' ? 'rgba(244, 242, 236, 0.96)' : 'rgba(14, 14, 20, 0.95)',
             color: themeMode === 'light' ? '#0f172a' : '#ffffff',
             borderColor: `${activeAccentColor}80`,
             boxShadow: themeMode === 'light' 
@@ -9367,6 +9414,7 @@ export default function App() {
       {ytIframeSrc1 && (
         <div
           data-yt-floating-window="true"
+          data-keep-dark="true"
           className={
             effectiveIsMiniBar || (isTauriApp && !showYoutubeVideo)
               ? 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -9441,6 +9489,7 @@ export default function App() {
       {ytIframeSrc2 && (
         <div
           data-yt-floating-window="true"
+          data-keep-dark="true"
           className={
             effectiveIsMiniBar || (isTauriApp && !showYoutubeVideo)
               ? 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -9749,9 +9798,16 @@ export default function App() {
                       if (currentUser?.id && isSupabaseConfigured()) {
                         cloudSyncPull(currentUser.id)
                           .then(data => {
-                            if (data?.albums && Array.isArray(data.albums)) {
-                              setAlbums(data.albums);
-                              persistAlbumsForUser(currentUser.id, data.albums);
+                            if (data?.albumsLoadedFromCloud || (data?.albums && data.albums.length > 0)) {
+                              const localAlbums = loadAlbumsForUser(currentUser.id);
+                              const mergedAlbums = mergeCloudAlbumsWithLocal(
+                                currentUser.id,
+                                localAlbums,
+                                data.albums || [],
+                                { cloudAlbumsAuthoritative: Boolean(data.albumsLoadedFromCloud) }
+                              );
+                              persistAlbumsForUser(currentUser.id, mergedAlbums);
+                              if (currentUserRef.current?.id === currentUser.id) setAlbums(mergedAlbums);
                             }
                           })
                           .catch(() => {});

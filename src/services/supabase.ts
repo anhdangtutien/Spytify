@@ -410,6 +410,7 @@ export async function testSupabaseConnection(): Promise<{ success: boolean; mess
 
 export interface CloudUserData {
   albums: UserAlbum[];
+  albumsLoadedFromCloud?: boolean;
   favorites: Track[];
   history?: HistoryItem[];
   username?: string;
@@ -1319,18 +1320,122 @@ export function clearDeletedAlbumId(userId: string | null | undefined, albumId: 
   } catch {}
 }
 
+const SYNCED_ALBUMS_KEY_PREFIX = 'spytify_synced_album_ids_';
+const MAX_SYNCED_ALBUMS_TRACKED = 1000;
+
+function getSyncedAlbumsStorageKey(userId?: string | null): string {
+  const cleanId = (userId || '').trim();
+  return cleanId ? `${SYNCED_ALBUMS_KEY_PREFIX}${cleanId}` : `${SYNCED_ALBUMS_KEY_PREFIX}guest`;
+}
+
+function readSyncedAlbumIdsOrdered(userId?: string | null): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(getSyncedAlbumsStorageKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export function getSyncedAlbumIds(userId?: string | null): Set<string> {
+  return new Set(readSyncedAlbumIdsOrdered(userId));
+}
+
+export function markAlbumsAsCloudSynced(
+  userId: string | null | undefined,
+  albumIds: string[]
+): void {
+  const cleanIds = Array.from(
+    new Set((albumIds || []).map(id => (id || '').trim()).filter(Boolean))
+  );
+  if (cleanIds.length === 0) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const addSet = new Set(cleanIds);
+    const merged = readSyncedAlbumIdsOrdered(userId).filter(id => !addSet.has(id));
+    merged.push(...cleanIds);
+    const trimmed =
+      merged.length > MAX_SYNCED_ALBUMS_TRACKED
+        ? merged.slice(merged.length - MAX_SYNCED_ALBUMS_TRACKED)
+        : merged;
+    localStorage.setItem(getSyncedAlbumsStorageKey(userId), JSON.stringify(trimmed));
+  } catch {}
+}
+
+export function removeSyncedAlbumIds(
+  userId: string | null | undefined,
+  albumIds: string[]
+): void {
+  const removeSet = new Set((albumIds || []).map(id => (id || '').trim()).filter(Boolean));
+  if (removeSet.size === 0) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const filtered = readSyncedAlbumIdsOrdered(userId).filter(id => !removeSet.has(id));
+    localStorage.setItem(getSyncedAlbumsStorageKey(userId), JSON.stringify(filtered));
+  } catch {}
+}
+
 export function mergeCloudAlbumsWithLocal(
   userId: string | null | undefined,
   localAlbums: UserAlbum[],
-  cloudAlbums: UserAlbum[]
+  cloudAlbums: UserAlbum[],
+  options?: { cloudAlbumsAuthoritative?: boolean }
 ): UserAlbum[] {
   const deletedIds = getDeletedAlbumIds(userId);
   const filteredLocal = (localAlbums || []).filter(album => album && !deletedIds.has(album.id));
-  const existingIds = new Set(filteredLocal.map(album => album.id));
+
+  let resolvedLocal = filteredLocal;
+  if (options?.cloudAlbumsAuthoritative) {
+    const cloudIds = new Set(
+      (cloudAlbums || []).map(album => album?.id).filter((id): id is string => Boolean(id))
+    );
+    const knownSyncedIds = getSyncedAlbumIds(userId);
+    const remotelyDeletedIds: string[] = [];
+
+    resolvedLocal = filteredLocal.filter(album => {
+      const wasDeletedOnAnotherDevice = !cloudIds.has(album.id) && knownSyncedIds.has(album.id);
+      if (wasDeletedOnAnotherDevice) {
+        remotelyDeletedIds.push(album.id);
+        return false;
+      }
+      return true;
+    });
+
+    for (const id of remotelyDeletedIds) {
+      recordDeletedAlbumId(userId, id);
+    }
+    if (remotelyDeletedIds.length > 0) {
+      removeSyncedAlbumIds(userId, remotelyDeletedIds);
+    }
+
+    markAlbumsAsCloudSynced(
+      userId,
+      Array.from(cloudIds).filter(id => !deletedIds.has(id))
+    );
+  }
+
+  const existingIds = new Set(resolvedLocal.map(album => album.id));
   const filteredCloud = (cloudAlbums || []).filter(
     album => album && !deletedIds.has(album.id) && !existingIds.has(album.id)
   );
-  return [...filteredLocal, ...filteredCloud];
+  return [...resolvedLocal, ...filteredCloud];
+}
+
+const albumSyncQueueByUser = new Map<string, Promise<unknown>>();
+
+function enqueueAlbumSyncOp<T>(userId: string, op: () => Promise<T>): Promise<T> {
+  const key = (userId || '').trim() || 'guest';
+  const prev = albumSyncQueueByUser.get(key) || Promise.resolve();
+  const next = prev.then(() => op(), () => op());
+  albumSyncQueueByUser.set(
+    key,
+    next.catch(() => {})
+  );
+  return next;
 }
 
 export async function deleteCloudAlbums(userId: string, albumIds: string[]): Promise<boolean> {
@@ -1342,25 +1447,28 @@ export async function deleteCloudAlbums(userId: string, albumIds: string[]): Pro
   for (const id of uniqueIds) {
     recordDeletedAlbumId(userId, id);
   }
+  removeSyncedAlbumIds(userId, uniqueIds);
 
   const client = getSupabaseClient();
   if (!client || !userId) return false;
 
-  try {
-    const { error } = await client
-      .from('spytify_albums')
-      .delete()
-      .eq('user_id', userId)
-      .in('id', uniqueIds);
-    if (error) {
-      console.warn('[CloudSync] Failed to delete albums from Supabase:', error.message);
+  return enqueueAlbumSyncOp(userId, async () => {
+    try {
+      const { error } = await client
+        .from('spytify_albums')
+        .delete()
+        .eq('user_id', userId)
+        .in('id', uniqueIds);
+      if (error) {
+        console.warn('[CloudSync] Failed to delete albums from Supabase:', error.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[CloudSync] Error deleting albums from Supabase:', err);
       return false;
     }
-    return true;
-  } catch (err) {
-    console.warn('[CloudSync] Error deleting albums from Supabase:', err);
-    return false;
-  }
+  });
 }
 
 export async function deleteCloudAlbum(userId: string, albumId: string): Promise<boolean> {
@@ -1451,32 +1559,42 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
       }
     }
 
-    // 2. Sync Albums (purge deleted tombstones first, then upsert active albums)
+    // 2. Sync Albums (serialized per user; purge deleted tombstones first, then upsert active albums)
     if (data.albums) {
-      const deletedIds = getDeletedAlbumIds(userId);
-      if (deletedIds.size > 0) {
-        try {
-          await client
+      await enqueueAlbumSyncOp(userId, async () => {
+        const deletedIds = getDeletedAlbumIds(userId);
+        if (deletedIds.size > 0) {
+          try {
+            await client
+              .from('spytify_albums')
+              .delete()
+              .eq('user_id', userId)
+              .in('id', Array.from(deletedIds));
+          } catch {}
+        }
+
+        const activeAlbums = data.albums!.filter(a => a && !deletedIds.has(a.id));
+        const albumRows = activeAlbums.map(a => ({
+          id: a.id,
+          user_id: userId,
+          title: a.title,
+          description: a.description || '',
+          tracks: a.tracks,
+          updated_at: new Date().toISOString(),
+        }));
+
+        if (albumRows.length > 0) {
+          const { error: upsertAlbumsError } = await client
             .from('spytify_albums')
-            .delete()
-            .eq('user_id', userId)
-            .in('id', Array.from(deletedIds));
-        } catch {}
-      }
-
-      const activeAlbums = data.albums.filter(a => a && !deletedIds.has(a.id));
-      const albumRows = activeAlbums.map(a => ({
-        id: a.id,
-        user_id: userId,
-        title: a.title,
-        description: a.description || '',
-        tracks: a.tracks,
-        updated_at: new Date().toISOString(),
-      }));
-
-      if (albumRows.length > 0) {
-        await client.from('spytify_albums').upsert(albumRows, { onConflict: 'id' });
-      }
+            .upsert(albumRows, { onConflict: 'id' });
+          if (!upsertAlbumsError) {
+            markAlbumsAsCloudSynced(
+              userId,
+              activeAlbums.map(a => a.id)
+            );
+          }
+        }
+      });
     }
 
     // 3. Sync Favorites
@@ -1553,6 +1671,7 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
 
     const result: CloudUserData = {
       albums: [],
+      albumsLoadedFromCloud: !albumsRes.error && Array.isArray(albumsRes.data),
       favorites: [],
       history: [],
     };

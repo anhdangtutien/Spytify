@@ -157,24 +157,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
-                className="px-2 py-0.5 rounded-md text-[10px] font-semibold border"
-                style={{
-                  backgroundColor: updateInfo.isHotfix
-                    ? 'rgba(245, 158, 11, 0.14)'
+                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                  updateInfo.isHotfix
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                     : isMandatory
-                    ? 'rgba(239, 68, 68, 0.14)'
-                    : 'rgba(255, 255, 255, 0.08)',
-                  color: updateInfo.isHotfix
-                    ? '#fbbf24'
-                    : isMandatory
-                    ? '#f87171'
-                    : '#e4e4e7',
-                  borderColor: updateInfo.isHotfix
-                    ? 'rgba(245, 158, 11, 0.3)'
-                    : isMandatory
-                    ? 'rgba(239, 68, 68, 0.3)'
-                    : 'rgba(255, 255, 255, 0.12)',
-                }}
+                    ? 'bg-red-500/15 text-red-400 border-red-500/30'
+                    : 'bg-white/10 text-zinc-200 border-white/15'
+                }`}
               >
                 {updateInfo.isHotfix
                   ? 'Hotfix'
@@ -235,9 +224,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
             <div className="w-full bg-white/[0.06] rounded-full h-2 overflow-hidden">
               <div
-                className="h-full rounded-full transition-all duration-200 bg-white"
+                className="h-full rounded-full transition-all duration-200"
                 style={{
                   width: `${progress.percentage}%`,
+                  backgroundColor: accentColor,
                 }}
               />
             </div>

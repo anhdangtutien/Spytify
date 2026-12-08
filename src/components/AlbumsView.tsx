@@ -1335,7 +1335,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
       {selectedAlbum ? (
         <div className="rounded-2xl overflow-hidden bg-[#101014] border border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.45)]">
           {/* Hero Header with Ambient Cover Backdrop */}
-          <div className="relative overflow-hidden px-5 sm:px-7 pt-5 pb-6">
+          <div data-keep-dark="true" className="relative overflow-hidden px-5 sm:px-7 pt-5 pb-6">
             {/* Ambient Gradient Layer */}
             <div className="absolute inset-0 pointer-events-none overflow-hidden">
               {heroCoverUrl ? (

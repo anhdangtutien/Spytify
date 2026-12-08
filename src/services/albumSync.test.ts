@@ -3,9 +3,12 @@ import { UserAlbum } from '../types';
 import {
   clearDeletedAlbumId,
   getDeletedAlbumIds,
+  getSyncedAlbumIds,
+  markAlbumsAsCloudSynced,
   mergeCloudAlbumsWithLocal,
   recordDeletedAlbumId,
 } from './supabase';
+import appSource from '../App.tsx?raw';
 
 function setupStorage(seed: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(seed));
@@ -65,5 +68,41 @@ describe('album deletion tombstones & cloud merge', () => {
 
     clearDeletedAlbumId('user_a', 'album_shared');
     expect(getDeletedAlbumIds('user_a').has('album_shared')).toBe(false);
+  });
+
+  it('removes albums deleted on another device when authoritative cloud snapshot omits previously synced IDs', () => {
+    const syncedAlive = makeAlbum('album_alive', 'Keep Me');
+    const deletedElsewhere = makeAlbum('album_zombie', 'Deleted On Other PC');
+    const localOfflineDraft = makeAlbum('album_local_new', 'Created Offline');
+
+    markAlbumsAsCloudSynced('user_1', ['album_alive', 'album_zombie']);
+
+    const merged = mergeCloudAlbumsWithLocal(
+      'user_1',
+      [syncedAlive, deletedElsewhere, localOfflineDraft],
+      [syncedAlive],
+      { cloudAlbumsAuthoritative: true }
+    );
+
+    expect(merged.map((a) => a.id)).toEqual(['album_alive', 'album_local_new']);
+    expect(getDeletedAlbumIds('user_1').has('album_zombie')).toBe(true);
+    expect(getSyncedAlbumIds('user_1').has('album_zombie')).toBe(false);
+    expect(getSyncedAlbumIds('user_1').has('album_alive')).toBe(true);
+  });
+
+  it('clears previously synced local albums when the last album was deleted on cloud', () => {
+    const lastSynced = makeAlbum('album_last', 'Last One');
+    markAlbumsAsCloudSynced('user_1', ['album_last']);
+
+    const merged = mergeCloudAlbumsWithLocal('user_1', [lastSynced], [], {
+      cloudAlbumsAuthoritative: true,
+    });
+
+    expect(merged).toEqual([]);
+    expect(getDeletedAlbumIds('user_1').has('album_last')).toBe(true);
+  });
+
+  it('never assigns raw data.albums directly to state in App.tsx without merging tombstones', () => {
+    expect(appSource).not.toContain('setAlbums(data.albums)');
   });
 });

@@ -228,134 +228,617 @@ input[type="range"] {
 }
 
 /* ═════════════════════════════════════════════════════════════════════
-   LIGHT MODE: SPY PAPER INTELLIGENCE DOSSIER (BẠCH BÁO ĐẶC NHIỆM)
+   LIGHT MODE: SOFT WARM OFF-WHITE / PAPER (DỊU MẮT, KHÔNG CHÓI TRẮNG)
    ═════════════════════════════════════════════════════════════════════ */
-.light-mode body {
-  background-color: #f8fafc !important;
-  color: #334155 !important;
+html.light-mode {
+  color-scheme: light;
+  --light-bg-canvas: #ece9e2;
+  --light-bg-surface: #f4f2ec;
+  --light-bg-surface-glass: rgba(244, 242, 236, 0.94);
+  --light-bg-subtle: #e5e1d8;
+  --light-bg-hover: #dcd7cc;
+  --light-border: #d8d3c8;
+  --light-text-primary: #1f242d;
+  --light-text-secondary: #434a56;
+  --light-text-muted: #69707d;
+  --light-text-subtle: #8c929e;
+  --light-cta-bg: #1f242d;
+  --light-cta-hover: #2f3643;
+}
+
+.light-mode body,
+.light-mode #root {
+  background-color: var(--light-bg-canvas) !important;
+  color: var(--light-text-secondary) !important;
 }
 
 .light-mode ::-webkit-scrollbar-thumb {
   background: transparent !important;
 }
 
-
-
-.light-mode aside {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
+.light-mode aside:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface) !important;
+  border-color: var(--light-border) !important;
 }
 
-.light-mode header {
-  background-color: rgba(255, 255, 255, 0.95) !important;
-  border-color: #e2e8f0 !important;
+.light-mode header:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface-glass) !important;
+  border-color: var(--light-border) !important;
 }
 
-.light-mode main {
-  background-color: #f8fafc !important;
+.light-mode main:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-canvas) !important;
 }
 
 /* Bottom Player Bar in light mode */
-.light-mode footer,
-.light-mode .h-20.bg-black {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
+.light-mode footer:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .h-20.bg-black:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface) !important;
+  border-color: var(--light-border) !important;
 }
 
 /* Background panel replacements */
-.light-mode .bg-black {
-  background-color: #ffffff !important;
+.light-mode .bg-black:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface) !important;
 }
 
-.light-mode .bg-black\/95,
-.light-mode .bg-black\/90,
-.light-mode .bg-black\/80 {
-  background-color: rgba(255, 255, 255, 0.94) !important;
+/* Only invert sticky dark table headers (preserve modal backdrops & dark media overlay pills) */
+.light-mode .sticky.bg-black\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .sticky.bg-black\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .sticky.bg-black\/80:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface-glass) !important;
 }
 
-.light-mode .bg-\[\#000000\] {
-  background-color: #f8fafc !important;
+.light-mode .bg-\[\#000000\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-canvas) !important;
 }
 
-.light-mode [class*="from-[#0"],
-.light-mode [class*="from-[#1"],
-.light-mode .from-\[\#0d0d12\] {
-  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 55%, #f1f5f9 100%) !important;
-  border-color: #e2e8f0 !important;
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06) !important;
+.light-mode [class^="from-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" from-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="from-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" from-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .from-\[\#0d0d12\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background: linear-gradient(135deg, #f4f2ec 0%, #ece9e2 55%, #e5e1d8 100%) !important;
+  border-color: var(--light-border) !important;
+  box-shadow: 0 4px 20px rgba(31, 36, 45, 0.06) !important;
 }
 
-/* Universal dark hex background override (#05.. to #0f..) */
-.light-mode [class*="bg-[#0"] {
-  background-color: #ffffff !important;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+/* Universal dark hex background override (#05.. to #0f..), token-boundary only */
+.light-mode [class^="bg-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" bg-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="bg-zinc-950/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" bg-zinc-950/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface) !important;
+  box-shadow: 0 1px 3px rgba(31, 36, 45, 0.05);
 }
 
-/* Universal secondary surface override (#10.. to #2a..) */
-.light-mode [class*="bg-[#1"],
-.light-mode [class*="bg-[#2"],
-.light-mode .bg-zinc-800,
-.light-mode .bg-zinc-900,
-.light-mode .bg-white\/10,
-.light-mode .bg-white\/5 {
-  background-color: #f1f5f9 !important;
+/* Universal secondary surface override (#10.. to #2a.., zinc-800/900, white alpha) */
+.light-mode [class^="bg-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" bg-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="bg-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" bg-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-zinc-800:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="bg-zinc-800/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" bg-zinc-800/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-zinc-900:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="bg-zinc-900/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" bg-zinc-900/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-subtle) !important;
 }
 
-/* High-contrast active pill buttons in Light Mode */
-.light-mode button.bg-white.text-black {
-  background-color: #0f172a !important;
-  color: #ffffff !important;
-  border-color: #0f172a !important;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15) !important;
+.light-mode .bg-white\/5:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-white\/10:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-white\/15:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="bg-white/[0."]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" bg-white/[0."]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: rgba(31, 36, 45, 0.05) !important;
+}
+
+.light-mode .bg-white\/20:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-white\/25:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: rgba(31, 36, 45, 0.12) !important;
+}
+
+/* Soften explicit pure-white and stark cool-slate surfaces in light-aware components */
+.light-mode .bg-white:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-\[\#ffffff\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface) !important;
+}
+
+.light-mode .bg-white\/98:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-white\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-white\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-white\/85:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-white\/80:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-\[\#ffffff\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-surface-glass) !important;
+}
+
+.light-mode .bg-slate-50:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-\[\#f8fafc\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-canvas) !important;
+}
+
+.light-mode .bg-slate-100:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-slate-100\/80:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-\[\#f1f5f9\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-subtle) !important;
+}
+
+.light-mode .bg-slate-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-slate-200\/80:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-\[\#e2e8f0\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-bg-hover) !important;
 }
 
 /* Borders & Dividers */
-.light-mode .divide-\[\#101014\] > :not([hidden]) ~ :not([hidden]) {
-  border-color: #e2e8f0 !important;
+.light-mode .divide-\[\#101014\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--light-border) !important;
 }
 
-.light-mode [class*="border-[#1"],
-.light-mode [class*="border-[#2"],
-.light-mode [class*="border-[#3"],
-.light-mode .border-zinc-700,
-.light-mode .border-white\/10,
-.light-mode .border-white\/20,
-.light-mode .border-white\/40 {
-  border-color: #e2e8f0 !important;
+.light-mode [class^="border-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" border-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="border-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" border-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="border-[#3"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" border-[#3"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-zinc-700:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-zinc-800:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-slate-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-slate-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-\[\#e2e8f0\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-\[\#cbd5e1\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-white\/5:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-white\/10:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-white\/15:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-white\/20:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-white\/25:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .border-white\/40:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="border-white/[0."]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" border-white/[0."]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  border-color: var(--light-border) !important;
 }
 
 /* Text overrides in Light Mode */
-.light-mode .text-white {
-  color: #0f172a !important;
+.light-mode .text-white:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-zinc-100:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-neutral-100:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-gray-100:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-slate-100:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: var(--light-text-primary) !important;
 }
 
-.light-mode [class*="text-[#a"],
-.light-mode [class*="text-[#9"],
-.light-mode [class*="text-[#8"],
-.light-mode [class*="text-[#7"],
-.light-mode [class*="text-[#6"],
-.light-mode [class*="text-[#5"],
-.light-mode [class*="text-[#4"],
-.light-mode [class*="text-[#3"],
-.light-mode .text-\[\#bbb\],
-.light-mode .text-\[\#ccc\],
-.light-mode .text-zinc-400 {
-  color: #64748b !important;
+.light-mode .text-zinc-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-zinc-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-neutral-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-neutral-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-gray-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-gray-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-slate-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-slate-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/85:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/80:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/75:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/70:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-\[\#ddd\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-\[\#eee\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-\[\#e4e4e7\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: var(--light-text-secondary) !important;
 }
 
-/* Hover background & text in light mode */
-.light-mode [class*="hover:bg-[#0"]:hover,
-.light-mode [class*="hover:bg-[#1"]:hover,
-.light-mode [class*="hover:bg-[#2"]:hover,
-.light-mode .hover\:bg-white\/5:hover,
-.light-mode .hover\:bg-white\/10:hover {
-  background-color: #e2e8f0 !important;
+.light-mode [class^="text-[#a"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#a"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="text-[#b"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#b"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="text-[#c"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#c"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="text-[#9"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#9"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="text-[#8"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#8"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="text-[#7"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#7"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="text-[#6"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#6"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class^="text-[#5"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode [class*=" text-[#5"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-\[\#bbb\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-\[\#ccc\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-zinc-400:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-zinc-500:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/60:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/50:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/45:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/40:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: var(--light-text-muted) !important;
 }
 
-.light-mode .hover\:text-white:hover,
-.light-mode .group:hover .group-hover\:text-white,
-.light-mode .group:hover .group-hover\:text-cyan-300 {
-  color: #0f172a !important;
+.light-mode .text-white\/30:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/25:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode input:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *))::placeholder,
+.light-mode textarea:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *))::placeholder {
+  color: var(--light-text-subtle) !important;
+}
+
+/* Darken low-contrast pastel accents on light surfaces */
+.light-mode .text-amber-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-amber-300\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-yellow-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #b45309 !important;
+}
+
+.light-mode .text-emerald-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #047857 !important;
+}
+
+.light-mode .text-cyan-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #0e7490 !important;
+}
+
+.light-mode .text-sky-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #0369a1 !important;
+}
+
+.light-mode .text-rose-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-red-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #be123c !important;
+}
+
+.light-mode .text-violet-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-purple-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #6d28d9 !important;
+}
+
+/* Hover / focus background & text in light mode */
+.light-mode .hover\:bg-zinc-900:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-zinc-800:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-slate-100:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-slate-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-slate-200\/70:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode [class*=" hover:bg-zinc-900/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode [class*=" hover:bg-zinc-800/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode [class*=" hover:bg-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode [class*=" hover:bg-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode [class*=" hover:bg-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
+  background-color: var(--light-bg-hover) !important;
+}
+
+.light-mode .hover\:bg-white\/5:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-white\/10:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-white\/15:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-white\/20:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:bg-white\/25:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode [class*=" hover:bg-white/[0."]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
+  background-color: rgba(31, 36, 45, 0.09) !important;
+}
+
+.light-mode .focus\:bg-zinc-900:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):focus {
+  background-color: var(--light-bg-surface) !important;
+}
+
+.light-mode .hover\:text-white:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:text-zinc-100:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:text-zinc-200:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .hover\:text-zinc-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode .group:hover .group-hover\:text-white:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .group:hover .group-hover\:text-cyan-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: var(--light-text-primary) !important;
+}
+
+/* Inverted dark-mode primary white CTAs (never matches bg-white.text-slate-900 cards/inputs) */
+.light-mode button.bg-white.text-black:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode button.bg-white.text-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode button.bg-white.text-zinc-900:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode button.bg-white.text-\[\#09090b\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode button.bg-white.text-\[\#000\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode a.bg-white.text-black:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode a.bg-white.text-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode span.bg-white.text-black:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode span.bg-white.text-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode div.bg-white.text-\[\#09090b\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--light-cta-bg) !important;
+  color: #ffffff !important;
+  border-color: var(--light-cta-bg) !important;
+  box-shadow: 0 4px 12px rgba(31, 36, 45, 0.14) !important;
+}
+
+.light-mode button.bg-white.text-black:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode button.bg-white.text-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode button.bg-white.text-zinc-900:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode button.bg-white.text-\[\#09090b\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode button.bg-white.text-\[\#000\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode a.bg-white.text-black:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+.light-mode a.bg-white.text-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
+  background-color: var(--light-cta-hover) !important;
+  color: #ffffff !important;
+}
+
+/* White-text protection on intentional dark buttons, solid colored buttons/badges, and dark media overlays */
+.light-mode .bg-slate-950.text-white,
+.light-mode .bg-slate-950 .text-white,
+.light-mode .bg-slate-900.text-white,
+.light-mode .bg-slate-900 .text-white,
+.light-mode .bg-slate-800.text-white,
+.light-mode .bg-slate-800 .text-white,
+.light-mode .bg-slate-700.text-white,
+.light-mode .bg-slate-700 .text-white,
+.light-mode .bg-red-500.text-white,
+.light-mode .bg-red-500 .text-white,
+.light-mode .bg-red-600.text-white,
+.light-mode .bg-red-600 .text-white,
+.light-mode .bg-red-700.text-white,
+.light-mode .bg-red-700 .text-white,
+.light-mode .bg-red-600\/90.text-white,
+.light-mode .bg-red-600\/90 .text-white,
+.light-mode .bg-rose-500.text-white,
+.light-mode .bg-rose-500 .text-white,
+.light-mode .bg-rose-600.text-white,
+.light-mode .bg-rose-600 .text-white,
+.light-mode .bg-pink-500.text-white,
+.light-mode .bg-pink-500 .text-white,
+.light-mode .bg-pink-600.text-white,
+.light-mode .bg-pink-600 .text-white,
+.light-mode .bg-emerald-500.text-white,
+.light-mode .bg-emerald-500 .text-white,
+.light-mode .bg-emerald-600.text-white,
+.light-mode .bg-emerald-600 .text-white,
+.light-mode .bg-green-500.text-white,
+.light-mode .bg-green-500 .text-white,
+.light-mode .bg-green-600.text-white,
+.light-mode .bg-green-600 .text-white,
+.light-mode .bg-teal-500.text-white,
+.light-mode .bg-teal-500 .text-white,
+.light-mode .bg-teal-600.text-white,
+.light-mode .bg-teal-600 .text-white,
+.light-mode .bg-cyan-500.text-white,
+.light-mode .bg-cyan-500 .text-white,
+.light-mode .bg-cyan-600.text-white,
+.light-mode .bg-cyan-600 .text-white,
+.light-mode .bg-sky-500.text-white,
+.light-mode .bg-sky-500 .text-white,
+.light-mode .bg-sky-600.text-white,
+.light-mode .bg-sky-600 .text-white,
+.light-mode .bg-blue-500.text-white,
+.light-mode .bg-blue-500 .text-white,
+.light-mode .bg-blue-600.text-white,
+.light-mode .bg-blue-600 .text-white,
+.light-mode .bg-indigo-500.text-white,
+.light-mode .bg-indigo-500 .text-white,
+.light-mode .bg-indigo-600.text-white,
+.light-mode .bg-indigo-600 .text-white,
+.light-mode .bg-violet-500.text-white,
+.light-mode .bg-violet-500 .text-white,
+.light-mode .bg-violet-600.text-white,
+.light-mode .bg-violet-600 .text-white,
+.light-mode .bg-purple-500.text-white,
+.light-mode .bg-purple-500 .text-white,
+.light-mode .bg-purple-600.text-white,
+.light-mode .bg-purple-600 .text-white,
+.light-mode .bg-fuchsia-500.text-white,
+.light-mode .bg-fuchsia-500 .text-white,
+.light-mode .bg-fuchsia-600.text-white,
+.light-mode .bg-fuchsia-600 .text-white,
+.light-mode .bg-amber-500.text-white,
+.light-mode .bg-amber-500 .text-white,
+.light-mode .bg-amber-600.text-white,
+.light-mode .bg-amber-600 .text-white,
+.light-mode .bg-orange-500.text-white,
+.light-mode .bg-orange-500 .text-white,
+.light-mode .bg-orange-600.text-white,
+.light-mode .bg-orange-600 .text-white,
+.light-mode .bg-accent-red.text-white,
+.light-mode .bg-accent-red .text-white,
+.light-mode .bg-black\/40.text-white,
+.light-mode .bg-black\/40 .text-white,
+.light-mode .bg-black\/45.text-white,
+.light-mode .bg-black\/45 .text-white,
+.light-mode .bg-black\/50.text-white,
+.light-mode .bg-black\/50 .text-white,
+.light-mode .bg-black\/55.text-white,
+.light-mode .bg-black\/55 .text-white,
+.light-mode .bg-black\/60.text-white,
+.light-mode .bg-black\/60 .text-white,
+.light-mode .bg-black\/70.text-white,
+.light-mode .bg-black\/70 .text-white,
+.light-mode .bg-black\/75.text-white,
+.light-mode .bg-black\/75 .text-white,
+.light-mode .bg-black\/80.text-white,
+.light-mode .bg-black\/80 .text-white,
+.light-mode .bg-black\/85.text-white,
+.light-mode .bg-black\/85 .text-white,
+.light-mode .bg-black\/90.text-white,
+.light-mode .bg-black\/90 .text-white,
+.light-mode .bg-black\/95.text-white,
+.light-mode .bg-black\/95 .text-white {
+  color: #ffffff !important;
+}
+
+/* Preserve light text inside dark overlays & dark slate controls */
+.light-mode .bg-slate-900 .text-zinc-100,
+.light-mode .bg-slate-900 .text-zinc-200,
+.light-mode .bg-slate-900 .text-zinc-300,
+.light-mode .bg-slate-900 .text-slate-200,
+.light-mode .bg-slate-900 .text-slate-300,
+.light-mode .bg-slate-900 .text-white\/80,
+.light-mode .bg-slate-900 .text-white\/90,
+.light-mode .bg-slate-800 .text-zinc-100,
+.light-mode .bg-slate-800 .text-zinc-200,
+.light-mode .bg-slate-800 .text-zinc-300,
+.light-mode .bg-slate-800 .text-slate-200,
+.light-mode .bg-slate-800 .text-slate-300,
+.light-mode .bg-slate-800 .text-white\/80,
+.light-mode .bg-slate-800 .text-white\/90,
+.light-mode .bg-black\/40.text-zinc-100,
+.light-mode .bg-black\/40.text-zinc-200,
+.light-mode .bg-black\/40.text-zinc-300,
+.light-mode .bg-black\/40.text-slate-200,
+.light-mode .bg-black\/40.text-slate-300,
+.light-mode .bg-black\/40.text-white\/80,
+.light-mode .bg-black\/40.text-white\/90,
+.light-mode .bg-black\/40 .text-zinc-100,
+.light-mode .bg-black\/40 .text-zinc-200,
+.light-mode .bg-black\/40 .text-zinc-300,
+.light-mode .bg-black\/40 .text-slate-200,
+.light-mode .bg-black\/40 .text-slate-300,
+.light-mode .bg-black\/40 .text-white\/80,
+.light-mode .bg-black\/40 .text-white\/90,
+.light-mode .bg-black\/45.text-zinc-100,
+.light-mode .bg-black\/45.text-zinc-200,
+.light-mode .bg-black\/45.text-zinc-300,
+.light-mode .bg-black\/45.text-slate-200,
+.light-mode .bg-black\/45.text-slate-300,
+.light-mode .bg-black\/45.text-white\/80,
+.light-mode .bg-black\/45.text-white\/90,
+.light-mode .bg-black\/45 .text-zinc-100,
+.light-mode .bg-black\/45 .text-zinc-200,
+.light-mode .bg-black\/45 .text-zinc-300,
+.light-mode .bg-black\/45 .text-slate-200,
+.light-mode .bg-black\/45 .text-slate-300,
+.light-mode .bg-black\/45 .text-white\/80,
+.light-mode .bg-black\/45 .text-white\/90,
+.light-mode .bg-black\/50.text-zinc-100,
+.light-mode .bg-black\/50.text-zinc-200,
+.light-mode .bg-black\/50.text-zinc-300,
+.light-mode .bg-black\/50.text-slate-200,
+.light-mode .bg-black\/50.text-slate-300,
+.light-mode .bg-black\/50.text-white\/80,
+.light-mode .bg-black\/50.text-white\/90,
+.light-mode .bg-black\/50 .text-zinc-100,
+.light-mode .bg-black\/50 .text-zinc-200,
+.light-mode .bg-black\/50 .text-zinc-300,
+.light-mode .bg-black\/50 .text-slate-200,
+.light-mode .bg-black\/50 .text-slate-300,
+.light-mode .bg-black\/50 .text-white\/80,
+.light-mode .bg-black\/50 .text-white\/90,
+.light-mode .bg-black\/55.text-zinc-100,
+.light-mode .bg-black\/55.text-zinc-200,
+.light-mode .bg-black\/55.text-zinc-300,
+.light-mode .bg-black\/55.text-slate-200,
+.light-mode .bg-black\/55.text-slate-300,
+.light-mode .bg-black\/55.text-white\/80,
+.light-mode .bg-black\/55.text-white\/90,
+.light-mode .bg-black\/55 .text-zinc-100,
+.light-mode .bg-black\/55 .text-zinc-200,
+.light-mode .bg-black\/55 .text-zinc-300,
+.light-mode .bg-black\/55 .text-slate-200,
+.light-mode .bg-black\/55 .text-slate-300,
+.light-mode .bg-black\/55 .text-white\/80,
+.light-mode .bg-black\/55 .text-white\/90,
+.light-mode .bg-black\/60.text-zinc-100,
+.light-mode .bg-black\/60.text-zinc-200,
+.light-mode .bg-black\/60.text-zinc-300,
+.light-mode .bg-black\/60.text-slate-200,
+.light-mode .bg-black\/60.text-slate-300,
+.light-mode .bg-black\/60.text-white\/80,
+.light-mode .bg-black\/60.text-white\/90,
+.light-mode .bg-black\/60 .text-zinc-100,
+.light-mode .bg-black\/60 .text-zinc-200,
+.light-mode .bg-black\/60 .text-zinc-300,
+.light-mode .bg-black\/60 .text-slate-200,
+.light-mode .bg-black\/60 .text-slate-300,
+.light-mode .bg-black\/60 .text-white\/80,
+.light-mode .bg-black\/60 .text-white\/90,
+.light-mode .bg-black\/70.text-zinc-100,
+.light-mode .bg-black\/70.text-zinc-200,
+.light-mode .bg-black\/70.text-zinc-300,
+.light-mode .bg-black\/70.text-slate-200,
+.light-mode .bg-black\/70.text-slate-300,
+.light-mode .bg-black\/70.text-white\/80,
+.light-mode .bg-black\/70.text-white\/90,
+.light-mode .bg-black\/70 .text-zinc-100,
+.light-mode .bg-black\/70 .text-zinc-200,
+.light-mode .bg-black\/70 .text-zinc-300,
+.light-mode .bg-black\/70 .text-slate-200,
+.light-mode .bg-black\/70 .text-slate-300,
+.light-mode .bg-black\/70 .text-white\/80,
+.light-mode .bg-black\/70 .text-white\/90,
+.light-mode .bg-black\/75.text-zinc-100,
+.light-mode .bg-black\/75.text-zinc-200,
+.light-mode .bg-black\/75.text-zinc-300,
+.light-mode .bg-black\/75.text-slate-200,
+.light-mode .bg-black\/75.text-slate-300,
+.light-mode .bg-black\/75.text-white\/80,
+.light-mode .bg-black\/75.text-white\/90,
+.light-mode .bg-black\/75 .text-zinc-100,
+.light-mode .bg-black\/75 .text-zinc-200,
+.light-mode .bg-black\/75 .text-zinc-300,
+.light-mode .bg-black\/75 .text-slate-200,
+.light-mode .bg-black\/75 .text-slate-300,
+.light-mode .bg-black\/75 .text-white\/80,
+.light-mode .bg-black\/75 .text-white\/90,
+.light-mode .bg-black\/80.text-zinc-100,
+.light-mode .bg-black\/80.text-zinc-200,
+.light-mode .bg-black\/80.text-zinc-300,
+.light-mode .bg-black\/80.text-slate-200,
+.light-mode .bg-black\/80.text-slate-300,
+.light-mode .bg-black\/80.text-white\/80,
+.light-mode .bg-black\/80.text-white\/90,
+.light-mode .bg-black\/80 .text-zinc-100,
+.light-mode .bg-black\/80 .text-zinc-200,
+.light-mode .bg-black\/80 .text-zinc-300,
+.light-mode .bg-black\/80 .text-slate-200,
+.light-mode .bg-black\/80 .text-slate-300,
+.light-mode .bg-black\/80 .text-white\/80,
+.light-mode .bg-black\/80 .text-white\/90,
+.light-mode .bg-black\/85.text-zinc-100,
+.light-mode .bg-black\/85.text-zinc-200,
+.light-mode .bg-black\/85.text-zinc-300,
+.light-mode .bg-black\/85.text-slate-200,
+.light-mode .bg-black\/85.text-slate-300,
+.light-mode .bg-black\/85.text-white\/80,
+.light-mode .bg-black\/85.text-white\/90,
+.light-mode .bg-black\/85 .text-zinc-100,
+.light-mode .bg-black\/85 .text-zinc-200,
+.light-mode .bg-black\/85 .text-zinc-300,
+.light-mode .bg-black\/85 .text-slate-200,
+.light-mode .bg-black\/85 .text-slate-300,
+.light-mode .bg-black\/85 .text-white\/80,
+.light-mode .bg-black\/85 .text-white\/90,
+.light-mode .bg-black\/90.text-zinc-100,
+.light-mode .bg-black\/90.text-zinc-200,
+.light-mode .bg-black\/90.text-zinc-300,
+.light-mode .bg-black\/90.text-slate-200,
+.light-mode .bg-black\/90.text-slate-300,
+.light-mode .bg-black\/90.text-white\/80,
+.light-mode .bg-black\/90.text-white\/90,
+.light-mode .bg-black\/90 .text-zinc-100,
+.light-mode .bg-black\/90 .text-zinc-200,
+.light-mode .bg-black\/90 .text-zinc-300,
+.light-mode .bg-black\/90 .text-slate-200,
+.light-mode .bg-black\/90 .text-slate-300,
+.light-mode .bg-black\/90 .text-white\/80,
+.light-mode .bg-black\/90 .text-white\/90,
+.light-mode .bg-black\/95.text-zinc-100,
+.light-mode .bg-black\/95.text-zinc-200,
+.light-mode .bg-black\/95.text-zinc-300,
+.light-mode .bg-black\/95.text-slate-200,
+.light-mode .bg-black\/95.text-slate-300,
+.light-mode .bg-black\/95.text-white\/80,
+.light-mode .bg-black\/95.text-white\/90,
+.light-mode .bg-black\/95 .text-zinc-100,
+.light-mode .bg-black\/95 .text-zinc-200,
+.light-mode .bg-black\/95 .text-zinc-300,
+.light-mode .bg-black\/95 .text-slate-200,
+.light-mode .bg-black\/95 .text-slate-300,
+.light-mode .bg-black\/95 .text-white\/80,
+.light-mode .bg-black\/95 .text-white\/90 {
+  color: #f1f5f9 !important;
+}
+
+.light-mode .hover\:bg-red-500.hover\:text-white:hover,
+.light-mode .hover\:bg-red-600.hover\:text-white:hover,
+.light-mode .hover\:bg-rose-500.hover\:text-white:hover,
+.light-mode .hover\:bg-rose-600.hover\:text-white:hover,
+.light-mode .hover\:bg-slate-800.hover\:text-white:hover,
+.light-mode .hover\:bg-slate-900.hover\:text-white:hover,
+.light-mode .bg-black\/60.hover\:text-white:hover,
+.light-mode .bg-black\/75.hover\:text-white:hover,
+.light-mode .bg-black\/80.hover\:text-white:hover,
+.light-mode .bg-black\/85.hover\:text-white:hover {
+  color: #ffffff !important;
 }
 
 /* Fullscreen Screen Share sizing fix (prevents top-left 1/4 shrink in WebView2/Chromium) */

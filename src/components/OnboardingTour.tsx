@@ -850,10 +850,12 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   onClick={() => setStepIndex(idx)}
                   title={isVi ? s.titleVi : s.titleEn}
                   aria-label={`Step ${idx + 1}`}
-                  className="h-1.5 rounded-full transition-all cursor-pointer"
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    isCurrent ? '' : 'bg-white/25'
+                  }`}
                   style={{
                     width: isCurrent ? '16px' : '6px',
-                    backgroundColor: isCurrent ? accentColor : 'rgba(255,255,255,0.22)',
+                    ...(isCurrent ? { backgroundColor: accentColor } : {}),
                   }}
                 />
               );

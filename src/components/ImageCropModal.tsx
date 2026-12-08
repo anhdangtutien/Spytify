@@ -224,6 +224,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             onPointerCancel={handlePointerEnd}
             onWheel={handleWheel}
             style={{ width: spec.stageW, height: spec.stageH }}
+            data-keep-dark="true"
             className="relative max-w-full rounded-xl bg-[#07070b] border border-white/[0.08] overflow-hidden flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing"
           >
             {/* Scaled & panned source image */}

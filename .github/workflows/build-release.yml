@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
     tags:
-      - 'v*' # Triggers once on new release tag like v1.3.1
+      - 'v*' # Triggers once on new release tag like v1.3.2
 
 permissions:
   contents: write
@@ -62,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.1: Thêm nhập Album trực tiếp từ link SoundCloud (Playlist/Set, Likes, Artist, link rút gọn & secret_token lên tới 500 bài phát trực tiếp); sửa phân trang YouTube Playlist hỗ trợ tối đa 1.000 bài; chuẩn hóa khóa tỉ lệ ảnh vuông 1:1 cho toàn bộ thẻ Album, trang Chủ và AI Mix; bổ sung trình cắt, kéo & thu phóng ảnh đại diện/ảnh nền (100%-300%) trong hồ sơ Spy Jam và Cài đặt; sửa triệt để lỗi nháy/giật thanh thời gian (timeline) khi chuyển bài trên YouTube, SoundCloud, Audius và nhạc máy.'
+          releaseBody: 'Spytify v1.3.2: Nâng cấp Chế độ sáng (Light Mode) tông trắng kem dịu mắt và sửa toàn diện lỗi trùng màu chữ; ra mắt máy chủ Cộng đồng Spytify mặc định trong Spy Jam kèm lời cảm ơn chân thành (tự do rời bất cứ lúc nào); hỗ trợ copy-paste ảnh (Ctrl+V) vào khung chat Server & DM; sửa Crossfade 12s khi Lặp lại 1 bài chạy song song 2 kênh mượt mà; khóa chặt đồng bộ xóa Album đa thiết bị không còn hồi sinh.'
           releaseDraft: false
           prerelease: false
 
@@ -126,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.1: Thêm nhập Album trực tiếp từ link SoundCloud (Playlist/Set, Likes, Artist, link rút gọn & secret_token lên tới 500 bài phát trực tiếp); sửa phân trang YouTube Playlist hỗ trợ tối đa 1.000 bài; chuẩn hóa khóa tỉ lệ ảnh vuông 1:1 cho toàn bộ thẻ Album, trang Chủ và AI Mix; bổ sung trình cắt, kéo & thu phóng ảnh đại diện/ảnh nền (100%-300%) trong hồ sơ Spy Jam và Cài đặt; sửa triệt để lỗi nháy/giật thanh thời gian (timeline) khi chuyển bài trên YouTube, SoundCloud, Audius và nhạc máy. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.3.2: Nâng cấp Chế độ sáng (Light Mode) tông trắng kem dịu mắt và sửa toàn diện lỗi trùng màu chữ; ra mắt máy chủ Cộng đồng Spytify mặc định trong Spy Jam kèm lời cảm ơn chân thành (tự do rời bất cứ lúc nào); hỗ trợ copy-paste ảnh (Ctrl+V) vào khung chat Server & DM; sửa Crossfade 12s khi Lặp lại 1 bài chạy song song 2 kênh mượt mà; khóa chặt đồng bộ xóa Album đa thiết bị không còn hồi sinh. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

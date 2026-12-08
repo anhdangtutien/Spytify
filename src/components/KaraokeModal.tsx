@@ -159,7 +159,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-x-0 top-0 bottom-0 md:bottom-[52px] z-[100] flex flex-col bg-[#050508] text-white select-none animate-fadeIn">
+    <div data-keep-dark="true" className="fixed inset-x-0 top-0 bottom-0 md:bottom-[52px] z-[100] flex flex-col bg-[#050508] text-white select-none animate-fadeIn">
       {/* Clean Subtle Ambient Background */}
       {currentTrack?.cover_art && (
         <div

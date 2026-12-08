@@ -18,6 +18,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { 
   getStoredSupabaseConfig, getCustomSupabaseConfig, saveStoredSupabaseConfig, resetToDefaultSupabase,
   isSupabaseConfigured, cloudSyncPush, cloudSyncPull, SUPABASE_SCHEMA_SQL, testSupabaseConnection,
+  getDeletedAlbumIds,
   mergeCloudAlbumsWithLocal,
   cloudSetTwoFactor,
   cloudSetTwoFactorScope,
@@ -826,10 +827,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       // 1. Pull data from Cloud first
       const cloudData = await cloudSyncPull(currentUser.id);
       if (cloudData) {
-        if (cloudData.albums && cloudData.albums.length > 0) {
+        if (cloudData.albumsLoadedFromCloud || (cloudData.albums && cloudData.albums.length > 0)) {
           const storedAlbums = localStorage.getItem(albumsStorageKey);
           const localAlbums: UserAlbum[] = storedAlbums ? JSON.parse(storedAlbums) : [];
-          const mergedAlbums = mergeCloudAlbumsWithLocal(currentUser.id, localAlbums, cloudData.albums);
+          const mergedAlbums = mergeCloudAlbumsWithLocal(
+            currentUser.id,
+            localAlbums,
+            cloudData.albums || [],
+            { cloudAlbumsAuthoritative: Boolean(cloudData.albumsLoadedFromCloud) }
+          );
           localStorage.setItem(albumsStorageKey, JSON.stringify(mergedAlbums));
           onUpdateAlbums(mergedAlbums);
         }
@@ -864,7 +870,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       // 2. Push current local state to Cloud
       const storedAlbums = localStorage.getItem(albumsStorageKey);
-      const localAlbums = storedAlbums ? JSON.parse(storedAlbums) : [];
+      const deletedIds = getDeletedAlbumIds(currentUser.id);
+      const parsedLocalAlbums: UserAlbum[] = storedAlbums ? JSON.parse(storedAlbums) : [];
+      const localAlbums = parsedLocalAlbums.filter(alb => alb && !deletedIds.has(alb.id));
       await cloudSyncPush(currentUser.id, {
         albums: localAlbums,
         avatar: currentUser.avatar || '',

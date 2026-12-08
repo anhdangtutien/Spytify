@@ -8,6 +8,7 @@ import {
   computeInteractiveCropRect,
   computeProgressiveSteps,
   estimateDataUrlBytes,
+  extractPastedImageFile,
   getImageExtensionFromUrl,
 } from './profileImage';
 
@@ -117,5 +118,38 @@ describe('profileImage presets & geometry helpers', () => {
       sw: 500,
       sh: 500,
     });
+  });
+
+  it('extracts image files from clipboard items or Explorer file list and ignores plain text/non-images', () => {
+    const screenshotFile = new File(['png-bytes'], 'screenshot.png', { type: 'image/png' });
+    const explorerPng = new File(['png-bytes'], 'cover.PNG', { type: '' });
+    const pdfFile = new File(['pdf-bytes'], 'notes.pdf', { type: 'application/pdf' });
+
+    const fromItems = extractPastedImageFile({
+      items: [
+        { kind: 'string', type: 'text/plain', getAsFile: () => null },
+        { kind: 'file', type: 'image/png', getAsFile: () => screenshotFile },
+      ] as unknown as DataTransferItemList,
+      files: [] as unknown as FileList,
+    });
+    expect(fromItems).toBe(screenshotFile);
+
+    const fromFilesFallback = extractPastedImageFile({
+      items: [] as unknown as DataTransferItemList,
+      files: [pdfFile, explorerPng] as unknown as FileList,
+    });
+    expect(fromFilesFallback).toBe(explorerPng);
+
+    const textOnly = extractPastedImageFile({
+      items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }] as unknown as DataTransferItemList,
+      files: [] as unknown as FileList,
+    });
+    expect(textOnly).toBeNull();
+
+    const nonImageFile = extractPastedImageFile({
+      items: [{ kind: 'file', type: 'application/pdf', getAsFile: () => pdfFile }] as unknown as DataTransferItemList,
+      files: [pdfFile] as unknown as FileList,
+    });
+    expect(nonImageFile).toBeNull();
   });
 });

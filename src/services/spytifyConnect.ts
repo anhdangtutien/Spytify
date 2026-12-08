@@ -30,7 +30,7 @@ export type ConnectCommand =
   | { type: 'REMOVE_FROM_QUEUE'; trackId: string }
   | { type: 'PLAY_QUEUE_INDEX'; index: number }
   | { type: 'TRANSFER_PLAYBACK'; target: 'desktop' | 'mobile'; currentTime?: number }
-  | { type: 'SYNC_ALBUMS'; albums: UserAlbum[] }
+  | { type: 'SYNC_ALBUMS'; albums: UserAlbum[]; deletedAlbumId?: string }
   | { type: 'REQUEST_STATE' };
 
 export type StateCallback = (state: ConnectPlaybackState) => void;

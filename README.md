@@ -1,8 +1,8 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.3.1)
+# 🕵️‍♂️ Spytify — Spy Music (v1.3.2)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.3.1-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.3.2-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_STUDIO-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-NATIVE_AUDIO_&_OTA-DEA584?style=for-the-badge&logo=rust&logoColor=black)
@@ -10,43 +10,39 @@
 
 **Ultra-lightweight Hi-Fi Music Player & Real-time Spy Jam Community Hub.**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v131) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v131)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v132) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v132)
 
 </div>
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.3.1
+## 🇻🇳 Tiếng Việt — Điểm mới trong v1.3.2
 
-Spytify **v1.3.1** nâng cấp mạnh bộ nhập Album với nguồn **SoundCloud** phát trực tiếp, mở rộng YouTube Playlist lên **1.000 bài**, chuẩn hóa khóa tỉ lệ ảnh vuông `1:1`, thêm **trình cắt/thu phóng ảnh Hồ sơ** và sửa triệt để lỗi nháy thanh thời gian (timeline) khi chuyển bài:
+Spytify **v1.3.2** làm dịu toàn bộ **Chế độ sáng (Light Mode)**, ra mắt máy chủ **Cộng đồng Spytify** trong Spy Jam, bổ sung **dán ảnh trực tiếp vào ô chat**, sửa **Crossfade khi Lặp bài** và khóa chặt **đồng bộ xóa Album đa thiết bị**:
 
-- **🔗 Nhập Album từ YouTube (tới 1.000 bài), SoundCloud (tới 500 bài) & Spotify công khai (≤100 bài)**:
-  - Hỗ trợ thêm đầy đủ link **SoundCloud** (`/sets/...`, `/likes`, trang nghệ sĩ, track lẻ, link rút gọn `on.soundcloud.com` / `m.soundcloud.com`, kèm giữ `secret_token=` cho set riêng tư), tự hydrate theo cụm 50 bài và tạo Album phát trực tiếp không cần ghép chéo.
-  - Sửa bộ thu thập token phân trang YouTube Playlist để nạp tối đa **10 trang (~1.000 bài)**; hỗ trợ đầy đủ Spotify Playlist/Album công khai (giới hạn 100 bài đầu theo trang embed Spotify).
-- **✂️ Trình cắt & thu phóng ảnh Hồ sơ (Avatar & Banner Cropper)**:
-  - Kéo thả căn vị trí (có lưới bố cục 3×3) và thu phóng **100%–300%** trong khung tròn (Avatar `256×256`) hoặc khung `3:1` (Banner `960×320`) ngay cả trong trình sửa hồ sơ **Spy Jam** lẫn **Cài đặt**.
-- **🖼️ Chuẩn hóa tỉ lệ hình ảnh `1:1` & Album Đĩa than xoay 3 tầng**:
-  - Khóa cứng tỉ lệ vuông `1:1` cho toàn bộ thẻ Album, chi tiết Album, đĩa than xoay in bìa đĩa 3 tầng, trang Chủ và AI Mix để ảnh dọc hay siêu rộng không còn làm biến dạng khung thẻ.
-- **⏱️ Sửa lỗi nháy Timeline khi chuyển bài & Hướng dẫn tương tác 12 bước**:
-  - Loại bỏ hoàn toàn hiện tượng giật, quét ngược hoặc nháy trạng thái loading trên thanh thời gian khi đổi bài YouTube, SoundCloud, Audius hay nhạc cục bộ.
-  - Giữ nguyên **hướng dẫn tương tác 12 bước** cho Spytify & Spy Jam (thử chuyển Smart DJ `FRESH`/`MIX`/`Tắt` trực tiếp, nút **Bỏ qua** ở mọi bước, tự hiện sau mỗi bản cập nhật và quản lý trong Cài đặt).
+- **☀️ Chế độ sáng tông trắng kem dịu mắt & sửa toàn bộ lỗi tương phản**:
+  - Đổi bảng màu sáng sang tông giấy ấm (`#ece9e2` / `#f4f2ec`) giúp nhìn lâu không chói mắt; bảo toàn chữ trắng sắc nét trên các nút tối (`bg-slate-900`), badge màu đậm và vùng media (`Karaoke`, hero Album, khung crop ảnh).
+- **🤝 Máy chủ "Cộng đồng Spytify" mặc định trên Spy Jam**:
+  - Tự động thêm mọi tài khoản (mới tạo & hiện có) vào server chính thức với lời cảm ơn chân thành tại `#chào-mừng`, các kênh `#trò-chuyện-chung`, `#chia-sẻ-nhạc`, phòng thoại chung — người dùng có thể bấm **Rời máy chủ** bất cứ lúc nào mà không bị thêm lại.
+- **🖼️ Copy-paste ảnh (`Ctrl+V`) trực tiếp vào ô chat Server & DM**:
+  - Dán ảnh chụp màn hình hoặc file ảnh từ clipboard thẳng vào khung nhập tin nhắn Spy Jam và DM để tự động nén & gửi nhanh.
+- **🔁 Crossfade 12s mượt mà khi Lặp lại 1 bài & Đồng bộ xóa Album chống Zombie**:
+  - Bật Lặp lại 1 bài (`Repeat One`) giờ phát song song 2 kênh hòa âm Equal-Power đúng 12s thay vì cắt ngang; khóa hàng đợi push/delete và đồng bộ xóa đa thiết bị cho Album.
 
 ---
 
-## 🇬🇧 English — What's New in v1.3.1
+## 🇬🇧 English — What's New in v1.3.2
 
-Spytify **v1.3.1** adds native **SoundCloud** link album importing, lifts YouTube Playlist pagination to **1,000 tracks**, locks strict `1:1` square image ratios across views, introduces an interactive **Profile Avatar & Banner Cropper**, and fixes timeline seekbar flicker:
+Spytify **v1.3.2** brings a soothing **Soft Light Mode**, launches the official **Cộng đồng Spytify** Spy Jam server, adds **clipboard image paste** in chat, fixes **Repeat-One Crossfade**, and closes all **multi-device zombie album** paths:
 
-- **🔗 Import Albums from YouTube (up to 1,000), SoundCloud (up to 500) & Public Spotify (max 100)**:
-  - Full support for **SoundCloud** playlists/sets, `/likes`, artist tracks, single tracks, `secret_token=` unlisted sets, and shortlinks (`on.soundcloud.com`, `m.soundcloud.com`) with 50-track batch hydration and instant native playback.
-  - Fixed YouTube continuation pagination to crawl up to **10 pages (~1,000 tracks)** cleanly; public Spotify Playlists/Albums remain supported (capped at 100 tracks by Spotify's public embed).
-- **✂️ Interactive Profile Image Cropper (Avatar & Banner)**:
-  - Smooth drag-to-pan (with 3×3 composition guides on drag) and **100%–300%** zoom controls inside both the **Spy Jam Profile Editor** and **Settings**.
-- **🖼️ Strict `1:1` Image Ratios & Spinning 3-Layer Vinyl Covers**:
-  - Locked `1:1` square frames across Album grids, detail heroes, picture-label spinning Vinyl discs, Home Trending cards, and AI Mix so portrait or ultrawide art never stretches layout cards.
-- **⏱️ Zero-Flicker Timeline Transitions & 12-Step Interactive Walkthrough**:
-  - Eliminated backwards CSS progress sweeps, stale timestamp flashes, and false buffering states when switching tracks across YouTube, SoundCloud, Audius, and local files.
-  - Includes the 12-step spotlight tour for Spytify & Spy Jam with live Smart DJ switching, an always-visible **Skip** button, and per-update auto-launch.
+- **☀️ Soft Warm Light Mode & Contrast Safeguards**:
+  - Replaces glaring white with a calm off-white palette (`#ece9e2` / `#f4f2ec`), protecting crisp white labels on dark buttons, colored badges, and intentionally dark media canvases (`data-keep-dark`).
+- **🤝 Official "Cộng đồng Spytify" Server in Spy Jam**:
+  - Automatically welcomes every new and existing account with a sincere thank-you note in `#chào-mừng`, `#trò-chuyện-chung`, `#chia-sẻ-nhạc`, and a shared voice room — users can freely leave anytime via **Rời máy chủ**.
+- **🖼️ Clipboard Image Paste (`Ctrl+V`) in Server & DM Chat**:
+  - Paste screenshots or copied image files directly into Spy Jam server chat and DM inputs with automatic resizing before upload.
+- **🔁 Parallel Repeat-One Crossfade & Multi-Device Album Sync**:
+  - Repeat-One transitions now overlap across dual audio channels with smooth Equal-Power crossfading instead of cutting off early, and authoritative cloud deletion tracking prevents deleted albums from resurrecting across devices.
 
 ---
 
@@ -62,8 +58,8 @@ Spytify **v1.3.1** adds native **SoundCloud** link album importing, lifts YouTub
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.3.1)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.3.1)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.3.2)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.3.2)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)
