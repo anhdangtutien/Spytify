@@ -382,6 +382,33 @@ impl QueueNavigator {
         self.tracks.push(track);
         true
     }
+
+    pub fn move_track(&mut self, from: usize, to: usize) -> bool {
+        if !reorder_vec(&mut self.tracks, from, to) {
+            return false;
+        }
+        if let Some(cur) = self.current_index {
+            self.current_index = Some(if cur == from {
+                to
+            } else if from < cur && cur <= to {
+                cur - 1
+            } else if to <= cur && cur < from {
+                cur + 1
+            } else {
+                cur
+            });
+        }
+        true
+    }
+}
+
+pub fn reorder_vec<T>(items: &mut Vec<T>, from: usize, to: usize) -> bool {
+    if from == to || from >= items.len() || to >= items.len() {
+        return false;
+    }
+    let item = items.remove(from);
+    items.insert(to, item);
+    true
 }
 
 #[cfg(test)]
@@ -541,5 +568,32 @@ mod tests {
         nav.clear();
         assert!(nav.tracks.is_empty());
         assert_eq!(nav.current_index, None);
+    }
+
+    #[test]
+    fn reorders_tracks_and_preserves_current_index() {
+        let mut q = QueueNavigator::with_tracks(vec![
+            sample_track("a"),
+            sample_track("b"),
+            sample_track("c"),
+            sample_track("d"),
+        ]);
+        q.current_index = Some(1);
+        assert!(!q.move_track(2, 2));
+        assert!(!q.move_track(0, 9));
+
+        assert!(q.move_track(0, 2));
+        assert_eq!(q.current_index, Some(0));
+        assert_eq!(q.tracks[0].id, "b");
+
+        assert!(q.move_track(0, 3));
+        assert_eq!(q.current_index, Some(3));
+        assert_eq!(q.tracks[3].id, "b");
+
+        assert!(q.move_track(3, 1));
+        assert_eq!(q.current_index, Some(1));
+        assert!(q.move_track(3, 0));
+        assert_eq!(q.current_index, Some(2));
+        assert_eq!(q.tracks[2].id, "b");
     }
 }

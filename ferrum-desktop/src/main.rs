@@ -30,6 +30,7 @@ mod player_state;
 mod playlist_import;
 mod spyjam_rt;
 mod styles;
+mod totp;
 mod tour;
 mod ui_icons;
 mod updater;
@@ -53,20 +54,22 @@ use env_config::FerrumCloudConfig;
 use livekit_auth::create_livekit_token;
 use media_bridge::{
     default_featured_tracks, fetch_lyrics_native, interleave_search_tracks, scan_local_audio_dir,
-    LyricLine, EQ_BAND_LABELS, EQ_PRESETS, GENRE_CATEGORIES, PLAYER_JS, POPULAR_SEARCHES,
-    SPY_PRESET_AVATARS, THEME_PALETTE,
+    LyricLine, DJ_RADIO_BOTS, EQ_BAND_LABELS, EQ_PRESETS, GENRE_CATEGORIES, PLAYER_JS,
+    POPULAR_SEARCHES, SPY_PRESET_AVATARS, THEMED_COLLECTIONS, THEME_PALETTE,
 };
 use media_cache::{decode_data_url_image, format_bytes, DiskMediaCache, MediaKind};
-use models::{RecommendationResult, Track, TrackSource};
+use models::{RecommendationResult, Track, TrackSource, User as LocalUser};
 use offline_dl::{download_track_offline, open_folder_in_explorer, pick_folder_native};
 use player_state::{
-    filter_and_sort_tracks, format_duration, search_result_to_track, source_badge_label, AppView,
-    NavHistory, QueueNavigator, RepeatMode, SearchSourceFilter, TrackSortMode, WindowMode,
+    filter_and_sort_tracks, format_duration, reorder_vec, search_result_to_track,
+    source_badge_label, AppView, NavHistory, QueueNavigator, RepeatMode, SearchSourceFilter,
+    TrackSortMode, WindowMode,
 };
 use playlist_import::{
     detect_external_playlist_provider, import_external_playlist, pick_best_youtube_match,
 };
 use tour::{compute_tour_card_position, tour_steps, TourSpotlightRect};
+use totp::{build_otpauth_uri, build_qr_image_url, generate_totp_secret, verify_totp_code};
 use updater::{check_github_update, open_external_url, UpdateInfo, CURRENT_FERRUM_VERSION};
 use serde::{Deserialize, Serialize};
 use spyjam_rt::{
@@ -1041,8 +1044,16 @@ fn app_root() -> Element {
     let mut outgoing_call_target = use_signal(|| Option::<(String, String)>::None);
     let mut listening_along_peer_id = use_signal(|| Option::<String>::None);
     let mut active_watch_party = use_signal(|| Option::<WatchPartyState>::None);
+    let mut voice_screen_sharing = use_signal(|| false);
+    let mut voice_screen_fps = use_signal(|| 60u32);
+    let mut voice_remote_screen = use_signal(String::new);
+    let mut active_dj_bot = use_signal(|| Option::<String>::None);
+    let mut drag_album_from = use_signal(|| Option::<usize>::None);
+    let mut drag_album_over = use_signal(|| Option::<usize>::None);
+    let mut drag_queue_from = use_signal(|| Option::<usize>::None);
+    let mut drag_queue_over = use_signal(|| Option::<usize>::None);
 
-    // Chặng 6: Auth, Cloud Sync, System Tray, Media Keys & Spytify Remote
+    // Chặng 6 & 9: Auth, 2FA TOTP, Cloud Sync, System Tray, Media Keys & Spytify Remote
     let mut active_user_id = use_signal(|| svc.user_id.clone());
     let mut active_username = use_signal(|| svc.username.clone());
     let mut active_user_label = use_signal(|| svc.user_label.clone());
@@ -1063,6 +1074,18 @@ fn app_root() -> Element {
     let mut auth_busy = use_signal(|| false);
     let mut auth_error = use_signal(String::new);
     let mut auth_success = use_signal(String::new);
+    let mut totp_enabled = use_signal(|| {
+        svc.db
+            .as_ref()
+            .and_then(|d| d.kv_get("ferrum_totp", &svc.user_id).ok().flatten())
+            .filter(|s| !s.trim().is_empty())
+            .is_some()
+    });
+    let mut totp_setup_secret = use_signal(|| Option::<String>::None);
+    let mut totp_code_input = use_signal(String::new);
+    let mut totp_feedback = use_signal(String::new);
+    let mut pending_totp_user = use_signal(|| Option::<LocalUser>::None);
+    let mut pending_totp_code = use_signal(String::new);
 
     let mut cloud_sync_busy = use_signal(|| false);
     let mut cloud_sync_msg = use_signal(String::new);
@@ -1126,7 +1149,7 @@ fn app_root() -> Element {
             if let Ok(items) = sources::youtube::search_youtube("Top Hits 2025 official music").await
             {
                 let tracks: Vec<Track> =
-                    items.into_iter().take(12).map(search_result_to_track).collect();
+                    items.into_iter().take(20).map(search_result_to_track).collect();
                 if !tracks.is_empty() {
                     trending_tracks.set(tracks.clone());
                     let mut q = queue.write();
@@ -1658,6 +1681,17 @@ fn app_root() -> Element {
                                     spyjam_notice.set(err.to_string());
                                 }
                             }
+                            let v_scr = vobj
+                                .get("screenSharing")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            voice_screen_sharing.set(v_scr);
+                            let v_rem = vobj
+                                .get("remoteScreenName")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            voice_remote_screen.set(v_rem);
                         }
                     }
                 } else if voice_lk_connected() || voice_lk_connecting() || !voice_lk_participants().is_empty() {
@@ -2470,6 +2504,7 @@ fn app_root() -> Element {
 
     let win_title_drag = win.clone();
     let win_title_drag_l = win.clone();
+    let win_title_drag_c = win.clone();
     let win_min = win.clone();
     let win_max = win.clone();
     let mut sw_mini_pb = switch_window_mode.clone();
@@ -2636,6 +2671,17 @@ fn app_root() -> Element {
                                 span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 15 } }
                                 span { {if vi { "Có gì mới (What's New)" } else { "What's New" }} }
                             }
+                            button {
+                                class: "dropdown-item",
+                                onclick: move |_| {
+                                    is_menu_open.set(false);
+                                    if let Err(e) = open_external_url("https://www.spytify.stream") {
+                                        status_note.set(e);
+                                    }
+                                },
+                                span { style: "color:#38bdf8;display:flex;", SvgIcon { path_html: ICON_EXTERNAL_LINK, size: 15 } }
+                                span { {if vi { "Trang chủ Website Spytify" } else { "Spytify Website" }} }
+                            }
                             div { class: "dropdown-sep" }
                             button {
                                 class: "dropdown-item danger",
@@ -2670,9 +2716,11 @@ fn app_root() -> Element {
 
                 div {
                     class: "titlebar-center",
+                    onmousedown: move |_| win_title_drag_c.drag(),
                     button {
                         class: if cur_view == AppView::Home { "home-pill-btn active" } else { "home-pill-btn" },
                         title: "Trang chủ Spytify",
+                        onmousedown: move |e| e.stop_propagation(),
                         onclick: move |_| {
                             is_search_expanded.set(false);
                             nav_title(AppView::Home);
@@ -2686,6 +2734,7 @@ fn app_root() -> Element {
                         "data-tour": "titlebar-search",
                         div {
                             class: "{search_wrap_class}",
+                            onmousedown: move |e| e.stop_propagation(),
                             onclick: move |_| {
                                 if !is_search_expanded() {
                                     is_search_expanded.set(true);
@@ -3210,13 +3259,13 @@ fn app_root() -> Element {
                                                                         let id_run = gid_s.clone();
                                                                         let q_run = gq_s.clone();
                                                                         spawn(async move {
-                                                                            let res = if id_run == "audius" {
-                                                                                sources::audius::get_trending_audius(12).await
+                                                                             let res = if id_run == "audius" {
+                                                                                sources::audius::get_trending_audius(20).await
                                                                             } else {
                                                                                 sources::youtube::search_youtube(&q_run).await
                                                                             };
                                                                             if let Ok(items) = res {
-                                                                                let mapped: Vec<Track> = items.into_iter().take(12).map(search_result_to_track).collect();
+                                                                                let mapped: Vec<Track> = items.into_iter().take(20).map(search_result_to_track).collect();
                                                                                 if !mapped.is_empty() {
                                                                                     trending_tracks.set(mapped);
                                                                                     hero_index.set(0);
@@ -3248,12 +3297,12 @@ fn app_root() -> Element {
                                                 let gq = GENRE_CATEGORIES.iter().find(|(id, _, _)| *id == cur_g).map(|(_, _, q)| *q).unwrap_or("Top Hits 2025 official music").to_string();
                                                 spawn(async move {
                                                     let res = if cur_g == "audius" {
-                                                        sources::audius::get_trending_audius(12).await
+                                                        sources::audius::get_trending_audius(20).await
                                                     } else {
                                                         sources::youtube::search_youtube(&gq).await
                                                     };
                                                     if let Ok(items) = res {
-                                                        trending_tracks.set(items.into_iter().take(12).map(search_result_to_track).collect());
+                                                        trending_tracks.set(items.into_iter().take(20).map(search_result_to_track).collect());
                                                     }
                                                     is_loading_trending.set(false);
                                                 });
@@ -3398,6 +3447,139 @@ fn app_root() -> Element {
                                                                 SvgIcon { path_html: if is_fav { ICON_HEART_FILLED } else { ICON_HEART }, size: 13 }
                                                             }
                                                             span { class: "track-dur", "{format_duration(item.duration_secs as f64)}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Các bài hát chủ đề liên quan (Themed Collections)
+                                div {
+                                    class: "section-header",
+                                    style: "margin-top:10px;",
+                                    div {
+                                        class: "section-title-group",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 15 } }
+                                        span { {if vi { "Các bài hát chủ đề liên quan" } else { "Curated Soundscapes" }} }
+                                    }
+                                    span { style: "font-size:11px;color:var(--text-muted);",
+                                        {if vi { "Playlist theo tâm trạng & gu nhạc" } else { "Themed playlists" }}
+                                    }
+                                }
+                                div {
+                                    class: "themed-grid",
+                                    for col in THEMED_COLLECTIONS {
+                                        {
+                                            let cat_k = col.category_key.to_string();
+                                            let col_title = col.title.to_string();
+                                            let p_col = play_track_now.clone();
+                                            rsx! {
+                                                button {
+                                                    key: "thm_{col.id}",
+                                                    class: "themed-card",
+                                                    onclick: move |_| {
+                                                        let ck = cat_k.clone();
+                                                        let ttl = col_title.clone();
+                                                        let mut p_run = p_col.clone();
+                                                        active_genre.set(ck.clone());
+                                                        is_loading_trending.set(true);
+                                                        status_note.set(if vi {
+                                                            format!("Đang mở chủ đề: {ttl}...")
+                                                        } else {
+                                                            format!("Loading collection: {ttl}...")
+                                                        });
+                                                        let q_str = GENRE_CATEGORIES
+                                                            .iter()
+                                                            .find(|(id, _, _)| *id == ck)
+                                                            .map(|(_, _, q)| *q)
+                                                            .unwrap_or("Top Hits 2025 official music")
+                                                            .to_string();
+                                                        spawn(async move {
+                                                            let res = if ck == "audius" {
+                                                                sources::audius::get_trending_audius(20).await
+                                                            } else {
+                                                                sources::youtube::search_youtube(&q_str).await
+                                                            };
+                                                            if let Ok(items) = res {
+                                                                let mapped: Vec<Track> = items.into_iter().take(20).map(search_result_to_track).collect();
+                                                                if !mapped.is_empty() {
+                                                                    trending_tracks.set(mapped.clone());
+                                                                    hero_index.set(0);
+                                                                    if let Some(first) = queue.write().set_queue_and_play(mapped, 0) {
+                                                                        p_run(first);
+                                                                    }
+                                                                }
+                                                            }
+                                                            is_loading_trending.set(false);
+                                                        });
+                                                    },
+                                                    img { class: "themed-card-bg", src: "{col.cover}", alt: "{col.title}" }
+                                                    div { class: "themed-card-scrim" }
+                                                    div {
+                                                        class: "themed-card-body",
+                                                        div {
+                                                            style: "display:flex;align-items:center;justify-content:space-between;width:100%;",
+                                                            span { class: "themed-badge", "{col.badge}" }
+                                                            span { class: "themed-play-btn", SvgIcon { path_html: ICON_PLAY, size: 14 } }
+                                                        }
+                                                        div {
+                                                            div { style: "font-size:13.5px;font-weight:700;color:#fff;line-height:1.25;", "{col.title}" }
+                                                            div { style: "font-size:11px;color:#d4d4d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px;", "{col.desc}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Khám phá thịnh hành mở rộng (More Trending Discoveries)
+                                if !is_loading_trending() && top_list.len() > 10 {
+                                    div {
+                                        class: "section-header",
+                                        style: "margin-top:12px;",
+                                        div {
+                                            class: "section-title-group",
+                                            SvgIcon { path_html: ICON_COMPASS, size: 15 }
+                                            span { {if vi { "Khám phá thịnh hành mở rộng" } else { "More Trending Discoveries" }} }
+                                        }
+                                    }
+                                    div {
+                                        class: "discover-grid",
+                                        for (d_off, item) in top_list.iter().skip(10).enumerate() {
+                                            {
+                                                let abs_idx = 10 + d_off;
+                                                let d_list = top_list.clone();
+                                                let mut p_disc = play_track_now.clone();
+                                                let src_cls = source_badge_class(&item.source);
+                                                let src_lbl = source_badge_label(&item.source);
+                                                rsx! {
+                                                    button {
+                                                        key: "disc_{item.id}_{abs_idx}",
+                                                        class: "discover-card",
+                                                        onclick: move |_| {
+                                                            if let Some(tr) = queue.write().set_queue_and_play(d_list.clone(), abs_idx) {
+                                                                p_disc(tr);
+                                                            }
+                                                        },
+                                                        div {
+                                                            class: "discover-art",
+                                                            if let Some(ref cov) = item.cover_art {
+                                                                img { src: "{cov}" }
+                                                            }
+                                                            span {
+                                                                class: "{src_cls}",
+                                                                style: "position:absolute;top:7px;left:7px;",
+                                                                "{src_lbl}"
+                                                            }
+                                                            span { class: "discover-play-btn", SvgIcon { path_html: ICON_PLAY, size: 13 } }
+                                                        }
+                                                        div {
+                                                            style: "width:100%;min-width:0;",
+                                                            div { class: "track-title", style: "font-size:12px;", "{item.title}" }
+                                                            div { class: "track-artist", style: "font-size:10.5px;", "{item.artist}" }
                                                         }
                                                     }
                                                 }
@@ -3645,45 +3827,101 @@ fn app_root() -> Element {
                                                     p { style: "color:var(--text-muted);padding:14px;", "Album \"{alb.title}\" chưa có bài nào. Bấm nút `+` ở cạnh bài hát bất kỳ để thêm!" }
                                                 } else {
                                                     {render_track_toolbar(table_filter, table_sort, alb_tracks.len(), vi)}
-                                                    div {
-                                                        class: "track-table",
-                                                        div {
-                                                            class: "track-table-head",
-                                                            span { style: "text-align:center;", "#" }
-                                                            span { {if vi { "TIÊU ĐỀ" } else { "TITLE" }} }
-                                                            span { {if vi { "NGHỆ SĨ / ALBUM" } else { "ARTIST / ALBUM" }} }
-                                                            span { style: "text-align:center;", {if vi { "NGUỒN" } else { "SOURCE" }} }
-                                                            span { style: "text-align:right;padding-right:6px;", {if vi { "THỜI LƯỢNG" } else { "TIME" }} }
-                                                        }
-                                                        for (idx, tr) in shown_alb.iter().enumerate() {
-                                                            {
-                                                                let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
-                                                                let is_fav = favorite_ids().contains(&tr.id);
-                                                                let is_lossless = tr.source == TrackSource::Local || downloaded_track_ids().contains(&tr.id);
-                                                                let list_click = shown_alb.clone();
-                                                                let tr_fav = tr.clone();
-                                                                let tid_rem = tr.id.clone();
-                                                                let aid_rem = alb.id.clone();
-                                                                let mut play_fn = play_track_now.clone();
-                                                                let mut fav_fn = toggle_favorite.clone();
-                                                                let svc_r = svc_rem_tr.clone();
-                                                                rsx! {
-                                                                    div {
-                                                                        key: "alb_tr_{tr.id}_{idx}",
-                                                                        class: if is_active { "track-grid-row active" } else { "track-grid-row" },
-                                                                        onclick: move |_| {
-                                                                            if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), idx) {
-                                                                                play_fn(picked);
-                                                                            }
-                                                                        },
-                                                                        div {
-                                                                            style: "display:flex;align-items:center;justify-content:center;",
-                                                                            if is_active && is_playing() {
-                                                                                div { class: "eq-bars", span {} span {} span {} }
-                                                                            } else {
-                                                                                span { class: "track-idx", "{idx + 1}" }
-                                                                            }
-                                                                        }
+                                                    {
+                                                        let can_reorder_alb = table_filter().trim().is_empty() && table_sort() == TrackSortMode::Default;
+                                                        rsx! {
+                                                            div {
+                                                                class: "track-table",
+                                                                onmouseup: move |_| {
+                                                                    drag_album_from.set(None);
+                                                                    drag_album_over.set(None);
+                                                                },
+                                                                onmouseleave: move |_| {
+                                                                    drag_album_from.set(None);
+                                                                    drag_album_over.set(None);
+                                                                },
+                                                                div {
+                                                                    class: "track-table-head",
+                                                                    span { style: "text-align:center;", "#" }
+                                                                    span { {if vi { "TIÊU ĐỀ" } else { "TITLE" }} }
+                                                                    span { {if vi { "NGHỆ SĨ / ALBUM" } else { "ARTIST / ALBUM" }} }
+                                                                    span { style: "text-align:center;", {if vi { "NGUỒN" } else { "SOURCE" }} }
+                                                                    span { style: "text-align:right;padding-right:6px;", {if vi { "THỜI LƯỢNG" } else { "TIME" }} }
+                                                                }
+                                                                for (idx, tr) in shown_alb.iter().enumerate() {
+                                                                    {
+                                                                        let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
+                                                                        let is_fav = favorite_ids().contains(&tr.id);
+                                                                        let is_lossless = tr.source == TrackSource::Local || downloaded_track_ids().contains(&tr.id);
+                                                                        let list_click = shown_alb.clone();
+                                                                        let tr_fav = tr.clone();
+                                                                        let tid_rem = tr.id.clone();
+                                                                        let aid_rem = alb.id.clone();
+                                                                        let aid_drop = alb.id.clone();
+                                                                        let mut play_fn = play_track_now.clone();
+                                                                        let mut fav_fn = toggle_favorite.clone();
+                                                                        let svc_r = svc_rem_tr.clone();
+                                                                        let svc_drop = svc_rem_tr.clone();
+                                                                        let is_dragging = drag_album_from() == Some(idx);
+                                                                        let is_drag_over = drag_album_over() == Some(idx) && drag_album_from().is_some() && !is_dragging;
+                                                                        let row_cls = if is_drag_over {
+                                                                            if is_active { "track-grid-row active drag-over-row" } else { "track-grid-row drag-over-row" }
+                                                                        } else if is_dragging {
+                                                                            if is_active { "track-grid-row active dragging-row" } else { "track-grid-row dragging-row" }
+                                                                        } else if is_active {
+                                                                            "track-grid-row active"
+                                                                        } else {
+                                                                            "track-grid-row"
+                                                                        };
+                                                                        rsx! {
+                                                                            div {
+                                                                                key: "alb_tr_{tr.id}_{idx}",
+                                                                                class: "{row_cls}",
+                                                                                onmouseenter: move |_| {
+                                                                                    if can_reorder_alb && drag_album_from().is_some() {
+                                                                                        drag_album_over.set(Some(idx));
+                                                                                    }
+                                                                                },
+                                                                                onmouseup: move |_| {
+                                                                                    if can_reorder_alb {
+                                                                                        if let Some(from_idx) = drag_album_from() {
+                                                                                            if from_idx != idx {
+                                                                                                let mut w = albums.write();
+                                                                                                if let Some(a) = w.iter_mut().find(|a| a.id == aid_drop) {
+                                                                                                    reorder_vec(&mut a.tracks, from_idx, idx);
+                                                                                                }
+                                                                                                persist_albums(&svc_drop.db, &active_user_id(), &w);
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                    drag_album_from.set(None);
+                                                                                    drag_album_over.set(None);
+                                                                                },
+                                                                                onclick: move |_| {
+                                                                                    if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), idx) {
+                                                                                        play_fn(picked);
+                                                                                    }
+                                                                                },
+                                                                                div {
+                                                                                    style: "display:flex;align-items:center;justify-content:center;gap:2px;",
+                                                                                    if can_reorder_alb {
+                                                                                        span {
+                                                                                            class: "drag-handle",
+                                                                                            title: if vi { "Kéo để đổi thứ tự" } else { "Drag to reorder" },
+                                                                                            onmousedown: move |e| {
+                                                                                                e.stop_propagation();
+                                                                                                drag_album_from.set(Some(idx));
+                                                                                                drag_album_over.set(Some(idx));
+                                                                                            },
+                                                                                            SvgIcon { path_html: ICON_GRIP_VERTICAL, size: 12 }
+                                                                                        }
+                                                                                    }
+                                                                                    if is_active && is_playing() {
+                                                                                        div { class: "eq-bars", span {} span {} span {} }
+                                                                                    } else {
+                                                                                        span { class: "track-idx", "{idx + 1}" }
+                                                                                    }
+                                                                                }
                                                                         div {
                                                                             class: "track-col-title",
                                                                             div {
@@ -3747,6 +3985,8 @@ fn app_root() -> Element {
                                                                 }
                                                             }
                                                         }
+                                                    }
+                                                }
                                                     }
                                                 }
                                             }
@@ -4167,6 +4407,10 @@ fn app_root() -> Element {
                                                                             active_user_label.set("@guest".to_string());
                                                                             active_email.set(None);
                                                                             is_guest_session.set(true);
+                                                                            totp_enabled.set(false);
+                                                                            totp_setup_secret.set(None);
+                                                                            totp_code_input.set(String::new());
+                                                                            totp_feedback.set(String::new());
                                                                             profile_name.set("Spytify Listener".to_string());
                                                                             if let Some(ref rt) = svc_lo.rt_handle {
                                                                                 rt.update_identity("guest".to_string(), "guest".to_string(), "Spytify Listener".to_string());
@@ -4233,6 +4477,158 @@ fn app_root() -> Element {
                                                                 class: "settings-btn-sec",
                                                                 onclick: move |_| settings_editing_bio.set(true),
                                                                 {if vi { "Chỉnh sửa" } else { "Edit" }}
+                                                            }
+                                                        }
+                                                    }
+                                                    div {
+                                                        class: "settings-row",
+                                                        style: "flex-direction:column;align-items:stretch;gap:8px;",
+                                                        div {
+                                                            style: "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;",
+                                                            div {
+                                                                div { style: "font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;",
+                                                                    SvgIcon { path_html: ICON_SHIELD_CHECK, size: 14 }
+                                                                    span { {if vi { "Bảo mật 2 lớp (2FA Authenticator)" } else { "Two-Factor Authentication (2FA TOTP)" }} }
+                                                                }
+                                                                div { style: "font-size:11.5px;color:var(--text-muted);margin-top:2px;",
+                                                                    {if vi { "Quét mã QR bằng Google Authenticator để bảo vệ tài khoản khi đăng nhập." } else { "Scan QR code with Google Authenticator to protect your sign-in." }}
+                                                                }
+                                                            }
+                                                            if is_guest_session() {
+                                                                span { style: "font-size:11px;color:var(--text-muted);",
+                                                                    {if vi { "Đăng nhập tài khoản để bật 2FA" } else { "Sign in to enable 2FA" }}
+                                                                }
+                                                            } else if totp_enabled() {
+                                                                div {
+                                                                    style: "display:flex;align-items:center;gap:8px;",
+                                                                    span { style: "font-size:11px;font-weight:700;color:var(--emerald);",
+                                                                        {if vi { "Đang bật" } else { "Enabled" }}
+                                                                    }
+                                                                    button {
+                                                                        class: "settings-btn-sec",
+                                                                        style: "color:#fb7185;border-color:rgba(244,63,94,0.3);",
+                                                                        onclick: move |_| {
+                                                                            totp_feedback.set(String::new());
+                                                                            totp_code_input.set(String::new());
+                                                                            totp_setup_secret.set(Some("__DISABLE__".to_string()));
+                                                                        },
+                                                                        {if vi { "Tắt 2FA" } else { "Disable 2FA" }}
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                button {
+                                                                    class: "settings-btn-sec",
+                                                                    onclick: move |_| {
+                                                                        let sec = generate_totp_secret();
+                                                                        totp_setup_secret.set(Some(sec));
+                                                                        totp_code_input.set(String::new());
+                                                                        totp_feedback.set(String::new());
+                                                                    },
+                                                                    {if vi { "Bật 2FA" } else { "Enable 2FA" }}
+                                                                }
+                                                            }
+                                                        }
+                                                        if !is_guest_session() {
+                                                            if let Some(ref sec_val) = totp_setup_secret() {
+                                                                if sec_val == "__DISABLE__" {
+                                                                    div {
+                                                                        class: "totp-setup-box",
+                                                                        input {
+                                                                            class: "plain-input",
+                                                                            style: "max-width:170px;height:32px;",
+                                                                            placeholder: if vi { "Nhập mã 6 số để tắt..." } else { "6-digit code to disable..." },
+                                                                            value: "{totp_code_input()}",
+                                                                            oninput: move |e| totp_code_input.set(e.value()),
+                                                                        }
+                                                                        button {
+                                                                            class: "btn-primary-cta",
+                                                                            style: "padding:6px 12px;font-size:12px;",
+                                                                            onclick: {
+                                                                                let db_t = svc.db.clone();
+                                                                                move |_| {
+                                                                                    let uid = active_user_id();
+                                                                                    let stored = db_t.as_ref().and_then(|d| d.kv_get("ferrum_totp", &uid).ok().flatten()).unwrap_or_default();
+                                                                                    if verify_totp_code(&stored, &totp_code_input(), now_millis() / 1000) {
+                                                                                        if let Some(ref db) = db_t {
+                                                                                            let _ = db.kv_set("ferrum_totp", &uid, "");
+                                                                                        }
+                                                                                        totp_enabled.set(false);
+                                                                                        totp_setup_secret.set(None);
+                                                                                        totp_code_input.set(String::new());
+                                                                                        status_note.set(if vi { "Đã tắt bảo mật 2FA." } else { "2FA disabled." }.to_string());
+                                                                                    } else {
+                                                                                        totp_feedback.set(if vi { "Mã 6 số không đúng." } else { "Invalid 6-digit code." }.to_string());
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            {if vi { "Xác nhận tắt" } else { "Confirm Disable" }}
+                                                                        }
+                                                                        button {
+                                                                            class: "settings-btn-sec",
+                                                                            onclick: move |_| totp_setup_secret.set(None),
+                                                                            {if vi { "Hủy" } else { "Cancel" }}
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    {
+                                                                        let sec_save = sec_val.clone();
+                                                                        let uri = build_otpauth_uri(&active_user_label(), sec_val);
+                                                                        let qr_url = build_qr_image_url(&uri);
+                                                                        rsx! {
+                                                                            div {
+                                                                                class: "totp-setup-box",
+                                                                                div { class: "totp-qr-frame", img { src: "{qr_url}", alt: "2FA QR" } }
+                                                                                div {
+                                                                                    style: "flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px;",
+                                                                                    div { style: "font-size:11.5px;color:var(--text-secondary);",
+                                                                                        {if vi { "1. Quét mã QR bằng Google Authenticator hoặc nhập khóa thủ công:" } else { "1. Scan QR in Google Authenticator or enter secret key:" }}
+                                                                                    }
+                                                                                    div { style: "font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:700;letter-spacing:0.12em;color:var(--accent);", "{sec_val}" }
+                                                                                    div {
+                                                                                        style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
+                                                                                        input {
+                                                                                            class: "plain-input",
+                                                                                            style: "max-width:155px;height:32px;",
+                                                                                            placeholder: if vi { "Mã 6 số..." } else { "6-digit code..." },
+                                                                                            value: "{totp_code_input()}",
+                                                                                            oninput: move |e| totp_code_input.set(e.value()),
+                                                                                        }
+                                                                                        button {
+                                                                                            class: "btn-primary-cta",
+                                                                                            style: "padding:6px 12px;font-size:12px;",
+                                                                                            onclick: {
+                                                                                                let db_s = svc.db.clone();
+                                                                                                move |_| {
+                                                                                                    if verify_totp_code(&sec_save, &totp_code_input(), now_millis() / 1000) {
+                                                                                                        if let Some(ref db) = db_s {
+                                                                                                            let _ = db.kv_set("ferrum_totp", &active_user_id(), &sec_save);
+                                                                                                        }
+                                                                                                        totp_enabled.set(true);
+                                                                                                        totp_setup_secret.set(None);
+                                                                                                        totp_code_input.set(String::new());
+                                                                                                        totp_feedback.set(String::new());
+                                                                                                        status_note.set(if vi { "Đã kích hoạt bảo mật 2FA!" } else { "2FA enabled!" }.to_string());
+                                                                                                    } else {
+                                                                                                        totp_feedback.set(if vi { "Mã 6 số không khớp, thử lại." } else { "Code mismatch, try again." }.to_string());
+                                                                                                    }
+                                                                                                }
+                                                                                            },
+                                                                                            {if vi { "Xác nhận kích hoạt" } else { "Verify & Enable" }}
+                                                                                        }
+                                                                                        button {
+                                                                                            class: "settings-btn-sec",
+                                                                                            onclick: move |_| totp_setup_secret.set(None),
+                                                                                            {if vi { "Hủy" } else { "Cancel" }}
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                if !totp_feedback().is_empty() {
+                                                                    div { style: "font-size:11.5px;color:#fb7185;", "{totp_feedback()}" }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -7056,7 +7452,45 @@ fn app_root() -> Element {
                                                                     }
                                                                 }
                                                             },
-                                                            SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 12 }
+                                                             SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 12 }
+                                                        }
+                                                        {
+                                                            let scr_active = voice_screen_sharing();
+                                                            let scr_fps = voice_screen_fps();
+                                                            let scr_lbl = if scr_active {
+                                                                if vi { "Dừng share" } else { "Stop Share" }
+                                                            } else {
+                                                                if vi { "Chia sẻ" } else { "Share" }
+                                                            };
+                                                            let scr_btn_cls = if scr_active { "btn-secondary-pill active" } else { "btn-secondary-pill" };
+                                                            let fps_txt = format!("{scr_fps}fps");
+                                                            rsx! {
+                                                                button {
+                                                                    class: "{scr_btn_cls}",
+                                                                    style: "padding:5px 9px;font-size:11px;",
+                                                                    title: if vi { "Chia sẻ màn hình trong phòng thoại" } else { "Share Screen in Voice Room" },
+                                                                    onclick: move |_| {
+                                                                        let want = !voice_screen_sharing();
+                                                                        let fps = voice_screen_fps();
+                                                                        let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare({want}, {fps});"));
+                                                                    },
+                                                                    SvgIcon { path_html: ICON_MONITOR, size: 12 }
+                                                                    span { "{scr_lbl}" }
+                                                                }
+                                                                button {
+                                                                    class: "btn-secondary-pill",
+                                                                    style: "padding:5px 7px;font-size:10.5px;font-weight:700;",
+                                                                    title: if vi { "Chuyển khung hình chia sẻ 30fps / 60fps" } else { "Toggle 30fps / 60fps" },
+                                                                    onclick: move |_| {
+                                                                        let next_fps = if voice_screen_fps() == 60 { 30 } else { 60 };
+                                                                        voice_screen_fps.set(next_fps);
+                                                                        if voice_screen_sharing() {
+                                                                            let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare(true, {next_fps});"));
+                                                                        }
+                                                                    },
+                                                                    "{fps_txt}"
+                                                                }
+                                                            }
                                                         }
                                                         button {
                                                             class: "btn-secondary-pill",
@@ -7073,9 +7507,77 @@ fn app_root() -> Element {
                                                                     dm_call_connected.set(false);
                                                                     outgoing_call_target.set(None);
                                                                     voice_muted.set(false);
+                                                                    voice_screen_sharing.set(false);
+                                                                    voice_remote_screen.set(String::new());
                                                                 }
                                                             },
                                                             SvgIcon { path_html: ICON_PHONE_OFF, size: 12 }
+                                                        }
+                                                    }
+                                                    if voice_screen_sharing() || !voice_remote_screen().is_empty() {
+                                                        div {
+                                                            style: "margin-top:6px;font-size:10.5px;color:#34d399;display:flex;align-items:center;gap:6px;",
+                                                            SvgIcon { path_html: ICON_MONITOR, size: 11 }
+                                                            span {
+                                                                {if voice_screen_sharing() {
+                                                                    format!("Đang chia sẻ màn hình ({}fps)", voice_screen_fps())
+                                                                } else {
+                                                                    format!("{} đang chia sẻ màn hình", voice_remote_screen())
+                                                                }}
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if !spyjam_friends_mode() {
+                                                div {
+                                                    style: "display:flex;align-items:center;gap:6px;margin-top:4px;font-size:10.5px;color:var(--text-muted);font-weight:700;letter-spacing:0.05em;",
+                                                    SvgIcon { path_html: ICON_RADIO, size: 13 }
+                                                    span { "RADIO DJ 24/7" }
+                                                }
+                                                div {
+                                                    style: "display:flex;flex-direction:column;gap:6px;",
+                                                    for bot in DJ_RADIO_BOTS {
+                                                        {
+                                                            let is_bot_on = active_dj_bot().as_deref() == Some(bot.id);
+                                                            let bot_cls = if is_bot_on { "dj-bot-card active" } else { "dj-bot-card" };
+                                                            let bid = bot.id.to_string();
+                                                            let bname = bot.name.to_string();
+                                                            let btitle = bot.stream_title.to_string();
+                                                            let bstream = bot.stream_id.to_string();
+                                                            let mut p_bot = play_listen_cb.clone();
+                                                            rsx! {
+                                                                button {
+                                                                    key: "dj_{bot.id}",
+                                                                    class: "{bot_cls}",
+                                                                    onclick: move |_| {
+                                                                        active_dj_bot.set(Some(bid.clone()));
+                                                                        let tr = Track {
+                                                                            id: format!("yt_{bstream}"),
+                                                                            title: btitle.clone(),
+                                                                            artist: bname.clone(),
+                                                                            album: "Spy Jam Radio 24/7".to_string(),
+                                                                            duration_secs: 0,
+                                                                            path_or_url: bstream.clone(),
+                                                                            cover_art: Some(format!("https://i.ytimg.com/vi/{bstream}/hqdefault.jpg")),
+                                                                            source: TrackSource::YouTube,
+                                                                            file_size_bytes: None,
+                                                                        };
+                                                                        p_bot(tr);
+                                                                        spyjam_notice.set(format!("Đang phát kênh {bname}: {btitle}"));
+                                                                    },
+                                                                    div {
+                                                                        style: "min-width:0;flex:1;",
+                                                                        div { style: "font-size:11.5px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:6px;",
+                                                                            span { class: "emerald-dot" }
+                                                                            span { "{bot.name}" }
+                                                                        }
+                                                                        div { style: "font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;", "{bot.genre}" }
+                                                                    }
+                                                                    span { style: "color:var(--accent);display:flex;flex-shrink:0;", SvgIcon { path_html: ICON_PLAY, size: 12 } }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -7344,6 +7846,14 @@ fn app_root() -> Element {
                                 }
                                 div {
                                     class: "drawer-body",
+                                    onmouseup: move |_| {
+                                        drag_queue_from.set(None);
+                                        drag_queue_over.set(None);
+                                    },
+                                    onmouseleave: move |_| {
+                                        drag_queue_from.set(None);
+                                        drag_queue_over.set(None);
+                                    },
                                     if queue().tracks.is_empty() {
                                         p { style: "color:var(--text-muted);font-size:12px;", {if vi { "Hàng đợi đang trống." } else { "Queue is empty." }} }
                                     } else {
@@ -7355,10 +7865,45 @@ fn app_root() -> Element {
                                                         let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
                                                         let list_click = q_tracks.clone();
                                                         let mut play_fn = play_track_now.clone();
+                                                        let is_q_drag = drag_queue_from() == Some(idx);
+                                                        let is_q_over = drag_queue_over() == Some(idx) && drag_queue_from().is_some() && !is_q_drag;
+                                                        let q_row_cls = if is_q_over {
+                                                            if is_active { "track-row active drag-over-row" } else { "track-row drag-over-row" }
+                                                        } else if is_q_drag {
+                                                            if is_active { "track-row active dragging-row" } else { "track-row dragging-row" }
+                                                        } else if is_active {
+                                                            "track-row active"
+                                                        } else {
+                                                            "track-row"
+                                                        };
                                                         rsx! {
                                                             div {
                                                                 key: "q_{tr.id}_{idx}",
-                                                                class: if is_active { "track-row active" } else { "track-row" },
+                                                                class: "{q_row_cls}",
+                                                                onmouseenter: move |_| {
+                                                                    if drag_queue_from().is_some() {
+                                                                        drag_queue_over.set(Some(idx));
+                                                                    }
+                                                                },
+                                                                onmouseup: move |_| {
+                                                                    if let Some(from_idx) = drag_queue_from() {
+                                                                        if from_idx != idx {
+                                                                            queue.write().move_track(from_idx, idx);
+                                                                        }
+                                                                    }
+                                                                    drag_queue_from.set(None);
+                                                                    drag_queue_over.set(None);
+                                                                },
+                                                                span {
+                                                                    class: "drag-handle",
+                                                                    title: if vi { "Kéo để đổi thứ tự" } else { "Drag to reorder" },
+                                                                    onmousedown: move |e| {
+                                                                        e.stop_propagation();
+                                                                        drag_queue_from.set(Some(idx));
+                                                                        drag_queue_over.set(Some(idx));
+                                                                    },
+                                                                    SvgIcon { path_html: ICON_GRIP_VERTICAL, size: 12 }
+                                                                }
                                                                 button {
                                                                     class: "track-row-main",
                                                                     onclick: move |_| {
@@ -8927,6 +9472,59 @@ fn app_root() -> Element {
                         .and_then(|d| d.get_all_local_users().ok())
                         .unwrap_or_default();
                     let svc_auth = svc.clone();
+                    let svc_2fa = svc.clone();
+                    let finalize_login = move |user: LocalUser, s_fin: AppServices| {
+                        let has_2fa = if let Some(ref db) = s_fin.db {
+                            let _ = db.kv_set("ferrum_auth", "active_user_id", &user.id);
+                            favorites.set(db.get_favorites(&user.id).unwrap_or_default());
+                            favorite_ids.set(favorites().iter().map(|t| t.id.clone()).collect());
+                            albums.set(db.kv_get("ferrum_albums", &user.id).ok().flatten().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default());
+                            db.kv_get("ferrum_totp", &user.id).ok().flatten().filter(|v| !v.trim().is_empty()).is_some()
+                        } else {
+                            false
+                        };
+                        totp_enabled.set(has_2fa);
+                        totp_setup_secret.set(None);
+                        let disp = if user.display_name.trim().is_empty() { user.username.clone() } else { user.display_name.clone() };
+                        active_user_id.set(user.id.clone());
+                        active_username.set(user.username.clone());
+                        active_user_label.set(format!("@{}", user.username));
+                        active_email.set(user.email.clone());
+                        is_guest_session.set(false);
+                        profile_name.set(disp.clone());
+                        if let Some(ref rt) = s_fin.rt_handle {
+                            rt.update_identity(user.id.clone(), user.username.clone(), disp);
+                        }
+                        if s_fin.cloud_cfg.is_supabase_ready() {
+                            let cfg_pull = s_fin.cloud_cfg.clone();
+                            let db_pull = s_fin.db.clone();
+                            let uid_pull = user.id.clone();
+                            spawn(async move {
+                                if let Ok(bundle) = cloud_sync_pull(cfg_pull, &uid_pull).await {
+                                    if let Some(dn) = bundle.display_name { profile_name.set(dn); }
+                                    if let Some(bi) = bundle.bio { profile_bio.set(bi); }
+                                    if let Some(ac) = bundle.accent_color { accent_color.set(ac); }
+                                    if let Some(tm) = bundle.theme_mode { theme_mode.set(tm); }
+                                    if !bundle.albums.is_empty() {
+                                        let mapped: Vec<FerrumAlbum> = bundle.albums.into_iter().map(|(id, title, tracks)| FerrumAlbum { id, title, tracks, cover_art: None, description: None }).collect();
+                                        persist_albums(&db_pull, &uid_pull, &mapped);
+                                        albums.set(mapped);
+                                    }
+                                    if !bundle.favorites.is_empty() {
+                                        favorite_ids.set(bundle.favorites.iter().map(|t| t.id.clone()).collect());
+                                        favorites.set(bundle.favorites);
+                                    }
+                                }
+                            });
+                        }
+                        auth_password.set(String::new());
+                        pending_totp_user.set(None);
+                        pending_totp_code.set(String::new());
+                        show_auth_modal.set(false);
+                        status_note.set(format!("Xin chào @{}!", user.username));
+                    };
+                    let finalize_login_cb = finalize_login.clone();
+                    let finalize_login_2fa = finalize_login.clone();
                     let mut submit_auth = move || {
                         let is_reg = auth_tab() == "register";
                         let ident = auth_identifier();
@@ -8942,6 +9540,7 @@ fn app_root() -> Element {
                         let email_in = auth_email_input().trim().to_string();
                         let disp_in = auth_display_input().trim().to_string();
                         let s = svc_auth.clone();
+                        let mut fin_cb = finalize_login_cb.clone();
 
                         spawn(async move {
                             if is_reg {
@@ -8967,6 +9566,8 @@ fn app_root() -> Element {
                                             }
                                             let _ = db.kv_set("ferrum_auth", "active_user_id", &user.id);
                                         }
+                                        totp_enabled.set(false);
+                                        totp_setup_secret.set(None);
                                         let disp = if user.display_name.trim().is_empty() { user.username.clone() } else { user.display_name.clone() };
                                         active_user_id.set(user.id.clone());
                                         active_username.set(user.username.clone());
@@ -9011,42 +9612,18 @@ fn app_root() -> Element {
 
                                 match user_resolved {
                                     Ok(user) => {
-                                        if let Some(ref db) = s.db {
-                                            let _ = db.kv_set("ferrum_auth", "active_user_id", &user.id);
-                                            favorites.set(db.get_favorites(&user.id).unwrap_or_default());
-                                            favorite_ids.set(favorites().iter().map(|t| t.id.clone()).collect());
-                                            albums.set(db.kv_get("ferrum_albums", &user.id).ok().flatten().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default());
+                                        let has_totp = s
+                                            .db
+                                            .as_ref()
+                                            .and_then(|d| d.kv_get("ferrum_totp", &user.id).ok().flatten())
+                                            .filter(|v| !v.trim().is_empty())
+                                            .is_some();
+                                        if has_totp {
+                                            pending_totp_user.set(Some(user));
+                                            pending_totp_code.set(String::new());
+                                        } else {
+                                            fin_cb(user, s);
                                         }
-                                        let disp = if user.display_name.trim().is_empty() { user.username.clone() } else { user.display_name.clone() };
-                                        active_user_id.set(user.id.clone());
-                                        active_username.set(user.username.clone());
-                                        active_user_label.set(format!("@{}", user.username));
-                                        active_email.set(user.email);
-                                        is_guest_session.set(false);
-                                        profile_name.set(disp.clone());
-                                        if let Some(ref rt) = s.rt_handle {
-                                            rt.update_identity(user.id.clone(), user.username.clone(), disp);
-                                        }
-                                        if s.cloud_cfg.is_supabase_ready() {
-                                            if let Ok(bundle) = cloud_sync_pull(s.cloud_cfg.clone(), &user.id).await {
-                                                if let Some(dn) = bundle.display_name { profile_name.set(dn); }
-                                                if let Some(bi) = bundle.bio { profile_bio.set(bi); }
-                                                if let Some(ac) = bundle.accent_color { accent_color.set(ac); }
-                                                if let Some(tm) = bundle.theme_mode { theme_mode.set(tm); }
-                                                if !bundle.albums.is_empty() {
-                                                    let mapped: Vec<FerrumAlbum> = bundle.albums.into_iter().map(|(id, title, tracks)| FerrumAlbum { id, title, tracks, cover_art: None, description: None }).collect();
-                                                    persist_albums(&s.db, &user.id, &mapped);
-                                                    albums.set(mapped);
-                                                }
-                                                if !bundle.favorites.is_empty() {
-                                                    favorite_ids.set(bundle.favorites.iter().map(|t| t.id.clone()).collect());
-                                                    favorites.set(bundle.favorites);
-                                                }
-                                            }
-                                        }
-                                        auth_password.set(String::new());
-                                        show_auth_modal.set(false);
-                                        status_note.set(format!("Xin chào @{}!", user.username));
                                     }
                                     Err(e) => auth_error.set(e),
                                 }
@@ -9058,7 +9635,11 @@ fn app_root() -> Element {
                     rsx! {
                         div {
                             class: "eq-modal-backdrop",
-                            onclick: move |_| show_auth_modal.set(false),
+                            onclick: move |_| {
+                                pending_totp_user.set(None);
+                                pending_totp_code.set(String::new());
+                                show_auth_modal.set(false);
+                            },
                             div {
                                 class: "eq-modal modal-card-sm",
                                 onclick: move |e| e.stop_propagation(),
@@ -9071,144 +9652,220 @@ fn app_root() -> Element {
                                     }
                                     button {
                                         class: "ghost-icon-btn",
-                                        onclick: move |_| show_auth_modal.set(false),
+                                        onclick: move |_| {
+                                            pending_totp_user.set(None);
+                                            pending_totp_code.set(String::new());
+                                            show_auth_modal.set(false);
+                                        },
                                         SvgIcon { path_html: ICON_CLOSE, size: 15 }
                                     }
                                 }
-                                div {
-                                    class: "auth-tabs",
-                                    button {
-                                        class: if auth_tab() != "register" { "auth-tab active" } else { "auth-tab" },
-                                        onclick: move |_| {
-                                            auth_tab.set("login".to_string());
-                                            auth_error.set(String::new());
-                                        },
-                                        {if vi { "Đăng nhập" } else { "Sign In" }}
+                                if let Some(ref pu) = pending_totp_user() {
+                                    {
+                                        let pu_ok = pu.clone();
+                                        let svc_ok = svc_2fa.clone();
+                                        let mut fin_ok = finalize_login_2fa.clone();
+                                        let pu_enter = pu.clone();
+                                        let svc_enter = svc_2fa.clone();
+                                        let mut fin_enter = finalize_login_2fa.clone();
+                                        rsx! {
+                                            div {
+                                                style: "display:flex;flex-direction:column;gap:10px;padding:6px 0;",
+                                                div { style: "display:flex;align-items:center;gap:8px;color:var(--emerald);font-weight:700;font-size:13px;",
+                                                    SvgIcon { path_html: ICON_SHIELD_CHECK, size: 16 }
+                                                    span { {if vi { format!("Xác thực 2 bước cho @{}", pu.username) } else { format!("2FA Verification for @{}", pu.username) }} }
+                                                }
+                                                p { style: "font-size:12px;color:var(--text-muted);line-height:1.45;",
+                                                    {if vi { "Nhập mã 6 số từ ứng dụng Google Authenticator của bạn." } else { "Enter the 6-digit code from Google Authenticator." }}
+                                                }
+                                                input {
+                                                    class: "plain-input",
+                                                    placeholder: if vi { "Mã 6 số (VD: 123456)..." } else { "6-digit code..." },
+                                                    value: "{pending_totp_code()}",
+                                                    oninput: move |e| pending_totp_code.set(e.value()),
+                                                    onkeydown: move |e: KeyboardEvent| {
+                                                        if e.key() == Key::Enter {
+                                                            let sec = svc_enter.db.as_ref().and_then(|d| d.kv_get("ferrum_totp", &pu_enter.id).ok().flatten()).unwrap_or_default();
+                                                            if verify_totp_code(&sec, &pending_totp_code(), now_millis() / 1000) {
+                                                                fin_enter(pu_enter.clone(), svc_enter.clone());
+                                                            } else {
+                                                                auth_error.set(if vi { "Mã 2FA 6 số không đúng." } else { "Invalid 6-digit 2FA code." }.to_string());
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if !auth_error().is_empty() {
+                                                    div { style: "font-size:12px;color:#fb7185;", "{auth_error()}" }
+                                                }
+                                                div {
+                                                    style: "display:flex;justify-content:flex-end;gap:8px;",
+                                                    button {
+                                                        class: "settings-btn-sec",
+                                                        onclick: move |_| {
+                                                            pending_totp_user.set(None);
+                                                            pending_totp_code.set(String::new());
+                                                            auth_error.set(String::new());
+                                                        },
+                                                        {if vi { "Quay lại" } else { "Back" }}
+                                                    }
+                                                    button {
+                                                        class: "spyjam-call-btn",
+                                                        onclick: move |_| {
+                                                            let sec = svc_ok.db.as_ref().and_then(|d| d.kv_get("ferrum_totp", &pu_ok.id).ok().flatten()).unwrap_or_default();
+                                                            if verify_totp_code(&sec, &pending_totp_code(), now_millis() / 1000) {
+                                                                fin_ok(pu_ok.clone(), svc_ok.clone());
+                                                            } else {
+                                                                auth_error.set(if vi { "Mã 2FA 6 số không đúng." } else { "Invalid 6-digit 2FA code." }.to_string());
+                                                            }
+                                                        },
+                                                        SvgIcon { path_html: ICON_CHECK, size: 14 }
+                                                        span { {if vi { "Xác nhận 2FA" } else { "Verify 2FA" }} }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                    button {
-                                        class: if auth_tab() == "register" { "auth-tab active" } else { "auth-tab" },
-                                        onclick: move |_| {
-                                            auth_tab.set("register".to_string());
-                                            auth_error.set(String::new());
-                                        },
-                                        {if vi { "Đăng ký" } else { "Register" }}
-                                    }
-                                }
-                                if !saved_users.is_empty() && auth_tab() != "register" {
+                                } else {
                                     div {
-                                        style: "display:flex;flex-direction:column;gap:6px;",
-                                        span { style: "font-size:11px;color:var(--text-muted);", {if vi { "Tài khoản đã lưu trên máy:" } else { "Saved local accounts:" }} }
+                                        class: "auth-tabs",
+                                        button {
+                                            class: if auth_tab() != "register" { "auth-tab active" } else { "auth-tab" },
+                                            onclick: move |_| {
+                                                auth_tab.set("login".to_string());
+                                                auth_error.set(String::new());
+                                            },
+                                            {if vi { "Đăng nhập" } else { "Sign In" }}
+                                        }
+                                        button {
+                                            class: if auth_tab() == "register" { "auth-tab active" } else { "auth-tab" },
+                                            onclick: move |_| {
+                                                auth_tab.set("register".to_string());
+                                                auth_error.set(String::new());
+                                            },
+                                            {if vi { "Đăng ký" } else { "Register" }}
+                                        }
+                                    }
+                                    if !saved_users.is_empty() && auth_tab() != "register" {
                                         div {
-                                            class: "auth-saved-list",
-                                            for su in saved_users.iter() {
-                                                {
-                                                    let uname_pick = su.username.clone();
-                                                    let su_id = su.id.clone();
-                                                    let su_un = su.username.clone();
-                                                    let su_dn = if su.display_name.trim().is_empty() { su.username.clone() } else { su.display_name.clone() };
-                                                    let su_em = su.email.clone();
-                                                    let svc_quick = svc.clone();
-                                                    rsx! {
-                                                        button {
-                                                            key: "su_{su.id}",
-                                                            class: "auth-saved-chip",
-                                                            title: if vi { "Bấm để chuyển nhanh tài khoản cục bộ" } else { "Click to quick-switch" },
-                                                            onclick: move |_| {
-                                                                if let Some(ref db) = svc_quick.db {
-                                                                    let _ = db.kv_set("ferrum_auth", "active_user_id", &su_id);
-                                                                    favorites.set(db.get_favorites(&su_id).unwrap_or_default());
-                                                                    favorite_ids.set(favorites().iter().map(|t| t.id.clone()).collect());
-                                                                    albums.set(db.kv_get("ferrum_albums", &su_id).ok().flatten().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default());
-                                                                }
-                                                                active_user_id.set(su_id.clone());
-                                                                active_username.set(su_un.clone());
-                                                                active_user_label.set(format!("@{uname_pick}"));
-                                                                active_email.set(su_em.clone());
-                                                                is_guest_session.set(false);
-                                                                profile_name.set(su_dn.clone());
-                                                                if let Some(ref rt) = svc_quick.rt_handle {
-                                                                    rt.update_identity(su_id.clone(), su_un.clone(), su_dn.clone());
-                                                                }
-                                                                show_auth_modal.set(false);
-                                                                status_note.set(format!("Đã chuyển sang @{uname_pick}"));
-                                                            },
-                                                            SvgIcon { path_html: ICON_USER, size: 12 }
-                                                            span { "@{su.username}" }
+                                            style: "display:flex;flex-direction:column;gap:6px;",
+                                            span { style: "font-size:11px;color:var(--text-muted);", {if vi { "Tài khoản đã lưu trên máy:" } else { "Saved local accounts:" }} }
+                                            div {
+                                                class: "auth-saved-list",
+                                                for su in saved_users.iter() {
+                                                    {
+                                                        let uname_pick = su.username.clone();
+                                                        let su_id = su.id.clone();
+                                                        let su_un = su.username.clone();
+                                                        let su_dn = if su.display_name.trim().is_empty() { su.username.clone() } else { su.display_name.clone() };
+                                                        let su_em = su.email.clone();
+                                                        let svc_quick = svc.clone();
+                                                        rsx! {
+                                                            button {
+                                                                key: "su_{su.id}",
+                                                                class: "auth-saved-chip",
+                                                                title: if vi { "Bấm để chuyển nhanh tài khoản cục bộ" } else { "Click to quick-switch" },
+                                                                onclick: move |_| {
+                                                                    let has_2fa = if let Some(ref db) = svc_quick.db {
+                                                                        let _ = db.kv_set("ferrum_auth", "active_user_id", &su_id);
+                                                                        favorites.set(db.get_favorites(&su_id).unwrap_or_default());
+                                                                        favorite_ids.set(favorites().iter().map(|t| t.id.clone()).collect());
+                                                                        albums.set(db.kv_get("ferrum_albums", &su_id).ok().flatten().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default());
+                                                                        db.kv_get("ferrum_totp", &su_id).ok().flatten().filter(|v| !v.trim().is_empty()).is_some()
+                                                                    } else {
+                                                                        false
+                                                                    };
+                                                                    totp_enabled.set(has_2fa);
+                                                                    totp_setup_secret.set(None);
+                                                                    active_user_id.set(su_id.clone());
+                                                                    active_username.set(su_un.clone());
+                                                                    active_user_label.set(format!("@{uname_pick}"));
+                                                                    active_email.set(su_em.clone());
+                                                                    is_guest_session.set(false);
+                                                                    profile_name.set(su_dn.clone());
+                                                                    if let Some(ref rt) = svc_quick.rt_handle {
+                                                                        rt.update_identity(su_id.clone(), su_un.clone(), su_dn.clone());
+                                                                    }
+                                                                    show_auth_modal.set(false);
+                                                                    status_note.set(format!("Đã chuyển sang @{uname_pick}"));
+                                                                },
+                                                                SvgIcon { path_html: ICON_USER, size: 12 }
+                                                                span { "@{su.username}" }
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                div {
-                                    style: "display:flex;flex-direction:column;gap:8px;",
-                                    input {
-                                        class: "plain-input",
-                                        placeholder: if auth_tab() == "register" {
-                                            if vi { "Tên tài khoản (@username)..." } else { "Username..." }
-                                        } else {
-                                            if vi { "Tên tài khoản hoặc Email..." } else { "Username or Email..." }
-                                        },
-                                        value: "{auth_identifier()}",
-                                        oninput: move |e| auth_identifier.set(e.value()),
-                                    }
-                                    if auth_tab() == "register" {
-                                        div {
-                                            style: "position:relative;display:flex;align-items:center;",
-                                            span { style: "position:absolute;left:10px;color:var(--text-muted);display:flex;pointer-events:none;", SvgIcon { path_html: ICON_MAIL, size: 13 } }
+                                    div {
+                                        style: "display:flex;flex-direction:column;gap:8px;",
+                                        input {
+                                            class: "plain-input",
+                                            placeholder: if auth_tab() == "register" {
+                                                if vi { "Tên tài khoản (@username)..." } else { "Username..." }
+                                            } else {
+                                                if vi { "Tên tài khoản hoặc Email..." } else { "Username or Email..." }
+                                            },
+                                            value: "{auth_identifier()}",
+                                            oninput: move |e| auth_identifier.set(e.value()),
+                                        }
+                                        if auth_tab() == "register" {
+                                            div {
+                                                style: "position:relative;display:flex;align-items:center;",
+                                                span { style: "position:absolute;left:10px;color:var(--text-muted);display:flex;pointer-events:none;", SvgIcon { path_html: ICON_MAIL, size: 13 } }
+                                                input {
+                                                    class: "plain-input",
+                                                    style: "padding-left:30px;",
+                                                    placeholder: if vi { "Email (tùy chọn để đồng bộ)..." } else { "Email (optional)..." },
+                                                    value: "{auth_email_input()}",
+                                                    oninput: move |e| auth_email_input.set(e.value()),
+                                                }
+                                            }
                                             input {
                                                 class: "plain-input",
-                                                style: "padding-left:30px;",
-                                                placeholder: if vi { "Email (tùy chọn để đồng bộ)..." } else { "Email (optional)..." },
-                                                value: "{auth_email_input()}",
-                                                oninput: move |e| auth_email_input.set(e.value()),
+                                                placeholder: if vi { "Tên hiển thị..." } else { "Display Name..." },
+                                                value: "{auth_display_input()}",
+                                                oninput: move |e| auth_display_input.set(e.value()),
                                             }
                                         }
                                         input {
                                             class: "plain-input",
-                                            placeholder: if vi { "Tên hiển thị..." } else { "Display Name..." },
-                                            value: "{auth_display_input()}",
-                                            oninput: move |e| auth_display_input.set(e.value()),
+                                            r#type: "password",
+                                            placeholder: if vi { "Mật khẩu..." } else { "Password..." },
+                                            value: "{auth_password()}",
+                                            oninput: move |e| auth_password.set(e.value()),
+                                            onkeydown: move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter { submit_auth(); }
+                                            }
                                         }
                                     }
-                                    input {
-                                        class: "plain-input",
-                                        r#type: "password",
-                                        placeholder: if vi { "Mật khẩu..." } else { "Password..." },
-                                        value: "{auth_password()}",
-                                        oninput: move |e| auth_password.set(e.value()),
-                                        onkeydown: move |e: KeyboardEvent| {
-                                            if e.key() == Key::Enter { submit_auth(); }
+                                    if !auth_error().is_empty() {
+                                        div { style: "font-size:12px;color:#fb7185;", "{auth_error()}" }
+                                    }
+                                    if !auth_success().is_empty() {
+                                        div { style: "font-size:12px;color:var(--emerald);", "{auth_success()}" }
+                                    }
+                                    div {
+                                        style: "display:flex;justify-content:flex-end;gap:8px;",
+                                        button {
+                                            class: "settings-btn-sec",
+                                            onclick: move |_| show_auth_modal.set(false),
+                                            {if vi { "Đóng" } else { "Cancel" }}
                                         }
-                                    }
-                                }
-                                if !auth_error().is_empty() {
-                                    div { style: "font-size:12px;color:#fb7185;", "{auth_error()}" }
-                                }
-                                if !auth_success().is_empty() {
-                                    div { style: "font-size:12px;color:var(--emerald);", "{auth_success()}" }
-                                }
-                                div {
-                                    style: "display:flex;justify-content:flex-end;gap:8px;",
-                                    button {
-                                        class: "settings-btn-sec",
-                                        onclick: move |_| show_auth_modal.set(false),
-                                        {if vi { "Đóng" } else { "Cancel" }}
-                                    }
-                                    button {
-                                        class: "spyjam-call-btn",
-                                        disabled: auth_busy(),
-                                        onclick: move |_| submit_auth_btn(),
-                                        SvgIcon { path_html: ICON_CHECK, size: 14 }
-                                        span {
-                                            {if auth_busy() {
-                                                if vi { "Đang xử lý..." } else { "Working..." }
-                                            } else if auth_tab() == "register" {
-                                                if vi { "Tạo tài khoản" } else { "Register" }
-                                            } else {
-                                                if vi { "Đăng nhập" } else { "Sign In" }
-                                            }}
+                                        button {
+                                            class: "spyjam-call-btn",
+                                            disabled: auth_busy(),
+                                            onclick: move |_| submit_auth_btn(),
+                                            SvgIcon { path_html: ICON_CHECK, size: 14 }
+                                            span {
+                                                {if auth_busy() {
+                                                    if vi { "Đang xử lý..." } else { "Working..." }
+                                                } else if auth_tab() == "register" {
+                                                    if vi { "Tạo tài khoản" } else { "Register" }
+                                                } else {
+                                                    if vi { "Đăng nhập" } else { "Sign In" }
+                                                }}
+                                            }
                                         }
                                     }
                                 }
