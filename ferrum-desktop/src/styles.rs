@@ -1553,6 +1553,7 @@ input {
   gap: 6px;
 }
 .spyjam-chat-input-bar {
+  position: relative;
   padding: 12px 16px;
   border-top: 1px solid var(--border);
   display: flex;
@@ -4870,5 +4871,158 @@ input {
   background: #ffffff;
   border-color: #cbd5e1;
   color: #334155;
+}
+
+/* ─── Chặng 13: Official Community, DM Call Stage & Slash Commands ── */
+.srv-icon-btn.official {
+  background: linear-gradient(135deg, rgba(255, 42, 85, 0.22), rgba(24, 24, 32, 0.95));
+  border: 1px solid rgba(255, 42, 85, 0.48);
+  color: #ff2a55;
+}
+.srv-icon-btn.official:hover {
+  background: linear-gradient(135deg, rgba(255, 42, 85, 0.34), rgba(32, 24, 38, 0.98));
+  color: #ffffff;
+}
+.dm-call-stage {
+  padding: 18px 16px 14px;
+  border-bottom: 1px solid var(--border);
+  background: radial-gradient(ellipse at top, rgba(255, 255, 255, 0.045), rgba(9, 9, 11, 0.96) 72%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+.dm-call-avatars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.dm-call-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 112px;
+  max-width: 168px;
+}
+.dm-call-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #161622;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 800;
+  color: #ffffff;
+  position: relative;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.dm-call-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dm-call-avatar.speaking {
+  border-color: var(--accent);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.dm-call-controls {
+  padding: 7px 10px;
+  border-radius: 18px;
+  background: rgba(18, 18, 22, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.slash-cmd-popover {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% + 6px);
+  max-height: 250px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: #121218;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+  padding: 6px;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.slash-cmd-head {
+  padding: 4px 8px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 4px;
+}
+.slash-cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  transition: background 0.12s ease;
+}
+.slash-cmd-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.slash-cmd-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.slash-cmd-syntax {
+  font-size: 11px;
+  color: #a1a1aa;
+  margin-left: 6px;
+}
+.slash-cmd-desc {
+  font-size: 11px;
+  color: #a1a1aa;
+  margin-top: 2px;
+}
+.slash-cmd-cat {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d4d4d8;
+  flex-shrink: 0;
+}
+.app-shell.light-mode .dm-call-stage {
+  background: radial-gradient(ellipse at top, rgba(15, 23, 42, 0.03), #f8fafc 75%);
+}
+.app-shell.light-mode .dm-call-controls,
+.app-shell.light-mode .slash-cmd-popover {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #cbd5e1;
+}
+.app-shell.light-mode .slash-cmd-item:hover {
+  background: rgba(15, 23, 42, 0.05);
 }
 "#;

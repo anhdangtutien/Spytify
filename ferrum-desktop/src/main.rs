@@ -41,8 +41,9 @@ use ai::MusicAiEngine;
 use audio::AudioPlayerManager;
 use base64::Engine as _;
 use cloud_auth::{
-    cloud_login, cloud_login_or_create_google_user, cloud_register, cloud_sync_pull,
-    cloud_sync_push, validate_auth_inputs,
+    cloud_delete_album, cloud_login, cloud_login_or_create_google_user, cloud_register,
+    cloud_sync_pull, cloud_sync_push, merge_cloud_albums_respecting_tombstones,
+    validate_auth_inputs,
 };
 use google_oauth::run_google_oauth_login;
 use db::DatabaseManager;
@@ -77,14 +78,16 @@ use totp::{build_otpauth_uri, build_qr_image_url, generate_totp_secret, verify_t
 use updater::{check_github_update, open_external_url, UpdateInfo, CURRENT_FERRUM_VERSION};
 use serde::{Deserialize, Serialize};
 use spyjam_rt::{
-    create_cloud_server, dm_room_id, extract_server_invite_from_dm, fetch_channel_messages,
+    build_official_welcome_message, create_cloud_server, dm_room_id,
+    ensure_official_server_in_list, extract_server_invite_from_dm, fetch_channel_messages,
     fetch_cloud_follow_graph, fetch_cloud_profiles, fetch_cloud_server_invites,
-    fetch_cloud_servers, fetch_dm_messages, now_millis, post_channel_message, post_dm_message,
-    prune_stale_peers, prune_stale_voice_peers, push_cloud_follow, push_cloud_server_invite,
-    remove_cloud_follow, remove_cloud_server_invite, update_cloud_server, CallInvite,
-    CloudFollowEdge, CloudServerInvite, ListeningInfo, OnlinePeer, RemoteCommand, RtEvent,
-    SpyJamChannel, SpyJamDmMessage, SpyJamMessage, SpyJamProfile, SpyJamRtHandle, SpyJamServer,
-    VoicePeer, WatchPartyState,
+    fetch_cloud_servers, fetch_dm_messages, filter_slash_commands, now_millis,
+    post_channel_message, post_dm_message, prune_stale_peers, prune_stale_voice_peers,
+    push_cloud_follow, push_cloud_server_invite, remove_cloud_follow, remove_cloud_server_invite,
+    update_cloud_server, CallInvite, CloudFollowEdge, CloudServerInvite, ListeningInfo, OnlinePeer,
+    RemoteCommand, RtEvent, SpyJamChannel, SpyJamDmMessage, SpyJamMessage, SpyJamProfile,
+    SpyJamRtHandle, SpyJamServer, VoicePeer, WatchPartyState, BOT_SLASH_COMMANDS,
+    OFFICIAL_COMMUNITY_SERVER_ID, OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -163,6 +166,55 @@ fn persist_albums(db_opt: &Option<Arc<DatabaseManager>>, user_id: &str, albs: &[
             let _ = db.kv_set("ferrum_albums", user_id, &json);
         }
     }
+}
+
+fn load_deleted_album_ids(db_opt: &Option<Arc<DatabaseManager>>, user_id: &str) -> HashSet<String> {
+    let Some(ref db) = db_opt else {
+        return HashSet::new();
+    };
+    db.kv_get("ferrum_deleted_albums", user_id)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
+fn record_deleted_album_id(db_opt: &Option<Arc<DatabaseManager>>, user_id: &str, album_id: &str) {
+    let clean = album_id.trim();
+    if clean.is_empty() {
+        return;
+    }
+    let Some(ref db) = db_opt else {
+        return;
+    };
+    let mut ids: Vec<String> = db
+        .kv_get("ferrum_deleted_albums", user_id)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
+    ids.retain(|x| x != clean);
+    ids.push(clean.to_string());
+    if ids.len() > 500 {
+        let drop_n = ids.len() - 500;
+        ids.drain(0..drop_n);
+    }
+    if let Ok(raw) = serde_json::to_string(&ids) {
+        let _ = db.kv_set("ferrum_deleted_albums", user_id, &raw);
+    }
+}
+
+fn is_official_server_opted_out(db_opt: &Option<Arc<DatabaseManager>>, user_id: &str) -> bool {
+    let Some(ref db) = db_opt else {
+        return false;
+    };
+    db.kv_get("ferrum_official_optout", user_id)
+        .ok()
+        .flatten()
+        .map(|v| v == "1")
+        .unwrap_or(false)
 }
 
 fn save_dm_local(db_opt: &Option<Arc<DatabaseManager>>, dm: &SpyJamDmMessage) {
@@ -1267,25 +1319,37 @@ fn app_root() -> Element {
                         rt.set_remote_host(true, "Spytify Ferrum Desktop".to_string());
                     }
                 }
-                if let Ok(servers) = fetch_cloud_servers(svc_t.cloud_cfg.clone()).await {
-                    let first_id = servers.first().map(|s| s.id.clone());
-                    let first_ch = servers
-                        .first()
-                        .and_then(|s| s.channels.iter().find(|c| c.kind != "voice"))
-                        .map(|c| c.id.clone());
-                    spyjam_servers.set(servers);
-                    if let (Some(sid), Some(cid)) = (first_id, first_ch) {
-                        selected_server_id.set(Some(sid.clone()));
-                        selected_channel_id.set(Some(cid.clone()));
-                        if let Some(ref rt) = svc_t.rt_handle {
-                            rt.set_active_server(sid.clone());
-                        }
-                        if let Ok((_, _, msgs)) =
-                            fetch_channel_messages(svc_t.cloud_cfg.clone(), sid, cid, 50).await
-                        {
-                            spyjam_messages.set(msgs);
-                        }
+                let mut servers = fetch_cloud_servers(svc_t.cloud_cfg.clone()).await.unwrap_or_default();
+                let opted_out = is_official_server_opted_out(&svc_t.db, &svc_t.user_id);
+                ensure_official_server_in_list(&mut servers, &svc_t.user_id, &svc_t.username, opted_out);
+                let first_id = servers.first().map(|s| s.id.clone());
+                let first_ch = servers
+                    .first()
+                    .and_then(|s| s.channels.iter().find(|c| c.kind != "voice"))
+                    .map(|c| c.id.clone());
+                spyjam_servers.set(servers);
+                if let (Some(sid), Some(cid)) = (first_id, first_ch) {
+                    selected_server_id.set(Some(sid.clone()));
+                    selected_channel_id.set(Some(cid.clone()));
+                    if let Some(ref rt) = svc_t.rt_handle {
+                        rt.set_active_server(sid.clone());
                     }
+                    let mut loaded = fetch_channel_messages(
+                        svc_t.cloud_cfg.clone(),
+                        sid.clone(),
+                        cid.clone(),
+                        50,
+                    )
+                    .await
+                    .map(|(_, _, msgs)| msgs)
+                    .unwrap_or_default();
+                    if sid == OFFICIAL_COMMUNITY_SERVER_ID
+                        && cid == OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID
+                        && loaded.is_empty()
+                    {
+                        loaded.push(build_official_welcome_message());
+                    }
+                    spyjam_messages.set(loaded);
                 }
             }
         });
@@ -3955,9 +4019,16 @@ fn app_root() -> Element {
                                                                     class: "btn-secondary-pill",
                                                                     style: "color:#fb7185;",
                                                                     onclick: move |_| {
+                                                                        let uid_now = active_user_id();
                                                                         let mut w = albums.write();
                                                                         w.retain(|a| a.id != alb_id_del);
-                                                                        persist_albums(&svc_del_alb.db, &active_user_id(), &w);
+                                                                        persist_albums(&svc_del_alb.db, &uid_now, &w);
+                                                                        record_deleted_album_id(&svc_del_alb.db, &uid_now, &alb_id_del);
+                                                                        let cfg_del = svc_del_alb.cloud_cfg.clone();
+                                                                        let aid_c = alb_id_del.clone();
+                                                                        spawn(async move {
+                                                                            let _ = cloud_delete_album(cfg_del, &uid_now, &aid_c).await;
+                                                                        });
                                                                         selected_album_id.set(None);
                                                                         is_renaming_album.set(false);
                                                                     },
@@ -4231,9 +4302,16 @@ fn app_root() -> Element {
                                                                         title: if vi { "Xóa Album này" } else { "Delete album" },
                                                                         onclick: move |e| {
                                                                             e.stop_propagation();
+                                                                            let uid_now = active_user_id();
                                                                             let mut w = albums.write();
                                                                             w.retain(|a| a.id != aid_del);
-                                                                            persist_albums(&svc_dc.db, &active_user_id(), &w);
+                                                                            persist_albums(&svc_dc.db, &uid_now, &w);
+                                                                            record_deleted_album_id(&svc_dc.db, &uid_now, &aid_del);
+                                                                            let cfg_del = svc_dc.cloud_cfg.clone();
+                                                                            let aid_c = aid_del.clone();
+                                                                            spawn(async move {
+                                                                                let _ = cloud_delete_album(cfg_del, &uid_now, &aid_c).await;
+                                                                            });
                                                                         },
                                                                         SvgIcon { path_html: ICON_TRASH, size: 13 }
                                                                     }
@@ -5279,10 +5357,27 @@ fn app_root() -> Element {
                                                                                     if let Some(bi) = bundle.bio { profile_bio.set(bi); }
                                                                                     if let Some(ac) = bundle.accent_color { accent_color.set(ac); }
                                                                                     if let Some(tm) = bundle.theme_mode { theme_mode.set(tm); }
-                                                                                    if !bundle.albums.is_empty() {
-                                                                                        let mapped: Vec<FerrumAlbum> = bundle.albums.into_iter().map(|(id, title, tracks)| FerrumAlbum { id, title, tracks, cover_art: None, description: None }).collect();
-                                                                                        persist_albums(&db_c, &uid, &mapped);
-                                                                                        albums.set(mapped);
+                                                                                    {
+                                                                                        let deleted_ids = load_deleted_album_ids(&db_c, &uid);
+                                                                                        let mapped: Vec<FerrumAlbum> = bundle
+                                                                                            .albums
+                                                                                            .into_iter()
+                                                                                            .map(|(id, title, tracks)| FerrumAlbum {
+                                                                                                id,
+                                                                                                title,
+                                                                                                tracks,
+                                                                                                cover_art: None,
+                                                                                                description: None,
+                                                                                            })
+                                                                                            .collect();
+                                                                                        let merged = merge_cloud_albums_respecting_tombstones(
+                                                                                            albums(),
+                                                                                            mapped,
+                                                                                            &deleted_ids,
+                                                                                            |a| a.id.as_str(),
+                                                                                        );
+                                                                                        persist_albums(&db_c, &uid, &merged);
+                                                                                        albums.set(merged);
                                                                                     }
                                                                                     if !bundle.favorites.is_empty() {
                                                                                         let mut ids = HashSet::new();
@@ -6096,6 +6191,8 @@ fn app_root() -> Element {
                                         for srv in srvs.iter() {
                                             {
                                                 let is_srv_sel = !spyjam_friends_mode() && active_srv.as_ref().map(|a| &a.id) == Some(&srv.id);
+                                                let is_official = srv.id == OFFICIAL_COMMUNITY_SERVER_ID;
+                                                let rail_btn_cls = if is_official { "srv-icon-btn official" } else { "srv-icon-btn" };
                                                 let abbr: String = srv.name.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
                                                 let abbr = if abbr.is_empty() { "SJ".to_string() } else { abbr };
                                                 let sid = srv.id.clone();
@@ -6107,7 +6204,7 @@ fn app_root() -> Element {
                                                         class: if is_srv_sel { "srv-pill-wrap active" } else { "srv-pill-wrap" },
                                                         div { class: "srv-pill-indicator" }
                                                         button {
-                                                            class: "srv-icon-btn",
+                                                            class: "{rail_btn_cls}",
                                                             title: "{srv.name}",
                                                             onclick: move |_| {
                                                                 spyjam_friends_mode.set(false);
@@ -6120,13 +6217,25 @@ fn app_root() -> Element {
                                                                     let cfg = s.cloud_cfg.clone();
                                                                     let sid_c = sid.clone();
                                                                     spawn(async move {
-                                                                        if let Ok((_, _, msgs)) = fetch_channel_messages(cfg, sid_c, ch_id, 50).await {
-                                                                            spyjam_messages.set(msgs);
+                                                                        let mut msgs = fetch_channel_messages(cfg, sid_c.clone(), ch_id.clone(), 50)
+                                                                            .await
+                                                                            .map(|(_, _, rows)| rows)
+                                                                            .unwrap_or_default();
+                                                                        if sid_c == OFFICIAL_COMMUNITY_SERVER_ID
+                                                                            && ch_id == OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID
+                                                                            && msgs.is_empty()
+                                                                        {
+                                                                            msgs.push(build_official_welcome_message());
                                                                         }
+                                                                        spyjam_messages.set(msgs);
                                                                     });
                                                                 }
                                                             },
-                                                            "{abbr}"
+                                                            if is_official {
+                                                                SvgIcon { path_html: ICON_HEADPHONES, size: 18 }
+                                                            } else {
+                                                                "{abbr}"
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -6144,13 +6253,18 @@ fn app_root() -> Element {
                                             onclick: {
                                                 let cfg = svc.cloud_cfg.clone();
                                                 let uid_r = svc.user_id.clone();
+                                                let db_r = svc.db.clone();
+                                                let uname_r = svc.username.clone();
                                                 move |_| {
                                                     let c = cfg.clone();
                                                     let u = uid_r.clone();
+                                                    let d = db_r.clone();
+                                                    let un = uname_r.clone();
                                                     spawn(async move {
-                                                        if let Ok(list) = fetch_cloud_servers(c.clone()).await {
-                                                            spyjam_servers.set(list);
-                                                        }
+                                                        let mut list = fetch_cloud_servers(c.clone()).await.unwrap_or_default();
+                                                        let opted_out = is_official_server_opted_out(&d, &u);
+                                                        ensure_official_server_in_list(&mut list, &u, &un, opted_out);
+                                                        spyjam_servers.set(list);
                                                         if let Ok(profs) = fetch_cloud_profiles(c.clone()).await {
                                                             spyjam_profiles.set(profs);
                                                         }
@@ -6292,25 +6406,57 @@ fn app_root() -> Element {
                                                     }
                                                     span { class: "nav-item-label", "{srv_header_name}" }
                                                 }
-                                                if active_srv.is_some() {
-                                                    div {
-                                                        class: "srv-header-actions",
-                                                        button {
-                                                            class: "ghost-icon-btn",
-                                                            style: "width:24px;height:24px;",
-                                                            title: if vi { "Mời bạn bè vào máy chủ" } else { "Invite friends" },
-                                                            onclick: move |_| show_invite_server_modal.set(true),
-                                                            SvgIcon { path_html: ICON_USER_PLUS, size: 13 }
-                                                        }
-                                                        button {
-                                                            class: "ghost-icon-btn",
-                                                            style: "width:24px;height:24px;",
-                                                            title: if vi { "Tạo kênh mới" } else { "Create channel" },
-                                                            onclick: move |_| {
-                                                                new_channel_name.set(String::new());
-                                                                show_create_channel_modal.set(true);
-                                                            },
-                                                            SvgIcon { path_html: ICON_PLUS, size: 13 }
+                                                if let Some(ref srv_h) = active_srv {
+                                                    {
+                                                        let is_off_h = srv_h.id == OFFICIAL_COMMUNITY_SERVER_ID;
+                                                        let db_opt_leave = svc.db.clone();
+                                                        let uid_opt_leave = svc.user_id.clone();
+                                                        rsx! {
+                                                            div {
+                                                                class: "srv-header-actions",
+                                                                if is_off_h {
+                                                                    button {
+                                                                        class: "ghost-icon-btn",
+                                                                        style: "width:24px;height:24px;color:#f87171;",
+                                                                        title: if vi { "Rời Cộng đồng Spytify" } else { "Leave Official Community" },
+                                                                        onclick: move |_| {
+                                                                            if let Some(ref db) = db_opt_leave {
+                                                                                let _ = db.kv_set("ferrum_official_optout", &uid_opt_leave, "1");
+                                                                            }
+                                                                            let mut next_id = None;
+                                                                            let mut next_ch = None;
+                                                                            {
+                                                                                let mut list = spyjam_servers.write();
+                                                                                list.retain(|s| s.id != OFFICIAL_COMMUNITY_SERVER_ID);
+                                                                                if let Some(first) = list.first() {
+                                                                                    next_id = Some(first.id.clone());
+                                                                                    next_ch = first.channels.iter().find(|c| c.kind != "voice").or_else(|| first.channels.first()).map(|c| c.id.clone());
+                                                                                }
+                                                                            }
+                                                                            selected_server_id.set(next_id);
+                                                                            selected_channel_id.set(next_ch);
+                                                                        },
+                                                                        SvgIcon { path_html: ICON_LOGOUT, size: 13 }
+                                                                    }
+                                                                }
+                                                                button {
+                                                                    class: "ghost-icon-btn",
+                                                                    style: "width:24px;height:24px;",
+                                                                    title: if vi { "Mời bạn bè vào máy chủ" } else { "Invite friends" },
+                                                                    onclick: move |_| show_invite_server_modal.set(true),
+                                                                    SvgIcon { path_html: ICON_USER_PLUS, size: 13 }
+                                                                }
+                                                                button {
+                                                                    class: "ghost-icon-btn",
+                                                                    style: "width:24px;height:24px;",
+                                                                    title: if vi { "Tạo kênh mới" } else { "Create channel" },
+                                                                    onclick: move |_| {
+                                                                        new_channel_name.set(String::new());
+                                                                        show_create_channel_modal.set(true);
+                                                                    },
+                                                                    SvgIcon { path_html: ICON_PLUS, size: 13 }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -6344,9 +6490,17 @@ fn app_root() -> Element {
                                                                                     let sid_c = sid.clone();
                                                                                     let cid_c = cid.clone();
                                                                                     spawn(async move {
-                                                                                        if let Ok((_, _, msgs)) = fetch_channel_messages(c, sid_c, cid_c, 50).await {
-                                                                                            spyjam_messages.set(msgs);
+                                                                                        let mut msgs = fetch_channel_messages(c, sid_c.clone(), cid_c.clone(), 50)
+                                                                                            .await
+                                                                                            .map(|(_, _, rows)| rows)
+                                                                                            .unwrap_or_default();
+                                                                                        if sid_c == OFFICIAL_COMMUNITY_SERVER_ID
+                                                                                            && cid_c == OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID
+                                                                                            && msgs.is_empty()
+                                                                                        {
+                                                                                            msgs.push(build_official_welcome_message());
                                                                                         }
+                                                                                        spyjam_messages.set(msgs);
                                                                                     });
                                                                                 }
                                                                             },
@@ -6983,6 +7137,182 @@ fn app_root() -> Element {
                                                                         });
                                                                     },
                                                                     SvgIcon { path_html: ICON_REFRESH, size: 14 }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        if is_in_dm_call {
+                                                            {
+                                                                let self_speaking = speakers_now.contains(&svc.user_id);
+                                                                let partner_speaking = speakers_now.contains(&partner.id);
+                                                                let self_av_cls = if self_speaking { "dm-call-avatar speaking" } else { "dm-call-avatar" };
+                                                                let part_av_cls = if partner_speaking { "dm-call-avatar speaking" } else { "dm-call-avatar" };
+                                                                let my_disp_dm = profile_name();
+                                                                let my_init_dm = my_disp_dm.chars().next().unwrap_or('S').to_uppercase().to_string();
+                                                                let mic_dm_cls = if voice_muted() { "voice-ctrl-btn danger" } else { "voice-ctrl-btn" };
+                                                                let deaf_dm_cls = if voice_deafened() { "voice-ctrl-btn danger" } else { "voice-ctrl-btn" };
+                                                                let scr_dm_cls = if voice_screen_sharing() { "voice-ctrl-btn active-white" } else { "voice-ctrl-btn" };
+                                                                let wp_dm_cls = if active_watch_party().is_some() { "voice-ctrl-btn active-white" } else { "voice-ctrl-btn" };
+                                                                let cur_yt_dm = cur_yt_wp.clone();
+                                                                let swp_dm = svc_wp.clone();
+                                                                let rw_dm = room_wp.clone();
+                                                                let dn_dm = dname_wp.clone();
+                                                                let rt_dm_mic = svc.rt_handle.clone();
+                                                                let rt_dm_deaf = svc.rt_handle.clone();
+                                                                let rt_dm_end = svc.rt_handle.clone();
+                                                                let pid_dm_end = partner.id.clone();
+                                                                let cid_dm_end = dm_voice_id.clone();
+                                                                let dn_dm_end = profile_name();
+                                                                let call_state_txt = if dm_call_connected() || voice_lk_connected() {
+                                                                    if vi { "Đã kết nối âm thanh" } else { "Audio connected" }
+                                                                } else {
+                                                                    if vi { "Đang đổ chuông..." } else { "Ringing..." }
+                                                                };
+                                                                rsx! {
+                                                                    div {
+                                                                        class: "dm-call-stage",
+                                                                        div {
+                                                                            class: "dm-call-avatars",
+                                                                            div {
+                                                                                class: "dm-call-card",
+                                                                                div {
+                                                                                    style: "position:relative;",
+                                                                                    div {
+                                                                                        class: "{self_av_cls}",
+                                                                                        if let Some(ref av_s) = effective_avatar_src {
+                                                                                            img { src: "{av_s}" }
+                                                                                        } else {
+                                                                                            span { "{my_init_dm}" }
+                                                                                        }
+                                                                                    }
+                                                                                    if voice_muted() {
+                                                                                        span {
+                                                                                            class: "voice-tile-muted-badge",
+                                                                                            SvgIcon { path_html: ICON_MIC_OFF, size: 11 }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                span { style: "font-size:12px;font-weight:700;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;",
+                                                                                    {if vi { format!("{my_disp_dm} (Bạn)") } else { format!("{my_disp_dm} (You)") }}
+                                                                                }
+                                                                            }
+                                                                            div {
+                                                                                class: "dm-call-card",
+                                                                                div {
+                                                                                    class: "{part_av_cls}",
+                                                                                    if let Some(ref av_p) = partner.avatar.as_ref().filter(|s| !s.is_empty()) {
+                                                                                        img { src: "{av_p}" }
+                                                                                    } else {
+                                                                                        span { "{partner_init}" }
+                                                                                    }
+                                                                                    span { class: if is_on { "spyjam-status-dot online" } else { "spyjam-status-dot" } }
+                                                                                }
+                                                                                span { style: "font-size:12px;font-weight:700;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;", "{partner_disp}" }
+                                                                                span { style: "font-size:10.5px;color:#34d399;font-weight:600;", "{call_state_txt}" }
+                                                                            }
+                                                                        }
+                                                                        div {
+                                                                            class: "dm-call-controls",
+                                                                            button {
+                                                                                class: "{mic_dm_cls}",
+                                                                                title: "{mic_btn_lbl}",
+                                                                                onclick: move |_| {
+                                                                                    let next = !voice_muted();
+                                                                                    voice_muted.set(next);
+                                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setMuted({next});"));
+                                                                                    if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt_dm_mic) {
+                                                                                        r.set_voice_state(sid, cid, next);
+                                                                                    }
+                                                                                },
+                                                                                SvgIcon { path_html: if voice_muted() { ICON_MIC_OFF } else { ICON_MIC }, size: 17 }
+                                                                            }
+                                                                            button {
+                                                                                class: "{deaf_dm_cls}",
+                                                                                title: "{deaf_btn_lbl}",
+                                                                                onclick: move |_| {
+                                                                                    let next = !voice_deafened();
+                                                                                    voice_deafened.set(next);
+                                                                                    if next { voice_muted.set(true); }
+                                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setDeafened({next});"));
+                                                                                    if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt_dm_deaf) {
+                                                                                        r.set_voice_state(sid, cid, voice_muted());
+                                                                                    }
+                                                                                },
+                                                                                SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 17 }
+                                                                            }
+                                                                            button {
+                                                                                class: "{scr_dm_cls}",
+                                                                                title: if vi { "Chia sẻ màn hình" } else { "Share Screen" },
+                                                                                onclick: move |_| {
+                                                                                    let want = !voice_screen_sharing();
+                                                                                    let fps = voice_screen_fps();
+                                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setScreenShare({want}, {fps});"));
+                                                                                },
+                                                                                SvgIcon { path_html: ICON_MONITOR, size: 17 }
+                                                                            }
+                                                                            button {
+                                                                                class: "{wp_dm_cls}",
+                                                                                title: if vi { "Xem MV cùng (Watch Party)" } else { "Watch Party" },
+                                                                                onclick: move |_| {
+                                                                                    if active_watch_party().is_some() {
+                                                                                        active_watch_party.set(None);
+                                                                                        show_mv_pip.set(false);
+                                                                                        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);");
+                                                                                    } else if let Some(ref yt_tr) = cur_yt_dm {
+                                                                                        let wp = WatchPartyState {
+                                                                                            room_id: rw_dm.clone(),
+                                                                                            video_id: yt_tr.path_or_url.clone(),
+                                                                                            title: yt_tr.title.clone(),
+                                                                                            host_name: dn_dm.clone(),
+                                                                                            is_playing: is_playing(),
+                                                                                            position_secs: current_time(),
+                                                                                            updated_ms: now_millis(),
+                                                                                        };
+                                                                                        active_watch_party.set(Some(wp.clone()));
+                                                                                        show_mv_pip.set(true);
+                                                                                        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
+                                                                                        if let Some(ref rt) = swp_dm.rt_handle {
+                                                                                            rt.send_watch_party_sync("dm_private".to_string(), wp);
+                                                                                        }
+                                                                                    } else {
+                                                                                        spyjam_notice.set(if vi {
+                                                                                            "Vui lòng phát một bài YouTube trước để mở Watch Party.".to_string()
+                                                                                        } else {
+                                                                                            "Play a YouTube track first to start Watch Party.".to_string()
+                                                                                        });
+                                                                                    }
+                                                                                },
+                                                                                SvgIcon { path_html: ICON_TV, size: 17 }
+                                                                            }
+                                                                            button {
+                                                                                class: "voice-ctrl-btn",
+                                                                                title: if vi { "Cài đặt Mic & Loa" } else { "Audio Settings" },
+                                                                                onclick: move |_| show_eq_modal.set(true),
+                                                                                SvgIcon { path_html: ICON_SLIDERS, size: 17 }
+                                                                            }
+                                                                            button {
+                                                                                class: "voice-ctrl-btn danger",
+                                                                                title: if vi { "Ngắt cuộc gọi" } else { "Disconnect" },
+                                                                                onclick: move |_| {
+                                                                                    let _ = document::eval("window.__spytifyVoice && (window.__spytifyVoice.stopRingtone(), window.__spytifyVoice.leave());");
+                                                                                    if let Some(ref rt) = rt_dm_end {
+                                                                                        if !dm_call_connected() {
+                                                                                            rt.send_call_cancel(pid_dm_end.clone(), cid_dm_end.clone(), dn_dm_end.clone());
+                                                                                        }
+                                                                                        rt.leave_voice("dm_private".to_string());
+                                                                                    }
+                                                                                    active_voice.set(None);
+                                                                                    dm_call_connected.set(false);
+                                                                                    outgoing_call_target.set(None);
+                                                                                    voice_muted.set(false);
+                                                                                    voice_deafened.set(false);
+                                                                                    voice_screen_sharing.set(false);
+                                                                                    voice_remote_screen.set(String::new());
+                                                                                },
+                                                                                SvgIcon { path_html: ICON_PHONE_OFF, size: 17 }
+                                                                            }
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -8021,10 +8351,48 @@ fn app_root() -> Element {
                                             }
                                             div {
                                                 class: "spyjam-chat-input-bar",
+                                                {
+                                                    let slash_matches = filter_slash_commands(&spyjam_draft());
+                                                    if !slash_matches.is_empty() {
+                                                        rsx! {
+                                                            div {
+                                                                class: "slash-cmd-popover",
+                                                                div {
+                                                                    class: "slash-cmd-head",
+                                                                    {if vi { "LỆNH BOT NHẠC" } else { "MUSIC BOT COMMANDS" }}
+                                                                }
+                                                                for cmd in slash_matches {
+                                                                    {
+                                                                        let ins = cmd.insert_text.to_string();
+                                                                        rsx! {
+                                                                            button {
+                                                                                key: "scmd_{cmd.name}",
+                                                                                class: "slash-cmd-item",
+                                                                                onclick: move |_| spyjam_draft.set(ins.clone()),
+                                                                                div {
+                                                                                    style: "min-width:0;flex:1;",
+                                                                                    div {
+                                                                                        style: "display:flex;align-items:baseline;flex-wrap:wrap;",
+                                                                                        span { class: "slash-cmd-name", "{cmd.name}" }
+                                                                                        span { class: "slash-cmd-syntax", "{cmd.syntax}" }
+                                                                                    }
+                                                                                    div { class: "slash-cmd-desc", "{cmd.description}" }
+                                                                                }
+                                                                                span { class: "slash-cmd-cat", "{cmd.category}" }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        rsx! {}
+                                                    }
+                                                }
                                                 div {
                                                     class: "spyjam-input-pill",
                                                     input {
-                                                        placeholder: "Nhắn vào #{ch_header_name} hoặc gõ `/play tên bài hát`...",
+                                                        placeholder: "Nhắn vào #{ch_header_name} hoặc gõ `/` xem lệnh Bot nhạc...",
                                                         value: "{spyjam_draft()}",
                                                         oninput: move |e| spyjam_draft.set(e.value()),
                                                         onkeydown: {
@@ -8032,7 +8400,7 @@ fn app_root() -> Element {
                                                             let mut pb = play_bot_cb.clone();
                                                             move |e: KeyboardEvent| {
                                                                 if e.key() == Key::Enter {
-                                                                    send_spyjam_msg(&s, selected_server_id(), selected_channel_id(), spyjam_draft, spyjam_messages, spyjam_notice, &mut pb);
+                                                                    send_spyjam_msg(&s, selected_server_id(), selected_channel_id(), spyjam_draft, spyjam_messages, spyjam_notice, queue, is_playing, &mut pb);
                                                                 }
                                                             }
                                                         }
@@ -8040,7 +8408,7 @@ fn app_root() -> Element {
                                                     button {
                                                         class: "spyjam-send-btn",
                                                         onclick: move |_| {
-                                                            send_spyjam_msg(&svc_chat, selected_server_id(), selected_channel_id(), spyjam_draft, spyjam_messages, spyjam_notice, &mut play_bot_cb);
+                                                            send_spyjam_msg(&svc_chat, selected_server_id(), selected_channel_id(), spyjam_draft, spyjam_messages, spyjam_notice, queue, is_playing, &mut play_bot_cb);
                                                         },
                                                         SvgIcon { path_html: ICON_SEND, size: 14 }
                                                     }
@@ -10473,10 +10841,27 @@ fn app_root() -> Element {
                                     if let Some(bi) = bundle.bio { profile_bio.set(bi); }
                                     if let Some(ac) = bundle.accent_color { accent_color.set(ac); }
                                     if let Some(tm) = bundle.theme_mode { theme_mode.set(tm); }
-                                    if !bundle.albums.is_empty() {
-                                        let mapped: Vec<FerrumAlbum> = bundle.albums.into_iter().map(|(id, title, tracks)| FerrumAlbum { id, title, tracks, cover_art: None, description: None }).collect();
-                                        persist_albums(&db_pull, &uid_pull, &mapped);
-                                        albums.set(mapped);
+                                    {
+                                        let deleted_ids = load_deleted_album_ids(&db_pull, &uid_pull);
+                                        let mapped: Vec<FerrumAlbum> = bundle
+                                            .albums
+                                            .into_iter()
+                                            .map(|(id, title, tracks)| FerrumAlbum {
+                                                id,
+                                                title,
+                                                tracks,
+                                                cover_art: None,
+                                                description: None,
+                                            })
+                                            .collect();
+                                        let merged = merge_cloud_albums_respecting_tombstones(
+                                            albums(),
+                                            mapped,
+                                            &deleted_ids,
+                                            |a| a.id.as_str(),
+                                        );
+                                        persist_albums(&db_pull, &uid_pull, &merged);
+                                        albums.set(merged);
                                     }
                                     if !bundle.favorites.is_empty() {
                                         favorite_ids.set(bundle.favorites.iter().map(|t| t.id.clone()).collect());
@@ -11838,6 +12223,7 @@ fn render_track_table(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn send_spyjam_msg(
     svc: &AppServices,
     server_opt: Option<String>,
@@ -11845,6 +12231,8 @@ fn send_spyjam_msg(
     mut draft: Signal<String>,
     mut messages: Signal<Vec<SpyJamMessage>>,
     mut notice: Signal<String>,
+    mut queue: Signal<QueueNavigator>,
+    mut is_playing: Signal<bool>,
     on_bot_play: &mut (impl FnMut(Track) + Clone + 'static),
 ) {
     let text_body = draft().trim().to_string();
@@ -11858,6 +12246,7 @@ fn send_spyjam_msg(
 
     let bot_query = text_body
         .strip_prefix("/play ")
+        .or_else(|| text_body.strip_prefix("/p "))
         .or_else(|| text_body.strip_prefix("!play "))
         .map(|q| q.trim().to_string())
         .filter(|q| !q.is_empty());
@@ -11869,7 +12258,7 @@ fn send_spyjam_msg(
         sender_id: svc.user_id.clone(),
         sender_username: svc.username.clone(),
         sender_display_name: svc.display_name.clone(),
-        content: text_body,
+        content: text_body.clone(),
         created_at: String::new(),
     };
     messages.write().push(msg.clone());
@@ -11895,6 +12284,104 @@ fn send_spyjam_msg(
                 notice.set(err);
             }
         });
+    }
+
+    let mut push_bot_reply = |note: String| {
+        let bot_msg = SpyJamMessage {
+            id: format!("bot_{}", &Uuid::new_v4().simple().to_string()[..10]),
+            server_id: srv_id.clone(),
+            channel_id: ch_id.clone(),
+            sender_id: "usr_music_bot".to_string(),
+            sender_username: "ferrum_bot".to_string(),
+            sender_display_name: "Ferrum Music Bot".to_string(),
+            content: note,
+            created_at: String::new(),
+        };
+        messages.write().push(bot_msg.clone());
+        if let Some(ref rt) = svc.rt_handle {
+            rt.send_chat_broadcast(bot_msg);
+        }
+    };
+
+    let lower = text_body.to_ascii_lowercase();
+    if lower == "/skip" || lower == "/sk" {
+        if let Some(next_tr) = queue.write().next_track() {
+            let note = format!("⏭️ Đã chuyển sang: {} — {}", next_tr.title, next_tr.artist);
+            notice.set(note.clone());
+            push_bot_reply(note);
+            (on_bot_play.clone())(next_tr);
+        } else {
+            let note = "📭 Hàng đợi hiện đang trống.".to_string();
+            notice.set(note.clone());
+            push_bot_reply(note);
+        }
+        return;
+    }
+    if lower == "/stop" || lower == "/st" {
+        let _ = svc.audio.stop();
+        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.stop();");
+        is_playing.set(false);
+        queue.write().clear();
+        let note = "⏹️ Đã dừng phát nhạc và dọn sạch hàng đợi.".to_string();
+        notice.set(note.clone());
+        push_bot_reply(note);
+        return;
+    }
+    if lower == "/pause" {
+        let _ = svc.audio.pause();
+        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.pause();");
+        is_playing.set(false);
+        let note = "⏸️ Đã tạm dừng phát nhạc.".to_string();
+        notice.set(note.clone());
+        push_bot_reply(note);
+        return;
+    }
+    if lower == "/resume" {
+        let _ = svc.audio.resume();
+        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.resume();");
+        is_playing.set(true);
+        let note = "▶️ Tiếp tục phát nhạc.".to_string();
+        notice.set(note.clone());
+        push_bot_reply(note);
+        return;
+    }
+    if lower == "/loop" || lower == "/l" {
+        let next_mode = if queue().repeat_mode == RepeatMode::One {
+            RepeatMode::Off
+        } else {
+            RepeatMode::One
+        };
+        queue.write().repeat_mode = next_mode;
+        let note = if next_mode == RepeatMode::One {
+            "🔂 Đã BẬT lặp lại 1 bài (Repeat-One).".to_string()
+        } else {
+            "➡️ Đã TẮT lặp lại 1 bài.".to_string()
+        };
+        notice.set(note.clone());
+        push_bot_reply(note);
+        return;
+    }
+    if lower == "/queue" || lower == "/q" {
+        let q = queue();
+        if q.tracks.is_empty() {
+            push_bot_reply("📭 Hàng đợi hiện đang trống.".to_string());
+        } else {
+            let mut lines = vec![format!("📑 Hàng đợi ({} bài):", q.tracks.len())];
+            for (i, tr) in q.tracks.iter().take(8).enumerate() {
+                let marker = if q.current_index == Some(i) { "▶️ " } else { "" };
+                lines.push(format!("{}. {}{} — {}", i + 1, marker, tr.title, tr.artist));
+            }
+            push_bot_reply(lines.join("\n"));
+        }
+        return;
+    }
+    if lower == "/help" {
+        let mut lines = vec!["🤖 Danh sách lệnh Music Bot:".to_string()];
+        for cmd in BOT_SLASH_COMMANDS {
+            lines.push(format!("• {} — {}", cmd.syntax, cmd.description));
+        }
+        push_bot_reply(lines.join("\n"));
+        return;
     }
 
     if let Some(q) = bot_query {

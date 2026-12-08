@@ -62,6 +62,240 @@ pub struct ListeningInfo {
     pub updated_ms: u64,
 }
 
+pub const OFFICIAL_COMMUNITY_SERVER_ID: &str = "srv_spytify_official";
+pub const OFFICIAL_COMMUNITY_OWNER_ID: &str = "spytify_official_team";
+pub const OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID: &str = "ch_official_welcome";
+pub const OFFICIAL_COMMUNITY_GENERAL_CHANNEL_ID: &str = "ch_official_general";
+pub const OFFICIAL_COMMUNITY_MUSIC_CHANNEL_ID: &str = "ch_official_music";
+pub const OFFICIAL_COMMUNITY_VOICE_CHANNEL_ID: &str = "ch_official_voice";
+pub const OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID: &str = "msg_spytify_official_welcome_v1";
+
+pub fn create_official_community_server(user_id: &str, username: &str) -> SpyJamServer {
+    let clean_uid = user_id.trim();
+    let is_creator = username.trim().eq_ignore_ascii_case("anhdangtutien");
+    let owner_id = if is_creator && !clean_uid.is_empty() && clean_uid != "guest" {
+        clean_uid.to_string()
+    } else {
+        OFFICIAL_COMMUNITY_OWNER_ID.to_string()
+    };
+    let mut member_ids = Vec::new();
+    if !clean_uid.is_empty() && clean_uid != "guest" {
+        member_ids.push(clean_uid.to_string());
+    }
+    member_ids.push("usr_music_bot".to_string());
+
+    SpyJamServer {
+        id: OFFICIAL_COMMUNITY_SERVER_ID.to_string(),
+        name: "Cộng đồng Spytify".to_string(),
+        owner_id,
+        channels: vec![
+            SpyJamChannel {
+                id: OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID.to_string(),
+                name: "chào-mừng".to_string(),
+                kind: "text".to_string(),
+            },
+            SpyJamChannel {
+                id: OFFICIAL_COMMUNITY_GENERAL_CHANNEL_ID.to_string(),
+                name: "trò-chuyện-chung".to_string(),
+                kind: "text".to_string(),
+            },
+            SpyJamChannel {
+                id: OFFICIAL_COMMUNITY_MUSIC_CHANNEL_ID.to_string(),
+                name: "chia-sẻ-nhạc".to_string(),
+                kind: "text".to_string(),
+            },
+            SpyJamChannel {
+                id: OFFICIAL_COMMUNITY_VOICE_CHANNEL_ID.to_string(),
+                name: "Phòng Nghe Nhạc & Giao Lưu".to_string(),
+                kind: "voice".to_string(),
+            },
+        ],
+        member_ids,
+    }
+}
+
+pub fn build_official_welcome_message() -> SpyJamMessage {
+    let content = [
+        "🎧 Chào mừng bạn đến với Cộng đồng Spytify!",
+        "",
+        "Cảm ơn bạn thật nhiều vì đã tải xuống và sử dụng Spytify để nghe nhạc mỗi ngày ❤️",
+        "📌 Tại đây bạn có thể:",
+        "• Ghé #trò-chuyện-chung để giao lưu, báo lỗi hoặc đề xuất tính năng mới",
+        "• Ghé #chia-sẻ-nhạc để gửi bài hát/album hoặc gọi Bot nhạc bằng /play",
+        "• Vào Phòng Nghe Nhạc & Giao Lưu để nghe nhạc chung theo thời gian thực",
+    ]
+    .join("\n");
+
+    SpyJamMessage {
+        id: OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID.to_string(),
+        server_id: OFFICIAL_COMMUNITY_SERVER_ID.to_string(),
+        channel_id: OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID.to_string(),
+        sender_id: OFFICIAL_COMMUNITY_OWNER_ID.to_string(),
+        sender_username: "spytify_official".to_string(),
+        sender_display_name: "Spytify Official Team".to_string(),
+        content,
+        created_at: String::new(),
+    }
+}
+
+pub fn ensure_official_server_in_list(
+    servers: &mut Vec<SpyJamServer>,
+    user_id: &str,
+    username: &str,
+    opted_out: bool,
+) {
+    if opted_out {
+        servers.retain(|s| s.id != OFFICIAL_COMMUNITY_SERVER_ID);
+        return;
+    }
+    let clean_uid = user_id.trim();
+    if let Some(pos) = servers.iter().position(|s| s.id == OFFICIAL_COMMUNITY_SERVER_ID) {
+        let mut srv = servers.remove(pos);
+        if !clean_uid.is_empty() && clean_uid != "guest" && !srv.member_ids.iter().any(|m| m == clean_uid) {
+            srv.member_ids.push(clean_uid.to_string());
+        }
+        servers.insert(0, srv);
+    } else {
+        servers.insert(0, create_official_community_server(user_id, username));
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlashCommandItem {
+    pub name: &'static str,
+    pub alias: Option<&'static str>,
+    pub syntax: &'static str,
+    pub description: &'static str,
+    pub category: &'static str,
+    pub insert_text: &'static str,
+}
+
+pub const BOT_SLASH_COMMANDS: &[SlashCommandItem] = &[
+    SlashCommandItem {
+        name: "/play",
+        alias: Some("/p"),
+        syntax: "/play <tên bài hoặc link YouTube>",
+        description: "Tìm & phát nhạc ngay bằng Bot âm nhạc trong phòng",
+        category: "Âm nhạc",
+        insert_text: "/play ",
+    },
+    SlashCommandItem {
+        name: "/p",
+        alias: Some("/play"),
+        syntax: "/p <tên bài hoặc link YouTube>",
+        description: "Lệnh tắt của /play để phát nhạc nhanh",
+        category: "Âm nhạc",
+        insert_text: "/p ",
+    },
+    SlashCommandItem {
+        name: "/skip",
+        alias: Some("/sk"),
+        syntax: "/skip",
+        description: "Bỏ qua bài hiện tại, phát bài kế tiếp trong hàng đợi",
+        category: "Điều khiển",
+        insert_text: "/skip",
+    },
+    SlashCommandItem {
+        name: "/sk",
+        alias: Some("/skip"),
+        syntax: "/sk",
+        description: "Lệnh tắt: Bỏ qua bài hát hiện tại",
+        category: "Điều khiển",
+        insert_text: "/sk",
+    },
+    SlashCommandItem {
+        name: "/stop",
+        alias: Some("/st"),
+        syntax: "/stop",
+        description: "Dừng phát nhạc và dọn sạch hàng đợi",
+        category: "Điều khiển",
+        insert_text: "/stop",
+    },
+    SlashCommandItem {
+        name: "/st",
+        alias: Some("/stop"),
+        syntax: "/st",
+        description: "Lệnh tắt: Dừng phát nhạc và dọn hàng đợi",
+        category: "Điều khiển",
+        insert_text: "/st",
+    },
+    SlashCommandItem {
+        name: "/queue",
+        alias: Some("/q"),
+        syntax: "/queue",
+        description: "Xem danh sách bài hát đang chờ trong hàng đợi",
+        category: "Thông tin",
+        insert_text: "/queue",
+    },
+    SlashCommandItem {
+        name: "/q",
+        alias: Some("/queue"),
+        syntax: "/q",
+        description: "Lệnh tắt: Xem danh sách hàng đợi",
+        category: "Thông tin",
+        insert_text: "/q",
+    },
+    SlashCommandItem {
+        name: "/pause",
+        alias: None,
+        syntax: "/pause",
+        description: "Tạm dừng phát nhạc hiện tại",
+        category: "Điều khiển",
+        insert_text: "/pause",
+    },
+    SlashCommandItem {
+        name: "/resume",
+        alias: None,
+        syntax: "/resume",
+        description: "Tiếp tục phát nhạc đang tạm dừng",
+        category: "Điều khiển",
+        insert_text: "/resume",
+    },
+    SlashCommandItem {
+        name: "/loop",
+        alias: Some("/l"),
+        syntax: "/loop",
+        description: "Bật hoặc tắt chế độ lặp lại 1 bài (Repeat-One)",
+        category: "Điều khiển",
+        insert_text: "/loop",
+    },
+    SlashCommandItem {
+        name: "/l",
+        alias: Some("/loop"),
+        syntax: "/l",
+        description: "Lệnh tắt: Bật/tắt lặp lại 1 bài",
+        category: "Điều khiển",
+        insert_text: "/l",
+    },
+    SlashCommandItem {
+        name: "/help",
+        alias: None,
+        syntax: "/help",
+        description: "Xem hướng dẫn sử dụng bot và danh sách câu lệnh",
+        category: "Thông tin",
+        insert_text: "/help",
+    },
+];
+
+pub fn filter_slash_commands(input: &str) -> Vec<&'static SlashCommandItem> {
+    if !input.starts_with('/') || input.contains(' ') {
+        return Vec::new();
+    }
+    let filter = input.trim().to_ascii_lowercase();
+    if filter.is_empty() {
+        return Vec::new();
+    }
+    BOT_SLASH_COMMANDS
+        .iter()
+        .filter(|c| {
+            c.name.to_ascii_lowercase().starts_with(&filter)
+                || c.alias
+                    .map(|a| a.to_ascii_lowercase().starts_with(&filter))
+                    .unwrap_or(false)
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CallInvite {
@@ -2270,5 +2504,39 @@ mod tests {
             parse_phoenix_frame(req_raw),
             Some(RtEvent::RemoteCmd(RemoteCommand::RequestState))
         ));
+    }
+
+    #[test]
+    fn official_community_server_respects_opt_out_and_places_first() {
+        let mut srvs = vec![SpyJamServer {
+            id: "srv_custom".to_string(),
+            name: "Custom".to_string(),
+            owner_id: "u1".to_string(),
+            channels: Vec::new(),
+            member_ids: Vec::new(),
+        }];
+        ensure_official_server_in_list(&mut srvs, "u1", "tester", false);
+        assert_eq!(srvs.len(), 2);
+        assert_eq!(srvs[0].id, OFFICIAL_COMMUNITY_SERVER_ID);
+        assert_eq!(srvs[0].channels.len(), 4);
+        assert!(srvs[0].member_ids.iter().any(|m| m == "u1"));
+
+        ensure_official_server_in_list(&mut srvs, "u1", "tester", true);
+        assert_eq!(srvs.len(), 1);
+        assert_eq!(srvs[0].id, "srv_custom");
+    }
+
+    #[test]
+    fn slash_command_filter_matches_prefix_and_ignores_args() {
+        let all = filter_slash_commands("/");
+        assert_eq!(all.len(), BOT_SLASH_COMMANDS.len());
+
+        let p_cmds = filter_slash_commands("/p");
+        assert!(p_cmds.iter().any(|c| c.name == "/play"));
+        assert!(p_cmds.iter().any(|c| c.name == "/pause"));
+        assert!(!p_cmds.iter().any(|c| c.name == "/stop"));
+
+        assert!(filter_slash_commands("/play skyfall").is_empty());
+        assert!(filter_slash_commands("hello").is_empty());
     }
 }

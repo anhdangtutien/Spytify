@@ -557,6 +557,63 @@ pub async fn cloud_sync_push(
     Ok(count)
 }
 
+pub async fn cloud_delete_album(
+    cfg: FerrumCloudConfig,
+    user_id: &str,
+    album_id: &str,
+) -> Result<(), String> {
+    let clean_aid = album_id.trim();
+    if !cfg.is_supabase_ready()
+        || user_id.is_empty()
+        || user_id == "guest"
+        || clean_aid.is_empty()
+    {
+        return Ok(());
+    }
+    let client = build_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_albums?user_id=eq.{}&id=eq.{}",
+        cfg.supabase_url, user_id, clean_aid
+    );
+    let resp = client
+        .delete(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await
+        .map_err(|e| format!("Xóa album trên đám mây thất bại: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Cloud DELETE album ({})", resp.status().as_u16()));
+    }
+    Ok(())
+}
+
+pub fn merge_cloud_albums_respecting_tombstones<T, F>(
+    local: Vec<T>,
+    cloud: Vec<T>,
+    deleted_ids: &std::collections::HashSet<String>,
+    id_fn: F,
+) -> Vec<T>
+where
+    F: Fn(&T) -> &str,
+{
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in local {
+        let id = id_fn(&item).to_string();
+        if !deleted_ids.contains(&id) && seen.insert(id) {
+            out.push(item);
+        }
+    }
+    for item in cloud {
+        let id = id_fn(&item).to_string();
+        if !deleted_ids.contains(&id) && seen.insert(id) {
+            out.push(item);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,5 +655,21 @@ mod tests {
         let tr2 = parse_cloud_track_value(&rust_json).expect("should parse Rust track");
         assert_eq!(tr2.source, TrackSource::Audius);
         assert_eq!(tr2.duration_secs, 212);
+    }
+
+    #[test]
+    fn album_tombstones_prevent_deleted_cloud_albums_from_resurrecting() {
+        let mut deleted = std::collections::HashSet::new();
+        deleted.insert("alb_deleted".to_string());
+        let local = vec![("alb_local".to_string(), 1), ("alb_deleted".to_string(), 2)];
+        let cloud = vec![
+            ("alb_deleted".to_string(), 9),
+            ("alb_local".to_string(), 3),
+            ("alb_remote".to_string(), 4),
+        ];
+        let merged = merge_cloud_albums_respecting_tombstones(local, cloud, &deleted, |a| &a.0);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].0, "alb_local");
+        assert_eq!(merged[1].0, "alb_remote");
     }
 }
