@@ -1254,6 +1254,61 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     return `${dateStrFormatted} ${timeStrFormatted}`;
   };
 
+  const WELCOME_NOTICE_DEDUPE_MS = 10 * 60 * 1000;
+  const LEAVE_NOTICE_DEDUPE_MS = 30 * 1000;
+
+  const getSystemNoticeDedupeMeta = (
+    msg: Pick<CommunityMessage, 'id' | 'server_id' | 'channel_id' | 'user_id' | 'username'>
+  ): { key: string; windowMs: number } | null => {
+    const idStr = String(msg?.id || '');
+    const actor = String(msg?.user_id || msg?.username || '').trim().toLowerCase();
+    if (idStr.startsWith('msg_welcome_')) {
+      return {
+        key: `welcome|${msg.server_id || ''}|${msg.channel_id || ''}|${actor}`,
+        windowMs: WELCOME_NOTICE_DEDUPE_MS,
+      };
+    }
+    if (idStr.startsWith('msg_leave_')) {
+      return {
+        key: `leave|${msg.server_id || ''}|${msg.channel_id || ''}|${actor}`,
+        windowMs: LEAVE_NOTICE_DEDUPE_MS,
+      };
+    }
+    return null;
+  };
+
+  const isDuplicateSystemNotice = (
+    existingMsgs: CommunityMessage[],
+    candidate: CommunityMessage
+  ): boolean => {
+    const meta = getSystemNoticeDedupeMeta(candidate);
+    if (!meta) return false;
+    const candidateTs = parseMsgTimestamp(candidate.created_at, candidate.id) || Date.now();
+    return existingMsgs.some(existing => {
+      if (existing.id === candidate.id) return true;
+      const existingMeta = getSystemNoticeDedupeMeta(existing);
+      if (!existingMeta || existingMeta.key !== meta.key) return false;
+      const existingTs = parseMsgTimestamp(existing.created_at, existing.id) || candidateTs;
+      return Math.abs(candidateTs - existingTs) <= meta.windowMs;
+    });
+  };
+
+  const dedupeSystemNoticeMessages = (msgs: CommunityMessage[]): CommunityMessage[] => {
+    const sorted = sortMessagesChronologically(msgs);
+    const lastTsByKey = new Map<string, number>();
+    return sorted.filter(m => {
+      const meta = getSystemNoticeDedupeMeta(m);
+      if (!meta) return true;
+      const ts = parseMsgTimestamp(m.created_at, m.id) || Date.now();
+      const prevTs = lastTsByKey.get(meta.key);
+      if (prevTs !== undefined && Math.abs(ts - prevTs) <= meta.windowMs) {
+        return false;
+      }
+      lastTsByKey.set(meta.key, ts);
+      return true;
+    });
+  };
+
   const sortMessagesChronologically = (msgs: CommunityMessage[]): CommunityMessage[] => {
     return [...msgs].sort((a, b) => {
       const diff = parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id);
@@ -1342,16 +1397,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // Thêm tin nhắn mới vào server - giới hạn tin nhắn theo cài đặt server và bảo đảm thứ tự thời gian
   const appendServerMessage = (newMsg: CommunityMessage): Promise<void> => {
+    if (
+      messagesRef.current.some(m => m.id === newMsg.id) ||
+      isDuplicateSystemNotice(messagesRef.current, newMsg)
+    ) {
+      return Promise.resolve();
+    }
     const persistence = persistServerMessageToSqlite(newMsg);
     setMessages(prev => {
-      if (prev.some(m => m.id === newMsg.id)) return prev;
+      if (prev.some(m => m.id === newMsg.id) || isDuplicateSystemNotice(prev, newMsg)) return prev;
       const targetSrvId = newMsg.server_id || selectedServer.id;
       const targetSrv = servers.find(s => s.id === targetSrvId) || selectedServer;
       const limit = getEffectiveMsgLimit(targetSrv);
       const thisSrvMsgs = prev.filter(m => (m.server_id || selectedServer.id) === targetSrvId);
       const otherSrvMsgs = prev.filter(m => (m.server_id || selectedServer.id) !== targetSrvId);
 
-      const updatedThisSrv = sortMessagesChronologically([...thisSrvMsgs, newMsg]).slice(-limit);
+      const updatedThisSrv = dedupeSystemNoticeMessages([...thisSrvMsgs, newMsg]).slice(-limit);
       const merged = sortMessagesChronologically([...otherSrvMsgs, ...updatedThisSrv]);
 
       persistServerMessagesCache(currentUser?.id, merged);
@@ -7145,6 +7206,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
   }, [selectedServer, canManageServer]);
 
+  const joiningServerIdsRef = useRef<Set<string>>(new Set());
+  const [joiningServerIds, setJoiningServerIds] = useState<string[]>([]);
+  const recentSystemNoticesRef = useRef<Map<string, number>>(new Map());
+
   const postServerSystemNoticeMessage = (
     srv: CommunityServer,
     member: { id: string; username: string; display_name: string; avatar?: string | null },
@@ -7153,9 +7218,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   ) => {
     const firstTextCh = srv.channels.find(c => c.type === 'text') || srv.channels[0];
     if (!firstTextCh) return;
+    const now = Date.now();
+    const noticeKey = `${idPrefix}${srv.id}_${member.id}`;
+    const windowMs = idPrefix === 'msg_welcome_' ? WELCOME_NOTICE_DEDUPE_MS : LEAVE_NOTICE_DEDUPE_MS;
+    if (now - (recentSystemNoticesRef.current.get(noticeKey) || 0) <= windowMs) {
+      return;
+    }
+
     const createdAtStr = new Date().toISOString();
     const noticeMsg: CommunityMessage = {
-      id: `${idPrefix}${srv.id}_${member.id}_${Date.now()}`,
+      id: `${idPrefix}${srv.id}_${member.id}_${now}`,
       server_id: srv.id,
       channel_id: firstTextCh.id,
       user_id: member.id,
@@ -7166,6 +7238,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       track_embed: null,
       created_at: createdAtStr,
     };
+
+    if (isDuplicateSystemNotice(messagesRef.current, noticeMsg)) {
+      recentSystemNoticesRef.current.set(noticeKey, now);
+      return;
+    }
+    recentSystemNoticesRef.current.set(noticeKey, now);
 
     appendServerMessage(noticeMsg);
 
@@ -7893,138 +7971,151 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       .split('?')[0]
       .trim();
     if (!cleanServerId) return null;
-
-    const localMatch = servers.find(s => s.id === cleanServerId);
-    const cloudMatch = await fetchCloudServerById(cleanServerId);
-    let targetSrv: CommunityServer | null = cloudMatch || localMatch || null;
-
-    if (cloudMatch && localMatch) {
-      const mergedKicked = Array.from(new Set([...(cloudMatch.kicked_ids || [])]));
-      const effectiveOwner = cloudMatch.owner_id || localMatch.owner_id;
-      const sanitizedCloudMods = sanitizeModeratorIds(
-        cloudMatch.moderator_ids,
-        effectiveOwner,
-        mergedKicked,
-        currentUser.id
-      );
-      targetSrv = {
-        ...localMatch,
-        ...cloudMatch,
-        member_ids: Array.from(
-          new Set([...(localMatch.member_ids || []), ...(cloudMatch.member_ids || [])])
-        ),
-        moderator_ids: sanitizedCloudMods,
-      };
+    if (joiningServerIdsRef.current.has(cleanServerId)) {
+      return serversRef.current.find(s => s.id === cleanServerId) || null;
     }
 
-    if (!targetSrv && fromInvite) {
-      targetSrv = {
-        id: fromInvite.serverId,
-        name: fromInvite.serverName,
-        description: `Trạm sóng của @${fromInvite.inviterUsername}`,
-        icon: fromInvite.serverIcon || '🎧',
-        badge: 'MEMBER',
-        accent_color: fromInvite.serverColor || '#00E5FF',
-        channels: [
-          {
-            id: `ch_${fromInvite.serverId}_0`,
-            name: 'general-chat',
-            type: 'text',
-            topic: `Kênh trò chuyện chung - ${fromInvite.serverName}`,
-          },
-          {
-            id: `ch_${fromInvite.serverId}_1`,
-            name: 'Phòng Thoại Voice',
-            type: 'voice',
-            topic: `Đàm thoại tại ${fromInvite.serverName}`,
-          },
-        ],
-        is_verified: true,
-        owner_id: fromInvite.inviterId,
-        is_custom: true,
-        max_members: 50,
-        member_ids: [fromInvite.inviterId, currentUser.id],
-        moderator_ids: [],
-        kicked_ids: [],
-      };
-    }
+    joiningServerIdsRef.current.add(cleanServerId);
+    setJoiningServerIds(prev => (prev.includes(cleanServerId) ? prev : [...prev, cleanServerId]));
 
-    if (!targetSrv) return null;
+    try {
+      const localMatch = servers.find(s => s.id === cleanServerId);
+      const cloudMatch = await fetchCloudServerById(cleanServerId);
+      let targetSrv: CommunityServer | null = cloudMatch || localMatch || null;
 
-    const existingMembers = Array.isArray(targetSrv.member_ids) ? targetSrv.member_ids : [];
-    const existingKicked = Array.isArray(targetSrv.kicked_ids) ? targetSrv.kicked_ids : [];
-    const alreadyMember =
-      existingMembers.includes(currentUser.id) &&
-      !existingKicked.includes(currentUser.id) &&
-      servers.some(s => s.id === targetSrv!.id);
-
-    const nextKicked = existingKicked.filter(id => id !== currentUser.id);
-    const nextMembers = Array.from(
-      new Set([...existingMembers, currentUser.id, ...(targetSrv.owner_id ? [targetSrv.owner_id] : [])])
-    ).filter(id => id && id !== 'usr_me' && !nextKicked.includes(id));
-
-    const updatedSrv: CommunityServer = {
-      ...targetSrv,
-      is_custom: true,
-      badge:
-        targetSrv.owner_id === currentUser.id
-          ? 'OWNER'
-          : Array.isArray(targetSrv.moderator_ids) && targetSrv.moderator_ids.includes(currentUser.id)
-          ? 'MOD'
-          : 'MEMBER',
-      member_ids: nextMembers,
-      kicked_ids: nextKicked,
-    };
-
-    setServers(prev => {
-      const exists = prev.some(s => s.id === updatedSrv.id);
-      const next = exists ? prev.map(s => (s.id === updatedSrv.id ? updatedSrv : s)) : [...prev, updatedSrv];
-      persistServers(next);
-      return next;
-    });
-
-    await pushCloudServer(updatedSrv);
-
-    // Luôn dọn mọi lời mời đang chờ của server này dù tham gia bằng thẻ lời mời, link hay cuộc gọi
-    setIncomingServerInvites(prev => prev.filter(i => i.serverId !== updatedSrv.id));
-    removeCloudServerInvite(updatedSrv.id, currentUser.id).catch(() => {});
-
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'server_invite_update',
-      payload: {
-        action: 'accepted',
-        serverId: updatedSrv.id,
-        targetUserId: currentUser.id,
-        targetUsername: currentUser.username || 'operative',
-        targetDisplayName: currentUser.display_name || currentUser.username || 'Operative',
-        targetAvatar: currentUser.avatar || null,
-        updatedServer: updatedSrv,
-      },
-    });
-
-    setIsFriendsTabActive(false);
-    setSelectedServer(updatedSrv);
-    setSelectedChannel(getPreferredServerChannel(updatedSrv, currentUser.id));
-    onActiveServerChange?.(updatedSrv);
-
-    setTimeout(() => {
-      activeChannelRef.current?.send({
-        type: 'broadcast',
-        event: 'server_updated',
-        payload: updatedSrv,
-      });
-      if (!alreadyMember) {
-        postServerWelcomeMessage(updatedSrv, {
-          id: currentUser.id,
-          username: currentUser.username || 'operative',
-          display_name: currentUser.display_name || currentUser.username || 'Operative',
-          avatar: currentUser.avatar || null,
-        });
+      if (cloudMatch && localMatch) {
+        const mergedKicked = Array.from(new Set([...(cloudMatch.kicked_ids || [])]));
+        const effectiveOwner = cloudMatch.owner_id || localMatch.owner_id;
+        const sanitizedCloudMods = sanitizeModeratorIds(
+          cloudMatch.moderator_ids,
+          effectiveOwner,
+          mergedKicked,
+          currentUser.id
+        );
+        targetSrv = {
+          ...localMatch,
+          ...cloudMatch,
+          member_ids: Array.from(
+            new Set([...(localMatch.member_ids || []), ...(cloudMatch.member_ids || [])])
+          ),
+          moderator_ids: sanitizedCloudMods,
+        };
       }
-    }, 300);
 
-    return updatedSrv;
+      if (!targetSrv && fromInvite) {
+        targetSrv = {
+          id: fromInvite.serverId,
+          name: fromInvite.serverName,
+          description: `Trạm sóng của @${fromInvite.inviterUsername}`,
+          icon: fromInvite.serverIcon || '🎧',
+          badge: 'MEMBER',
+          accent_color: fromInvite.serverColor || '#00E5FF',
+          channels: [
+            {
+              id: `ch_${fromInvite.serverId}_0`,
+              name: 'general-chat',
+              type: 'text',
+              topic: `Kênh trò chuyện chung - ${fromInvite.serverName}`,
+            },
+            {
+              id: `ch_${fromInvite.serverId}_1`,
+              name: 'Phòng Thoại Voice',
+              type: 'voice',
+              topic: `Đàm thoại tại ${fromInvite.serverName}`,
+            },
+          ],
+          is_verified: true,
+          owner_id: fromInvite.inviterId,
+          is_custom: true,
+          max_members: 50,
+          member_ids: [fromInvite.inviterId, currentUser.id],
+          moderator_ids: [],
+          kicked_ids: [],
+        };
+      }
+
+      if (!targetSrv) return null;
+
+      const existingMembers = Array.isArray(targetSrv.member_ids) ? targetSrv.member_ids : [];
+      const existingKicked = Array.isArray(targetSrv.kicked_ids) ? targetSrv.kicked_ids : [];
+      const alreadyMemberInCloud =
+        existingMembers.includes(currentUser.id) && !existingKicked.includes(currentUser.id);
+      const alreadyMemberLocally = serversRef.current.some(
+        s => s.id === targetSrv!.id && Array.isArray(s.member_ids) && s.member_ids.includes(currentUser.id)
+      );
+      const alreadyMember = alreadyMemberInCloud || alreadyMemberLocally;
+
+      const nextKicked = existingKicked.filter(id => id !== currentUser.id);
+      const nextMembers = Array.from(
+        new Set([...existingMembers, currentUser.id, ...(targetSrv.owner_id ? [targetSrv.owner_id] : [])])
+      ).filter(id => id && id !== 'usr_me' && !nextKicked.includes(id));
+
+      const updatedSrv: CommunityServer = {
+        ...targetSrv,
+        is_custom: true,
+        badge:
+          targetSrv.owner_id === currentUser.id
+            ? 'OWNER'
+            : Array.isArray(targetSrv.moderator_ids) && targetSrv.moderator_ids.includes(currentUser.id)
+            ? 'MOD'
+            : 'MEMBER',
+        member_ids: nextMembers,
+        kicked_ids: nextKicked,
+      };
+
+      setServers(prev => {
+        const exists = prev.some(s => s.id === updatedSrv.id);
+        const next = exists ? prev.map(s => (s.id === updatedSrv.id ? updatedSrv : s)) : [...prev, updatedSrv];
+        persistServers(next);
+        return next;
+      });
+
+      await pushCloudServer(updatedSrv);
+
+      // Luôn dọn mọi lời mời đang chờ của server này dù tham gia bằng thẻ lời mời, link hay cuộc gọi
+      setIncomingServerInvites(prev => prev.filter(i => i.serverId !== updatedSrv.id));
+      removeCloudServerInvite(updatedSrv.id, currentUser.id).catch(() => {});
+
+      globalSocialChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'server_invite_update',
+        payload: {
+          action: 'accepted',
+          serverId: updatedSrv.id,
+          targetUserId: currentUser.id,
+          targetUsername: currentUser.username || 'operative',
+          targetDisplayName: currentUser.display_name || currentUser.username || 'Operative',
+          targetAvatar: currentUser.avatar || null,
+          updatedServer: updatedSrv,
+        },
+      });
+
+      setIsFriendsTabActive(false);
+      setSelectedServer(updatedSrv);
+      setSelectedChannel(getPreferredServerChannel(updatedSrv, currentUser.id));
+      onActiveServerChange?.(updatedSrv);
+
+      setTimeout(() => {
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'server_updated',
+          payload: updatedSrv,
+        });
+        if (!alreadyMember) {
+          postServerWelcomeMessage(updatedSrv, {
+            id: currentUser.id,
+            username: currentUser.username || 'operative',
+            display_name: currentUser.display_name || currentUser.username || 'Operative',
+            avatar: currentUser.avatar || null,
+          });
+        }
+      }, 300);
+
+      return updatedSrv;
+    } finally {
+      joiningServerIdsRef.current.delete(cleanServerId);
+      setJoiningServerIds(prev => prev.filter(id => id !== cleanServerId));
+    }
   };
 
   const handleAcceptServerInvite = async (invite: CloudServerInvite) => {
@@ -11180,7 +11271,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       if (!srvId || !chId) return;
       if (!serversRef.current.some(s => s.id === srvId)) return;
 
-      notifyForMessageMentions(msg);
       const isWelcomeJoin = String(msg.id || '').startsWith('msg_welcome_');
       const isLeaveNotice = String(msg.id || '').startsWith('msg_leave_');
       if (msg.user_id && !isLeaveNotice) {
@@ -11196,6 +11286,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         );
       }
 
+      if ((isWelcomeJoin || isLeaveNotice) && isDuplicateSystemNotice(messagesRef.current, msg)) {
+        seenMessageIdsRef.current.add(msg.id);
+        persistSeenMessageIds();
+        return;
+      }
+
+      notifyForMessageMentions(msg);
       appendServerMessage(msg);
 
       const isViewingThisChannel =
@@ -11951,6 +12048,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             !viewStateRef.current.isFriendsTabActive && viewStateRef.current.selectedServerId === currentSrvId
               ? viewStateRef.current.selectedChannelId
               : null;
+          const seenCloudNoticeTs = new Map<string, number[]>();
           cloudRows.forEach(row => {
             if (
               !row.id ||
@@ -11976,8 +12074,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               created_at: row.created_at || '',
             };
             seenMessageIdsRef.current.add(row.id);
-            const ownCutoffTs = latestOwnByChannel.get(message.channel_id) || 0;
+            const noticeMeta = getSystemNoticeDedupeMeta(message);
             const msgTs = parseMsgTimestamp(message.created_at, message.id);
+            if (noticeMeta) {
+              const effTs = msgTs || Date.now();
+              const prevTsList = seenCloudNoticeTs.get(noticeMeta.key) || [];
+              const isDupNotice =
+                isDuplicateSystemNotice(messagesRef.current, message) ||
+                prevTsList.some(ts => Math.abs(effTs - ts) <= noticeMeta.windowMs);
+              seenCloudNoticeTs.set(noticeMeta.key, [...prevTsList, effTs]);
+              if (isDupNotice) {
+                return;
+              }
+            }
+            const ownCutoffTs = latestOwnByChannel.get(message.channel_id) || 0;
             // Tin nhắn đã có sẵn trên máy, thuộc kênh đang mở, hoặc cũ hơn tin nhắn cuối cùng bạn đã trả lời -> không tính là chưa đọc
             if (
               locallyKnownIds.has(row.id) ||
@@ -12045,8 +12155,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             }
           });
 
-          const thisSrvMsgs = Array.from(cloudMap.values())
-            .sort((a, b) => parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id))
+          const thisSrvMsgs = dedupeSystemNoticeMessages(Array.from(cloudMap.values()))
             .slice(-MAX_CHAT_MESSAGES_LIMIT);
           const otherSrvMsgs = prev.filter(m => (m.server_id || selectedServer.id) !== currentSrvId);
 
@@ -17883,23 +17992,54 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   </p>
                                 </div>
                               </div>
-                              {isInviteExpired ? (
-                                <button
-                                  type="button"
-                                  disabled
-                                  className="px-3.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-500 font-bold text-xs font-mono shrink-0 cursor-not-allowed border border-white/5"
-                                >
-                                  {language === 'vi' ? 'Đã hết hạn' : 'Expired'}
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => joinServerAndWelcome(invitedSrvId, undefined, isInviteExpired)}
-                                  className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs font-mono shrink-0 cursor-pointer shadow-md shadow-emerald-500/25 transition-transform hover:scale-105 active:scale-95"
-                                >
-                                  {language === 'vi' ? 'Tham gia' : 'Join'}
-                                </button>
-                              )}
+                              {(() => {
+                                const isJoiningThisServer = Boolean(invitedSrvId && joiningServerIds.includes(invitedSrvId));
+                                const isAlreadyJoinedServer = Boolean(
+                                  targetInvitedServer &&
+                                    currentUser &&
+                                    targetInvitedServer.member_ids?.includes(currentUser.id) &&
+                                    !(targetInvitedServer.kicked_ids || []).includes(currentUser.id)
+                                );
+                                if (isInviteExpired) {
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      className="px-3.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-500 font-bold text-xs font-mono shrink-0 cursor-not-allowed border border-white/5"
+                                    >
+                                      {language === 'vi' ? 'Đã hết hạn' : 'Expired'}
+                                    </button>
+                                  );
+                                }
+                                if (isAlreadyJoinedServer && targetInvitedServer) {
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setIsFriendsTabActive(false);
+                                        setSelectedServer(targetInvitedServer);
+                                        setSelectedChannel(getPreferredServerChannel(targetInvitedServer, currentUser!.id));
+                                        onActiveServerChange?.(targetInvitedServer);
+                                      }}
+                                      className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs font-mono shrink-0 cursor-pointer border border-white/15 transition-colors"
+                                    >
+                                      {language === 'vi' ? 'Mở máy chủ' : 'Open Server'}
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    disabled={isJoiningThisServer}
+                                    onClick={() => joinServerAndWelcome(invitedSrvId, undefined, isInviteExpired)}
+                                    className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 disabled:cursor-wait text-black font-bold text-xs font-mono shrink-0 cursor-pointer shadow-md shadow-emerald-500/25 transition-transform hover:scale-105 active:scale-95"
+                                  >
+                                    {isJoiningThisServer
+                                      ? (language === 'vi' ? 'Đang vào...' : 'Joining...')
+                                      : (language === 'vi' ? 'Tham gia' : 'Join')}
+                                  </button>
+                                );
+                              })()}
                             </div>
                           )}
 
@@ -18362,12 +18502,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                 <>
                                   <button
                                     type="button"
+                                    disabled={joiningServerIds.includes(inv.serverId)}
                                     onClick={() => handleAcceptServerInvite(inv)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
                                       isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
                                     }`}
                                   >
-                                    Tham gia
+                                    {joiningServerIds.includes(inv.serverId)
+                                      ? (language === 'vi' ? 'Đang vào...' : 'Joining...')
+                                      : (language === 'vi' ? 'Tham gia' : 'Join')}
                                   </button>
                                   <button
                                     type="button"
@@ -20030,8 +20173,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </button>
                 </div>
               )}
-              {messages
-                .filter(
+              {dedupeSystemNoticeMessages(
+                messages.filter(
                   msg =>
                     (!msg.server_id || msg.server_id === selectedServer.id) &&
                     (!msg.channel_id || msg.channel_id === selectedChannel.id) &&
@@ -20039,7 +20182,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       Date.now() - parseMsgTimestamp(msg.created_at, msg.id) <=
                         selectedServer.auto_delete_hours * 3600 * 1000)
                 )
-                .sort((a, b) => parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id))
+              )
                 .map((msg, srvMsgIdx, srvMsgArr) => {
                   const isWelcomeMsg = msg.id.startsWith('msg_welcome_');
                   const isLeaveMsg = msg.id.startsWith('msg_leave_');
@@ -20325,23 +20468,54 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                 </p>
                               </div>
                             </div>
-                            {isInviteExpired ? (
-                              <button
-                                type="button"
-                                disabled
-                                className="px-3.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-500 font-bold text-xs font-mono shrink-0 cursor-not-allowed border border-white/5"
-                              >
-                                {language === 'vi' ? 'Đã hết hạn' : 'Expired'}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => joinServerAndWelcome(invitedSrvId, undefined, isInviteExpired)}
-                                className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs font-mono shrink-0 cursor-pointer shadow-md shadow-emerald-500/25 transition-transform hover:scale-105 active:scale-95"
-                              >
-                                {language === 'vi' ? 'Tham gia' : 'Join'}
-                              </button>
-                            )}
+                            {(() => {
+                              const isJoiningThisServer = Boolean(invitedSrvId && joiningServerIds.includes(invitedSrvId));
+                              const isAlreadyJoinedServer = Boolean(
+                                targetInvitedServer &&
+                                  currentUser &&
+                                  targetInvitedServer.member_ids?.includes(currentUser.id) &&
+                                  !(targetInvitedServer.kicked_ids || []).includes(currentUser.id)
+                              );
+                              if (isInviteExpired) {
+                                return (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    className="px-3.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-500 font-bold text-xs font-mono shrink-0 cursor-not-allowed border border-white/5"
+                                  >
+                                    {language === 'vi' ? 'Đã hết hạn' : 'Expired'}
+                                  </button>
+                                );
+                              }
+                              if (isAlreadyJoinedServer && targetInvitedServer) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsFriendsTabActive(false);
+                                      setSelectedServer(targetInvitedServer);
+                                      setSelectedChannel(getPreferredServerChannel(targetInvitedServer, currentUser!.id));
+                                      onActiveServerChange?.(targetInvitedServer);
+                                    }}
+                                    className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs font-mono shrink-0 cursor-pointer border border-white/15 transition-colors"
+                                  >
+                                    {language === 'vi' ? 'Mở máy chủ' : 'Open Server'}
+                                  </button>
+                                );
+                              }
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={isJoiningThisServer}
+                                  onClick={() => joinServerAndWelcome(invitedSrvId, undefined, isInviteExpired)}
+                                  className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 disabled:cursor-wait text-black font-bold text-xs font-mono shrink-0 cursor-pointer shadow-md shadow-emerald-500/25 transition-transform hover:scale-105 active:scale-95"
+                                >
+                                  {isJoiningThisServer
+                                    ? (language === 'vi' ? 'Đang vào...' : 'Joining...')
+                                    : (language === 'vi' ? 'Tham gia' : 'Join')}
+                                </button>
+                              );
+                            })()}
                           </div>
                         )}
 
