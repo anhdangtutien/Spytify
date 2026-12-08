@@ -46,6 +46,7 @@ const KaraokeModal = lazy(() => import('./components/KaraokeModal').then(m => ({
 const QueueModal = lazy(() => import('./components/QueueModal').then(m => ({ default: m.QueueModal })));
 const UpdateModal = lazy(() => import('./components/UpdateModal').then(m => ({ default: m.UpdateModal })));
 const WhatsNewModal = lazy(() => import('./components/WhatsNewModal').then(m => ({ default: m.WhatsNewModal })));
+import { OnboardingTour, ONBOARDING_COMPLETED_KEY, ONBOARDING_AUTO_SHOW_KEY } from './components/OnboardingTour';
 import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser, getSupabaseClient, cloudLoginOrLinkGoogleUser, cloudGetAccountSecurityStatus, cloudLinkGoogleToExistingUser, extractGoogleAvatarFromSessionUser, isRealPasswordHash } from './services/supabase';
 import { isValidUsername, isValidDisplayName, hasValidEmail } from './utils/authValidation';
 import { openWebsite } from './services/website';
@@ -379,6 +380,20 @@ export default function App() {
   // What's New Notification State (Auto-triggers when updated to a new version right after splash finishes)
   const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
 
+  // Interactive First-Time Onboarding Tour State
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [showOnboardingOnStartup, setShowOnboardingOnStartup] = useState<boolean>(() => {
+    try {
+      const explicitAuto = localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY);
+      if (explicitAuto === 'true') return true;
+      if (explicitAuto === 'false') return false;
+      return localStorage.getItem(ONBOARDING_COMPLETED_KEY) !== 'true';
+    } catch {
+      return false;
+    }
+  });
+  const hasAutoTriggeredOnboardingRef = useRef(false);
+
   // Audio Equalizer (EQ) State
   const [isEqualizerOpen, setIsEqualizerOpen] = useState(false);
   const [isEqualizerActive, setIsEqualizerActive] = useState(() => loadEqualizerState().enabled);
@@ -400,6 +415,8 @@ export default function App() {
   const [isMobilePlayerOpen, setIsMobilePlayerOpen] = useState(false);
 
   // Auto-show What's New dialog cleanly after Splash screen finishes on Desktop Tauri
+  // On brand-new installs where the user has never seen the onboarding tour or a previous What's New,
+  // skip What's New silently so the interactive OnboardingTour introduces the app cleanly first.
   useEffect(() => {
     if (showSplash) return;
     const isDesktopTauri =
@@ -409,6 +426,11 @@ export default function App() {
     if (!isDesktopTauri) return;
     try {
       const lastSeenVer = localStorage.getItem('spytify_last_seen_whatsnew_ver');
+      const hasCompletedTour = localStorage.getItem(ONBOARDING_COMPLETED_KEY) === 'true';
+      if (!lastSeenVer && !hasCompletedTour) {
+        localStorage.setItem('spytify_last_seen_whatsnew_ver', CURRENT_VERSION);
+        return;
+      }
       if (lastSeenVer !== CURRENT_VERSION) {
         setIsWhatsNewOpen(true);
       }
@@ -419,6 +441,36 @@ export default function App() {
     setIsWhatsNewOpen(false);
     try {
       localStorage.setItem('spytify_last_seen_whatsnew_ver', CURRENT_VERSION);
+    } catch {}
+  }, []);
+
+  const handleCloseOnboarding = useCallback(() => {
+    setIsOnboardingOpen(false);
+    try {
+      localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
+      if (localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY) !== 'true') {
+        setShowOnboardingOnStartup(false);
+      }
+    } catch {}
+  }, []);
+
+  const handleStartOnboarding = useCallback(() => {
+    setIsWebProfileSettingsOpen(false);
+    if (currentView === 'profile' || currentView === 'community') {
+      setCurrentView('library');
+    }
+    setIsOnboardingOpen(true);
+  }, [currentView]);
+
+  const handleToggleShowOnboardingOnStartup = useCallback((enabled: boolean) => {
+    setShowOnboardingOnStartup(enabled);
+    try {
+      localStorage.setItem(ONBOARDING_AUTO_SHOW_KEY, enabled ? 'true' : 'false');
+      if (enabled) {
+        localStorage.removeItem(ONBOARDING_COMPLETED_KEY);
+      } else {
+        localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
+      }
     } catch {}
   }, []);
 
@@ -1614,6 +1666,35 @@ export default function App() {
 
   const isWindowShrunkToMini = windowHeight > 0 && windowHeight <= 140;
   const effectiveIsMiniBar = isDesktopMiniBar || isWindowShrunkToMini;
+
+  // Auto-launch Interactive Onboarding Tour for brand-new users (or when explicitly enabled in Settings)
+  useEffect(() => {
+    if (showSplash || isWebSpyJamOnly || effectiveIsMiniBar) return;
+    if (isWhatsNewOpen || isUpdateModalOpen || isAuthModalOpen) return;
+    if (hasAutoTriggeredOnboardingRef.current) return;
+
+    try {
+      const explicitAuto = localStorage.getItem(ONBOARDING_AUTO_SHOW_KEY);
+      const hasCompleted = localStorage.getItem(ONBOARDING_COMPLETED_KEY) === 'true';
+      const shouldShow =
+        explicitAuto === 'true' || (!hasCompleted && explicitAuto !== 'false');
+
+      if (!shouldShow) return;
+
+      hasAutoTriggeredOnboardingRef.current = true;
+      const timer = window.setTimeout(() => {
+        setIsOnboardingOpen(true);
+      }, 450);
+      return () => window.clearTimeout(timer);
+    } catch {}
+  }, [
+    showSplash,
+    isWebSpyJamOnly,
+    effectiveIsMiniBar,
+    isWhatsNewOpen,
+    isUpdateModalOpen,
+    isAuthModalOpen,
+  ]);
 
   // Floating Always-on-Top Mini Player Widget (Picture-in-Picture & Tauri Mini Window)
   const [isMiniWidget, setIsMiniWidget] = useState(false);
@@ -8921,6 +9002,18 @@ export default function App() {
             </Suspense>
           )}
 
+          {/* Interactive Onboarding Tour (TrackTable, Search, Albums, PlayerBar) */}
+          {!isWebSpyJamOnly && !effectiveIsMiniBar && (
+            <OnboardingTour
+              isOpen={isOnboardingOpen}
+              onClose={handleCloseOnboarding}
+              onNavigateView={handleNavigateView}
+              currentView={currentView}
+              accentColor={activeAccentColor}
+              language={language}
+            />
+          )}
+
           {!isWebSpyJamOnly && (
             <>
               {/* Audio Equalizer (EQ) Modal */}
@@ -9048,6 +9141,9 @@ export default function App() {
                     isBackgroundPlayEnabled={isBackgroundPlayEnabled}
                     onToggleBackgroundPlay={handleToggleBackgroundPlay}
                     isStandaloneWebMode={true}
+                    onStartOnboarding={handleStartOnboarding}
+                    showOnboardingOnStartup={showOnboardingOnStartup}
+                    onToggleShowOnboardingOnStartup={handleToggleShowOnboardingOnStartup}
                   />
                 </Suspense>
               </div>
@@ -9738,6 +9834,9 @@ export default function App() {
                   onVolumeChange={handleVolumeChange}
                   isBackgroundPlayEnabled={isBackgroundPlayEnabled}
                   onToggleBackgroundPlay={handleToggleBackgroundPlay}
+                  onStartOnboarding={handleStartOnboarding}
+                  showOnboardingOnStartup={showOnboardingOnStartup}
+                  onToggleShowOnboardingOnStartup={handleToggleShowOnboardingOnStartup}
                 />
               </Suspense>
             ) : currentView === 'search' ? (

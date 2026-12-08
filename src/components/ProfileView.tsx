@@ -11,7 +11,7 @@ import {
   Volume2, Sliders, RotateCcw, Search, Edit3,
   ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
   KeyRound, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff, X
+  Eye, EyeOff, X, Compass
 } from 'lucide-react';
 import { getContrastTextColor } from '../utils/trackUtils';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -64,6 +64,9 @@ interface ProfileViewProps {
   isBackgroundPlayEnabled?: boolean;
   onToggleBackgroundPlay?: () => void;
   isStandaloneWebMode?: boolean;
+  onStartOnboarding?: () => void;
+  showOnboardingOnStartup?: boolean;
+  onToggleShowOnboardingOnStartup?: (enabled: boolean) => void;
 }
 
 // 8 Curated Spy / Classified Theme Colors
@@ -138,6 +141,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onVolumeChange,
   isBackgroundPlayEnabled = true,
   onToggleBackgroundPlay,
+  onStartOnboarding,
+  showOnboardingOnStartup = false,
+  onToggleShowOnboardingOnStartup,
 }) => {
   const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
   const [displayNameInput, setDisplayNameInput] = useState(currentUser?.display_name || '');
@@ -1325,6 +1331,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <ArrowUpRight className="w-3 h-3" />
             </button>
           </div>
+          {onStartOnboarding && (
+            <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs">
+              <span className={themeMode === 'light' ? 'text-slate-700 font-medium' : 'text-zinc-300 font-medium'}>
+                {language === 'vi' ? 'Hướng dẫn sử dụng' : 'Interactive App Guide'}
+              </span>
+              <button
+                type="button"
+                onClick={onStartOnboarding}
+                className="px-3 py-1 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Compass className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2802,6 +2823,66 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </button>
                   </div>
                 </>
+              )}
+
+              {/* Interactive Onboarding & App User Guide */}
+              {onStartOnboarding && (
+                <div className="p-4 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Compass className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                          {language === 'vi' ? 'Hướng dẫn sử dụng tương tác' : 'Interactive App Guide'}
+                        </p>
+                      </div>
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {language === 'vi'
+                          ? 'Xem hướng dẫn từng bước cách dùng Bảng bài hát (TrackTable), tìm kiếm đa nguồn, Album và Hàng chờ.'
+                          : 'Walk through TrackTable filtering/sorting, multi-source search, Vinyl Albums, and Queue controls.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onStartOnboarding}
+                      style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 self-start sm:self-auto shrink-0 cursor-pointer hover:opacity-90 transition-opacity shadow-sm"
+                    >
+                      <Compass className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
+                    </button>
+                  </div>
+
+                  {onToggleShowOnboardingOnStartup && (
+                    <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-4">
+                      <div>
+                        <p className={`text-xs font-medium ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                          {language === 'vi'
+                            ? 'Hiện hướng dẫn khi mở ứng dụng'
+                            : 'Show guide when app starts'}
+                        </p>
+                        <p className={`text-[11px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                          {language === 'vi'
+                            ? 'Bật để tự động mở hướng dẫn ở lần khởi động tiếp theo'
+                            : 'Turn on to automatically launch the guide on next startup'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onToggleShowOnboardingOnStartup(!showOnboardingOnStartup)}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
+                          showOnboardingOnStartup ? 'bg-emerald-500' : 'bg-zinc-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            showOnboardingOnStartup ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Spytify Website Card */}

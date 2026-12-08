@@ -332,7 +332,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
 
   if (tracks.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 text-center p-8">
+      <div data-tour="tracktable" className="flex flex-col items-center justify-center h-64 text-center p-8">
         <div className="w-14 h-14 rounded-full bg-[#0d0d10] border border-[#1a1a24] flex items-center justify-center text-[#555] mb-3">
           <Music className="w-6 h-6" />
         </div>
@@ -347,14 +347,15 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   }
 
   return (
-    <div ref={containerRef} className="w-full text-xs select-none pb-28 sm:pb-32">
+    <div ref={containerRef} data-tour="tracktable" className="w-full text-xs select-none pb-28 sm:pb-32">
       {/* Top Fast Filter & Status Bar */}
       {tracks.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 mb-2 bg-zinc-900/40 rounded-xl border border-white/5">
+        <div data-tour="tracktable-toolbar" className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 mb-2 bg-zinc-900/40 rounded-xl border border-white/5">
           <div className="relative flex-1 min-w-[160px] max-w-xs">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#555]" />
             <input
               type="text"
+              data-tour="tracktable-search-input"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
               placeholder={language === 'vi' ? 'Tìm kiếm bài hát...' : 'Search tracks...'}
@@ -429,7 +430,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
       </div>
 
       {/* Rows with Top & Bottom Virtual Padding */}
-      <div className="divide-y divide-white/5">
+      <div data-tour="tracktable-list" className="divide-y divide-white/5">
         {topPadding > 0 && <div style={{ height: `${topPadding}px` }} aria-hidden="true" />}
         {visibleTracks.map((track, i) => {
           const idx = isVirtual ? startIndex + i : i;

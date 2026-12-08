@@ -380,6 +380,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
         >
           <div 
             ref={searchContainerRef}
+            data-tour="titlebar-search"
             onDoubleClick={(e) => e.stopPropagation()}
             className={`relative flex items-center justify-start h-8 rounded-full overflow-hidden no-drag select-none ${
               isSearchActive 

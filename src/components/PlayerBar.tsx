@@ -444,6 +444,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   return (
     <>
     <footer
+      data-tour="playerbar"
       style={{
         height: isMinimized ? '32px' : isCompact ? '52px' : '88px',
         transition: 'height 420ms cubic-bezier(0.22, 1, 0.36, 1)',

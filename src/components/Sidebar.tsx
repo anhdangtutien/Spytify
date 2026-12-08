@@ -78,6 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return (
         <button
           key={view}
+          data-tour={`sidebar-${view}`}
           onClick={() => onViewChange(view)}
           title={label}
           style={{
@@ -104,6 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return (
       <button
         key={view}
+        data-tour={`sidebar-${view}`}
         onClick={() => onViewChange(view)}
         style={{
           borderLeftColor: isActive ? accentColor : 'transparent',
@@ -125,6 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside 
+      data-tour="sidebar-nav"
       className={`${
         isCollapsed ? 'w-16' : 'w-56'
       } bg-black flex flex-col h-full border-r border-[#141418] select-none text-xs transition-all duration-200 ease-in-out flex-shrink-0 z-20`}
