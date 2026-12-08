@@ -538,6 +538,8 @@ fn app_root() -> Element {
     let mut mv_corner = use_signal(|| "br");
     let mut lyric_offset = use_signal(|| 0.0f64);
     let mut show_whats_new = use_signal(|| false);
+    let mut show_create_album_modal = use_signal(|| false);
+    let mut is_player_minimized = use_signal(|| false);
     let mut artist_mix_modal = use_signal(|| Option::<(String, String)>::None);
     let mut artist_mix_tracks = use_signal(Vec::<Track>::new);
     let mut is_loading_artist_mix = use_signal(|| false);
@@ -596,6 +598,7 @@ fn app_root() -> Element {
 
     let mut youtube_tracks = use_signal(default_featured_tracks);
     let mut soundcloud_tracks = use_signal(Vec::<Track>::new);
+    let mut audius_tracks = use_signal(Vec::<Track>::new);
     let mut is_discovering = use_signal(|| false);
 
     let mut current_track = use_signal(|| Option::<Track>::None);
@@ -1144,6 +1147,16 @@ fn app_root() -> Element {
                     is_discovering.set(false);
                 });
             }
+            AppView::Audius if audius_tracks().is_empty() && !is_discovering() => {
+                is_discovering.set(true);
+                spawn(async move {
+                    if let Ok(items) = sources::audius::get_trending_audius(20).await {
+                        audius_tracks
+                            .set(items.into_iter().take(20).map(search_result_to_track).collect());
+                    }
+                    is_discovering.set(false);
+                });
+            }
             _ => {}
         }
     };
@@ -1317,6 +1330,7 @@ fn app_root() -> Element {
     let vol_pct = (volume() * 100.0).round().clamp(0.0, 100.0);
 
     let win_title_drag = win.clone();
+    let win_title_drag_l = win.clone();
     let win_min = win.clone();
     let win_max = win.clone();
     let mut sw_mini_pb = switch_window_mode.clone();
@@ -1325,6 +1339,9 @@ fn app_root() -> Element {
     let mut nav_browse = navigate_view.clone();
     let mut nav_prof = navigate_view.clone();
     let mut nav_local_btn = navigate_view.clone();
+    let mut nav_yt_find = navigate_view.clone();
+    let mut nav_sc_find = navigate_view.clone();
+    let mut nav_aud_find = navigate_view.clone();
     let mut search_submit_tb = handle_search_submit.clone();
 
     let shell_class = if theme_mode() == "light" {
@@ -1454,6 +1471,10 @@ fn app_root() -> Element {
                         onclick: move |_| { nav.write().forward(); },
                         SvgIcon { path_html: ICON_CHEVRON_RIGHT, size: 15 }
                     }
+                    div {
+                        class: "titlebar-drag",
+                        onmousedown: move |_| win_title_drag_l.drag(),
+                    }
                 }
 
                 div {
@@ -1530,15 +1551,14 @@ fn app_root() -> Element {
                             }
                         }
                     }
-
-                    div {
-                        class: "titlebar-drag",
-                        onmousedown: move |_| win_title_drag.drag(),
-                    }
                 }
 
                 div {
                     class: "titlebar-right",
+                    div {
+                        class: "titlebar-drag",
+                        onmousedown: move |_| win_title_drag.drag(),
+                    }
                     div {
                         style: "position:relative;",
                         button {
@@ -2141,8 +2161,8 @@ fn app_root() -> Element {
                                 .as_deref()
                                 .and_then(|id| albs.iter().find(|a| a.id == id))
                                 .cloned();
-                            let svc_create_alb = svc.clone();
                             let svc_del_alb = svc.clone();
+                            let svc_del_card = svc.clone();
                             let svc_ren_alb = svc.clone();
                             let svc_rem_tr = svc.clone();
                             rsx! {
@@ -2150,7 +2170,7 @@ fn app_root() -> Element {
                                     class: "section-header",
                                     style: "margin-top:0;",
                                     div {
-                                        style: "display:flex;align-items:center;gap:10px;",
+                                        style: "display:flex;align-items:center;gap:12px;",
                                         if active_alb.is_some() {
                                             button {
                                                 class: "btn-secondary-pill",
@@ -2163,38 +2183,24 @@ fn app_root() -> Element {
                                                 span { {if vi { "Tất cả Album" } else { "All Albums" }} }
                                             }
                                         }
-                                        h2 { style: "font-size:20px;font-weight:700;", {if vi { format!("Album của tôi ({})", albs.len()) } else { format!("My Albums ({})", albs.len()) }} }
+                                        div {
+                                            h2 {
+                                                style: "font-size:20px;font-weight:700;display:flex;align-items:center;gap:8px;",
+                                                span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_LAYERS, size: 20 } }
+                                                span { {if vi { format!("Album của tôi ({})", albs.len()) } else { format!("My Albums ({})", albs.len()) }} }
+                                            }
+                                            p {
+                                                style: "font-size:11px;color:var(--text-muted);font-family:ui-monospace,Consolas,monospace;margin-top:3px;",
+                                                {if vi { "Tạo danh sách phát & tuyển tập âm nhạc cá nhân hóa" } else { "Create personalized playlists & music collections" }}
+                                            }
+                                        }
                                     }
-                                    div {
-                                        style: "display:flex;gap:8px;align-items:center;",
-                                        input {
-                                            class: "plain-input",
-                                            style: "width:220px;",
-                                            placeholder: if vi { "Tên Album mới..." } else { "New album name..." },
-                                            value: "{new_album_title()}",
-                                            oninput: move |e| new_album_title.set(e.value()),
-                                        }
-                                        button {
-                                            class: "btn-primary-cta",
-                                            style: "padding:8px 14px;",
-                                            onclick: move |_| {
-                                                let t = new_album_title().trim().to_string();
-                                                if t.is_empty() { return; }
-                                                new_album_title.set(String::new());
-                                                let alb = FerrumAlbum {
-                                                    id: format!("alb_{}", &Uuid::new_v4().simple().to_string()[..8]),
-                                                    title: t,
-                                                    tracks: Vec::new(),
-                                                };
-                                                let aid = alb.id.clone();
-                                                let mut w = albums.write();
-                                                w.insert(0, alb);
-                                                selected_album_id.set(Some(aid));
-                                                persist_albums(&svc_create_alb.db, &svc_create_alb.user_id, &w);
-                                            },
-                                            SvgIcon { path_html: ICON_PLUS, size: 14 }
-                                            span { {if vi { "Tạo Album" } else { "Create Album" }} }
-                                        }
+                                    button {
+                                        class: "btn-primary-cta",
+                                        style: "padding:9px 16px;",
+                                        onclick: move |_| show_create_album_modal.set(true),
+                                        SvgIcon { path_html: ICON_PLUS, size: 15 }
+                                        span { {if vi { "Tạo Album mới" } else { "Create New Album" }} }
                                     }
                                 }
 
@@ -2399,16 +2405,36 @@ fn app_root() -> Element {
                                         }
                                     }
                                 } else if albs.is_empty() {
-                                    p { style: "color:var(--text-muted);padding:14px;", "Chưa có Album nào — tạo Album đầu tiên ở góc trên nhé!" }
+                                    div {
+                                        class: "album-empty-card",
+                                        div {
+                                            class: "album-empty-icon",
+                                            SvgIcon { path_html: ICON_FOLDER_PLUS, size: 24 }
+                                        }
+                                        h3 { style: "font-size:15px;font-weight:700;", {if vi { "Chưa có Album nào" } else { "No Albums Yet" }} }
+                                        p {
+                                            style: "font-size:12px;color:var(--text-muted);max-width:340px;line-height:1.5;",
+                                            {if vi { "Hãy tạo Album đầu tiên của bạn hoặc nhấn nút `+` bên cạnh bài hát để thêm vào." } else { "Create your first album or click the `+` button next to any song to add it." }}
+                                        }
+                                        button {
+                                            class: "btn-primary-cta",
+                                            style: "margin-top:8px;padding:10px 20px;font-size:12px;text-transform:uppercase;letter-spacing:0.06em;",
+                                            onclick: move |_| show_create_album_modal.set(true),
+                                            SvgIcon { path_html: ICON_PLUS, size: 14 }
+                                            span { {if vi { "Tạo Album ngay" } else { "Create Album Now" }} }
+                                        }
+                                    }
                                 } else {
                                     div {
                                         class: "album-grid",
                                         for alb in albs.iter() {
                                             {
                                                 let aid = alb.id.clone();
+                                                let aid_del = alb.id.clone();
                                                 let cov = alb.tracks.iter().find_map(|t| t.cover_art.clone());
                                                 let alb_tr = alb.tracks.clone();
                                                 let mut p = play_track_now.clone();
+                                                let svc_dc = svc_del_card.clone();
                                                 rsx! {
                                                     div {
                                                         key: "card_{alb.id}",
@@ -2419,7 +2445,18 @@ fn app_root() -> Element {
                                                             if let Some(ref c_url) = cov {
                                                                 img { src: "{c_url}" }
                                                             } else {
-                                                                span { style: "color:var(--text-muted);", SvgIcon { path_html: ICON_LAYERS, size: 30 } }
+                                                                span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_DISC, size: 36 } }
+                                                            }
+                                                            button {
+                                                                class: "album-card-del",
+                                                                title: if vi { "Xóa Album này" } else { "Delete album" },
+                                                                onclick: move |e| {
+                                                                    e.stop_propagation();
+                                                                    let mut w = albums.write();
+                                                                    w.retain(|a| a.id != aid_del);
+                                                                    persist_albums(&svc_dc.db, &svc_dc.user_id, &w);
+                                                                },
+                                                                SvgIcon { path_html: ICON_TRASH, size: 13 }
                                                             }
                                                             if !alb_tr.is_empty() {
                                                                 button {
@@ -2826,14 +2863,31 @@ fn app_root() -> Element {
                             let list = youtube_tracks();
                             let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
-                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "YouTube Music" }
-                                p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Phát ổn định qua YouTube IFrame Player API" }
+                                div {
+                                    class: "stream-banner-card",
+                                    div {
+                                        span {
+                                            class: "stream-banner-tag",
+                                            style: "color:#f87171;",
+                                            SvgIcon { path_html: ICON_RADIO, size: 12 }
+                                            span { "YOUTUBE AUDIO STREAM" }
+                                        }
+                                        h2 { style: "font-size:21px;font-weight:800;margin-top:4px;letter-spacing:-0.02em;", "YouTube Music" }
+                                        p { style: "color:var(--text-muted);font-size:12px;margin-top:3px;", {if vi { "Phát trực tuyến hàng triệu bài hát & MV chuẩn gốc từ YouTube" } else { "Stream millions of official songs & music videos from YouTube" }} }
+                                    }
+                                    button {
+                                        class: "stream-find-btn",
+                                        onclick: move |_| nav_yt_find(AppView::Search),
+                                        span { {if vi { "Tìm bài hát" } else { "Find Songs" }} }
+                                        SvgIcon { path_html: ICON_ARROW_UP_RIGHT, size: 14 }
+                                    }
+                                }
                                 div {
                                     class: "chip-row",
-                                    for mood in ["V-Pop Remix", "Lofi Chill", "Acoustic", "EDM Workout"] {
+                                    for mood in ["Sơn Tùng M-TP", "V-Pop Hot Hits", "Lo-Fi Chill", "Alan Walker", "YOASOBI", "The Weeknd"] {
                                         button {
                                             key: "{mood}",
-                                            class: "btn-secondary-pill",
+                                            class: "stream-quick-chip",
                                             onclick: move |_| {
                                                 is_discovering.set(true);
                                                 let q = mood.to_string();
@@ -2844,7 +2898,8 @@ fn app_root() -> Element {
                                                     is_discovering.set(false);
                                                 });
                                             },
-                                            "{mood}"
+                                            span { style: "color:#f87171;display:flex;", SvgIcon { path_html: ICON_YOUTUBE, size: 13 } }
+                                            span { "{mood}" }
                                         }
                                     }
                                 }
@@ -2857,14 +2912,31 @@ fn app_root() -> Element {
                             let list = soundcloud_tracks();
                             let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
-                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "SoundCloud" }
-                                p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Phát trực tiếp qua SoundCloud Widget API" }
+                                div {
+                                    class: "stream-banner-card",
+                                    div {
+                                        span {
+                                            class: "stream-banner-tag",
+                                            style: "color:#fb923c;",
+                                            SvgIcon { path_html: ICON_SOUNDCLOUD, size: 13 }
+                                            span { "SOUNDCLOUD STREAM" }
+                                        }
+                                        h2 { style: "font-size:21px;font-weight:800;margin-top:4px;letter-spacing:-0.02em;", {if vi { "Khám phá SoundCloud" } else { "SoundCloud Discover" }} }
+                                        p { style: "color:var(--text-muted);font-size:12px;margin-top:3px;", {if vi { "Remix, Indie, Underground & DJ Sets từ cộng đồng SoundCloud" } else { "Remix, Indie, Underground & DJ Sets from SoundCloud" }} }
+                                    }
+                                    button {
+                                        class: "stream-find-btn",
+                                        onclick: move |_| nav_sc_find(AppView::Search),
+                                        span { {if vi { "Tìm bài hát" } else { "Find Songs" }} }
+                                        SvgIcon { path_html: ICON_ARROW_UP_RIGHT, size: 14 }
+                                    }
+                                }
                                 div {
                                     class: "chip-row",
-                                    for mood in ["Lofi Chill Vietnam", "Deep House", "Indie Vietnam", "Trap Remix"] {
+                                    for mood in ["Lofi Chill Vietnam", "Deep House", "Indie Vietnam", "Trap Remix", "V-Pop Remix"] {
                                         button {
                                             key: "{mood}",
-                                            class: "btn-secondary-pill",
+                                            class: "stream-quick-chip",
                                             onclick: move |_| {
                                                 is_discovering.set(true);
                                                 let q = mood.to_string();
@@ -2875,7 +2947,8 @@ fn app_root() -> Element {
                                                     is_discovering.set(false);
                                                 });
                                             },
-                                            "{mood}"
+                                            span { style: "color:#fb923c;display:flex;", SvgIcon { path_html: ICON_SOUNDCLOUD, size: 13 } }
+                                            span { "{mood}" }
                                         }
                                     }
                                 }
@@ -2889,13 +2962,55 @@ fn app_root() -> Element {
                         }
 
                         AppView::Audius => {
-                            let list = trending_tracks();
+                            let list = audius_tracks();
                             let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
-                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "Audius Studio (320K)" }
-                                p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Streaming MP3 320kbps tức thì" }
-                                {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
-                                {render_track_table(&shown, &cur_track, is_playing(), true, false, Some(table_sort), vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
+                                div {
+                                    class: "stream-banner-card",
+                                    div {
+                                        span {
+                                            class: "stream-banner-tag",
+                                            style: "color:var(--accent);",
+                                            SvgIcon { path_html: ICON_AUDIUS, size: 13 }
+                                            span { "AUDIUS OPEN HI-FI (320KBPS)" }
+                                        }
+                                        h2 { style: "font-size:21px;font-weight:800;margin-top:4px;letter-spacing:-0.02em;", "Audius Studio (320K)" }
+                                        p { style: "color:var(--text-muted);font-size:12px;margin-top:3px;", {if vi { "Streaming MP3 320kbps mở tức thì từ mạng lưới Audius" } else { "Instant 320kbps MP3 streaming powered by Audius" }} }
+                                    }
+                                    button {
+                                        class: "stream-find-btn",
+                                        onclick: move |_| nav_aud_find(AppView::Search),
+                                        span { {if vi { "Tìm bài hát" } else { "Find Songs" }} }
+                                        SvgIcon { path_html: ICON_ARROW_UP_RIGHT, size: 14 }
+                                    }
+                                }
+                                div {
+                                    class: "chip-row",
+                                    for mood in ["EDM Festival", "Synthwave Retro", "Trap & Bass", "Lo-Fi Study Beats", "Future Bass", "Deep House 320K"] {
+                                        button {
+                                            key: "{mood}",
+                                            class: "stream-quick-chip",
+                                            onclick: move |_| {
+                                                is_discovering.set(true);
+                                                let q = mood.to_string();
+                                                spawn(async move {
+                                                    if let Ok(items) = sources::audius::search_audius(&q).await {
+                                                        audius_tracks.set(items.into_iter().take(20).map(search_result_to_track).collect());
+                                                    }
+                                                    is_discovering.set(false);
+                                                });
+                                            },
+                                            span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_AUDIUS, size: 13 } }
+                                            span { "{mood}" }
+                                        }
+                                    }
+                                }
+                                if list.is_empty() {
+                                    p { style: "color:var(--text-muted);padding:12px;", {if vi { "Đang tải nhạc 320K từ Audius..." } else { "Loading Audius 320K tracks..." }} }
+                                } else {
+                                    {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
+                                    {render_track_table(&shown, &cur_track, is_playing(), true, false, Some(table_sort), vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
+                                }
                             }
                         }
 
@@ -3893,10 +4008,46 @@ fn app_root() -> Element {
             }
 
             // ── Bottom PlayerBar (PlayerBar.tsx 100%) ───────────────
-            {
+            if is_player_minimized() {
+                {
+                    let disc_style = if is_playing() { "color:var(--accent);display:flex;" } else { "color:#666677;display:flex;" };
+                    let disc_class = if is_playing() { "disc-spin" } else { "" };
+                    let mini_label = cur_track
+                        .as_ref()
+                        .map(|t| format!("{} — {}", t.title, t.artist))
+                        .unwrap_or_else(|| if vi { "Chưa phát bài hát".to_string() } else { "No track playing".to_string() });
+                    rsx! {
+                        footer {
+                            class: "playerbar minimized",
+                            onclick: move |_| is_player_minimized.set(false),
+                            div {
+                                style: "display:flex;align-items:center;gap:8px;min-width:0;flex:1;",
+                                span {
+                                    class: "{disc_class}",
+                                    style: "{disc_style}",
+                                    SvgIcon { path_html: ICON_DISC, size: 14 }
+                                }
+                                span {
+                                    style: "font-size:12px;font-weight:500;color:#d4d4d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+                                    "{mini_label}"
+                                }
+                            }
+                            div {
+                                style: "display:flex;align-items:center;gap:6px;font-size:11px;color:#a1a1aa;flex-shrink:0;",
+                                span { {if vi { "Mở trình phát" } else { "Expand" }} }
+                                SvgIcon { path_html: ICON_CHEVRON_UP, size: 14 }
+                            }
+                        }
+                    }
+                }
+            } else {
+                {
                 let is_compact_bar = cur_view == AppView::SpyJam;
                 let player_bar_class = if is_compact_bar { "playerbar compact" } else { "playerbar" };
                 let yt_pill_class = if show_mv_pip() { "yt-stream-pill active" } else { "yt-stream-pill" };
+                let shuf_class = if queue().is_shuffle { "transport-icon-btn active" } else { "transport-icon-btn" };
+                let rep_class = if queue().repeat_mode != RepeatMode::Off { "transport-icon-btn active" } else { "transport-icon-btn" };
+                let is_rep_one = queue().repeat_mode == RepeatMode::One;
                 let handle_seek_compact = handle_seek.clone();
                 let handle_prev_pb = handle_prev.clone();
                 let handle_toggle_pb = handle_toggle_play.clone();
@@ -3979,39 +4130,42 @@ fn app_root() -> Element {
                             div {
                                 class: "transport-row",
                                 button {
-                                    class: if queue().is_shuffle { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                    class: "{shuf_class}",
                                     title: "Trộn bài",
                                     onclick: move |_| {
                                         let mut q = queue.write();
                                         q.is_shuffle = !q.is_shuffle;
                                     },
-                                    SvgIcon { path_html: ICON_SHUFFLE, size: 15 }
+                                    SvgIcon { path_html: ICON_SHUFFLE, size: 14 }
                                 }
                                 button {
-                                    class: "ghost-icon-btn",
+                                    class: "transport-icon-btn",
                                     title: "Bài trước",
                                     onclick: handle_prev_pb,
-                                    SvgIcon { path_html: ICON_SKIP_BACK, size: 15 }
+                                    SvgIcon { path_html: ICON_SKIP_BACK, size: 16 }
                                 }
                                 button {
                                     class: "circle-play-btn",
                                     onclick: handle_toggle_pb,
-                                    SvgIcon { path_html: if is_playing() { ICON_PAUSE } else { ICON_PLAY }, size: 15 }
+                                    SvgIcon { path_html: if is_playing() { ICON_PAUSE } else { ICON_PLAY }, size: 16 }
                                 }
                                 button {
-                                    class: "ghost-icon-btn",
+                                    class: "transport-icon-btn",
                                     title: "Bài tiếp",
                                     onclick: handle_next_pb,
-                                    SvgIcon { path_html: ICON_SKIP_FORWARD, size: 15 }
+                                    SvgIcon { path_html: ICON_SKIP_FORWARD, size: 16 }
                                 }
                                 button {
-                                    class: if queue().repeat_mode != RepeatMode::Off { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                    class: "{rep_class}",
                                     title: "Lặp lại",
                                     onclick: move |_| {
                                         let mut q = queue.write();
                                         q.repeat_mode = q.repeat_mode.cycle();
                                     },
-                                    SvgIcon { path_html: ICON_REPEAT, size: 15 }
+                                    SvgIcon { path_html: ICON_REPEAT, size: 14 }
+                                    if is_rep_one {
+                                        span { class: "repeat-one-badge", "1" }
+                                    }
                                 }
                                 if is_compact_bar {
                                     span {
@@ -4026,14 +4180,14 @@ fn app_root() -> Element {
                                 if cur_track.as_ref().map(|t| t.duration_secs == 0 && duration() <= 0.0).unwrap_or(false) {
                                     div {
                                         class: "seek-row",
-                                        span { class: "time-label", style: "color:var(--accent);", "{format_duration(cur_pos)}" }
+                                        span { class: "time-label current", style: "color:var(--accent);", "{format_duration(cur_pos)}" }
                                         div { class: "range-layer", div { class: "range-track", div { class: "range-fill", style: "width:100%;" } } }
                                         span { class: "badge-pill badge-yt", "LIVE" }
                                     }
                                 } else {
                                     div {
                                         class: "seek-row",
-                                        span { class: "time-label", "{format_duration(cur_pos)}" }
+                                        span { class: "time-label current", "{format_duration(cur_pos)}" }
                                         div {
                                             class: "range-layer",
                                             div {
@@ -4050,7 +4204,7 @@ fn app_root() -> Element {
                                                 oninput: handle_seek_full,
                                             }
                                         }
-                                        span { class: "time-label", style: "text-align:right;", "{format_duration(duration())}" }
+                                        span { class: "time-label", "{format_duration(duration())}" }
                                     }
                                 }
                             }
@@ -4139,7 +4293,7 @@ fn app_root() -> Element {
                             }
                             div {
                                 class: "range-layer",
-                                style: "max-width:92px;",
+                                style: "max-width:86px;",
                                 div {
                                     class: "range-track",
                                     div { class: "range-fill", style: "width:{vol_pct}%;" }
@@ -4158,8 +4312,15 @@ fn app_root() -> Element {
                                     }
                                 }
                             }
+                            button {
+                                class: "minimize-bar-btn",
+                                title: if vi { "Thu gọn thanh phát nhạc" } else { "Minimize Player Bar" },
+                                onclick: move |_| is_player_minimized.set(true),
+                                SvgIcon { path_html: ICON_CHEVRON_DOWN, size: 15 }
+                            }
                         }
                     }
+                }
                 }
             }
 
@@ -4389,6 +4550,72 @@ fn app_root() -> Element {
                             class: "whatsnew-item",
                             div { style: "font-weight:700;font-size:13px;", "Spy Jam Realtime + LiveKit Voice + Dioxus Rust Shell" }
                             p { style: "font-size:12px;color:var(--text-secondary);", "Kiến trúc Wrapper + State Sync nhẹ RAM, tiến trình Windows hiển thị chuẩn logo & tên Spytify." }
+                        }
+                    }
+                }
+            }
+
+            // CreateAlbumModal
+            if show_create_album_modal() {
+                {
+                    let svc_create_alb = svc.clone();
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| show_create_album_modal.set(false),
+                            div {
+                                class: "eq-modal modal-card-sm",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:10px;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_FOLDER_PLUS, size: 18 } }
+                                        h3 { style: "font-size:15px;font-weight:700;", {if vi { "Tạo Album mới" } else { "Create New Album" }} }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| show_create_album_modal.set(false),
+                                        SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                    }
+                                }
+                                input {
+                                    class: "plain-input",
+                                    placeholder: if vi { "Nhập tên Album..." } else { "Enter album name..." },
+                                    value: "{new_album_title()}",
+                                    oninput: move |e| new_album_title.set(e.value()),
+                                }
+                                div {
+                                    style: "display:flex;justify-content:flex-end;gap:8px;",
+                                    button {
+                                        class: "btn-secondary-pill",
+                                        onclick: move |_| show_create_album_modal.set(false),
+                                        {if vi { "Hủy" } else { "Cancel" }}
+                                    }
+                                    button {
+                                        class: "btn-primary-cta",
+                                        style: "padding:8px 16px;font-size:12px;",
+                                        onclick: move |_| {
+                                            let t = new_album_title().trim().to_string();
+                                            if t.is_empty() { return; }
+                                            new_album_title.set(String::new());
+                                            let alb = FerrumAlbum {
+                                                id: format!("alb_{}", &Uuid::new_v4().simple().to_string()[..8]),
+                                                title: t,
+                                                tracks: Vec::new(),
+                                            };
+                                            let aid = alb.id.clone();
+                                            let mut w = albums.write();
+                                            w.insert(0, alb);
+                                            selected_album_id.set(Some(aid));
+                                            persist_albums(&svc_create_alb.db, &svc_create_alb.user_id, &w);
+                                            show_create_album_modal.set(false);
+                                        },
+                                        SvgIcon { path_html: ICON_PLUS, size: 14 }
+                                        span { {if vi { "Tạo Album" } else { "Create Album" }} }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

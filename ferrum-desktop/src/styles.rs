@@ -119,9 +119,9 @@ input {
   min-height: 48px;
   background: var(--bg-black);
   border-bottom: 1px solid #181820;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 560px) 1fr;
   align-items: center;
-  justify-content: space-between;
   padding-left: 10px;
   gap: 8px;
   position: relative;
@@ -135,14 +135,18 @@ input {
   display: flex;
   align-items: center;
   gap: 5px;
-  flex-shrink: 0;
+  min-width: 0;
   position: relative;
+}
+.titlebar-right {
+  justify-content: flex-end;
 }
 
 .titlebar-center {
-  flex: 1;
+  width: 100%;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   min-width: 0;
 }
@@ -1642,7 +1646,48 @@ input {
   height: 100%;
   object-fit: cover;
 }
+.playerbar.minimized {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #060608;
+  border-top: 1px solid #14141a;
+  cursor: pointer;
+}
+.playerbar.minimized:hover {
+  background: #0c0c12;
+}
+@keyframes spytify-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.disc-spin {
+  animation: spytify-spin 4s linear infinite;
+}
+.minimize-bar-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #d4d4d8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.minimize-bar-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
 .player-center {
+  width: 100%;
+  max-width: 440px;
+  justify-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1651,11 +1696,44 @@ input {
 .transport-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 20px;
+}
+.playerbar.compact .transport-row {
+  gap: 10px;
+}
+.transport-icon-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #777788;
+  transition: color 0.15s ease, transform 0.12s ease;
+  flex-shrink: 0;
+}
+.transport-icon-btn:hover {
+  color: #ffffff;
+}
+.transport-icon-btn.active {
+  color: var(--accent);
+}
+.repeat-one-badge {
+  position: absolute;
+  top: -1px;
+  right: -2px;
+  font-size: 8px;
+  font-weight: 900;
+  font-family: ui-monospace, Consolas, monospace;
+  line-height: 1;
+  padding: 1.5px 3.5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #09090b;
 }
 .circle-play-btn {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   background: #ffffff;
   color: #09090b;
@@ -1685,7 +1763,13 @@ input {
   font-size: 11px;
   font-family: ui-monospace, Consolas, monospace;
   color: var(--text-muted);
-  min-width: 34px;
+  min-width: 36px;
+}
+.time-label.current {
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 11.5px;
+  text-align: right;
 }
 .range-layer {
   position: relative;
@@ -2296,6 +2380,110 @@ input {
   gap: 18px;
   margin-bottom: 16px;
   flex-wrap: wrap;
+}
+.album-empty-card {
+  text-align: center;
+  padding: 56px 28px;
+  border-radius: 18px;
+  background: #08080a;
+  border: 1px solid #161620;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.album-empty-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: #14141c;
+  border: 1px solid #22222c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.album-card-del {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #d4d4d8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: all 0.15s ease;
+  z-index: 4;
+}
+.album-card:hover .album-card-del {
+  opacity: 1;
+}
+.album-card-del:hover {
+  background: #ef4444;
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+/* ─── Stream Discovery Banners (YouTube / SoundCloud / Audius) ──── */
+.stream-banner-card {
+  margin-bottom: 18px;
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: rgba(24, 24, 27, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.stream-banner-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.stream-find-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #09090b;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s ease;
+}
+.stream-find-btn:hover {
+  background: #e4e4e7;
+}
+.stream-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: #0a0a0a;
+  border: 1px solid #1c1c1c;
+  font-size: 12px;
+  color: #888899;
+  transition: all 0.14s ease;
+}
+.stream-quick-chip:hover {
+  background: #141418;
+  color: #ffffff;
+  border-color: #2c2c34;
 }
 
 /* ─── Shared Modals (AddToAlbum, ArtistMix, WhatsNew) ────────────── */
