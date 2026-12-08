@@ -1,4 +1,6 @@
 use crate::models::{Track, TrackSource};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 
 pub const PLAYER_JS: &str = r#"
 (function () {
@@ -25,6 +27,7 @@ pub const PLAYER_JS: &str = r#"
 
   var volumePct = 80;
   var mvCorner = 'br';
+  var keyQueue = [];
   var playbackRate = 1.0;
   var eqGains = [0, 0, 0, 0, 0];
   var eqFreqs = [60, 230, 910, 3600, 14000];
@@ -381,6 +384,12 @@ pub const PLAYER_JS: &str = r#"
       dock.classList.add('mv-pos-' + mvCorner);
     },
 
+    popKeys: function () {
+      var out = keyQueue.slice();
+      keyQueue.length = 0;
+      return out;
+    },
+
     getState: function () {
       if (state.source === 'audius' && htmlAudio) {
         state.currentTime = Number(htmlAudio.currentTime || 0);
@@ -404,6 +413,48 @@ pub const PLAYER_JS: &str = r#"
       };
     }
   };
+
+  window.addEventListener('keydown', function (e) {
+    if (!e || e.isComposing) return;
+    var el = document.activeElement;
+    var tag = el && el.tagName ? el.tagName.toUpperCase() : '';
+    var isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable);
+    var k = String(e.key || '');
+    var kl = k.toLowerCase();
+
+    if ((e.ctrlKey || e.metaKey) && kl === 'k') {
+      e.preventDefault();
+      keyQueue.push('search');
+      return;
+    }
+    if (k === 'Escape') {
+      keyQueue.push('escape');
+      return;
+    }
+    if (isEditable) return;
+
+    if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      keyQueue.push('toggle');
+    } else if (k === '/' && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      keyQueue.push('search');
+    } else if ((e.ctrlKey || e.metaKey) && k === 'ArrowRight') {
+      e.preventDefault();
+      keyQueue.push('next');
+    } else if ((e.ctrlKey || e.metaKey) && k === 'ArrowLeft') {
+      e.preventDefault();
+      keyQueue.push('prev');
+    } else if ((e.ctrlKey || e.metaKey) && k === 'ArrowUp') {
+      e.preventDefault();
+      keyQueue.push('vol_up');
+    } else if ((e.ctrlKey || e.metaKey) && k === 'ArrowDown') {
+      e.preventDefault();
+      keyQueue.push('vol_down');
+    } else if (!e.ctrlKey && !e.metaKey && !e.altKey && kl === 'm') {
+      keyQueue.push('mute');
+    }
+  });
 })();
 "#;
 
@@ -629,7 +680,10 @@ fn collect_audio_files(dir: &std::path::Path, depth: usize, out: &mut Vec<Track>
             .and_then(|e| e.to_str())
             .map(|s| s.to_ascii_lowercase())
             .unwrap_or_default();
-        if !matches!(ext.as_str(), "mp3" | "flac" | "wav" | "ogg" | "m4a") {
+        if !matches!(
+            ext.as_str(),
+            "mp3" | "flac" | "wav" | "ogg" | "m4a" | "aac" | "opus" | "webm"
+        ) {
             continue;
         }
         let stem = path
@@ -643,14 +697,37 @@ fn collect_audio_files(dir: &std::path::Path, depth: usize, out: &mut Vec<Track>
             .unwrap_or_else(|| ("Local Audio".to_string(), stem));
         let path_str = path.to_string_lossy().to_string();
         let size = entry.metadata().map(|m| m.len()).ok();
+        let mut cover_art = None;
+        let parent_opt = path.parent();
+        let mut cover_candidates = vec![path.with_extension("jpg"), path.with_extension("png")];
+        if let Some(parent) = parent_opt {
+            cover_candidates.push(parent.join("cover.jpg"));
+            cover_candidates.push(parent.join("cover.png"));
+        }
+        for cov_path in cover_candidates {
+            if cov_path.is_file() {
+                if let Ok(bytes) = std::fs::read(&cov_path) {
+                    if !bytes.is_empty() && bytes.len() <= 2 * 1024 * 1024 {
+                        let is_png = cov_path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.eq_ignore_ascii_case("png"))
+                            .unwrap_or(false);
+                        let mime = if is_png { "image/png" } else { "image/jpeg" };
+                        cover_art = Some(format!("data:{};base64,{}", mime, BASE64.encode(&bytes)));
+                        break;
+                    }
+                }
+            }
+        }
         out.push(Track {
-            id: format!("loc_{}", out.len() + 1),
+            id: crate::offline_dl::stable_local_track_id(&path_str),
             title,
             artist,
             album: "Nhạc máy tính".to_string(),
             duration_secs: 0,
             path_or_url: path_str,
-            cover_art: None,
+            cover_art,
             source: TrackSource::Local,
             file_size_bytes: size,
         });

@@ -107,6 +107,17 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
 - **Spytify Remote Host (`ferrum-desktop/src/spyjam_rt.rs` + `SpytifyRemoteModal`):**
   - Phát sóng trạng thái phát nhạc (`state_update`) và nhận lệnh điều khiển từ điện thoại (`PLAY / PAUSE / TOGGLE_PLAY / NEXT / PREV / SEEK / SET_VOLUME / PLAY_TRACK / REQUEST_STATE`) qua kênh `spytify_remote_<user_id>`.
 
+### Chặng 7 — Tải nhạc Offline, Chọn thư mục Windows, Smart DJ AI & GitHub Auto-Updater
+- **Tải nhạc Offline & Quản lý Thư mục (`ferrum-desktop/src/offline_dl.rs` + `media_bridge.rs`):**
+  - Hỗ trợ tải bài hát từ Audius (MP3 320K), YouTube (ưu tiên luồng âm thanh trực tiếp kèm fallback `yt-dlp` chạy ngầm `CREATE_NO_WINDOW`) và SoundCloud về thư mục nhạc máy tính, tự động lưu ảnh bìa kèm ID SHA-256 ổn định qua các lần quét lại.
+  - Hộp thoại **Chọn thư mục Windows** chuẩn hệ thống (`FolderBrowserDialog` chạy ngầm không chớp cửa sổ console) và nút **Mở thư mục** trong Windows Explorer ở cả trang **Nhạc máy tính** và **Cài đặt → Tải xuống & Lưu trữ**.
+- **Smart DJ AI Tại chỗ (`src-tauri/src/ai/mod.rs` + `AppView::Home` + Hàng đợi):**
+  - Tái sử dụng trực tiếp lõi `MusicAiEngine` (`train_model`, `recommend`, `smart_dj_next`) để phân tích lịch sử nghe & bài hát yêu thích ngay trên máy, hiển thị gu thể loại nổi bật và xếp hạng danh sách **Smart DJ Mix** cá nhân hóa kèm phần trăm tương thích.
+  - Bổ sung nút **Smart DJ gợi ý bài tiếp** trong ngăn Hàng đợi phát để chọn bài hòa âm/thể loại phù hợp nhất với bài đang nghe.
+- **GitHub Auto-Updater & Phím tắt điều khiển nhanh (`ferrum-desktop/src/updater.rs` + `PLAYER_JS`):**
+  - Kiểm tra bản phát hành mới nhất từ GitHub Releases với so sánh SemVer chuẩn (hỗ trợ tiền tố `v` và bản `-alpha`), mở hộp thoại `UpdateModal` xem release notes và mở trực tiếp link tải bộ cài/trang phát hành bằng trình duyệt mặc định.
+  - Bổ sung phím tắt toàn ứng dụng (`Space`, `Ctrl+K` / `/`, `Ctrl+← / →`, `Ctrl+↑ / ↓`, `M`, `Esc`) kèm bảng hướng dẫn trong **Cài đặt → Hệ thống**.
+
 - Chạy thử bản Dioxus Desktop (`Spytify.exe`):
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml
