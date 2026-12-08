@@ -30,26 +30,41 @@ html, body, #main {
   height: 100%;
   background: var(--bg-main);
   color: var(--text-primary);
-  font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Inter', 'Segoe UI', sans-serif;
+  font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   font-size: 13px;
   letter-spacing: -0.015em;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
-::-webkit-scrollbar {
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track {
+  background: transparent !important;
 }
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
+::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-thumb {
+  background: transparent !important;
+  border-radius: 9999px;
+  transition: background 0.3s ease;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.36);
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+html.is-scrolling ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28) !important;
+}
+html.is-scrolling ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.55) !important;
+}
+html.is-scrolling * {
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
 }
 
 button {
@@ -449,7 +464,7 @@ input {
 }
 .nav-count-plain {
   font-size: 10px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   color: #666677;
   font-weight: 500;
 }
@@ -582,7 +597,7 @@ input {
 }
 .brand-sub {
   font-size: 10px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--accent);
@@ -618,7 +633,7 @@ input {
   font-weight: 600;
   letter-spacing: 0.08em;
   color: #666677;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   text-transform: uppercase;
 }
 
@@ -664,7 +679,7 @@ input {
 
 .badge-pill {
   font-size: 9px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   padding: 1.5px 6px;
   border-radius: 5px;
@@ -705,7 +720,7 @@ input {
   align-items: center;
   justify-content: space-between;
   font-size: 10px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   color: #666;
 }
 .version-chip {
@@ -758,7 +773,7 @@ input {
   gap: 6px;
   font-size: 11px;
   font-weight: 600;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   padding: 2px 10px;
   border-radius: 999px;
   color: var(--accent);
@@ -826,7 +841,7 @@ input {
   gap: 6px;
   font-size: 11px;
   font-weight: 700;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   padding: 4px 10px;
@@ -837,7 +852,7 @@ input {
 }
 .hero-rank-badge {
   font-size: 11px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   padding: 3px 9px;
   border-radius: 999px;
@@ -1037,7 +1052,7 @@ input {
   top: 6px;
   left: 6px;
   font-size: 8.5px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   text-transform: uppercase;
   padding: 2px 6px;
@@ -1082,7 +1097,7 @@ input {
 .card-sub {
   width: 100%;
   font-size: 10px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1328,7 +1343,7 @@ input {
   width: 24px;
   text-align: center;
   font-size: 11px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   flex-shrink: 0;
 }
@@ -1382,7 +1397,7 @@ input {
   width: 44px;
   text-align: right;
   font-size: 11px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
 
@@ -1699,7 +1714,7 @@ input {
   border-radius: 7px;
   font-size: 9.5px;
   font-weight: 700;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   background: #14141a;
   color: #ff4e6b;
   border: 1px solid rgba(255, 78, 107, 0.4);
@@ -1774,7 +1789,7 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: #8e8e9f;
   margin-left: 8px;
@@ -1808,7 +1823,7 @@ input {
   right: -2px;
   font-size: 8px;
   font-weight: 900;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   padding: 1.5px 3.5px;
   border-radius: 999px;
@@ -1841,7 +1856,7 @@ input {
 }
 .time-label {
   font-size: 11px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   min-width: 36px;
 }
@@ -1927,7 +1942,7 @@ input {
   align-items: center;
   justify-content: space-between;
   font-size: 10px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 .mini-mid {
@@ -2101,7 +2116,7 @@ input {
   z-index: 10;
   font-size: 10px;
   font-weight: 700;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
   color: #666677;
   text-transform: uppercase;
@@ -2504,7 +2519,7 @@ input {
   gap: 6px;
   font-size: 10px;
   font-weight: 700;
-  font-family: ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -3382,5 +3397,390 @@ input {
 }
 .dl-active-btn {
   color: #34d399 !important;
+}
+
+/* ─── Brand Logo Mask & Spy Jam Mask ─────────────────────────────── */
+.brand-logo-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: #14141e;
+  border: 1px solid rgba(255, 42, 85, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 0 14px rgba(255, 42, 85, 0.22);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.app-shell.light-mode .brand-logo-box {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+.brand-logo-mask {
+  width: 26px;
+  height: 26px;
+  display: inline-block;
+  background-color: var(--accent);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+.spyjam-nav-mask {
+  width: 15px;
+  height: 15px;
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+/* ─── 3-Layer Vinyl Album Sleeves & Spinning Disc ────────────────── */
+@keyframes spytify-vinyl-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.vinyl-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding-top: 8px;
+}
+.vinyl-stage-lg {
+  width: 196px;
+  height: 196px;
+  padding-top: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.vinyl-layer-3,
+.vinyl-layer-2 {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  opacity: 0;
+  transform: translate(0, 0);
+  transition: all 0.28s ease-out;
+  pointer-events: none;
+}
+.vinyl-layer-3 {
+  z-index: 1;
+  background: #1e1e28;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.vinyl-layer-2 {
+  z-index: 2;
+  background: #161620;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.vinyl-layer-3 img,
+.vinyl-layer-2 img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.6;
+  filter: brightness(0.8);
+}
+.album-card:hover .vinyl-layer-3,
+.vinyl-stage-lg:hover .vinyl-layer-3 {
+  opacity: 1;
+  transform: translate(8px, -10px) rotate(3.5deg);
+}
+.album-card:hover .vinyl-layer-2,
+.vinyl-stage-lg:hover .vinyl-layer-2 {
+  opacity: 1;
+  transform: translate(4px, -5px) rotate(1.5deg);
+}
+.vinyl-disc-wrap {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 82%;
+  aspect-ratio: 1 / 1;
+  border-radius: 999px;
+  z-index: 5;
+  opacity: 0;
+  transform: translate(-50%, 10px) scale(0.88);
+  transition: all 0.45s ease-out;
+  pointer-events: none;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85);
+}
+.album-card:hover .vinyl-disc-wrap,
+.vinyl-stage-lg:hover .vinyl-disc-wrap {
+  opacity: 1;
+  transform: translate(-50%, -28%) scale(1);
+}
+.spytify-vinyl-disc {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #0b0b10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: spytify-vinyl-spin 5.5s linear infinite;
+  animation-play-state: paused;
+}
+.album-card:hover .spytify-vinyl-disc,
+.vinyl-stage-lg:hover .spytify-vinyl-disc {
+  animation-play-state: running;
+}
+.vinyl-grooves {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: repeating-radial-gradient(
+    circle at center,
+    rgba(8, 8, 12, 0.84) 0px,
+    rgba(8, 8, 12, 0.84) 1.5px,
+    rgba(38, 38, 52, 0.65) 2.5px,
+    rgba(12, 12, 18, 0.88) 4px
+  );
+  pointer-events: none;
+}
+.vinyl-label {
+  position: relative;
+  width: 52%;
+  height: 52%;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.85), 0 0 0 3px rgba(255, 255, 255, 0.22);
+  background: radial-gradient(circle at 35% 30%, var(--accent), #14141c 88%);
+}
+.vinyl-label img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.vinyl-spindle {
+  position: relative;
+  z-index: 2;
+  width: 18%;
+  height: 18%;
+  border-radius: 999px;
+  background: #09090c;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.35);
+}
+.vinyl-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: conic-gradient(
+    from 35deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.22) 28deg,
+    transparent 62deg,
+    transparent 195deg,
+    rgba(255, 255, 255, 0.14) 225deg,
+    transparent 262deg
+  );
+}
+.vinyl-front {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #12121a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
+  transition: transform 0.26s ease-out;
+}
+.album-card:hover .vinyl-front,
+.vinyl-stage-lg:hover .vinyl-front {
+  transform: translate(-3px, 4px);
+}
+.vinyl-front img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.album-count-badge {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  z-index: 14;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f4f4f5;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(8px);
+}
+
+/* ─── Spotify-Style Album Detail Hero & Lossless Badge ──────────── */
+.album-hero-shell {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #101014;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 22px 24px 24px;
+  margin-bottom: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}
+.album-hero-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.25);
+  filter: blur(42px) saturate(1.45);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.album-hero-grad {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(16, 16, 20, 0.72) 60%, #101014 100%);
+  pointer-events: none;
+}
+.album-hero-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.lossless-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+}
+
+/* ─── Import Playlist Modal ──────────────────────────────────────── */
+.provider-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.import-progress-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.import-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.import-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+/* ─── Interactive Onboarding Tour ──────────────────────────────── */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(3, 4, 8, 0.68);
+  backdrop-filter: blur(2px);
+}
+.tour-spotlight {
+  position: fixed;
+  border-radius: 14px;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px rgba(3, 4, 8, 0.72), 0 0 28px rgba(255, 42, 85, 0.35);
+  pointer-events: none;
+  transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 9510;
+}
+.tour-card {
+  position: fixed;
+  width: 372px;
+  max-width: calc(100vw - 32px);
+  background: #0e0e14;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  padding: 16px 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+  color: #ffffff;
+  z-index: 9520;
+  transition: left 0.24s cubic-bezier(0.22, 1, 0.36, 1), top 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tour-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.tour-tip {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #a1a1aa;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.tour-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.tour-dot {
+  height: 6px;
+  width: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: all 0.18s ease;
+}
+.tour-dot.active {
+  width: 16px;
+  background: var(--accent);
 }
 "#;

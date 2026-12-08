@@ -118,6 +118,16 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
   - Kiểm tra bản phát hành mới nhất từ GitHub Releases với so sánh SemVer chuẩn (hỗ trợ tiền tố `v` và bản `-alpha`), mở hộp thoại `UpdateModal` xem release notes và mở trực tiếp link tải bộ cài/trang phát hành bằng trình duyệt mặc định.
   - Bổ sung phím tắt toàn ứng dụng (`Space`, `Ctrl+K` / `/`, `Ctrl+← / →`, `Ctrl+↑ / ↓`, `M`, `Esc`) kèm bảng hướng dẫn trong **Cài đặt → Hệ thống**.
 
+### Chặng 8 — Đồng bộ Spytify v1.3.0 (Hướng dẫn tương tác, Nhập Album Link & Bìa Đĩa than xoay)
+- **Hướng dẫn tương tác 12 bước (`ferrum-desktop/src/tour.rs` + `OnboardingTour`):**
+  - Spotlight tương tác dẫn người dùng qua 12 điểm chạm chính (Trang chủ & Smart DJ AI, Tìm kiếm toàn cục, Thanh bên, Lọc/Sắp xếp TrackTable, Hàng đợi, Album đĩa than, PlayerBar & phím tắt, cùng 3 khu vực của Spy Jam).
+  - Tự động điều hướng từng trang, mở ngăn Hàng đợi khi cần, đo vị trí phần tử thực trên WebView (`measureTourTarget`), hiển thị nút **Bỏ qua** cố định trên thẻ, điều hướng bằng phím `← / →` / `Esc` và nút mở lại ngay trong Menu `•••` và **Cài đặt → Hệ thống**.
+- **Nhập Album từ Link YouTube / Spotify / SoundCloud (`ferrum-desktop/src/playlist_import.rs` + `ImportAlbumModal`):**
+  - Sao chép trọn bộ YouTube Playlist (`?list=...`), Spotify Playlist/Album công khai (`open.spotify.com/...`, `spotify.link`) kèm tự động ghép nguồn YouTube chuẩn xác (`pick_best_youtube_match` lọc bỏ bản karaoke/nightcore) bằng worker bất đồng bộ 4 luồng, và SoundCloud Set/Playlist (`resolve_soundcloud_url` + oEmbed).
+- **Hiệu ứng Bìa Đĩa than 3 lớp xoay tròn, Font chữ & Icon chuẩn bản gốc (`ui_icons.rs` + `styles.rs`):**
+  - Thiết kế lại thẻ Album lưới và trang chi tiết kiểu Spotify với 3 lớp bìa xếp chồng và đĩa than xoay liên tục (`spytify-vinyl-spin`) hiện nhãn bìa khi rê chuột, cộng thêm huy hiệu số bài góc dưới phải và huy hiệu xanh **LOSSLESS** trong danh sách bài Album.
+  - Nhúng bộ font **Plus Jakarta Sans / Be Vietnam Pro / Inter** kèm `tabular-nums`, thay toàn bộ SVG YouTube / SoundCloud / Audius / Home (`ModernHomeIcon`) / Brand Mask (`spy-jam-icon.png`) đồng bộ bản chính thức và thanh cuộn tự ẩn hiện mượt theo thao tác cuộn (`is-scrolling`).
+
 - Chạy thử bản Dioxus Desktop (`Spytify.exe`):
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

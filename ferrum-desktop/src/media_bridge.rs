@@ -390,6 +390,31 @@ pub const PLAYER_JS: &str = r#"
       return out;
     },
 
+    measureTourTarget: function (sel, fallbackSel, maxH) {
+      var el = sel ? document.querySelector(sel) : null;
+      if (!el && fallbackSel) {
+        el = document.querySelector(fallbackSel);
+      }
+      if (!el) return null;
+      try {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {}
+      var r = el.getBoundingClientRect();
+      if (!r || r.width <= 2 || r.height <= 2) return null;
+      var h = r.height;
+      if (maxH && maxH > 0 && h > maxH) {
+        h = maxH;
+      }
+      return {
+        top: r.top,
+        left: r.left,
+        width: r.width,
+        height: h,
+        vw: window.innerWidth || 1240,
+        vh: window.innerHeight || 780
+      };
+    },
+
     getState: function () {
       if (state.source === 'audius' && htmlAudio) {
         state.currentTime = Number(htmlAudio.currentTime || 0);
@@ -433,6 +458,19 @@ pub const PLAYER_JS: &str = r#"
     }
     if (isEditable) return;
 
+    if (window.__spytifyTourOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (k === 'ArrowRight') {
+        e.preventDefault();
+        keyQueue.push('tour_next');
+        return;
+      }
+      if (k === 'ArrowLeft') {
+        e.preventDefault();
+        keyQueue.push('tour_prev');
+        return;
+      }
+    }
+
     if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       keyQueue.push('toggle');
@@ -455,6 +493,21 @@ pub const PLAYER_JS: &str = r#"
       keyQueue.push('mute');
     }
   });
+
+  var scrollTimer = null;
+  function markScrolling() {
+    if (document.documentElement) {
+      document.documentElement.classList.add('is-scrolling');
+    }
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(function () {
+      if (document.documentElement) {
+        document.documentElement.classList.remove('is-scrolling');
+      }
+    }, 900);
+  }
+  window.addEventListener('wheel', markScrolling, { capture: true, passive: true });
+  window.addEventListener('scroll', markScrolling, { capture: true, passive: true });
 })();
 "#;
 
