@@ -11,7 +11,7 @@ import {
   Volume2, Sliders, RotateCcw, Search, Edit3,
   ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
   KeyRound, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff, X, Compass
+  Eye, EyeOff, X, Compass, Crop
 } from 'lucide-react';
 import { getContrastTextColor } from '../utils/trackUtils';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -34,7 +34,7 @@ import { openWebsite, getWebsiteUrl, setWebsiteUrl, DEFAULT_WEBSITE_URL } from '
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation } from '../locales/i18n';
 import { evaluatePasswordStrength } from '../utils/authValidation';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
-import { normalizeAvatarImage } from '../utils/profileImage';
+import { ImageCropModal } from './ImageCropModal';
 
 interface ProfileViewProps {
   currentUser: User | null;
@@ -720,18 +720,45 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     loadUserData();
   }, [currentUser]);
 
-  // Handle image upload from computer: normalize & downscale to crisp 256x256 WebP/JPEG for cloud sync
-  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const [pendingAvatarCrop, setPendingAvatarCrop] = useState<{
+    src: string;
+    file?: File;
+    isObjectUrl: boolean;
+  } | null>(null);
+
+  const closePendingAvatarCrop = () => {
+    setPendingAvatarCrop((prev) => {
+      if (prev?.isObjectUrl && prev.src) {
+        try {
+          URL.revokeObjectURL(prev.src);
+        } catch {}
+      }
+      return null;
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pendingAvatarCrop?.isObjectUrl && pendingAvatarCrop.src) {
+        try {
+          URL.revokeObjectURL(pendingAvatarCrop.src);
+        } catch {}
+      }
+    };
+  }, [pendingAvatarCrop]);
+
+  // Open interactive cropper when user chooses an avatar file from computer
+  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    try {
-      const normalized = await normalizeAvatarImage(file);
-      onUpdateAvatar(normalized);
-    } catch (err) {
-      console.error('Failed to normalize uploaded avatar:', err);
-    }
+    const objectUrl = URL.createObjectURL(file);
+    setPendingAvatarCrop({
+      src: objectUrl,
+      file,
+      isObjectUrl: true,
+    });
   };
 
   const handleClearAvatar = () => {
@@ -1938,20 +1965,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             {/* Avatar Section */}
             <div className={`${cardCls} p-4 space-y-4`}>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'profile.avatar')}
                 </span>
-                {currentUser?.avatar && (
-                  <button
-                    type="button"
-                    onClick={handleClearAvatar}
-                    className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{getTranslation(language, 'profile.deleteAvatar')}</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-3">
+                  {currentUser?.avatar && !currentUser.avatar.startsWith('data:image/svg+xml') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingAvatarCrop({
+                          src: currentUser.avatar || '',
+                          isObjectUrl: false,
+                        })
+                      }
+                      className={`text-xs flex items-center gap-1 cursor-pointer transition-colors ${
+                        isLight ? 'text-slate-700 hover:text-slate-900' : 'text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Cắt ảnh' : 'Crop'}</span>
+                    </button>
+                  )}
+                  {currentUser?.avatar && (
+                    <button
+                      type="button"
+                      onClick={handleClearAvatar}
+                      className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{getTranslation(language, 'profile.deleteAvatar')}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -3669,6 +3715,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
       )}
+
+      <ImageCropModal
+        isOpen={Boolean(pendingAvatarCrop)}
+        imageSrc={pendingAvatarCrop?.src || null}
+        imageFile={pendingAvatarCrop?.file || null}
+        kind="avatar"
+        language={language}
+        accentColor={accentColor}
+        onCancel={closePendingAvatarCrop}
+        onApply={(croppedDataUrl) => {
+          onUpdateAvatar(croppedDataUrl);
+          closePendingAvatarCrop();
+        }}
+      />
     </div>
   );
 };

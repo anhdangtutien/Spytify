@@ -61,6 +61,75 @@ export function computeCoverCropRect(
 }
 
 /**
+ * Clamp interactive pan offsets (in CSS viewport pixels) so the scaled image always covers the crop viewport cleanly.
+ */
+export function clampCropPan(
+  panX: number,
+  panY: number,
+  naturalW: number,
+  naturalH: number,
+  viewportW: number,
+  viewportH: number,
+  zoom: number
+): { panX: number; panY: number } {
+  const safeW = Math.max(1, naturalW);
+  const safeH = Math.max(1, naturalH);
+  const safeVpW = Math.max(1, viewportW);
+  const safeVpH = Math.max(1, viewportH);
+  const safeZoom = Math.max(1, Number.isFinite(zoom) ? zoom : 1);
+
+  const baseScale = Math.max(safeVpW / safeW, safeVpH / safeH);
+  const dispW = safeW * baseScale * safeZoom;
+  const dispH = safeH * baseScale * safeZoom;
+
+  const maxX = Math.max(0, (dispW - safeVpW) / 2);
+  const maxY = Math.max(0, (dispH - safeVpH) / 2);
+
+  const clampedX = Math.max(-maxX, Math.min(maxX, Number.isFinite(panX) ? panX : 0));
+  const clampedY = Math.max(-maxY, Math.min(maxY, Number.isFinite(panY) ? panY : 0));
+
+  return {
+    panX: clampedX === 0 ? 0 : clampedX,
+    panY: clampedY === 0 ? 0 : clampedY,
+  };
+}
+
+/**
+ * Convert viewport zoom & pan offsets back into source pixel crop coordinates.
+ */
+export function computeInteractiveCropRect(
+  naturalW: number,
+  naturalH: number,
+  viewportW: number,
+  viewportH: number,
+  zoom: number,
+  panX: number,
+  panY: number
+): CoverCropRect {
+  const safeW = Math.max(1, naturalW);
+  const safeH = Math.max(1, naturalH);
+  const safeVpW = Math.max(1, viewportW);
+  const safeVpH = Math.max(1, viewportH);
+  const safeZoom = Math.max(1, Number.isFinite(zoom) ? zoom : 1);
+
+  const clamped = clampCropPan(panX, panY, safeW, safeH, safeVpW, safeVpH, safeZoom);
+  const baseScale = Math.max(safeVpW / safeW, safeVpH / safeH);
+  const scale = baseScale * safeZoom;
+  const dispW = safeW * scale;
+  const dispH = safeH * scale;
+
+  const imgLeft = (safeVpW - dispW) / 2 + clamped.panX;
+  const imgTop = (safeVpH - dispH) / 2 + clamped.panY;
+
+  const sx = Math.max(0, Math.min(safeW - 1, Math.round(-imgLeft / scale)));
+  const sy = Math.max(0, Math.min(safeH - 1, Math.round(-imgTop / scale)));
+  const sw = Math.max(1, Math.min(safeW - sx, Math.round(safeVpW / scale)));
+  const sh = Math.max(1, Math.min(safeH - sy, Math.round(safeVpH / scale)));
+
+  return { sx, sy, sw, sh };
+}
+
+/**
  * Compute progressive halving intermediate sizes to avoid aliasing when downscaling 4K/8K images.
  */
 export function computeProgressiveSteps(
@@ -258,6 +327,76 @@ export const normalizeAvatarImage = (file: File): Promise<string> =>
 
 export const normalizeBannerImage = (file: File): Promise<string> =>
   normalizeProfileImage(file, 'banner');
+
+async function decodeImageUrlSource(
+  url: string
+): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    if (!url.startsWith('data:') && !url.startsWith('blob:')) {
+      el.crossOrigin = 'anonymous';
+    }
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Không thể tải ảnh để cắt.'));
+    el.src = url;
+  });
+  return {
+    source: img,
+    width: img.naturalWidth || img.width,
+    height: img.naturalHeight || img.height,
+    cleanup: () => {},
+  };
+}
+
+/**
+ * Normalize a user-cropped avatar or banner (from File or existing URL) using an explicit source crop rect.
+ */
+export async function normalizeProfileImageWithCrop(
+  source: File | string,
+  kind: ProfileImageKind,
+  cropRect: CoverCropRect
+): Promise<string> {
+  const preset = PROFILE_IMAGE_PRESETS[kind];
+  const decoded =
+    typeof source === 'string'
+      ? await decodeImageUrlSource(source)
+      : await decodeImageSource(source);
+
+  try {
+    const safeSx = Math.max(0, Math.min(decoded.width - 1, Math.round(cropRect.sx)));
+    const safeSy = Math.max(0, Math.min(decoded.height - 1, Math.round(cropRect.sy)));
+    const safeSw = Math.max(1, Math.min(decoded.width - safeSx, Math.round(cropRect.sw)));
+    const safeSh = Math.max(1, Math.min(decoded.height - safeSy, Math.round(cropRect.sh)));
+
+    const steps = computeProgressiveSteps(safeSw, safeSh, preset.width, preset.height);
+
+    let currentCanvas = drawCanvasStep(
+      decoded.source,
+      safeSx,
+      safeSy,
+      safeSw,
+      safeSh,
+      steps[0].width,
+      steps[0].height
+    );
+
+    for (let i = 1; i < steps.length; i++) {
+      currentCanvas = drawCanvasStep(
+        currentCanvas,
+        0,
+        0,
+        currentCanvas.width,
+        currentCanvas.height,
+        steps[i].width,
+        steps[i].height
+      );
+    }
+
+    return encodeWithinBudget(currentCanvas, preset);
+  } finally {
+    decoded.cleanup();
+  }
+}
 
 export const CHAT_IMAGE_PRESET = {
   maxWidth: 1280,

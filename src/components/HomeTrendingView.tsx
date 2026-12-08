@@ -1628,7 +1628,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                 >
                   {/* Artist Cover / Logo - Modern Rounded Square (Not fixed circle) */}
                   <div 
-                    className="relative w-full aspect-square rounded-2xl overflow-hidden mb-2.5 bg-[#12121a] border transition-all shadow-md"
+                    className="relative w-full aspect-square shrink-0 rounded-2xl overflow-hidden mb-2.5 bg-[#12121a] border transition-all shadow-md"
                     style={isSelected ? { borderColor: `${accentColor}80` } : { borderColor: 'rgba(255,255,255,0.1)' }}
                   >
                     <img
@@ -1640,7 +1640,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                         target.onerror = null;
                         target.src = getOrResolveArtistAvatar(artistItem.artist);
                       }}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                     />
 
                     {/* Active showcase indicator */}
@@ -2160,7 +2160,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                 onClick={() => onPlaySearchResult(item, remaining)}
                 className="card-hover-accent p-2.5 rounded-xl bg-[#09090c] hover:bg-[#121218] border border-[#161620] transition-all flex flex-col group cursor-pointer"
               >
-                <div className="relative aspect-square w-full rounded-lg overflow-hidden mb-2 bg-[#14141c]">
+                <div className="relative aspect-square w-full shrink-0 rounded-lg overflow-hidden mb-2 bg-[#14141c]">
                   {item.thumbnail ? (
                     <img
                       src={optimizeThumbnailUrl(item.thumbnail, item.url_or_id)}
@@ -2169,10 +2169,10 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                       onError={(e) => handleImageError(e, item.url_or_id)}
                       loading="lazy"
                       decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[#444]">
+                    <div className="absolute inset-0 w-full h-full flex items-center justify-center text-[#444]">
                       <Music className="w-6 h-6" />
                     </div>
                   )}

@@ -12,7 +12,7 @@ import {
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, LayoutGrid, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
   Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
-  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv, Upload, User as UserIcon
+  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv, Upload, Crop, User as UserIcon
 } from 'lucide-react';
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
@@ -66,7 +66,8 @@ import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
 import { startIncomingRingtone, stopIncomingRingtone } from '../utils/ringtone';
-import { normalizeAvatarImage, normalizeBannerImage, normalizeChatImage, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
+import { ImageCropModal } from './ImageCropModal';
+import { ProfileImageKind, normalizeChatImage, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
 import {
   SlashCommandItem,
   BOT_SLASH_COMMANDS,
@@ -3960,6 +3961,33 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [isProfileEditorOpen, setIsProfileEditorOpen] = useState(false);
   const profileEditorAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const profileEditorBannerInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingProfileCrop, setPendingProfileCrop] = useState<{
+    kind: ProfileImageKind;
+    src: string;
+    file?: File;
+    isObjectUrl: boolean;
+  } | null>(null);
+
+  const closePendingProfileCrop = useCallback(() => {
+    setPendingProfileCrop((prev) => {
+      if (prev?.isObjectUrl && prev.src) {
+        try {
+          URL.revokeObjectURL(prev.src);
+        } catch {}
+      }
+      return null;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingProfileCrop?.isObjectUrl && pendingProfileCrop.src) {
+        try {
+          URL.revokeObjectURL(pendingProfileCrop.src);
+        } catch {}
+      }
+    };
+  }, [pendingProfileCrop]);
   const [profileDraftName, setProfileDraftName] = useState('');
   const [profileDraftAvatar, setProfileDraftAvatar] = useState<string | null>(null);
   const [profileDraftBanner, setProfileDraftBanner] = useState<string | null>(null);
@@ -26210,16 +26238,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={async (e) => {
+                  onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = '';
                     if (!f) return;
-                    try {
-                      const compressed = await normalizeAvatarImage(f);
-                      setProfileDraftAvatar(compressed);
-                    } catch {
-                      showVoiceToast(language === 'vi' ? 'Không thể xử lý ảnh đại diện này.' : 'Could not process this avatar image.');
-                    }
+                    const objectUrl = URL.createObjectURL(f);
+                    setPendingProfileCrop({
+                      kind: 'avatar',
+                      src: objectUrl,
+                      file: f,
+                      isObjectUrl: true,
+                    });
                   }}
                 />
                 <input
@@ -26227,16 +26256,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={async (e) => {
+                  onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = '';
                     if (!f) return;
-                    try {
-                      const compressed = await normalizeBannerImage(f);
-                      setProfileDraftBanner(compressed);
-                    } catch {
-                      showVoiceToast(language === 'vi' ? 'Không thể xử lý ảnh nền này.' : 'Could not process this banner image.');
-                    }
+                    const objectUrl = URL.createObjectURL(f);
+                    setPendingProfileCrop({
+                      kind: 'banner',
+                      src: objectUrl,
+                      file: f,
+                      isObjectUrl: true,
+                    });
                   }}
                 />
 
@@ -26403,6 +26433,62 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Quick Crop / Upload Actions below Live Preview */}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => profileEditorAvatarInputRef.current?.click()}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-medium border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      isLight
+                        ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                        : 'bg-white/[0.04] border-white/[0.1] text-zinc-200 hover:bg-white/[0.09]'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{language === 'vi' ? 'Đổi ảnh đại diện' : 'Change Avatar'}</span>
+                  </button>
+                  {profileDraftAvatar && !profileDraftAvatar.startsWith('data:image/svg+xml') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingProfileCrop({
+                          kind: 'avatar',
+                          src: profileDraftAvatar,
+                          isObjectUrl: false,
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-medium border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                          : 'bg-white/[0.04] border-white/[0.1] text-zinc-200 hover:bg-white/[0.09]'
+                      }`}
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Cắt Avatar' : 'Crop Avatar'}</span>
+                    </button>
+                  )}
+                  {profileDraftBanner && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingProfileCrop({
+                          kind: 'banner',
+                          src: profileDraftBanner,
+                          isObjectUrl: false,
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-medium border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                          : 'bg-white/[0.04] border-white/[0.1] text-zinc-200 hover:bg-white/[0.09]'
+                      }`}
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Cắt ảnh nền' : 'Crop Banner'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -26431,6 +26517,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           </form>
         </div>
       )}
+
+      <ImageCropModal
+        isOpen={Boolean(pendingProfileCrop)}
+        imageSrc={pendingProfileCrop?.src || null}
+        imageFile={pendingProfileCrop?.file || null}
+        kind={pendingProfileCrop?.kind || 'avatar'}
+        language={language}
+        accentColor={accentColor}
+        onCancel={closePendingProfileCrop}
+        onApply={(croppedDataUrl) => {
+          if (pendingProfileCrop?.kind === 'banner') {
+            setProfileDraftBanner(croppedDataUrl);
+          } else {
+            setProfileDraftAvatar(croppedDataUrl);
+          }
+          closePendingProfileCrop();
+        }}
+      />
 
       {/* ──────────────── 10. MODAL XÁC NHẬN CẢNH BÁO (XÓA SERVER / KICK THÀNH VIÊN) ──────────────── */}
       {confirmActionModal && (

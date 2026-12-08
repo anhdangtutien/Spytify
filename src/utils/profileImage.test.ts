@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CHAT_IMAGE_PRESET,
   PROFILE_IMAGE_PRESETS,
+  clampCropPan,
   computeContainDimensions,
   computeCoverCropRect,
+  computeInteractiveCropRect,
   computeProgressiveSteps,
   estimateDataUrlBytes,
   getImageExtensionFromUrl,
@@ -78,5 +80,42 @@ describe('profileImage presets & geometry helpers', () => {
     expect(getImageExtensionFromUrl('https://cdn.example.com/photo.webp?v=1')).toBe('webp');
     expect(getImageExtensionFromUrl('https://cdn.example.com/file', 'image/png')).toBe('png');
     expect(getImageExtensionFromUrl('data:image/jpeg;base64,abc')).toBe('jpg');
+  });
+
+  it('clamps interactive crop pan and computes source crop rects for zoom & pan', () => {
+    // 2000x1000 image in a 260x260 square viewport: baseScale = 260/1000 = 0.26 -> disp 520x260, maxX = 130, maxY = 0
+    expect(clampCropPan(0, 0, 2000, 1000, 260, 260, 1)).toEqual({ panX: 0, panY: 0 });
+    expect(clampCropPan(9999, 9999, 2000, 1000, 260, 260, 1)).toEqual({ panX: 130, panY: 0 });
+    expect(clampCropPan(-9999, -9999, 2000, 1000, 260, 260, 1)).toEqual({ panX: -130, panY: 0 });
+
+    // Center crop at 1x -> 1000x1000 centered at x=500
+    expect(computeInteractiveCropRect(2000, 1000, 260, 260, 1, 0, 0)).toEqual({
+      sx: 500,
+      sy: 0,
+      sw: 1000,
+      sh: 1000,
+    });
+
+    // Pan all the way left/right within clamped edges
+    expect(computeInteractiveCropRect(2000, 1000, 260, 260, 1, 9999, 0)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 1000,
+      sh: 1000,
+    });
+    expect(computeInteractiveCropRect(2000, 1000, 260, 260, 1, -9999, 0)).toEqual({
+      sx: 1000,
+      sy: 0,
+      sw: 1000,
+      sh: 1000,
+    });
+
+    // Zoom 2x centered -> 500x500 window at (750, 250)
+    expect(computeInteractiveCropRect(2000, 1000, 260, 260, 2, 0, 0)).toEqual({
+      sx: 750,
+      sy: 250,
+      sw: 500,
+      sh: 500,
+    });
   });
 });

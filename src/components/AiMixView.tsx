@@ -695,7 +695,7 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
                 }`}
               >
                 {/* Artist Cover / Logo - Modern Rounded Square (Just like Home page) */}
-                <div className="relative w-full aspect-square rounded-2xl overflow-hidden mb-2.5 bg-[#12121a] border border-white/10 group-hover:border-white/30 transition-all shadow-md">
+                <div className="relative w-full aspect-square shrink-0 rounded-2xl overflow-hidden mb-2.5 bg-[#12121a] border border-white/10 group-hover:border-white/30 transition-all shadow-md">
                   {item.cover ? (
                     <img
                       src={optimizeThumbnailUrl(item.cover)}
@@ -704,10 +704,10 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
                       onError={(e) => {
                         (e.currentTarget as HTMLImageElement).src = getOrResolveArtistAvatar(item.artist);
                       }}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : (
-                    <div className="w-full h-full bg-[#181824] flex items-center justify-center text-white">
+                    <div className="absolute inset-0 w-full h-full bg-[#181824] flex items-center justify-center text-white">
                       <Music className="w-8 h-8 text-zinc-400" />
                     </div>
                   )}

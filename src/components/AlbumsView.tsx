@@ -1384,7 +1384,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       alt=""
                       aria-hidden="true"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover opacity-45 brightness-75"
+                      className="w-full h-full object-cover object-center opacity-45 brightness-75"
                     />
                   )}
                   <div className="absolute inset-0 bg-gradient-to-b from-black/20 to-black/70" />
@@ -1398,7 +1398,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       alt=""
                       aria-hidden="true"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover opacity-70 brightness-90"
+                      className="w-full h-full object-cover object-center opacity-70 brightness-90"
                     />
                   )}
                   <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
@@ -1418,7 +1418,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         alt=""
                         aria-hidden="true"
                         referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover opacity-[0.28] saturate-125 scale-105"
+                        className="absolute inset-0 w-full h-full object-cover object-center opacity-[0.28] saturate-125 scale-105"
                       />
                     )}
                     <div
@@ -1441,7 +1441,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                           alt=""
                           aria-hidden="true"
                           referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover"
+                          className="absolute inset-0 w-full h-full object-cover object-center"
                         />
                       )}
                       <span className="absolute inset-[7%] rounded-full border border-white/25 pointer-events-none" />
@@ -1461,14 +1461,14 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 </div>
 
                 {/* Layer 1 (Front Square Outer Sleeve) */}
-                <div className="w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] relative z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:translate-y-1 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:translate-y-1 flex items-center justify-center">
                   {heroCoverUrl ? (
                     <img
                       src={heroCoverUrl}
                       alt={selectedAlbum.title}
                       referrerPolicy="no-referrer"
                       onError={(e) => handleImageError(e, selectedAlbum.id)}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover object-center"
                     />
                   ) : (
                     <Disc className="w-16 h-16" style={{ color: accentColor }} />
@@ -2124,7 +2124,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     className="relative hover:z-20 p-3.5 rounded-2xl bg-zinc-900/35 hover:bg-zinc-900/75 border border-white/[0.06] hover:border-white/[0.14] transition-all duration-300 flex flex-col group cursor-pointer"
                   >
                     {/* Clean Square Cover at rest -> 3-Layer Fan + Rising Vinyl Disc on hover */}
-                    <div className="relative aspect-square w-full mb-3.5">
+                    <div className="relative aspect-square w-full shrink-0 mb-3.5">
                       {/* Layer 3 (Back-most square sleeve) */}
                       <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#1e1e28] border border-white/[0.1] shadow-sm pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-2.5 group-hover:translate-y-3.5">
                         {layer3Cover && (
@@ -2133,7 +2133,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             alt=""
                             aria-hidden="true"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover opacity-45 brightness-75"
+                            className="w-full h-full object-cover object-center opacity-45 brightness-75"
                           />
                         )}
                         <div className="absolute inset-0 bg-gradient-to-b from-black/20 to-black/70" />
@@ -2147,7 +2147,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             alt=""
                             aria-hidden="true"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover opacity-70 brightness-90"
+                            className="w-full h-full object-cover object-center opacity-70 brightness-90"
                           />
                         )}
                         <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
@@ -2167,7 +2167,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                               alt=""
                               aria-hidden="true"
                               referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover opacity-[0.28] saturate-125 scale-105"
+                              className="absolute inset-0 w-full h-full object-cover object-center opacity-[0.28] saturate-125 scale-105"
                             />
                           )}
                           <div
@@ -2190,7 +2190,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                 alt=""
                                 aria-hidden="true"
                                 referrerPolicy="no-referrer"
-                                className="absolute inset-0 w-full h-full object-cover"
+                                className="absolute inset-0 w-full h-full object-cover object-center"
                               />
                             )}
                             <span className="absolute inset-[7%] rounded-full border border-white/25 pointer-events-none" />
@@ -2210,14 +2210,14 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       </div>
 
                       {/* Layer 1 (Front Square Cover) */}
-                      <div className="relative z-10 w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] shadow-[0_10px_24px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out group-hover:-translate-x-1 group-hover:translate-y-1 group-hover:shadow-[0_14px_32px_rgba(0,0,0,0.78)]">
+                      <div className="absolute inset-0 z-10 rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] shadow-[0_10px_24px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out group-hover:-translate-x-1 group-hover:translate-y-1 group-hover:shadow-[0_14px_32px_rgba(0,0,0,0.78)]">
                         {primaryCover ? (
                           <img
                             src={primaryCover}
                             alt={album.title}
                             referrerPolicy="no-referrer"
                             onError={(e) => handleImageError(e, album.id)}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover object-center"
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-[#444] bg-zinc-900">
