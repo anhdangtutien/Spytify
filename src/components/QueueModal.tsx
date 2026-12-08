@@ -329,7 +329,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
       />
 
       {/* Right Drawer Container */}
-      <div className="relative w-full sm:w-[450px] md:w-[480px] bg-zinc-950 border-l border-white/10 shadow-2xl flex flex-col h-full z-10">
+      <div data-tour="queue-drawer" className="relative w-full sm:w-[450px] md:w-[480px] bg-zinc-950 border-l border-white/10 shadow-2xl flex flex-col h-full z-10">
         
         {/* Header */}
         <header className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0 bg-zinc-950/80 backdrop-blur-md">
@@ -354,11 +354,12 @@ export const QueueModal: React.FC<QueueModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div data-tour="queue-smartdj-controls" className="flex items-center gap-2">
             {/* Direct Smart DJ Mode Toggle Pill in Header */}
             {onCycleRecommendMode && (
               <button
                 type="button"
+                data-tour="queue-smartdj-toggle"
                 onClick={onCycleRecommendMode}
                 className={`px-3 py-1 rounded-full text-[11px] font-mono font-medium uppercase transition-colors cursor-pointer flex items-center gap-1.5 border ${
                   recommendMode !== 'off'

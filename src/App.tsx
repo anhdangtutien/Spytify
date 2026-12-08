@@ -9012,7 +9012,7 @@ export default function App() {
             </Suspense>
           )}
 
-          {/* Interactive Onboarding Tour (TrackTable, Search, Albums, Spy Jam, PlayerBar) */}
+          {/* Interactive Onboarding Tour (Home/Smart DJ, TrackTable, Queue, Albums, Spy Jam, PlayerBar) */}
           {!effectiveIsMiniBar && (
             <OnboardingTour
               isOpen={isOnboardingOpen}
@@ -9022,6 +9022,9 @@ export default function App() {
               accentColor={activeAccentColor}
               language={language}
               initialStepId={onboardingInitialStepId}
+              onSetQueueOpen={setIsQueueModalOpen}
+              recommendMode={recommendMode}
+              onCycleRecommendMode={handleCycleRecommendMode}
             />
           )}
 

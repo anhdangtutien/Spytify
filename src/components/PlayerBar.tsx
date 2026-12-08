@@ -1076,6 +1076,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         {onOpenQueue && (
           <button
             type="button"
+            data-tour="playerbar-queue-btn"
             onClick={onOpenQueue}
             title={language === 'vi' ? 'Hàng đợi phát nhạc' : 'Playing Queue'}
             style={isQueueOpen ? {

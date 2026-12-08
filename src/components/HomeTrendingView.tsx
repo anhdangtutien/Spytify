@@ -1387,7 +1387,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
   const currentCategoryLabel = currentCategory ? currentCategory.label : 'Top Hits';
 
   return (
-    <div className="flex-1 w-full pb-16 space-y-7 select-none">
+    <div data-tour="home-smartdj" className="flex-1 w-full pb-16 space-y-7 select-none">
       {/* ─── HOME & SMART DJ HEADER (UNIFIED) ───────────────────────────────── */}
       <div className="flex items-center justify-between border-b border-white/5 pb-4">
         <div>

@@ -1541,7 +1541,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
         </div>
       ) : (
         /* ─── DANH SÁCH TẤT CẢ ALBUM ────────────────────────────────────────── */
-        <div className="space-y-6">
+        <div data-tour="albums-view" className="space-y-6">
           <div className="flex items-center justify-between pb-3 border-b border-[#161620]">
             <div>
               <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
