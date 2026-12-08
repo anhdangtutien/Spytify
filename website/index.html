@@ -3,20 +3,54 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Spytify — Trình phát nhạc đa nguồn lõi Tauri/Rust & Trạm sóng cộng đồng Spy Jam</title>
-  <meta name="description" id="meta-description" content="Spytify là trình phát nhạc đa nguồn không quảng cáo &amp; cộng đồng Spy Jam trên nền Tauri + Rust và Local-First SQLite, tích hợp Web Audio EQ 10 băng tần, Crossfade 12s, thoại &amp; chia sẻ màn hình LiveKit 1080p 60 FPS miễn phí, Watch Party và Spytify Remote qua Supabase Realtime.">
+  <script>
+    (function () {
+      try {
+        var pathname = window.location.pathname || '/';
+        if (/^\/(app|mobile)(\/|$)/.test(pathname)) return;
+        var search = window.location.search || '';
+        var hash = window.location.hash || '';
+        var searchParams = new URLSearchParams(search);
+        var hashParams = new URLSearchParams(hash.charAt(0) === '#' ? hash.slice(1) : hash);
+        var isOAuthCallback =
+          searchParams.has('code') ||
+          searchParams.has('error') ||
+          searchParams.has('error_code') ||
+          searchParams.has('error_description') ||
+          hashParams.has('access_token') ||
+          hashParams.has('refresh_token') ||
+          hashParams.has('error') ||
+          hashParams.has('error_code') ||
+          hashParams.has('error_description');
+        if (!isOAuthCallback) return;
+
+        var targetPath = './app/';
+        try {
+          var saved = sessionStorage.getItem('spytify_web_oauth_return_path');
+          if (saved && /^\/(app|mobile)(\/|$)/.test(saved.trim())) {
+            var cleanSaved = saved.trim().replace(/\/index\.html$/i, '/');
+            if (cleanSaved === '/app' || cleanSaved === '/mobile') cleanSaved += '/';
+            targetPath = cleanSaved;
+          }
+        } catch (e) {}
+
+        window.location.replace(targetPath + search + hash);
+      } catch (e) {}
+    })();
+  </script>
+  <title>Spytify — Nghe nhạc đa nguồn &amp; phòng nghe Spy Jam</title>
+  <meta name="description" id="meta-description" content="Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.">
   <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            brand: { DEFAULT:'#FF2A55', dark:'#E01E45', glow:'rgba(255,42,85,0.32)', dim:'rgba(255,42,85,0.12)' },
-            surface: { DEFAULT:'#060608', raised:'#0A0A0F', card:'#0E0E15', border:'rgba(255,255,255,0.08)', hover:'#14141D' }
+            brand: { DEFAULT: '#FF2A55', dark: '#E01E45' }
           },
           fontFamily: {
             sans: ['"Plus Jakarta Sans"', '"Be Vietnam Pro"', 'sans-serif'],
@@ -29,1136 +63,474 @@
   <style>
     :root {
       color-scheme: dark;
-      --accent: #FF2A55;
     }
     html, body {
-      background-color: #060608;
-      color: #D4D4D8;
+      background-color: #09090b;
+      color: #e4e4e7;
       font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
-      letter-spacing: -0.015em;
-      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
     * { -webkit-tap-highlight-color: transparent; }
-    .neon-glow { box-shadow: 0 0 36px rgba(255,42,85,0.28), inset 0 1px 0 rgba(255,255,255,0.12); }
-    .neon-text-glow { text-shadow: 0 0 28px rgba(255,42,85,0.42); }
-    .studio-panel {
-      background: rgba(12, 12, 18, 0.84);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+    .tab-btn {
+      color: #a1a1aa;
+      transition: color .15s ease, background-color .15s ease;
     }
-    .studio-panel-hover {
-      transition: border-color .22s cubic-bezier(.4,0,.2,1), background-color .22s cubic-bezier(.4,0,.2,1), transform .22s cubic-bezier(.4,0,.2,1);
-    }
-    .studio-panel-hover:hover {
-      border-color: rgba(255, 42, 85, 0.36);
-      background: rgba(20, 20, 28, 0.94);
-    }
-    .glass-panel {
-      background: rgba(12, 12, 18, 0.84);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .bg-studio-grid {
-      background-size: 44px 44px;
-      background-image:
-        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-    }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    @keyframes pulse-slow {
-      0%, 100% { opacity: .24; transform: scale(1); }
-      50% { opacity: .44; transform: scale(1.06); }
-    }
-    .animate-pulse-slow { animation: pulse-slow 9s infinite ease-in-out; }
-    .pwa-tab-btn {
-      color: #A1A1AA;
-      border: 1px solid transparent;
-      transition: all .2s ease;
-    }
-    .pwa-tab-btn:hover {
-      color: #FFFFFF;
-      background: rgba(255, 255, 255, 0.05);
-    }
-    .pwa-tab-active {
-      background: rgba(255, 42, 85, 0.16) !important;
-      color: #FFFFFF !important;
-      border-color: rgba(255, 42, 85, 0.45) !important;
-      box-shadow: 0 4px 18px rgba(255, 42, 85, 0.18);
+    .tab-btn:hover { color: #ffffff; }
+    .tab-btn-active {
+      background: #1c1c22;
+      color: #ffffff;
     }
     .lang-btn {
-      color: #A1A1AA;
-      transition: all .18s ease;
+      color: #71717a;
+      transition: color .15s ease, background-color .15s ease;
     }
-    .lang-btn:hover {
-      color: #FFFFFF;
-    }
+    .lang-btn:hover { color: #e4e4e7; }
     .lang-btn-active {
-      background: #FFFFFF !important;
-      color: #09090B !important;
+      background: #ffffff;
+      color: #09090b;
       font-weight: 700;
     }
+    details summary::-webkit-details-marker { display: none; }
+    details[open] summary svg { transform: rotate(180deg); }
   </style>
 </head>
 <body class="selection:bg-brand selection:text-white">
 
-  <!-- Subtle Obsidian Ambient Lighting -->
-  <div class="fixed inset-0 pointer-events-none overflow-hidden -z-10">
-    <div class="absolute -top-48 left-1/2 -translate-x-1/2 w-[780px] h-[520px] bg-brand/[0.11] rounded-full blur-[150px] animate-pulse-slow"></div>
-    <div class="absolute top-[42%] -left-40 w-[520px] h-[520px] bg-white/[0.03] rounded-full blur-[160px]"></div>
-    <div class="absolute top-[70%] -right-40 w-[540px] h-[540px] bg-brand/[0.07] rounded-full blur-[150px]"></div>
-  </div>
-
-  <!-- NAVBAR -->
-  <header class="sticky top-0 z-50 bg-[#060608]/85 backdrop-blur-xl border-b border-white/[0.08]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[72px] flex items-center justify-between gap-3">
-      <a href="#" class="flex items-center gap-3 group shrink-0">
-        <div class="w-10 h-10 rounded-xl bg-[#14141e] border border-[#ff2a55]/45 flex items-center justify-center overflow-hidden shadow-[0_0_16px_rgba(255,42,85,0.22)] group-hover:scale-105 transition-transform">
-          <img src="assets/spytify-logo.png" alt="Spytify Logo" class="w-7 h-7 object-contain">
-        </div>
-        <div>
-          <span class="text-base sm:text-lg font-extrabold tracking-tight text-white flex items-center gap-1.5">
-            <span>Spytify</span>
-            <span class="w-1.5 h-1.5 rounded-full bg-brand"></span>
-            <span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-brand/15 text-brand border border-brand/35 uppercase tracking-widest">Studio</span>
-          </span>
-          <span class="text-[10px] font-mono tracking-wider text-zinc-400 block -mt-0.5 uppercase">Spy Music &amp; Spy Jam</span>
-        </div>
+  <!-- Header -->
+  <header class="sticky top-0 z-50 bg-[#09090b]/90 backdrop-blur-md border-b border-white/[0.07]">
+    <div class="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
+      <a href="#" class="flex items-center gap-2.5 shrink-0">
+        <img src="assets/spytify-logo.png" alt="Spytify" class="w-7 h-7 object-contain">
+        <span class="text-base font-bold tracking-tight text-white">Spytify</span>
       </a>
 
-      <nav class="hidden lg:flex items-center gap-5 xl:gap-6 text-xs font-semibold text-zinc-400">
-        <a href="#problems" data-i18n="nav.problems" class="hover:text-white transition-colors">Giải quyết gì?</a>
-        <a href="#home-preview" data-i18n="nav.home" class="hover:text-white transition-colors">Trang chủ App</a>
-        <a href="#jam-preview" data-i18n="nav.jam" class="hover:text-white transition-colors">Spy Jam &amp; Remote</a>
+      <nav class="hidden md:flex items-center gap-7 text-sm text-zinc-400">
         <a href="#features" data-i18n="nav.features" class="hover:text-white transition-colors">Tính năng</a>
-        <a href="#install-pwa" data-i18n="nav.pwa" class="hover:text-white transition-colors">Cài trên Mobile / iPad</a>
-        <a href="#compare" data-i18n="nav.compare" class="hover:text-white transition-colors">So sánh hiệu năng</a>
-        <a href="#faq" data-i18n="nav.faq" class="hover:text-white transition-colors">Hướng dẫn &amp; FAQ</a>
+        <a href="#mobile" data-i18n="nav.mobile" class="hover:text-white transition-colors">Trên điện thoại</a>
+        <a href="#faq" data-i18n="nav.faq" class="hover:text-white transition-colors">Hỏi đáp</a>
       </nav>
 
-      <div class="flex items-center gap-2 sm:gap-2.5">
-        <div class="inline-flex items-center p-0.5 rounded-xl bg-[#0e0e15] border border-white/[0.08] text-[11px] font-mono font-bold" role="group" aria-label="Language switcher">
-          <button type="button" data-lang-btn="vi" onclick="setLandingLanguage('vi')" class="lang-btn lang-btn-active px-2 py-1 rounded-lg cursor-pointer">VI</button>
-          <button type="button" data-lang-btn="en" onclick="setLandingLanguage('en')" class="lang-btn px-2 py-1 rounded-lg cursor-pointer">EN</button>
+      <div class="flex items-center gap-2">
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono" role="group" aria-label="Language switcher">
+          <button type="button" data-lang-btn="vi" onclick="setLandingLanguage('vi')" class="lang-btn lang-btn-active px-2 py-1 rounded-md cursor-pointer">VI</button>
+          <button type="button" data-lang-btn="en" onclick="setLandingLanguage('en')" class="lang-btn px-2 py-1 rounded-md cursor-pointer">EN</button>
         </div>
-        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="p-2 rounded-xl bg-[#0e0e15] border border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/25 transition-colors" title="GitHub Repository">
-          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors" title="GitHub">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
         </a>
-        <a href="app/" class="px-3 py-2 rounded-xl bg-[#111118] hover:bg-[#181822] text-white border border-white/15 hover:border-brand/50 text-xs font-bold transition-all flex items-center gap-2">
+        <a href="app/" class="px-3 py-1.5 rounded-lg bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-xs font-semibold flex items-center gap-2 transition-colors">
           <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover">
           <span>Spy Jam Web</span>
         </a>
-        <a href="#download" class="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs sm:text-sm font-bold shadow-lg shadow-brand/25 transition-all btn-dl">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-          <span data-i18n="nav.download">Tải Spytify</span>
-        </a>
       </div>
-    </div>
-
-    <!-- Quick-Nav Strip optimized for iPad Portrait & Mobile -->
-    <div class="lg:hidden border-t border-white/[0.06] px-4 py-2 flex items-center justify-start md:justify-center gap-2 overflow-x-auto no-scrollbar text-xs text-zinc-400">
-      <a href="#problems" data-i18n="nav.problemsShort" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Vấn đề</a>
-      <a href="#home-preview" data-i18n="nav.home" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Trang chủ App</a>
-      <a href="#jam-preview" data-i18n="nav.jam" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Spy Jam &amp; Remote</a>
-      <a href="#features" data-i18n="nav.features" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Tính năng</a>
-      <a href="#install-pwa" class="px-3 py-1 rounded-lg bg-brand/15 text-rose-200 border border-brand/35 hover:bg-brand/25 whitespace-nowrap font-semibold transition-colors flex items-center gap-1.5">
-        <svg class="w-3.5 h-3.5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
-        <span data-i18n="nav.addHome">Thêm vào Màn hình chính</span>
-      </a>
-      <a href="#compare" data-i18n="nav.compareShort" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Hiệu năng</a>
-      <a href="#faq" data-i18n="nav.faqShort" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">FAQ</a>
     </div>
   </header>
 
-  <!-- HERO -->
-  <section class="relative pt-14 pb-20 md:pt-24 md:pb-28 overflow-hidden bg-studio-grid">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
-      <div class="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#0d0d13] border border-white/10 text-xs font-mono font-semibold text-zinc-200 mb-7 shadow-lg">
-        <span class="w-2 h-2 rounded-full bg-brand animate-pulse"></span>
-        <span id="hero-tag-text" class="text-white">Phiên bản mới: v1.3.2</span>
-        <span class="text-zinc-600">•</span>
-        <span data-i18n="hero.badgeSub" class="text-zinc-400">Tauri + Rust • 1080p 60 FPS Miễn Phí • Watch Party</span>
-      </div>
+  <main>
+    <!-- Hero & App Preview -->
+    <section class="pt-14 pb-16 sm:pt-20 sm:pb-24">
+      <div class="max-w-5xl mx-auto px-5">
+        <div class="max-w-2xl">
+          <h1 data-i18n="hero.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-[1.12]">
+            Nghe nhạc, gọi thoại và xem chung — gọn trong một app nhẹ.
+          </h1>
+          <p data-i18n="hero.desc" class="mt-4 text-base sm:text-lg text-zinc-400 leading-relaxed">
+            Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.
+          </p>
 
-      <h1 data-i18n-html="hero.title" class="text-4xl sm:text-6xl lg:text-[68px] font-extrabold text-white tracking-tight leading-[1.06] max-w-4xl mx-auto">
-        Âm thanh <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand via-rose-400 to-white neon-text-glow">Hi-Fi siêu nhẹ</span> &amp; Trạm sóng <span class="text-white">Spy Jam</span>
-      </h1>
+          <div id="download" class="mt-7 flex flex-wrap items-center gap-3">
+            <a id="btn-download-primary" href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl px-5 py-3 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-semibold inline-flex items-center gap-2.5 transition-colors">
+              <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.901-1.799"/></svg>
+              <span data-i18n="hero.downloadWin">Tải cho Windows</span>
+              <span id="file-size-badge" class="text-xs font-mono text-rose-100/90">~15 MB</span>
+            </a>
 
-      <p data-i18n-html="hero.desc" class="mt-6 text-base sm:text-lg text-zinc-400 max-w-2xl mx-auto font-normal leading-relaxed">
-        Trình phát nhạc đa nguồn không quảng cáo &amp; cộng đồng Spy Jam trên nền <span class="text-zinc-200 font-semibold">Tauri + Rust &amp; Local-First SQLite</span>. Tích hợp Web Audio <span class="text-zinc-200 font-semibold">EQ 10 băng &amp; Crossfade 12s</span>, thoại &amp; chia sẻ màn hình <span class="text-zinc-200 font-semibold">LiveKit 1080p 60 FPS miễn phí</span>, Watch Party và <span class="text-zinc-200 font-semibold">Spytify Remote</span>.
-      </p>
+            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.3.2/Spytify_1.3.2_universal.dmg" download="Spytify_1.3.2_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
+              <svg class="w-4 h-4 text-zinc-300 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
+              <span>macOS (.dmg)</span>
+            </a>
 
-      <div id="download" class="mt-9 flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3.5 max-w-3xl mx-auto">
-        <a id="btn-download-primary" href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-sm sm:text-base flex items-center justify-center gap-3 shadow-xl neon-glow transition-all hover:scale-[1.02] active:scale-[0.98]">
-          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.901-1.799"/></svg>
-          <div class="text-left">
-            <div data-i18n="hero.freeDownload" class="leading-none text-[11px] text-rose-100 font-medium">Tải miễn phí</div>
-            <div class="leading-tight text-sm sm:text-base font-extrabold">Windows Installer</div>
+            <a href="app/" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
+              <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover">
+              <span data-i18n="hero.openWeb">Mở Spy Jam Web</span>
+            </a>
           </div>
-          <span class="text-[11px] px-2 py-0.5 rounded-lg bg-black/30 text-rose-100 border border-white/15 font-mono ml-1" id="file-size-badge">~15 MB</span>
-        </a>
 
-        <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.3.2/Spytify_1.3.2_universal.dmg" download="Spytify_1.3.2_universal.dmg" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl studio-panel studio-panel-hover text-white font-semibold text-sm flex items-center justify-center gap-2.5">
-          <svg class="w-5 h-5 text-zinc-300" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
-          <span>macOS (.dmg)</span>
-        </a>
-
-        <a href="app/" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-[#101018] hover:bg-[#171724] border border-white/15 hover:border-brand/50 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-all shadow-lg">
-          <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-5 h-5 rounded-md object-cover">
-          <span data-i18n="hero.openWeb">Mở Spy Jam Web</span>
-        </a>
-      </div>
-
-      <div class="mt-5 flex flex-col items-center gap-2.5">
-        <a href="#install-pwa" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#0d0d14] hover:bg-[#14141f] border border-white/10 hover:border-brand/40 text-xs text-zinc-300 hover:text-white transition-all">
-          <svg class="w-3.5 h-3.5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
-          <span data-i18n="hero.pwaGuide">Hướng dẫn thêm Spy Jam vào Màn hình chính (iPhone • iPad • Android) ↓</span>
-        </a>
-        <p data-i18n="hero.platforms" class="text-[11px] text-zinc-500 font-mono">Windows 10/11 64-bit • macOS Universal • Web PWA cho iPhone, iPad &amp; Android</p>
-      </div>
-
-      <!-- Studio Telemetry Badges -->
-      <div class="mt-10 max-w-3xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
-        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
-          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Memory Footprint</div>
-          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">~68 MB <span class="text-xs text-brand">RAM</span></div>
-          <div class="text-[11px] text-zinc-500 mt-0.5">Lazy Unmount 30s</div>
-        </div>
-        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
-          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Screen Share</div>
-          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">1080p <span class="text-xs text-emerald-400">60 FPS</span></div>
-          <div data-i18n="telemetry.free" class="text-[11px] text-zinc-500 mt-0.5">Miễn phí 100%</div>
-        </div>
-        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
-          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Playback Engine</div>
-          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">Crossfade <span class="text-xs text-purple-400">12s</span></div>
-          <div data-i18n="telemetry.eq" class="text-[11px] text-zinc-500 mt-0.5">EQ 10 băng · 3D</div>
-        </div>
-        <div class="p-3.5 rounded-2xl bg-[#0a0a0f] border border-white/[0.07]">
-          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Watch &amp; Remote</div>
-          <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">Watch <span class="text-xs text-cyan-400">Party</span></div>
-          <div class="text-[11px] text-zinc-500 mt-0.5">+ Spytify Remote</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ SPYTIFY GIẢI QUYẾT VẤN ĐỀ GÌ? ═══════════ -->
-  <section id="problems" class="py-20 md:py-24 relative border-t border-white/[0.07] bg-[#08080c]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-12">
-        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Problem → Solution</span>
-        <h2 data-i18n-html="problems.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">
-          Spytify <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">giải quyết vấn đề gì?</span>
-        </h2>
-        <p data-i18n="problems.subtitle" class="mt-4 text-zinc-400 text-base sm:text-lg">
-          Spytify là trình phát nhạc + phòng nghe cộng đồng (không phải công cụ ghi âm Spotify), được thiết kế để xóa bỏ cảnh mở nhiều tab rời rạc, quảng cáo chen ngang, khóa paywall và phần mềm Electron ngốn RAM.
-        </p>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <!-- Card 1 -->
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="px-2.5 py-1 rounded-lg bg-brand/15 text-brand border border-brand/30 font-mono font-bold text-[11px]">01 · MULTI-SOURCE AUDIO</span>
-            <span data-i18n="problems.p1Badge" class="text-[11px] font-mono text-zinc-400">Không quảng cáo · Auto Fallback</span>
-          </div>
-          <h3 data-i18n="problems.p1Title" class="text-lg sm:text-xl font-bold text-white">Nghe nhạc phân mảnh nhiều nền tảng &amp; bị cắt ngang quảng cáo</h3>
-          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
-            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
-            <p data-i18n="problems.p1Problem">Nhạc trên máy, YouTube, SoundCloud và Audius nằm rải rác nhiều tab/app; khi nghe hay bị quảng cáo làm gián đoạn, chuyển bài khựng nhịp hoặc link Audius chết giữa chừng.</p>
-          </div>
-          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
-            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
-            <p data-i18n="problems.p1Solution">Gom MP3/FLAC/WAV nội bộ + YouTube + SoundCloud + Audius vào một hàng đợi thống nhất không quảng cáo, kèm bộ lọc tick nguồn, tự động tìm bản YouTube thay thế khi Audius lỗi, EQ 10 băng tần &amp; Crossfade 12s.</p>
-          </div>
+          <p class="mt-4 text-xs text-zinc-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.3.2</span>
+            <span>·</span>
+            <span data-i18n="hero.meta">Miễn phí, mã nguồn mở · Windows, macOS &amp; Web (iOS / Android)</span>
+          </p>
         </div>
 
-        <!-- Card 2 -->
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono font-bold text-[11px]">02 · SPY JAM VOICE &amp; STREAM</span>
-            <span data-i18n="problems.p2Badge" class="text-[11px] font-mono text-zinc-400">1080p 60 FPS Miễn phí</span>
-          </div>
-          <h3 data-i18n="problems.p2Title" class="text-lg sm:text-xl font-bold text-white">Nghe chung &amp; chia sẻ màn hình nét cao bị khóa sau gói trả phí</h3>
-          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
-            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
-            <p data-i18n="problems.p2Problem">Discord giới hạn chia sẻ màn hình miễn phí ở 720p 30 FPS (đòi Nitro cho 1080p 60 FPS), còn tính năng Jam trên nền tảng khác bắt mọi người phải có gói Premium riêng.</p>
-          </div>
-          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
-            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
-            <p data-i18n="problems.p2Solution">Tích hợp sẵn trạm Spy Jam chạy LiveKit SFU: gọi thoại, chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống miễn phí 100%, YouTube Watch Party đồng bộ thời gian thực và Bot nhạc /play trong cùng một cửa sổ.</p>
-          </div>
-        </div>
-
-        <!-- Card 3 -->
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-bold text-[11px]">03 · LIGHTWEIGHT CORE</span>
-            <span data-i18n="problems.p3Badge" class="text-[11px] font-mono text-zinc-400">Bộ cài ~15 MB · Tự xả RAM</span>
-          </div>
-          <h3 data-i18n="problems.p3Title" class="text-lg sm:text-xl font-bold text-white">App Electron nặng máy &amp; ngốn 400–600 MB RAM khi chạy nền</h3>
-          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
-            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
-            <p data-i18n="problems.p3Problem">Mở song song vừa app nghe nhạc vừa app chat cộng đồng chạy Chromium Electron tốn hàng trăm MB RAM, bộ cài hàng trăm MB và giữ nặng máy khi chơi game hay làm việc.</p>
-          </div>
-          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
-            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
-            <p data-i18n="problems.p3Solution">Dùng Tauri + Rust + SQLite cục bộ giúp bộ cài chỉ ~15 MB, tiêu thụ ~60–100 MB RAM, hỗ trợ thu gọn khay hệ thống và tự động xả bộ nhớ tab Spy Jam sau 30s rời phòng.</p>
-          </div>
-        </div>
-
-        <!-- Card 4 -->
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono font-bold text-[11px]">04 · REMOTE &amp; CROSS-DEVICE</span>
-            <span data-i18n="problems.p4Badge" class="text-[11px] font-mono text-zinc-400">Web PWA + Cloud Sync</span>
-          </div>
-          <h3 data-i18n="problems.p4Title" class="text-lg sm:text-xl font-bold text-white">Nghe nhạc trên PC nhưng không điều khiển được từ điện thoại</h3>
-          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
-            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
-            <p data-i18n="problems.p4Problem">Khi rời bàn làm việc hoặc nằm thư giãn, muốn đổi bài, chỉnh âm lượng trên loa PC hay mang album &amp; hồ sơ sang thiết bị mới đều bất tiện.</p>
-          </div>
-          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
-            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
-            <p data-i18n="problems.p4Solution">Spytify Remote trên Web PWA (www.spytify.stream/app/) đồng bộ lệnh điều khiển qua Supabase Realtime, tách biệt với luồng thoại LiveKit và đồng bộ album, banner, hồ sơ qua mọi thiết bị.</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Transparent Architecture Strip -->
-      <div class="mt-8 studio-panel rounded-2xl p-5 sm:p-6">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-5">
-          <div>
-            <h3 data-i18n="problems.archTitle" class="text-base sm:text-lg font-bold text-white">Kiến trúc minh bạch — đúng engine cho từng tác vụ</h3>
-            <p data-i18n="problems.archSub" class="text-xs sm:text-sm text-zinc-400 mt-0.5">Không thổi phồng công nghệ: từng lớp âm thanh, dữ liệu cục bộ, thoại video và điều khiển từ xa được phân tách rõ ràng.</p>
-          </div>
-          <span class="text-[10px] font-mono px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 text-zinc-300 self-start md:self-center shrink-0">Open Architecture · Tauri v2 + React</span>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
-          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
-            <div class="font-mono font-bold text-brand text-[11px] uppercase mb-1">1. Tauri + Rust Core</div>
-            <p data-i18n="problems.arch1Desc" class="text-zinc-300 leading-relaxed">Vỏ app ~15 MB, SQLite cục bộ, quét kho nhạc offline, phân giải luồng nguồn &amp; Rodio giải mã dự phòng.</p>
-          </div>
-          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
-            <div class="font-mono font-bold text-purple-400 text-[11px] uppercase mb-1">2. Web Audio Engine</div>
-            <p data-i18n="problems.arch2Desc" class="text-zinc-300 leading-relaxed">App.tsx điều phối HTML5 Audio + iframe YouTube/SoundCloud, xử lý Equalizer 10 băng tần, Spatial 3D &amp; Crossfade 12s.</p>
-          </div>
-          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
-            <div class="font-mono font-bold text-emerald-400 text-[11px] uppercase mb-1">3. LiveKit SFU</div>
-            <p data-i18n="problems.arch3Desc" class="text-zinc-300 leading-relaxed">Gọi thoại nhóm, DM 1-1, YouTube Watch Party và chia sẻ màn hình 1080p 60 FPS độ trễ thấp tách biệt hoàn toàn.</p>
-          </div>
-          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
-            <div class="font-mono font-bold text-cyan-400 text-[11px] uppercase mb-1">4. Supabase Realtime</div>
-            <p data-i18n="problems.arch4Desc" class="text-zinc-300 leading-relaxed">Đồng bộ chat cộng đồng, hồ sơ/banner, album Cloud và truyền lệnh điều khiển từ xa Spytify Remote.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ TRANG CHỦ SPYTIFY (OBSIDIAN STUDIO MOCKUP) ═══════════ -->
-  <section id="home-preview" class="py-20 md:py-24 relative border-t border-white/[0.07]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-12">
-        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Desktop App Experience</span>
-        <h2 data-i18n-html="home.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">
-          Không gian âm nhạc <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Obsidian Studio</span>
-        </h2>
-        <p data-i18n-html="home.desc" class="mt-4 text-zinc-400 text-base sm:text-lg">Phát trực tiếp từ YouTube (hỗ trợ mix 10+ giờ, kiểm tra nguồn thay thế &amp; mở video <span class="text-zinc-200 font-semibold">YT STREAM</span>), SoundCloud, Audius hoặc kho nhạc trên máy với Crossfade tối đa 12s, Smart DJ, Equalizer 10 băng tần + Spatial 3D, chế độ Karaoke tách lời và Desktop Mini Bar.</p>
-      </div>
-
-      <!-- Desktop Window Mockup matching actual Sidebar + HomeTrendingView + PlayerBar -->
-      <div class="rounded-2xl md:rounded-3xl p-1.5 sm:p-2.5 bg-[#0b0b10] border border-white/10 shadow-[0_25px_70px_rgba(0,0,0,0.85)] overflow-hidden">
-        <div class="bg-[#000000] rounded-xl md:rounded-2xl border border-[#141418] overflow-hidden">
-          <!-- Custom TitleBar -->
-          <div class="h-10 bg-[#07070a] px-4 flex items-center justify-between border-b border-[#141418] select-none">
-            <div class="flex items-center gap-2">
-              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
-              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
-              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
-              <span class="ml-3 text-[11px] font-mono text-zinc-400 font-semibold flex items-center gap-2">
-                <img src="assets/spytify-logo.png" alt="Spytify" class="w-3.5 h-3.5 object-contain">
-                <span data-i18n="home.mockupTitle">Spytify Studio — Trang chủ &amp; Smart DJ</span>
-              </span>
-            </div>
-            <div class="hidden sm:flex items-center gap-2 text-[10px] font-mono text-zinc-500">
-              <span class="px-2 py-0.5 rounded bg-[#111118] border border-white/[0.06] text-emerald-400">Connect Host Online</span>
-              <span>Rust Rodio · SQLite</span>
-            </div>
+        <!-- Single Compact 2-Tab App Preview -->
+        <div class="mt-12">
+          <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-[#111114] border border-white/[0.08] mb-3" role="tablist" aria-label="App preview">
+            <button type="button" data-preview-tab="player" onclick="setActivePreviewTab('player')" data-i18n="preview.tabPlayer" class="tab-btn tab-btn-active px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer">
+              Trình phát nhạc
+            </button>
+            <button type="button" data-preview-tab="jam" onclick="setActivePreviewTab('jam')" data-i18n="preview.tabJam" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer">
+              Spy Jam
+            </button>
           </div>
 
-          <!-- App Body -->
-          <div class="flex min-h-[420px] sm:min-h-[470px]">
-            <!-- Sidebar (matches Sidebar.tsx) -->
-            <div class="hidden lg:flex flex-col justify-between w-[224px] bg-black p-3 border-r border-[#141418] flex-shrink-0">
-              <div class="space-y-4">
-                <div class="flex items-center gap-3 px-2 py-1.5 border-b border-[#141418]">
-                  <div class="w-8 h-8 rounded-xl bg-[#14141e] border border-brand/45 flex items-center justify-center shadow-[0_0_12px_rgba(255,42,85,0.25)]">
-                    <img src="assets/spytify-logo.png" alt="Spytify" class="w-5 h-5 object-contain">
-                  </div>
-                  <div>
-                    <div class="text-xs font-bold text-white flex items-center gap-1.5">Spytify <span class="w-1.5 h-1.5 rounded-full bg-brand"></span></div>
-                    <div class="text-[9px] font-mono font-bold text-brand tracking-wider">SPY MUSIC</div>
-                  </div>
-                </div>
-
-                <div class="space-y-1 text-xs">
-                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[#14141a] text-white font-semibold border-l-2 border-brand">
-                    <svg class="w-4 h-4 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 12h3m3-5v10m4-14v18m4-12v6m3-3h3"/></svg>
-                    <span data-i18n="home.navHome">Trang chủ &amp; Smart DJ</span>
-                  </div>
-                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-zinc-400 hover:bg-[#0e0e12]">
-                    <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                    <span data-i18n="home.navSearch">Tìm kiếm đa nguồn</span>
-                  </div>
-                  <div class="flex items-center justify-between px-3 py-2 rounded-lg text-zinc-400 hover:bg-[#0e0e12]">
-                    <span class="flex items-center gap-2.5">
-                      <img src="assets/spy-jam-icon.png" alt="Spy Jam" class="w-4 h-4 object-contain opacity-80">
-                      <span>Spy Jam</span>
-                    </span>
-                    <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-bold">3</span>
-                  </div>
-                  <div class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-zinc-400 hover:bg-[#0e0e12]">
-                    <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-                    <span data-i18n="home.navAlbums">Album của tôi</span>
-                  </div>
-                </div>
+          <!-- Tab 1: Player Preview -->
+          <div data-preview-panel="player" class="rounded-2xl bg-[#0e0e11] border border-white/[0.09] overflow-hidden shadow-2xl">
+            <div class="h-9 px-4 bg-[#121216] border-b border-white/[0.07] flex items-center justify-between text-xs text-zinc-500">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                <span class="ml-2 text-zinc-300 font-medium">Spytify</span>
               </div>
-
-              <div class="p-3 rounded-xl bg-[#0c0c10] border border-[#1e1e26] text-[11px] text-zinc-400">
-                <div class="flex justify-between mb-1.5"><span class="text-zinc-300 font-semibold">RAM Desktop</span><span class="text-brand font-mono font-bold">68 MB</span></div>
-                <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="w-[18%] h-full bg-brand rounded-full"></div></div>
-              </div>
+              <span class="font-mono text-[11px] text-zinc-500">Crossfade 12s · EQ 10-band</span>
             </div>
 
-            <!-- Main Content -->
-            <div class="flex-1 bg-[#060608] p-4 sm:p-6 flex flex-col">
-              <!-- Category Filter Pills matching HomeTrendingView -->
-              <div class="flex items-center gap-2 overflow-x-auto no-scrollbar mb-5 text-[11px] font-semibold">
-                <span data-i18n="home.pillAll" class="px-3 py-1.5 rounded-full bg-white text-black whitespace-nowrap">Tất cả Top Hits</span>
-                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Low Cortisol &amp; Chill</span>
-                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Deep Focus</span>
-                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Late Night Drive</span>
-                <span class="px-3 py-1.5 rounded-full bg-[#111116] border border-white/[0.07] text-zinc-400 whitespace-nowrap">Audius 320K</span>
-              </div>
-
-              <!-- Hero Mix Banner -->
-              <div class="rounded-2xl bg-gradient-to-r from-[#1a0b12] via-[#101018] to-[#0a0a0f] p-4 sm:p-5 border border-brand/25 mb-5 flex items-center gap-4">
-                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-brand flex items-center justify-center text-white shadow-[0_0_24px_rgba(255,42,85,0.4)] flex-shrink-0">
-                  <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                </div>
-                <div class="min-w-0">
-                  <span class="text-[10px] font-mono tracking-widest text-brand font-bold uppercase">SMART DJ MIX • OBSIDIAN</span>
-                  <h3 class="text-base sm:text-xl font-extrabold text-white truncate mt-0.5">Midnight Neon &amp; Synthwave Studio</h3>
-                  <p class="text-xs text-zinc-400 mt-0.5 truncate">YouTube / SoundCloud / Audius 320K · Crossfade 12s Pre-Check</p>
-                </div>
-              </div>
-
-              <!-- Track Rows -->
-              <div class="space-y-1 text-xs flex-1">
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#14141c] border border-brand/30 text-white font-medium">
-                  <span class="w-6 font-mono text-brand font-bold text-center">▶</span>
-                  <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/25 text-[9px] font-mono font-bold">YT</span>
-                    <span class="truncate font-semibold">Cyber City Echoes (Studio Mix)</span>
+            <div class="flex min-h-[320px]">
+              <!-- Compact Sidebar -->
+              <aside class="hidden sm:flex flex-col justify-between w-48 bg-[#0b0b0e] border-r border-white/[0.07] p-3 text-xs shrink-0">
+                <div class="space-y-1">
+                  <div data-i18n="preview.navHome" class="px-3 py-2 rounded-lg bg-white/[0.06] text-white font-semibold">Trang chủ</div>
+                  <div data-i18n="preview.navSearch" class="px-3 py-2 rounded-lg text-zinc-400">Tìm kiếm</div>
+                  <div class="px-3 py-2 rounded-lg text-zinc-400 flex items-center justify-between">
+                    <span>Spy Jam</span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                   </div>
-                  <span class="w-28 text-zinc-400 hidden sm:block truncate">Neon Dreams</span>
-                  <span class="w-12 text-right font-mono text-zinc-300">3:45</span>
+                  <div data-i18n="preview.navAlbums" class="px-3 py-2 rounded-lg text-zinc-400">Album</div>
                 </div>
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-zinc-300 transition-colors">
-                  <span class="w-6 font-mono text-zinc-600 text-center">2</span>
-                  <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-400 border border-orange-500/25 text-[9px] font-mono font-bold">SC</span>
-                    <span class="truncate">Rainy Rooftop Synthwave</span>
-                  </div>
-                  <span class="w-28 text-zinc-500 hidden sm:block truncate">Lofi Spytify</span>
-                  <span class="w-12 text-right font-mono text-zinc-400">4:12</span>
+                <div class="px-3 py-2 rounded-lg bg-[#111115] border border-white/[0.06] text-[11px] text-zinc-400 font-mono">
+                  RAM: ~72 MB
                 </div>
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-zinc-300 transition-colors">
-                  <span class="w-6 font-mono text-zinc-600 text-center">3</span>
-                  <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/25 text-[9px] font-mono font-bold">320K</span>
-                    <span class="truncate">Deep Space Radio Ambient</span>
-                  </div>
-                  <span class="w-28 text-zinc-500 hidden sm:block truncate">Starlight Orbit</span>
-                  <span class="w-12 text-right font-mono text-zinc-400">5:30</span>
-                </div>
-                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.03] text-zinc-300 transition-colors">
-                  <span class="w-6 font-mono text-zinc-600 text-center">4</span>
-                  <div class="flex-1 flex items-center gap-2 overflow-hidden ml-2">
-                    <span class="px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/25 text-[9px] font-mono font-bold">YT</span>
-                    <span class="truncate">Tokyo Drift Phonk Bass</span>
-                  </div>
-                  <span class="w-28 text-zinc-500 hidden sm:block truncate">DVRST Remix</span>
-                  <span class="w-12 text-right font-mono text-zinc-400">2:58</span>
-                </div>
-              </div>
-            </div>
-          </div>
+              </aside>
 
-          <!-- Compact PlayerBar -->
-          <div class="h-14 bg-[#07070a] border-t border-[#141418] px-4 sm:px-6 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3 min-w-0">
-              <div class="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center font-black text-xs shadow-md shrink-0">▶</div>
-              <div class="min-w-0">
-                <div class="text-xs font-bold text-white truncate">Cyber City Echoes</div>
-                <div class="text-[10px] text-zinc-500 font-mono">01:14 / 03:45</div>
-              </div>
-            </div>
-            <div class="hidden md:block flex-1 max-w-sm"><div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden"><div class="w-[62%] h-full bg-brand rounded-full"></div></div></div>
-            <div class="flex items-center gap-2 shrink-0">
-              <span class="text-[10px] font-mono text-emerald-400 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 hidden sm:inline-flex items-center gap-1.5">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                Remote Linked
-              </span>
-              <span class="text-[10px] font-mono text-rose-300 px-2 py-1 rounded-full bg-brand/15 border border-brand/30 hidden sm:inline-flex">YT Stream</span>
-              <span class="text-[10px] font-mono text-zinc-400 px-2 py-1 rounded-full bg-[#111118] border border-white/[0.08]">EQ 10-Band</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ SERVER SPY JAM & SPYTIFY REMOTE ═══════════ -->
-  <section id="jam-preview" class="py-20 md:py-24 relative border-t border-white/[0.07] bg-[#08080c]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-12">
-        <span class="text-[11px] font-mono font-bold text-zinc-400 uppercase tracking-widest">Community Hub • Web &amp; Desktop</span>
-        <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">
-          <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spy Jam</span> &amp; <span class="text-white">Spytify Remote</span>
-        </h2>
-        <p data-i18n-html="jam.desc" class="mt-4 text-zinc-400 text-base sm:text-lg">Phòng thoại LiveKit WebRTC, chia sẻ màn hình <b class="text-zinc-200">1080p 60 FPS miễn phí</b> kèm âm thanh hệ thống, <b class="text-zinc-200">YouTube Watch Party</b> đồng bộ trong phòng thoại &amp; DM 1-1, Bot nhạc lệnh <code class="px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-200 font-mono text-sm">/play</code> / Radio 24/7, Cài đặt dạng cuộn scroll-spy và điều khiển nhạc từ xa qua điện thoại/iPad.</p>
-      </div>
-
-      <!-- Spy Jam Standalone Web Mockup -->
-      <div class="rounded-2xl md:rounded-3xl p-1.5 sm:p-2.5 bg-[#0b0b10] border border-white/10 shadow-[0_25px_70px_rgba(0,0,0,0.85)] overflow-hidden">
-        <div class="bg-[#09090e] rounded-xl md:rounded-2xl border border-white/[0.06] overflow-hidden">
-          <div class="h-10 bg-[#0d0d14] px-4 flex items-center justify-between border-b border-white/[0.07] select-none">
-            <div class="flex items-center gap-2">
-              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
-              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
-              <div class="w-2.5 h-2.5 rounded-full bg-zinc-700"></div>
-              <span class="ml-3 text-[11px] font-mono text-zinc-300 font-semibold flex items-center gap-2">
-                <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover">
-                <span>Spy Jam — Server: Cyber Điệp Viên</span>
-              </span>
-            </div>
-            <div class="hidden sm:flex items-center gap-2 text-[10px] font-mono text-emerald-400">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>LiveKit SFU · 12ms</span>
-            </div>
-          </div>
-
-          <div class="flex min-h-[430px] sm:min-h-[500px]">
-            <!-- Server Rail with new Sample 4 Logo & Bottom Pinned Tools -->
-            <div class="hidden sm:flex flex-col items-center justify-between py-3.5 w-16 bg-[#060609] border-r border-white/[0.07] flex-shrink-0">
-              <div class="flex flex-col items-center gap-2.5">
-                <div class="w-11 h-11 rounded-2xl overflow-hidden shadow-md border border-white/15" title="Spy Jam — Bạn bè &amp; DM">
-                  <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-full h-full object-cover">
-                </div>
-                <div class="w-7 h-[1px] bg-white/10"></div>
-                <div class="w-11 h-11 rounded-xl bg-brand/20 border border-brand text-white flex items-center justify-center font-bold text-[10px] shadow-[0_0_14px_rgba(255,42,85,0.28)]">JAM</div>
-                <div class="w-11 h-11 rounded-2xl bg-[#111118] border border-white/[0.08] text-zinc-400 flex items-center justify-center font-bold text-[10px]">LOFI</div>
-                <div class="w-11 h-11 rounded-2xl bg-[#111118] border border-dashed border-white/15 text-zinc-500 flex items-center justify-center text-base">+</div>
-              </div>
-
-              <!-- Bottom Pinned Tools: Remote, Settings, Home -->
-              <div class="flex flex-col items-center gap-2 pt-2 border-t border-white/[0.08] w-full">
-                <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center relative" title="Spytify Remote Connected">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" stroke-width="2"/><path d="M2 20h20" stroke-width="2" stroke-linecap="round"/></svg>
-                  <span class="w-2 h-2 rounded-full bg-emerald-400 absolute -top-0.5 -right-0.5 border border-[#060609]"></span>
-                </div>
-                <div class="w-10 h-10 rounded-xl bg-[#111118] border border-white/[0.08] text-zinc-400 flex items-center justify-center" title="Cài đặt hồ sơ">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-                </div>
-              </div>
-            </div>
-
-            <!-- Channels Column -->
-            <div class="hidden md:flex flex-col justify-between w-[212px] bg-[#09090e] p-3 border-r border-white/[0.07] flex-shrink-0">
-              <div>
-                <div class="font-bold text-xs text-white px-2 mb-4 flex items-center justify-between">
-                  <span>Cyber Điệp Viên</span>
-                  <span class="text-[10px] font-mono text-zinc-500">v2</span>
-                </div>
-                <div class="text-[10px] font-mono uppercase text-zinc-500 px-2 font-bold mb-1.5" data-i18n="jam.textChannels">Kênh văn bản</div>
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-400"># general-chat</div>
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs bg-brand/15 text-brand font-bold"># music-lounge</div>
-                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-400"># rythm-commands</div>
-
-                <div class="text-[10px] font-mono uppercase text-zinc-500 px-2 font-bold mt-4 mb-1.5" data-i18n="jam.voiceChannels">Phòng thoại</div>
-                <div class="p-2.5 rounded-xl bg-[#111118] border border-white/[0.08] space-y-2">
-                  <div class="flex justify-between text-white font-bold text-[11px]">
-                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Voice &amp; Screen</span>
-                    <span class="text-[10px] font-mono bg-white/[0.07] px-1.5 rounded text-zinc-300">3</span>
-                  </div>
-                  <div class="pl-1 space-y-1.5 text-[11px]">
-                    <div class="flex items-center justify-between text-zinc-200">
-                      <span class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-emerald-600 flex items-center justify-center text-[8px] font-bold text-white">A</span>AnhDang</span>
-                      <span class="text-[9px] font-mono text-emerald-400">MIC</span>
-                    </div>
-                    <div class="flex items-center justify-between text-zinc-300">
-                      <span class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-brand flex items-center justify-center text-[8px] font-bold text-white">S</span>Scout</span>
-                      <span class="text-[9px] font-mono text-purple-300">60fps</span>
-                    </div>
-                    <div class="flex items-center justify-between text-zinc-300">
-                      <span class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-rose-600 flex items-center justify-center text-[8px] font-bold text-white">R</span>Rythm</span>
-                      <span class="text-[9px] font-mono text-brand">BOT</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="p-2 rounded-xl bg-[#111118] border border-white/[0.08] flex items-center justify-between">
-                <div class="flex items-center gap-1.5">
-                  <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-[10px] font-mono font-bold">M</span>
-                  <span class="w-7 h-7 rounded-lg bg-white/[0.06] text-zinc-300 flex items-center justify-center text-[10px] font-mono font-bold">H</span>
-                  <span class="w-7 h-7 rounded-lg bg-purple-500/15 text-purple-300 flex items-center justify-center text-[10px] font-mono font-bold">TV</span>
-                </div>
-                <span data-i18n="jam.leave" class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-500/25 text-[10px] font-bold">Rời</span>
-              </div>
-            </div>
-
-            <!-- Chat & Stage Area -->
-            <div class="flex-1 bg-[#0a0a0f] p-4 sm:p-5 flex flex-col justify-between">
-              <!-- Stream & Remote Banner -->
-              <div class="rounded-xl bg-[#101018] p-4 border border-white/[0.08] mb-4 flex flex-wrap items-center justify-between gap-3">
+              <!-- Track Queue -->
+              <div class="flex-1 p-4 sm:p-5 flex flex-col justify-between">
                 <div>
-                  <div class="flex items-center gap-2 mb-1">
-                    <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 font-mono text-[10px] font-bold inline-flex items-center gap-1.5">
-                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> 1080p · 60 FPS FREE
-                    </span>
-                    <span data-i18n="jam.systemAudio" class="text-[10px] text-zinc-500 font-mono">LiveKit SFU · Âm thanh hệ thống</span>
+                  <div class="flex items-center justify-between mb-3">
+                    <span data-i18n="preview.queueTitle" class="text-xs font-semibold text-zinc-400">Đang phát từ nhiều nguồn</span>
+                    <span class="text-[11px] font-mono text-zinc-500">Smart DJ</span>
                   </div>
-                  <div data-i18n="jam.stageTitle" class="text-sm font-bold text-white">Chia sẻ màn hình 1080p 60 FPS &amp; YouTube Watch Party</div>
-                  <div data-i18n="jam.stageSub" class="text-[11px] text-zinc-400 mt-0.5">Streamer: @Scout • Xem chung đồng bộ &amp; Bot nhạc phát trong phòng thoại</div>
+
+                  <div class="space-y-1 text-xs sm:text-sm">
+                    <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.05] text-white">
+                      <div class="flex items-center gap-3 min-w-0">
+                        <span class="text-brand text-xs font-mono">▶</span>
+                        <div class="min-w-0">
+                          <div class="font-medium truncate">Nơi Này Có Anh (Lo-Fi Ver.)</div>
+                          <div class="text-xs text-zinc-400 truncate">M-TP · YouTube</div>
+                        </div>
+                      </div>
+                      <span class="font-mono text-xs text-zinc-400 shrink-0 ml-3">4:18</span>
+                    </div>
+
+                    <div class="flex items-center justify-between px-3 py-2.5 rounded-xl text-zinc-300">
+                      <div class="flex items-center gap-3 min-w-0">
+                        <span class="text-zinc-600 text-xs font-mono">2</span>
+                        <div class="min-w-0">
+                          <div class="truncate">Tháng Tư Là Lời Nói Dối Của Em</div>
+                          <div class="text-xs text-zinc-500 truncate">Hà Anh Tuấn · SoundCloud</div>
+                        </div>
+                      </div>
+                      <span class="font-mono text-xs text-zinc-500 shrink-0 ml-3">5:02</span>
+                    </div>
+
+                    <div class="flex items-center justify-between px-3 py-2.5 rounded-xl text-zinc-300">
+                      <div class="flex items-center gap-3 min-w-0">
+                        <span class="text-zinc-600 text-xs font-mono">3</span>
+                        <div class="min-w-0">
+                          <div class="truncate">Midnight Rain (Instrumental)</div>
+                          <div class="text-xs text-zinc-500 truncate">Local FLAC · SSD</div>
+                        </div>
+                      </div>
+                      <span class="font-mono text-xs text-zinc-500 shrink-0 ml-3">3:39</span>
+                    </div>
+
+                    <div class="flex items-center justify-between px-3 py-2.5 rounded-xl text-zinc-300">
+                      <div class="flex items-center gap-3 min-w-0">
+                        <span class="text-zinc-600 text-xs font-mono">4</span>
+                        <div class="min-w-0">
+                          <div class="truncate">Hẹn Một Mai</div>
+                          <div class="text-xs text-zinc-500 truncate">Bùi Anh Tuấn · Audius</div>
+                        </div>
+                      </div>
+                      <span class="font-mono text-xs text-zinc-500 shrink-0 ml-3">4:41</span>
+                    </div>
+                  </div>
                 </div>
-                <div data-i18n="jam.remoteStatus" class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono text-emerald-300">
-                  Remote: Đang phát trên PC
+
+                <!-- Player Bar -->
+                <div class="mt-4 pt-3 border-t border-white/[0.07] flex items-center justify-between gap-4">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center text-[10px] font-bold shrink-0">▶</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-white truncate">Nơi Này Có Anh</div>
+                      <div class="text-[11px] font-mono text-zinc-500">01:26 / 04:18</div>
+                    </div>
+                  </div>
+                  <div class="hidden sm:block flex-1 max-w-xs h-1 bg-zinc-800 rounded-full overflow-hidden">
+                    <div class="w-[38%] h-full bg-brand rounded-full"></div>
+                  </div>
+                  <span data-i18n="preview.remoteBadge" class="text-[11px] font-mono text-emerald-400 shrink-0">Remote đã kết nối</span>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <!-- Messages -->
-              <div class="space-y-4 text-xs flex-1">
-                <div class="flex items-start gap-3">
-                  <div class="w-8 h-8 rounded-full bg-zinc-800 border border-white/10 flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">AD</div>
+          <!-- Tab 2: Spy Jam Preview -->
+          <div data-preview-panel="jam" class="hidden rounded-2xl bg-[#0e0e11] border border-white/[0.09] overflow-hidden shadow-2xl">
+            <div class="h-9 px-4 bg-[#121216] border-b border-white/[0.07] flex items-center justify-between text-xs text-zinc-500">
+              <div class="flex items-center gap-2">
+                <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover">
+                <span data-i18n="preview.jamHeader" class="text-zinc-300 font-medium">Spy Jam — Cộng đồng Spytify</span>
+              </div>
+              <span class="font-mono text-[11px] text-emerald-400">1080p · 60fps</span>
+            </div>
+
+            <div class="flex min-h-[320px]">
+              <!-- Channels -->
+              <aside class="hidden sm:flex flex-col justify-between w-52 bg-[#0b0b0e] border-r border-white/[0.07] p-3 text-xs shrink-0">
+                <div class="space-y-3">
                   <div>
-                    <div class="flex items-center gap-2"><span class="font-bold text-white">AnhDang</span><span class="text-[10px] text-zinc-500 font-mono">23:45</span></div>
-                    <p class="text-zinc-300 mt-0.5"><code class="px-1.5 py-0.5 rounded bg-brand/15 text-brand font-mono">/play</code> Chúng ta của tương lai — Sơn Tùng M-TP</p>
+                    <div data-i18n="preview.textChannels" class="text-[11px] text-zinc-500 px-2 mb-1">Kênh chat</div>
+                    <div class="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-white font-medium"># nghe-nhac-chung</div>
+                    <div class="px-2.5 py-1.5 rounded-lg text-zinc-400"># chia-se-playlist</div>
                   </div>
-                </div>
-
-                <div class="flex items-start gap-3">
-                  <div class="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">RB</div>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                      <span class="font-bold text-brand">Rythm</span>
-                      <span class="text-[9px] px-1.5 py-0.5 rounded bg-brand/15 text-brand border border-brand/30 font-mono font-bold">BOT</span>
-                    </div>
-                    <div class="mt-1.5 p-2.5 rounded-xl bg-[#111119] border border-white/[0.08] flex items-center gap-3 max-w-sm">
-                      <div class="w-9 h-9 rounded-lg bg-brand/15 border border-brand/30 text-brand flex items-center justify-center font-bold text-xs flex-shrink-0">▶</div>
-                      <div class="min-w-0">
-                        <div class="font-bold text-white truncate">CHÚNG TA CỦA TƯƠNG LAI</div>
-                        <div data-i18n="jam.botQueue" class="text-[10px] text-zinc-400 truncate">Sơn Tùng M-TP Official · Hàng đợi: 3 bài</div>
+                  <div>
+                    <div data-i18n="preview.voiceChannels" class="text-[11px] text-zinc-500 px-2 mb-1">Phòng thoại</div>
+                    <div class="p-2.5 rounded-xl bg-[#131318] border border-white/[0.07] space-y-1.5">
+                      <div class="flex items-center justify-between text-white font-medium">
+                        <span>Phòng chill</span>
+                        <span class="text-[10px] font-mono text-emerald-400">2 online</span>
+                      </div>
+                      <div class="text-zinc-300 flex items-center justify-between">
+                        <span>Minh</span>
+                        <span class="text-[10px] font-mono text-zinc-500">Live 60fps</span>
+                      </div>
+                      <div class="text-zinc-400 flex items-center justify-between">
+                        <span>Linh</span>
+                        <span class="text-[10px] font-mono text-zinc-500">Mic</span>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
+                <div class="px-2.5 py-1.5 rounded-lg bg-[#131318] border border-white/[0.06] text-[11px] text-zinc-400 font-mono">
+                  Watch Party: On
+                </div>
+              </aside>
 
-              <!-- Chat Input -->
-              <div class="bg-[#111116] border border-white/[0.08] rounded-xl px-4 py-2.5 flex items-center justify-between text-xs text-zinc-400 mt-4">
-                <span data-i18n-html="jam.chatPlaceholder" class="truncate font-mono text-[11px]">Gửi tin nhắn, chia sẻ tệp hoặc gõ <span class="text-brand font-bold">/play</span> để gọi Bot nhạc tới #music-lounge...</span>
-                <span data-i18n="jam.send" class="px-2.5 py-1 rounded-lg bg-white text-black font-bold text-[11px] shrink-0">Gửi</span>
+              <!-- Chat -->
+              <div class="flex-1 p-4 sm:p-5 flex flex-col justify-between">
+                <div class="space-y-4 text-xs sm:text-sm">
+                  <div class="p-3 rounded-xl bg-[#131318] border border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div data-i18n="preview.stageTitle" class="font-semibold text-white">Minh đang chia sẻ màn hình (1080p 60fps)</div>
+                      <div data-i18n="preview.stageSub" class="text-xs text-zinc-400 mt-0.5">Có âm thanh hệ thống · YouTube Watch Party đồng bộ</div>
+                    </div>
+                    <span data-i18n="preview.watchBtn" class="px-3 py-1 rounded-lg bg-white text-black text-xs font-semibold">Xem cùng</span>
+                  </div>
+
+                  <div class="space-y-3">
+                    <div>
+                      <span class="font-semibold text-white">Minh</span>
+                      <span class="text-zinc-500 text-xs font-mono ml-1.5">21:14</span>
+                      <p class="text-zinc-300 mt-0.5"><code class="px-1.5 py-0.5 rounded bg-white/[0.07] text-rose-300 font-mono text-xs">/play</code> Chuyện Đôi Ta — Emcee L</p>
+                    </div>
+                    <div>
+                      <span class="font-semibold text-brand">Spy Jam Bot</span>
+                      <span class="text-zinc-500 text-xs font-mono ml-1.5">21:14</span>
+                      <p data-i18n="preview.botReply" class="text-zinc-300 mt-0.5">Đã thêm “Chuyện Đôi Ta (ft. Muộii)” vào hàng đợi phòng thoại.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mt-4 px-3.5 py-2.5 rounded-xl bg-[#141418] border border-white/[0.07] flex items-center justify-between text-xs text-zinc-500">
+                  <span data-i18n="preview.chatHint" class="truncate">Nhắn tin, dán ảnh (Ctrl+V) hoặc gõ /play...</span>
+                  <span data-i18n="preview.sendBtn" class="text-zinc-200 font-semibold shrink-0 ml-2">Gửi</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- ═══════════ TÍNH NĂNG NỔI BẬT TRÊN PHIÊN BẢN v1.3.2 ═══════════ -->
-  <section id="features" class="py-20 md:py-24 relative border-t border-white/[0.07]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-12">
-        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Shipped in v1.3.2</span>
-        <h2 data-i18n-html="features.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">
-          Đầy đủ tính năng thực tế, <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">không khóa paywall</span>
+    <!-- Core Features -->
+    <section id="features" class="py-16 sm:py-20 border-t border-white/[0.07]">
+      <div class="max-w-5xl mx-auto px-5">
+        <h2 data-i18n="features.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          Đủ dùng mỗi ngày, không rườm rà.
         </h2>
-        <p data-i18n="features.subtitle" class="mt-4 text-zinc-400 text-base sm:text-lg">Mọi công cụ nghe nhạc, xem chung, gọi thoại và tùy chỉnh hệ thống đều có sẵn ngay sau khi cài đặt.</p>
-      </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center font-mono font-bold text-xs">IMPORT</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">YouTube · SoundCloud · Spotify</span>
+        <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-8">
+          <div>
+            <h3 data-i18n="features.f1Title" class="text-base font-semibold text-white">Gom nhạc về một chỗ</h3>
+            <p data-i18n="features.f1Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Nghe file trên máy, YouTube, SoundCloud và Audius liền mạch không quảng cáo; dán link playlist để lưu thành album.</p>
           </div>
-          <h3 data-i18n="features.v130c1Title" class="text-base font-bold text-white">Nhập Album từ YouTube, SoundCloud &amp; Spotify</h3>
-          <p data-i18n="features.v130c1Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Dán link YouTube Playlist (tới 1.000 bài), SoundCloud Playlist / Likes / link rút gọn (tới 500 bài, phát trực tiếp) hoặc Spotify công khai để lưu thẳng thành Album không cần đăng nhập.</p>
-        </div>
-
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-300 flex items-center justify-center font-mono font-bold text-xs">CROP</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/25">1:1 Vinyl · Cropper</span>
+          <div>
+            <h3 data-i18n="features.f2Title" class="text-base font-semibold text-white">Chuyển bài mượt, chỉnh âm tự do</h3>
+            <p data-i18n="features.f2Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Crossfade tối đa 12 giây (kể cả khi lặp lại 1 bài), EQ 10 băng tần và chế độ Karaoke tách lời.</p>
           </div>
-          <h3 data-i18n="features.v130c2Title" class="text-base font-bold text-white">Album Đĩa than xoay 3 tầng &amp; Cắt ảnh Hồ sơ</h3>
-          <p data-i18n="features.v130c2Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Khóa tỉ lệ ảnh vuông 1:1 sắc nét toàn app với hiệu ứng đĩa than in bìa đĩa xoay mượt khi rê chuột; tích hợp trình kéo-thả &amp; thu phóng 100%–300% để căn chỉnh Avatar &amp; ảnh nền hồ sơ.</p>
-        </div>
-
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 flex items-center justify-center font-mono font-bold text-xs">TOUR</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25">12 Steps · Smooth Seek</span>
+          <div>
+            <h3 data-i18n="features.f3Title" class="text-base font-semibold text-white">Gọi thoại &amp; share màn hình 1080p 60fps</h3>
+            <p data-i18n="features.f3Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Tạo phòng nói chuyện với bạn bè, dán ảnh trực tiếp vào khung chat và chia sẻ màn hình kèm âm thanh miễn phí.</p>
           </div>
-          <h3 data-i18n="features.v130c3Title" class="text-base font-bold text-white">Hướng dẫn tương tác 12 bước &amp; Timeline siêu mượt</h3>
-          <p data-i18n="features.v130c3Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Hướng dẫn spotlight cho Spytify &amp; Spy Jam kèm thử chuyển Smart DJ ngay trong Hàng đợi, luôn có nút Bỏ qua; tối ưu thanh timeline chuyển bài tức thì không giật nháy.</p>
-        </div>
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center font-mono font-bold text-xs">60FPS</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">1080p Free</span>
+          <div>
+            <h3 data-i18n="features.f4Title" class="text-base font-semibold text-white">Xem YouTube chung (Watch Party)</h3>
+            <p data-i18n="features.f4Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Mở video xem cùng nhau ngay trong phòng thoại hoặc gọi 1-1, tự động đồng bộ tua và tạm dừng.</p>
           </div>
-          <h3 data-i18n="features.c1Title" class="text-base font-bold text-white">Chia sẻ màn hình 1080p 60 FPS miễn phí</h3>
-          <p data-i18n="features.c1Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Tùy chọn 720p HD hoặc 1080p Full HD ở 30/60 FPS kèm âm thanh hệ thống không cần gói trả phí; thu nhỏ ngang hàng thẻ thoại và chuyển xem nhanh như Discord.</p>
-        </div>
-
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center font-mono font-bold text-xs">SYNC</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">LiveKit</span>
+          <div>
+            <h3 data-i18n="features.f5Title" class="text-base font-semibold text-white">Điều khiển từ điện thoại</h3>
+            <p data-i18n="features.f5Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Mở Spy Jam trên điện thoại hoặc iPad để chuyển bài, xem hàng đợi và chỉnh âm lượng cho máy tính.</p>
           </div>
-          <h3 data-i18n="features.c2Title" class="text-base font-bold text-white">YouTube Watch Party đồng bộ thời gian thực</h3>
-          <p data-i18n="features.c2Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Xem video YouTube chung ngay trong phòng thoại Spy Jam và cuộc gọi DM 1-1; đồng bộ play/pause, tua tiến độ, tìm kiếm đa nguồn và danh sách phát.</p>
-        </div>
-
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center font-mono font-bold text-xs">12s</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-brand/10 text-rose-300 border border-brand/25">Rust Innertube</span>
+          <div>
+            <h3 data-i18n="features.f6Title" class="text-base font-semibold text-white">Nhẹ máy, dữ liệu ở trên máy bạn</h3>
+            <p data-i18n="features.f6Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Bộ cài khoảng 15 MB, dùng tầm 60–100 MB RAM và tự xả bộ nhớ Spy Jam sau 30 giây không mở.</p>
           </div>
-          <h3 data-i18n="features.c3Title" class="text-base font-bold text-white">Crossfade 12s chống khựng &amp; YouTube 4 góc</h3>
-          <p data-i18n="features.c3Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Tìm kiếm dọc 48 bài từ YouTube, SoundCloud, Audius với bộ lọc tick nguồn; kéo thả cửa sổ video YouTube sang 4 góc màn hình và Crossfade 12s mượt mà.</p>
-        </div>
-
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-300 flex items-center justify-center font-mono font-bold text-xs">10-EQ</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/25">3D + Karaoke</span>
-          </div>
-          <h3 data-i18n="features.c4Title" class="text-base font-bold text-white">Equalizer 10 băng tần, Quick EQ &amp; Karaoke</h3>
-          <p data-i18n="features.c4Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Nhấn trực tiếp BASS / MID / TREBLE trên thanh Visualizer hoặc mở EQ 10 băng tần 32Hz–16kHz + Spatial 3D; tích hợp Karaoke tách lời và Desktop Mini Bar.</p>
-        </div>
-
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center font-mono font-bold text-xs">BOT</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25">Scroll-Spy UI</span>
-          </div>
-          <h3 data-i18n="features.c5Title" class="text-base font-bold text-white">Quản trị Server, Bot /play &amp; Settings kiểu Discord</h3>
-          <p data-i18n="features.c5Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Tạo máy chủ, phân quyền Chủ/Mod, Bot nghe nhạc /play hoặc Radio 24/7, chuẩn hóa avatar/banner/ảnh chat Cloud và toàn bộ Cài đặt dạng cuộn scroll-spy.</p>
-        </div>
-
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center font-mono font-bold text-xs">2FA</span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/25">30s Unmount</span>
-          </div>
-          <h3 data-i18n="features.c6Title" class="text-base font-bold text-white">Tự xả RAM sau 30s &amp; Bảo mật SQLite / 2FA</h3>
-          <p data-i18n="features.c6Desc" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Tự giải phóng bộ nhớ Spy Jam sau 30s rời tab mà vẫn giữ thông báo nền và quay lại đúng phòng; hỗ trợ Local-First SQLite, Google Sign-In, 2FA (TOTP) và Cloud Sync.</p>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- ═══════════ HƯỚNG DẪN THÊM APP VÀO MÀN HÌNH CHÍNH (IPHONE / IPAD / ANDROID) ═══════════ -->
-  <section id="install-pwa" class="py-20 md:py-24 relative border-t border-white/[0.07]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-12">
-        <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#101018] border border-brand/35 text-[11px] font-mono font-bold text-brand uppercase tracking-widest mb-4">
-          <span data-i18n="pwa.badge">WEB APP PWA • KHÔNG CẦN APP STORE / CH PLAY</span>
+    <!-- Mobile / PWA Guide -->
+    <section id="mobile" class="py-16 sm:py-20 border-t border-white/[0.07]">
+      <span id="install-pwa" class="block -mt-16 pt-16 pointer-events-none" aria-hidden="true"></span>
+      <div class="max-w-5xl mx-auto px-5">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+          <div class="md:col-span-5">
+            <h2 data-i18n="mobile.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Dùng trên iPhone, iPad và Android
+            </h2>
+            <p data-i18n="mobile.desc" class="mt-2.5 text-sm sm:text-base text-zinc-400 leading-relaxed">
+              Spy Jam chạy trực tiếp trên trình duyệt, thêm ra màn hình chính để mở toàn màn hình như app thường.
+            </p>
+
+            <div class="mt-6 p-4 rounded-2xl bg-[#111114] border border-white/[0.08] flex items-center gap-3.5">
+              <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-12 h-12 rounded-xl object-cover shrink-0">
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-semibold text-white">Spy Jam Web</div>
+                <div class="text-xs font-mono text-zinc-500 truncate">www.spytify.stream/app/</div>
+              </div>
+              <a href="app/" data-i18n="mobile.openBtn" class="px-3.5 py-2 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs font-semibold shrink-0 transition-colors">
+                Mở ngay
+              </a>
+            </div>
+          </div>
+
+          <div class="md:col-span-7 rounded-2xl bg-[#111114] border border-white/[0.08] p-5">
+            <div class="inline-flex p-1 rounded-xl bg-[#09090b] border border-white/[0.07] mb-5" role="tablist" aria-label="Device install guide">
+              <button type="button" data-pwa-tab="iphone" onclick="setActivePwaTab('iphone')" class="tab-btn tab-btn-active px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer">iPhone</button>
+              <button type="button" data-pwa-tab="ipad" onclick="setActivePwaTab('ipad')" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer">iPad</button>
+              <button type="button" data-pwa-tab="android" onclick="setActivePwaTab('android')" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer">Android</button>
+            </div>
+
+            <!-- iPhone -->
+            <div data-pwa-panel="iphone" class="space-y-3 text-sm text-zinc-300">
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">1.</span>
+                <p data-i18n-html="mobile.iphone1">Mở <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> bằng trình duyệt <b>Safari</b>.</p>
+              </div>
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">2.</span>
+                <p data-i18n-html="mobile.iphone2">Bấm nút <b>Chia sẻ (Share)</b> ở thanh dưới cùng.</p>
+              </div>
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">3.</span>
+                <p data-i18n-html="mobile.iphone3">Chọn <b>Thêm vào MH chính</b> (Add to Home Screen) rồi bấm <b>Thêm</b>.</p>
+              </div>
+              <p data-i18n="mobile.iphoneNote" class="pt-2 text-xs text-zinc-500">Nếu mở link từ Zalo hoặc Messenger, chọn “Mở bằng Safari” trước để thấy nút thêm ra màn hình chính.</p>
+            </div>
+
+            <!-- iPad -->
+            <div data-pwa-panel="ipad" class="space-y-3 text-sm text-zinc-300 hidden">
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">1.</span>
+                <p data-i18n-html="mobile.ipad1">Mở <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> bằng <b>Safari trên iPad</b>.</p>
+              </div>
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">2.</span>
+                <p data-i18n-html="mobile.ipad2">Chạm biểu tượng <b>Chia sẻ</b> ở góc trên bên phải thanh địa chỉ.</p>
+              </div>
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">3.</span>
+                <p data-i18n-html="mobile.ipad3">Chọn <b>Thêm vào MH chính</b> rồi xác nhận <b>Thêm</b>.</p>
+              </div>
+              <p data-i18n="mobile.ipadNote" class="pt-2 text-xs text-zinc-500">Giao diện tự co gọn khi dùng dọc hoặc Split View trên iPadOS.</p>
+            </div>
+
+            <!-- Android -->
+            <div data-pwa-panel="android" class="space-y-3 text-sm text-zinc-300 hidden">
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">1.</span>
+                <p data-i18n-html="mobile.android1">Truy cập <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> bằng <b>Chrome</b> hoặc <b>Edge</b>.</p>
+              </div>
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">2.</span>
+                <p data-i18n-html="mobile.android2">Chạm nút menu <b>⋮</b> ở góc trên bên phải.</p>
+              </div>
+              <div class="flex items-start gap-3">
+                <span class="font-mono text-xs text-zinc-500 mt-0.5">3.</span>
+                <p data-i18n-html="mobile.android3">Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.</p>
+              </div>
+              <p data-i18n="mobile.androidNote" class="pt-2 text-xs text-zinc-500">Trên Chrome Android đôi khi sẽ hiện sẵn thanh gợi ý “Cài đặt” ngay ở cạnh dưới.</p>
+            </div>
+          </div>
         </div>
-        <h2 data-i18n-html="pwa.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-          Thêm <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spy Jam</span> vào Màn hình chính
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="py-16 sm:py-20 border-t border-white/[0.07]">
+      <div class="max-w-3xl mx-auto px-5">
+        <h2 data-i18n="faq.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight mb-6">
+          Một vài câu hỏi thường gặp
         </h2>
-        <p data-i18n-html="pwa.subtitle" class="mt-4 text-zinc-400 text-base sm:text-lg">
-          Cài trực tiếp lên màn hình chính trên <b class="text-zinc-200">iPhone</b>, <b class="text-zinc-200">iPad</b> và <b class="text-zinc-200">Android</b> để mở toàn màn hình, giữ cài đặt hồ sơ và điều khiển Spytify Remote mọi lúc.
-        </p>
-      </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-stretch">
-        <!-- Cột trái: Xem trước Icon trên Màn hình chính & Nút mở App -->
-        <div class="md:col-span-5 studio-panel rounded-3xl p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden">
-          <div>
-            <div class="text-[11px] font-mono uppercase tracking-widest text-zinc-400 font-bold mb-4 flex items-center justify-between">
-              <span data-i18n="pwa.appIconLabel">Biểu tượng ứng dụng</span>
-              <span data-i18n="pwa.readyBadge" class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 text-[10px]">Sẵn sàng cài đặt</span>
-            </div>
-
-            <!-- Dock & Home Screen Mockup -->
-            <div class="rounded-2xl bg-[#08080c] border border-white/[0.08] p-5 flex flex-col items-center text-center shadow-inner">
-              <div class="relative group">
-                <div class="absolute -inset-2 rounded-3xl bg-brand/20 blur-xl opacity-60 group-hover:opacity-100 transition-opacity"></div>
-                <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam Icon" class="relative w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] object-cover shadow-2xl border border-white/20">
-              </div>
-              <span class="mt-3 text-sm font-bold text-white tracking-wide">Spy Jam</span>
-              <span class="text-[11px] font-mono text-zinc-500 mt-0.5">www.spytify.stream/app/</span>
-
-              <!-- Mini Home Screen Dock Bar -->
-              <div class="mt-5 w-full max-w-[260px] px-4 py-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-around backdrop-blur-md">
-                <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 text-sky-300 flex items-center justify-center" title="Safari / Chrome">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="2"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" stroke-width="1.5"/></svg>
-                </div>
-                <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam Dock" class="w-10 h-10 rounded-xl object-cover ring-2 ring-brand/70 shadow-lg">
-                <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center justify-center" title="Voice &amp; Chat">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
-                </div>
-                <div class="w-9 h-9 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center" title="Spytify Remote">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" stroke-width="2"/><path d="M2 20h20" stroke-width="2" stroke-linecap="round"/></svg>
-                </div>
-              </div>
-            </div>
-
-            <ul class="mt-5 space-y-2.5 text-xs sm:text-sm text-zinc-300">
-              <li class="flex items-start gap-2.5">
-                <span class="text-emerald-400 font-bold mt-0.5">✓</span>
-                <span data-i18n="pwa.bullet1">Chạy toàn màn hình (Standalone PWA), ẩn thanh địa chỉ trình duyệt.</span>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <span class="text-emerald-400 font-bold mt-0.5">✓</span>
-                <span data-i18n-html="pwa.bullet2">Tham gia gọi thoại LiveKit, <b class="text-white">YouTube Watch Party</b> và xem chia sẻ màn hình 1080p 60 FPS ngay trên trình duyệt di động.</span>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <span class="text-emerald-400 font-bold mt-0.5">✓</span>
-                <span data-i18n-html="pwa.bullet3">Điều khiển nhạc trên Desktop qua <b class="text-white">Spytify Remote</b> (Điều khiển, Tìm nhạc, Album, Hàng đợi).</span>
-              </li>
-            </ul>
-          </div>
-
-          <div class="mt-6 pt-5 border-t border-white/[0.08]">
-            <a href="app/" class="w-full py-3.5 px-5 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-brand/25 transition-all hover:scale-[1.01] active:scale-[0.99]">
-              <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-5 h-5 rounded-md object-cover">
-              <span data-i18n="pwa.openNow">Mở Spy Jam Web ngay</span>
-            </a>
-          </div>
-        </div>
-
-        <!-- Cột phải: Bảng hướng dẫn chi tiết theo 3 thiết bị (iPhone / iPad / Android) -->
-        <div class="md:col-span-7 studio-panel rounded-3xl p-5 sm:p-7 flex flex-col justify-between">
-          <div>
-            <!-- 3 Tab Chọn Thiết Bị -->
-            <div class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#07070b] border border-white/[0.08] mb-6" role="tablist" aria-label="Chọn thiết bị cài đặt PWA">
-              <button type="button" data-pwa-tab="iphone" onclick="setActivePwaTab('iphone')" class="pwa-tab-btn pwa-tab-active py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
-                <span>iPhone</span>
-              </button>
-              <button type="button" data-pwa-tab="ipad" onclick="setActivePwaTab('ipad')" class="pwa-tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2" stroke-width="2"/><path d="M12 18h.01" stroke-width="2.5" stroke-linecap="round"/></svg>
-                <span>iPad</span>
-              </button>
-              <button type="button" data-pwa-tab="android" onclick="setActivePwaTab('android')" class="pwa-tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2" stroke-width="2"/><path d="M9 9h.01M15 9h.01M9 14h6" stroke-width="2" stroke-linecap="round"/></svg>
-                <span>Android</span>
-              </button>
-            </div>
-
-            <!-- Panel 1: iPhone (Safari) -->
-            <div id="pwa-panel-iphone" data-pwa-panel="iphone" class="space-y-4">
-              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
-                <div>
-                  <h3 data-i18n="pwa.iphoneTitle" class="text-base sm:text-lg font-extrabold text-white">Cài đặt trên iPhone (Safari)</h3>
-                  <p data-i18n="pwa.iphoneSub" class="text-xs text-zinc-400 mt-0.5">Hỗ trợ iOS 15 trở lên · Mở bằng trình duyệt Safari</p>
-                </div>
-                <span class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[11px] font-mono font-bold shrink-0">iOS Safari</span>
-              </div>
-
-              <div class="space-y-3">
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
-                  <div data-i18n-html="pwa.iphoneStep1" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Mở địa chỉ <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> bằng trình duyệt <b class="text-white">Safari</b> trên iPhone.
-                  </div>
-                </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
-                  <div data-i18n-html="pwa.iphoneStep2" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Chạm nút <b class="text-white">Chia sẻ (Share)</b> <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[11px]">⬆️ ô vuông mũi tên lên</span> ở <b class="text-white">thanh công cụ dưới cùng</b> màn hình.
-                  </div>
-                </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
-                  <div data-i18n-html="pwa.iphoneStep3" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Cuộn xuống chọn <strong class="text-white">"Thêm vào MH chính"</strong> <i>(Add to Home Screen)</i> → nhấn <strong class="text-emerald-400">Thêm</strong> ở góc trên bên phải.
-                  </div>
-                </div>
-              </div>
-
-              <div data-i18n-html="pwa.iphoneTip" class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 leading-relaxed">
-                <b>Mẹo nhỏ:</b> Nếu bạn mở link từ Zalo, Messenger hoặc TikTok, hãy bấm biểu tượng <b>Mở bằng Safari</b> trước thì mới thấy nút <i>"Thêm vào MH chính"</i>.
-              </div>
-            </div>
-
-            <!-- Panel 2: iPad (iPadOS Safari) -->
-            <div id="pwa-panel-ipad" data-pwa-panel="ipad" class="space-y-4 hidden">
-              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
-                <div>
-                  <h3 data-i18n="pwa.ipadTitle" class="text-base sm:text-lg font-extrabold text-white">Cài đặt trên iPad (iPadOS Safari)</h3>
-                  <p data-i18n="pwa.ipadSub" class="text-xs text-zinc-400 mt-0.5">Tối ưu màn hình ngang, màn hình dọc &amp; đa nhiệm Split View</p>
-                </div>
-                <span class="px-2.5 py-1 rounded-lg bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[11px] font-mono font-bold shrink-0">iPadOS</span>
-              </div>
-
-              <div class="space-y-3">
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
-                  <div data-i18n-html="pwa.ipadStep1" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Mở <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> bằng <b class="text-white">Safari trên iPad</b>.
-                  </div>
-                </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
-                  <div data-i18n-html="pwa.ipadStep2" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Chạm biểu tượng <b class="text-white">Chia sẻ (Share ⬆️)</b> nằm ở <b class="text-white">góc trên bên phải thanh địa chỉ</b> <i>(trên iPad nút Chia sẻ nằm phía trên, khác với iPhone)</i>.
-                  </div>
-                </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
-                  <div data-i18n-html="pwa.ipadStep3" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Chọn <strong class="text-white">"Thêm vào MH chính"</strong> <i>(Add to Home Screen)</i> → xác nhận tên <b class="text-white">Spy Jam</b> và bấm <strong class="text-emerald-400">Thêm</strong>.
-                  </div>
-                </div>
-              </div>
-
-              <div data-i18n-html="pwa.ipadTip" class="p-3.5 rounded-2xl bg-purple-500/10 border border-purple-500/25 text-xs text-purple-200 leading-relaxed">
-                <b>Tối ưu riêng cho iPad:</b> Bố cục Spy Jam tự co gọn cột kênh và mở bảng Thành viên dạng nổi ở chế độ dọc/Split View, giúp khung chat &amp; stage luôn rộng rãi.
-              </div>
-            </div>
-
-            <!-- Panel 3: Android (Chrome / Edge / Samsung Internet) -->
-            <div id="pwa-panel-android" data-pwa-panel="android" class="space-y-4 hidden">
-              <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
-                <div>
-                  <h3 data-i18n="pwa.androidTitle" class="text-base sm:text-lg font-extrabold text-white">Cài đặt trên Android (Chrome / Edge)</h3>
-                  <p data-i18n="pwa.androidSub" class="text-xs text-zinc-400 mt-0.5">Hỗ trợ Chrome, Microsoft Edge &amp; Samsung Internet</p>
-                </div>
-                <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-mono font-bold shrink-0">Android PWA</span>
-              </div>
-
-              <div class="space-y-3">
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">1</span>
-                  <div data-i18n-html="pwa.androidStep1" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Truy cập <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> bằng <b class="text-white">Google Chrome</b> (hoặc Edge) trên điện thoại/tablet Android.
-                  </div>
-                </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-brand/20 text-brand border border-brand/35 flex items-center justify-center font-extrabold text-xs shrink-0">2</span>
-                  <div data-i18n-html="pwa.androidStep2" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Chạm biểu tượng <b class="text-white">Menu 3 chấm dọc (<span class="font-mono text-white">⋮</span>)</b> ở <b class="text-white">góc trên bên phải</b> trình duyệt.
-                  </div>
-                </div>
-                <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#09090e] border border-white/[0.06]">
-                  <span class="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 flex items-center justify-center font-extrabold text-xs shrink-0">3</span>
-                  <div data-i18n-html="pwa.androidStep3" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                    Chọn <strong class="text-white">"Cài đặt ứng dụng"</strong> <i>(Install app)</i> hoặc <strong class="text-white">"Thêm vào màn hình chính"</strong> → bấm <strong class="text-emerald-400">Cài đặt / Thêm</strong>.
-                  </div>
-                </div>
-              </div>
-
-              <div data-i18n-html="pwa.androidTip" class="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-200 leading-relaxed">
-                <b>Cài nhanh 1 chạm:</b> Trên Chrome Android, thanh thông báo <i>"Thêm Spy Jam vào Màn hình chính"</i> có thể tự bật ở cạnh dưới — bạn chỉ cần bấm <b>Cài đặt</b>.
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-6 pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
-            <span data-i18n-html="pwa.footerNote">Sau khi thêm, mở trực tiếp từ biểu tượng <b class="text-white">Spy Jam</b> trên màn hình chính.</span>
-            <a href="app/" class="text-brand hover:text-rose-300 font-bold flex items-center gap-1 transition-colors">
-              <span data-i18n="pwa.goToApp">Đi tới trang App</span>
-              <span>→</span>
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ SO SÁNH HIỆU NĂNG ═══════════ -->
-  <section id="compare" class="py-20 md:py-24 relative border-t border-white/[0.07] bg-[#08080c]">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center mb-12">
-        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Benchmarks &amp; Architecture</span>
-        <h2 data-i18n="compare.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">Tại sao nên chọn Spytify?</h2>
-        <p data-i18n="compare.subtitle" class="text-zinc-400 mt-4 text-base sm:text-lg">So sánh trực tiếp giữa Spytify với các trình phát nhạc và ứng dụng giao tiếp phổ biến.</p>
-      </div>
-
-      <div class="overflow-x-auto">
-        <table class="w-full text-left border-collapse studio-panel rounded-2xl overflow-hidden text-sm">
-          <thead>
-            <tr class="border-b border-white/[0.08] bg-white/[0.03] text-zinc-400 font-mono text-xs uppercase">
-              <th data-i18n="compare.colMetric" class="py-4 px-5 sm:px-6">Tiêu chí so sánh</th>
-              <th class="py-4 px-5 sm:px-6 text-brand font-bold">Spytify (Rust + Tauri)</th>
-              <th class="py-4 px-5 sm:px-6">Spotify (CEF / C++)</th>
-              <th class="py-4 px-5 sm:px-6">Discord (Electron)</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-white/[0.05] text-zinc-300">
-            <tr>
-              <td data-i18n="compare.r1Label" class="py-4 px-5 sm:px-6 font-semibold text-white">Dung lượng RAM khi chạy</td>
-              <td data-i18n="compare.r1Spy" class="py-4 px-5 sm:px-6 text-brand font-bold font-mono">~60 - 100 MB (Tự xả Spy Jam sau 30s)</td>
-              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~300 - 500 MB</td>
-              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~350 - 600 MB</td>
-            </tr>
-            <tr>
-              <td data-i18n="compare.r2Label" class="py-4 px-5 sm:px-6 font-semibold text-white">Kích thước bộ cài</td>
-              <td data-i18n="compare.r2Spy" class="py-4 px-5 sm:px-6 text-brand font-bold font-mono">Chỉ ~15 MB</td>
-              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~90 MB</td>
-              <td class="py-4 px-5 sm:px-6 font-mono text-zinc-500">~110 MB</td>
-            </tr>
-            <tr>
-              <td data-i18n="compare.r3Label" class="py-4 px-5 sm:px-6 font-semibold text-white">Gọi thoại &amp; Chia sẻ màn hình</td>
-              <td data-i18n="compare.r3Spy" class="py-4 px-5 sm:px-6 text-emerald-400 font-bold">1080p Full HD · 60 FPS (Miễn phí 100%)</td>
-              <td data-i18n="compare.r3Spot" class="py-4 px-5 sm:px-6 text-zinc-500">Không có</td>
-              <td data-i18n="compare.r3Disc" class="py-4 px-5 sm:px-6 text-zinc-500">Giới hạn 720p 30 FPS (Cần Nitro cho 1080p 60 FPS)</td>
-            </tr>
-            <tr>
-              <td data-i18n="compare.r4Label" class="py-4 px-5 sm:px-6 font-semibold text-white">Xem chung &amp; Nghe nhạc cùng bạn bè</td>
-              <td class="py-4 px-5 sm:px-6 text-emerald-400 font-bold">YouTube Watch Party + Bot /play + Crossfade 12s</td>
-              <td data-i18n="compare.r4Spot" class="py-4 px-5 sm:px-6 text-zinc-500">Jam (Cần Premium)</td>
-              <td data-i18n="compare.r4Disc" class="py-4 px-5 sm:px-6 text-zinc-500">Cần Bot ngoài / Activities</td>
-            </tr>
-            <tr>
-              <td data-i18n="compare.r5Label" class="py-4 px-5 sm:px-6 font-semibold text-white">Bảo mật &amp; Dữ liệu cá nhân</td>
-              <td class="py-4 px-5 sm:px-6 text-emerald-400 font-bold">Local-First SQLite + Google Auth / 2FA</td>
-              <td data-i18n="compare.r5Spot" class="py-4 px-5 sm:px-6 text-zinc-500">Thu thập &amp; Theo dõi hành vi</td>
-              <td data-i18n="compare.r5Disc" class="py-4 px-5 sm:px-6 text-zinc-500">Lưu trữ máy chủ đám mây</td>
-            </tr>
-            <tr>
-              <td data-i18n="compare.r6Label" class="py-4 px-5 sm:px-6 font-semibold text-white">Quảng cáo làm phiền</td>
-              <td data-i18n="compare.r6Spy" class="py-4 px-5 sm:px-6 text-emerald-400 font-bold">100% Không quảng cáo</td>
-              <td data-i18n="compare.r6Spot" class="py-4 px-5 sm:px-6 text-zinc-500">Có quảng cáo âm thanh &amp; banner</td>
-              <td data-i18n="compare.r6Disc" class="py-4 px-5 sm:px-6 text-zinc-500">Gợi ý Nitro &amp; In-app Ads</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ HƯỚNG DẪN CÀI ĐẶT & BẢO MẬT ═══════════ -->
-  <section id="faq" class="py-20 md:py-24 relative border-t border-white/[0.07]">
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center mb-12">
-        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Setup &amp; Privacy</span>
-        <h2 data-i18n="faq.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">Cài đặt, Bảo mật &amp; Hỏi đáp</h2>
-        <p data-i18n="faq.subtitle" class="text-zinc-400 mt-4 text-base sm:text-lg">Các thắc mắc phổ biến nhất khi sử dụng Spytify.</p>
-      </div>
-
-      <div class="space-y-4">
-        <!-- Card Hướng dẫn Windows SmartScreen -->
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 sm:p-7">
-          <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-3">
-            <span class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/25 flex items-center justify-center flex-shrink-0">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3l8 4v5c0 5.25-3.5 9.74-8 11-4.5-1.26-8-5.75-8-11V7l8-4z"/></svg>
-            </span>
-            <span data-i18n="faq.q1Title">Windows Defender báo "Windows protected your PC" khi cài đặt?</span>
-          </h3>
-          <div class="mt-4 sm:pl-12 text-sm text-zinc-300 leading-relaxed">
-            <p data-i18n-html="faq.q1Body">
-              Đây là cảnh báo tự động của <b class="text-white">Windows SmartScreen</b> đối với các phần mềm mã nguồn mở mới phát hành chưa mua chứng chỉ số doanh nghiệp từ Microsoft.
+        <div class="divide-y divide-white/[0.08] border-y border-white/[0.08]">
+          <details class="py-4 group">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer text-sm sm:text-base font-medium text-white list-none">
+              <span data-i18n="faq.q1Title">Windows hiện cảnh báo “Windows protected your PC” khi cài?</span>
+              <svg class="w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </summary>
+            <p data-i18n-html="faq.q1Body" class="mt-3 text-sm text-zinc-400 leading-relaxed">
+              Do đây là app mã nguồn mở cá nhân chưa mua chứng chỉ ký số trả phí của Microsoft. Bạn bấm <b>More info</b> rồi chọn <b>Run anyway</b> để cài bình thường; toàn bộ mã nguồn đều công khai trên GitHub.
             </p>
-            <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="flex items-center gap-3 p-3.5 rounded-xl bg-[#09090e] border border-white/[0.06]">
-                <span class="w-7 h-7 rounded-lg bg-brand/15 text-brand flex items-center justify-center font-bold text-xs flex-shrink-0">1</span>
-                <span data-i18n-html="faq.q1Step1" class="text-white text-xs sm:text-sm">Bấm chữ <strong class="text-amber-300 underline">"More info"</strong> (Xem thêm)</span>
-              </div>
-              <div class="flex items-center gap-3 p-3.5 rounded-xl bg-[#09090e] border border-white/[0.06]">
-                <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center font-bold text-xs flex-shrink-0">2</span>
-                <span data-i18n-html="faq.q1Step2" class="text-white text-xs sm:text-sm">Chọn nút <strong class="text-emerald-400 underline">"Run anyway"</strong> (Vẫn chạy)</span>
-              </div>
-            </div>
-            <p data-i18n="faq.q1Footer" class="mt-3 text-xs text-zinc-400">Ứng dụng hoàn toàn sạch 100%, không chứa mã độc và mã nguồn mở công khai trên GitHub.</p>
-          </div>
-        </div>
+          </details>
 
-        <!-- Card Bảo mật & Local-First SQLite -->
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 sm:p-7">
-          <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-3">
-            <span class="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/25 flex items-center justify-center flex-shrink-0">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" stroke-width="2"/><path d="M7 11V7a5 5 0 0110 0v4" stroke-width="2"/></svg>
-            </span>
-            <span data-i18n="faq.q2Title">Dữ liệu cá nhân, tài khoản và đồng bộ đám mây được bảo mật thế nào?</span>
-          </h3>
-          <div class="mt-4 sm:pl-12 text-sm text-zinc-300 leading-relaxed">
-            <p data-i18n-html="faq.q2Body">
-              Spytify tuân thủ nguyên tắc <b class="text-white">Local-First</b>: toàn bộ thư viện, album, lịch sử nghe và thông tin đăng nhập cục bộ nằm trong SQLite trên máy (<code class="text-cyan-300 font-mono text-xs">spytify.db</code>), hỗ trợ gắn kết <b class="text-white">Google Sign-In</b> và bảo vệ <b class="text-white">2FA (TOTP)</b>.
+          <details class="py-4 group">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer text-sm sm:text-base font-medium text-white list-none">
+              <span data-i18n="faq.q2Title">Chia sẻ màn hình 1080p 60fps và Watch Party có mất phí không?</span>
+              <svg class="w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </summary>
+            <p data-i18n="faq.q2Body" class="mt-3 text-sm text-zinc-400 leading-relaxed">
+              Không. Toàn bộ tính năng nghe nhạc, gọi thoại, chia sẻ màn hình 1080p 60fps và xem YouTube Watch Party đều miễn phí và không quảng cáo.
             </p>
-            <ul class="mt-3 space-y-1.5 text-xs sm:text-sm text-zinc-300">
-              <li class="flex items-center gap-2"><span class="text-cyan-400 font-bold">✓</span> <span data-i18n="faq.q2b1">Hoạt động ngoại tuyến mượt mà với kho nhạc cá nhân và album đã lưu.</span></li>
-              <li class="flex items-center gap-2"><span class="text-cyan-400 font-bold">✓</span> <span data-i18n="faq.q2b2">Không thu thập telemetry ẩn, không quảng cáo theo dõi hành vi.</span></li>
-              <li class="flex items-center gap-2"><span class="text-cyan-400 font-bold">✓</span> <span data-i18n="faq.q2b3">Đồng bộ hồ sơ, banner, album và máy chủ lên Supabase Cloud khi đăng nhập cùng tài khoản trên thiết bị khác.</span></li>
-            </ul>
-          </div>
-        </div>
+          </details>
 
-        <!-- Card Spy Jam WebRTC & 1080p 60 FPS Free -->
-        <div class="studio-panel studio-panel-hover rounded-2xl p-6 sm:p-7">
-          <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-3">
-            <span class="w-9 h-9 rounded-xl bg-brand/15 text-brand border border-brand/25 flex items-center justify-center flex-shrink-0">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="2"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" stroke-width="1.5"/></svg>
-            </span>
-            <span data-i18n="faq.q3Title">Chia sẻ màn hình 1080p 60 FPS &amp; Watch Party có cần trả phí hay mở port không?</span>
-          </h3>
-          <div class="mt-4 sm:pl-12 text-sm text-zinc-300 leading-relaxed">
-            <p data-i18n-html="faq.q3Body">
-              <b class="text-white">Hoàn toàn miễn phí và không cần mở port.</b> Spy Jam chạy qua LiveKit SFU/TURN giúp bạn chia sẻ màn hình 720p/1080p ở 30/60 FPS kèm âm thanh hệ thống, gọi thoại, hoặc mở YouTube Watch Party đồng bộ trên mọi mạng Wifi, LAN và 4G/5G mà không có giới hạn gói Nitro hay Premium.
+          <details class="py-4 group">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer text-sm sm:text-base font-medium text-white list-none">
+              <span data-i18n="faq.q3Title">Dữ liệu nhạc và tài khoản được lưu ở đâu?</span>
+              <svg class="w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </summary>
+            <p data-i18n-html="faq.q3Body" class="mt-3 text-sm text-zinc-400 leading-relaxed">
+              Kho nhạc và album lưu cục bộ trong SQLite trên máy bạn (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). Tài khoản chỉ cần dùng khi bạn muốn đồng bộ hồ sơ/album sang máy khác hoặc vào phòng Spy Jam.
             </p>
-          </div>
+          </details>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
+  </main>
 
-  <!-- CTA -->
-  <section class="py-20 relative overflow-hidden border-t border-white/[0.07]">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="studio-panel rounded-3xl p-8 sm:p-14 text-center relative border border-brand/30 neon-glow">
-        <h2 data-i18n="cta.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Sẵn sàng nâng cấp trải nghiệm?</h2>
-        <p data-i18n="cta.subtitle" class="mt-4 text-zinc-400 text-base sm:text-lg max-w-xl mx-auto">Tải Spytify cho Desktop hoặc mở Spy Jam Web trên iPhone, iPad và Android. Miễn phí, không quảng cáo.</p>
-        <div class="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-          <a href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl px-7 py-3.5 rounded-2xl bg-brand hover:bg-brand-dark text-white font-bold text-sm sm:text-base shadow-xl neon-glow transition-transform hover:scale-[1.02] active:scale-[0.98] flex items-center gap-2">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-            <span data-i18n="cta.downloadWin">Tải Spytify cho Windows</span>
-          </a>
-          <a href="app/" class="px-6 py-3.5 rounded-2xl bg-[#101018] hover:bg-[#171724] border border-white/15 text-white font-semibold text-sm sm:text-base transition-colors flex items-center gap-2">
-            <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-5 h-5 rounded-md object-cover">
-            <span data-i18n="hero.openWeb">Mở Spy Jam Web</span>
-          </a>
-          <a href="https://github.com/anhdangtutien/Spytify" target="_blank" data-i18n="cta.star" class="px-6 py-3.5 rounded-2xl studio-panel studio-panel-hover text-zinc-200 hover:text-white font-semibold text-sm sm:text-base flex items-center gap-2">★ Star trên GitHub</a>
-        </div>
+  <!-- Footer -->
+  <footer class="border-t border-white/[0.07] py-8">
+    <div class="max-w-5xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+      <div class="flex items-center gap-2.5">
+        <img src="assets/spytify-logo.png" alt="Spytify" class="w-5 h-5 object-contain opacity-80">
+        <span>Spytify · by <a href="https://github.com/anhdangtutien" target="_blank" rel="noopener noreferrer" class="text-zinc-300 hover:text-white transition-colors">anhdangtutien</a></span>
       </div>
-    </div>
-  </section>
-
-  <!-- FOOTER -->
-  <footer class="border-t border-white/[0.07] py-10 text-zinc-500 text-xs bg-[#050507]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <img src="assets/spytify-logo.png" alt="Spytify" class="w-6 h-6 object-contain opacity-80">
-        <span>© 2026 Spytify Team &amp; anhdangtutien. MIT License.</span>
-      </div>
-      <div class="flex items-center gap-6">
+      <div class="flex items-center gap-5">
+        <a href="#download" data-i18n="footer.download" class="hover:text-zinc-200 transition-colors">Tải xuống</a>
         <a href="app/" class="hover:text-zinc-200 transition-colors">Spy Jam Web</a>
-        <a href="https://github.com/anhdangtutien/Spytify/releases" target="_blank" class="hover:text-zinc-200 transition-colors">Releases</a>
-        <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" data-i18n="footer.issues" class="hover:text-zinc-200 transition-colors">Báo lỗi</a>
-        <a href="https://github.com/anhdangtutien/Spytify/blob/main/LICENSE" target="_blank" class="hover:text-zinc-200 transition-colors">License</a>
+        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-200 transition-colors">GitHub</a>
+        <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues" class="hover:text-zinc-200 transition-colors">Báo lỗi</a>
       </div>
     </div>
   </footer>
@@ -1169,322 +541,134 @@
 
   var LANDING_I18N = {
     vi: {
-      metaTitle: 'Spytify — Trình phát nhạc đa nguồn lõi Tauri/Rust & Trạm sóng cộng đồng Spy Jam',
-      metaDescription: 'Spytify là trình phát nhạc đa nguồn không quảng cáo & cộng đồng Spy Jam trên nền Tauri + Rust và Local-First SQLite, tích hợp Web Audio EQ 10 băng tần, Crossfade 12s, thoại & chia sẻ màn hình LiveKit 1080p 60 FPS miễn phí, Watch Party và Spytify Remote qua Supabase Realtime.',
-      releasePrefix: 'Phiên bản mới: ',
-      'nav.problems': 'Giải quyết gì?',
-      'nav.problemsShort': 'Vấn đề',
-      'nav.home': 'Trang chủ App',
-      'nav.jam': 'Spy Jam & Remote',
+      metaTitle: 'Spytify — Nghe nhạc đa nguồn & phòng nghe Spy Jam',
+      metaDescription: 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
       'nav.features': 'Tính năng',
-      'nav.pwa': 'Cài trên Mobile / iPad',
-      'nav.compare': 'So sánh hiệu năng',
-      'nav.faq': 'Hướng dẫn & FAQ',
-      'nav.download': 'Tải Spytify',
-      'nav.addHome': 'Thêm vào Màn hình chính',
-      'nav.compareShort': 'Hiệu năng',
-      'nav.faqShort': 'FAQ',
-      'hero.badgeSub': 'Tauri + Rust • 1080p 60 FPS Miễn Phí • Watch Party',
-      'hero.title': 'Âm thanh <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand via-rose-400 to-white neon-text-glow">Hi-Fi siêu nhẹ</span> &amp; Trạm sóng <span class="text-white">Spy Jam</span>',
-      'hero.desc': 'Trình phát nhạc đa nguồn không quảng cáo &amp; cộng đồng Spy Jam trên nền <span class="text-zinc-200 font-semibold">Tauri + Rust &amp; Local-First SQLite</span>. Tích hợp Web Audio <span class="text-zinc-200 font-semibold">EQ 10 băng &amp; Crossfade 12s</span>, thoại &amp; chia sẻ màn hình <span class="text-zinc-200 font-semibold">LiveKit 1080p 60 FPS miễn phí</span>, Watch Party và <span class="text-zinc-200 font-semibold">Spytify Remote</span>.',
-      'problems.title': 'Spytify <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">giải quyết vấn đề gì?</span>',
-      'problems.subtitle': 'Spytify là trình phát nhạc + phòng nghe cộng đồng (không phải công cụ ghi âm Spotify), được thiết kế để xóa bỏ cảnh mở nhiều tab rời rạc, quảng cáo chen ngang, khóa paywall và phần mềm Electron ngốn RAM.',
-      'problems.problemLabel': 'Vấn đề thực tế',
-      'problems.solutionLabel': 'Spytify giải quyết',
-      'problems.p1Badge': 'Không quảng cáo · Auto Fallback',
-      'problems.p1Title': 'Nghe nhạc phân mảnh nhiều nền tảng & bị cắt ngang quảng cáo',
-      'problems.p1Problem': 'Nhạc trên máy, YouTube, SoundCloud và Audius nằm rải rác nhiều tab/app; khi nghe hay bị quảng cáo làm gián đoạn, chuyển bài khựng nhịp hoặc link Audius chết giữa chừng.',
-      'problems.p1Solution': 'Gom MP3/FLAC/WAV nội bộ + YouTube + SoundCloud + Audius vào một hàng đợi thống nhất không quảng cáo, kèm bộ lọc tick nguồn, tự động tìm bản YouTube thay thế khi Audius lỗi, EQ 10 băng tần & Crossfade 12s.',
-      'problems.p2Badge': '1080p 60 FPS Miễn phí',
-      'problems.p2Title': 'Nghe chung & chia sẻ màn hình nét cao bị khóa sau gói trả phí',
-      'problems.p2Problem': 'Discord giới hạn chia sẻ màn hình miễn phí ở 720p 30 FPS (đòi Nitro cho 1080p 60 FPS), còn tính năng Jam trên nền tảng khác bắt mọi người phải có gói Premium riêng.',
-      'problems.p2Solution': 'Tích hợp sẵn trạm Spy Jam chạy LiveKit SFU: gọi thoại, chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống miễn phí 100%, YouTube Watch Party đồng bộ thời gian thực và Bot nhạc /play trong cùng một cửa sổ.',
-      'problems.p3Badge': 'Bộ cài ~15 MB · Tự xả RAM',
-      'problems.p3Title': 'App Electron nặng máy & ngốn 400–600 MB RAM khi chạy nền',
-      'problems.p3Problem': 'Mở song song vừa app nghe nhạc vừa app chat cộng đồng chạy Chromium Electron tốn hàng trăm MB RAM, bộ cài hàng trăm MB và giữ nặng máy khi chơi game hay làm việc.',
-      'problems.p3Solution': 'Dùng Tauri + Rust + SQLite cục bộ giúp bộ cài chỉ ~15 MB, tiêu thụ ~60–100 MB RAM, hỗ trợ thu gọn khay hệ thống và tự động xả bộ nhớ tab Spy Jam sau 30s rời phòng.',
-      'problems.p4Badge': 'Web PWA + Cloud Sync',
-      'problems.p4Title': 'Nghe nhạc trên PC nhưng không điều khiển được từ điện thoại',
-      'problems.p4Problem': 'Khi rời bàn làm việc hoặc nằm thư giãn, muốn đổi bài, chỉnh âm lượng trên loa PC hay mang album & hồ sơ sang thiết bị mới đều bất tiện.',
-      'problems.p4Solution': 'Spytify Remote trên Web PWA (www.spytify.stream/app/) đồng bộ lệnh điều khiển qua Supabase Realtime, tách biệt với luồng thoại LiveKit và đồng bộ album, banner, hồ sơ qua mọi thiết bị.',
-      'problems.archTitle': 'Kiến trúc minh bạch — đúng engine cho từng tác vụ',
-      'problems.archSub': 'Không thổi phồng công nghệ: từng lớp âm thanh, dữ liệu cục bộ, thoại video và điều khiển từ xa được phân tách rõ ràng.',
-      'problems.arch1Desc': 'Vỏ app ~15 MB, SQLite cục bộ, quét kho nhạc offline, phân giải luồng nguồn & Rodio giải mã dự phòng.',
-      'problems.arch2Desc': 'App.tsx điều phối HTML5 Audio + iframe YouTube/SoundCloud, xử lý Equalizer 10 băng tần, Spatial 3D & Crossfade 12s.',
-      'problems.arch3Desc': 'Gọi thoại nhóm, DM 1-1, YouTube Watch Party và chia sẻ màn hình 1080p 60 FPS độ trễ thấp tách biệt hoàn toàn.',
-      'problems.arch4Desc': 'Đồng bộ chat cộng đồng, hồ sơ/banner, album Cloud và truyền lệnh điều khiển từ xa Spytify Remote.',
-      'hero.freeDownload': 'Tải miễn phí',
+      'nav.mobile': 'Trên điện thoại',
+      'nav.faq': 'Hỏi đáp',
+      'hero.title': 'Nghe nhạc, gọi thoại và xem chung — gọn trong một app nhẹ.',
+      'hero.desc': 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
+      'hero.downloadWin': 'Tải cho Windows',
       'hero.openWeb': 'Mở Spy Jam Web',
-      'hero.pwaGuide': 'Hướng dẫn thêm Spy Jam vào Màn hình chính (iPhone • iPad • Android) ↓',
-      'hero.platforms': 'Windows 10/11 64-bit • macOS Universal • Web PWA cho iPhone, iPad & Android',
-      'telemetry.free': 'Miễn phí 100%',
-      'telemetry.eq': 'EQ 10 băng · 3D',
-      'home.title': 'Không gian âm nhạc <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Obsidian Studio</span>',
-      'home.desc': 'Phát trực tiếp từ YouTube (hỗ trợ mix 10+ giờ, kiểm tra nguồn thay thế &amp; mở video <span class="text-zinc-200 font-semibold">YT STREAM</span>), SoundCloud, Audius hoặc kho nhạc trên máy với Crossfade tối đa 12s, Smart DJ, Equalizer 10 băng tần + Spatial 3D, chế độ Karaoke tách lời và Desktop Mini Bar.',
-      'home.mockupTitle': 'Spytify Studio — Trang chủ & Smart DJ',
-      'home.navHome': 'Trang chủ & Smart DJ',
-      'home.navSearch': 'Tìm kiếm đa nguồn',
-      'home.navAlbums': 'Album của tôi',
-      'home.pillAll': 'Tất cả Top Hits',
-      'jam.desc': 'Phòng thoại LiveKit WebRTC, chia sẻ màn hình <b class="text-zinc-200">1080p 60 FPS miễn phí</b> kèm âm thanh hệ thống, <b class="text-zinc-200">YouTube Watch Party</b> đồng bộ trong phòng thoại &amp; DM 1-1, Bot nhạc lệnh <code class="px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-200 font-mono text-sm">/play</code> / Radio 24/7, Cài đặt dạng cuộn scroll-spy và điều khiển nhạc từ xa qua điện thoại/iPad.',
-      'jam.textChannels': 'Kênh văn bản',
-      'jam.voiceChannels': 'Phòng thoại',
-      'jam.leave': 'Rời',
-      'jam.systemAudio': 'LiveKit SFU · Âm thanh hệ thống',
-      'jam.stageTitle': 'Chia sẻ màn hình 1080p 60 FPS & YouTube Watch Party',
-      'jam.stageSub': 'Streamer: @Scout • Xem chung đồng bộ & Bot nhạc phát trong phòng thoại',
-      'jam.remoteStatus': 'Remote: Đang phát trên PC',
-      'jam.botQueue': 'Sơn Tùng M-TP Official · Hàng đợi: 3 bài',
-      'jam.chatPlaceholder': 'Gửi tin nhắn, chia sẻ tệp hoặc gõ <span class="text-brand font-bold">/play</span> để gọi Bot nhạc tới #music-lounge...',
-      'jam.send': 'Gửi',
-      'features.title': 'Đầy đủ tính năng thực tế, <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">không khóa paywall</span>',
-      'features.subtitle': 'Mọi công cụ nghe nhạc, xem chung, gọi thoại và tùy chỉnh hệ thống đều có sẵn ngay sau khi cài đặt.',
-      'features.v130c1Title': 'Nhập Album từ YouTube, SoundCloud & Spotify',
-      'features.v130c1Desc': 'Dán link YouTube Playlist (tới 1.000 bài), SoundCloud Playlist / Likes / link rút gọn (tới 500 bài, phát trực tiếp) hoặc Spotify công khai để lưu thẳng thành Album không cần đăng nhập.',
-      'features.v130c2Title': 'Album Đĩa than xoay 3 tầng & Cắt ảnh Hồ sơ',
-      'features.v130c2Desc': 'Khóa tỉ lệ ảnh vuông 1:1 sắc nét toàn app với hiệu ứng đĩa than in bìa đĩa xoay mượt khi rê chuột; tích hợp trình kéo-thả & thu phóng 100%–300% để căn chỉnh Avatar & ảnh nền hồ sơ.',
-      'features.v130c3Title': 'Hướng dẫn tương tác 12 bước & Timeline siêu mượt',
-      'features.v130c3Desc': 'Hướng dẫn spotlight cho Spytify & Spy Jam kèm thử chuyển Smart DJ ngay trong Hàng đợi, luôn có nút Bỏ qua; tối ưu thanh timeline chuyển bài tức thì không giật nháy.',
-      'features.c1Title': 'Chia sẻ màn hình 1080p 60 FPS miễn phí',
-      'features.c1Desc': 'Tùy chọn 720p HD hoặc 1080p Full HD ở 30/60 FPS kèm âm thanh hệ thống không cần gói trả phí; thu nhỏ ngang hàng thẻ thoại và chuyển xem nhanh như Discord.',
-      'features.c2Title': 'YouTube Watch Party đồng bộ thời gian thực',
-      'features.c2Desc': 'Xem video YouTube chung ngay trong phòng thoại Spy Jam và cuộc gọi DM 1-1; đồng bộ play/pause, tua tiến độ, tìm kiếm đa nguồn và danh sách phát.',
-      'features.c3Title': 'Crossfade 12s chống khựng & YouTube 4 góc',
-      'features.c3Desc': 'Tìm kiếm dọc 48 bài từ YouTube, SoundCloud, Audius với bộ lọc tick nguồn; kéo thả cửa sổ video YouTube sang 4 góc màn hình và Crossfade 12s mượt mà.',
-      'features.c4Title': 'Equalizer 10 băng tần, Quick EQ & Karaoke',
-      'features.c4Desc': 'Nhấn trực tiếp BASS / MID / TREBLE trên thanh Visualizer hoặc mở EQ 10 băng tần 32Hz–16kHz + Spatial 3D; tích hợp Karaoke tách lời và Desktop Mini Bar.',
-      'features.c5Title': 'Quản trị Server, Bot /play & Settings kiểu Discord',
-      'features.c5Desc': 'Tạo máy chủ, phân quyền Chủ/Mod, Bot nghe nhạc /play hoặc Radio 24/7, chuẩn hóa avatar/banner/ảnh chat Cloud và toàn bộ Cài đặt dạng cuộn scroll-spy.',
-      'features.c6Title': 'Tự xả RAM sau 30s & Bảo mật SQLite / 2FA',
-      'features.c6Desc': 'Tự giải phóng bộ nhớ Spy Jam sau 30s rời tab mà vẫn giữ thông báo nền và quay lại đúng phòng; hỗ trợ Local-First SQLite, Google Sign-In, 2FA (TOTP) và Cloud Sync.',
-      'pwa.badge': 'WEB APP PWA • KHÔNG CẦN APP STORE / CH PLAY',
-      'pwa.title': 'Thêm <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spy Jam</span> vào Màn hình chính',
-      'pwa.subtitle': 'Cài trực tiếp lên màn hình chính trên <b class="text-zinc-200">iPhone</b>, <b class="text-zinc-200">iPad</b> và <b class="text-zinc-200">Android</b> để mở toàn màn hình, giữ cài đặt hồ sơ và điều khiển Spytify Remote mọi lúc.',
-      'pwa.appIconLabel': 'Biểu tượng ứng dụng',
-      'pwa.readyBadge': 'Sẵn sàng cài đặt',
-      'pwa.bullet1': 'Chạy toàn màn hình (Standalone PWA), ẩn thanh địa chỉ trình duyệt.',
-      'pwa.bullet2': 'Tham gia gọi thoại LiveKit, <b class="text-white">YouTube Watch Party</b> và xem chia sẻ màn hình 1080p 60 FPS ngay trên trình duyệt di động.',
-      'pwa.bullet3': 'Điều khiển nhạc trên Desktop qua <b class="text-white">Spytify Remote</b> (Điều khiển, Tìm nhạc, Album, Hàng đợi).',
-      'pwa.openNow': 'Mở Spy Jam Web ngay',
-      'pwa.iphoneTitle': 'Cài đặt trên iPhone (Safari)',
-      'pwa.iphoneSub': 'Hỗ trợ iOS 15 trở lên · Mở bằng trình duyệt Safari',
-      'pwa.iphoneStep1': 'Mở địa chỉ <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> bằng trình duyệt <b class="text-white">Safari</b> trên iPhone.',
-      'pwa.iphoneStep2': 'Chạm nút <b class="text-white">Chia sẻ (Share)</b> <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[11px]">⬆️ ô vuông mũi tên lên</span> ở <b class="text-white">thanh công cụ dưới cùng</b> màn hình.',
-      'pwa.iphoneStep3': 'Cuộn xuống chọn <strong class="text-white">"Thêm vào MH chính"</strong> <i>(Add to Home Screen)</i> → nhấn <strong class="text-emerald-400">Thêm</strong> ở góc trên bên phải.',
-      'pwa.iphoneTip': '<b>Mẹo nhỏ:</b> Nếu bạn mở link từ Zalo, Messenger hoặc TikTok, hãy bấm biểu tượng <b>Mở bằng Safari</b> trước thì mới thấy nút <i>"Thêm vào MH chính"</i>.',
-      'pwa.ipadTitle': 'Cài đặt trên iPad (iPadOS Safari)',
-      'pwa.ipadSub': 'Tối ưu màn hình ngang, màn hình dọc & đa nhiệm Split View',
-      'pwa.ipadStep1': 'Mở <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> bằng <b class="text-white">Safari trên iPad</b>.',
-      'pwa.ipadStep2': 'Chạm biểu tượng <b class="text-white">Chia sẻ (Share ⬆️)</b> nằm ở <b class="text-white">góc trên bên phải thanh địa chỉ</b> <i>(trên iPad nút Chia sẻ nằm phía trên, khác với iPhone)</i>.',
-      'pwa.ipadStep3': 'Chọn <strong class="text-white">"Thêm vào MH chính"</strong> <i>(Add to Home Screen)</i> → xác nhận tên <b class="text-white">Spy Jam</b> và bấm <strong class="text-emerald-400">Thêm</strong>.',
-      'pwa.ipadTip': '<b>Tối ưu riêng cho iPad:</b> Bố cục Spy Jam tự co gọn cột kênh và mở bảng Thành viên dạng nổi ở chế độ dọc/Split View, giúp khung chat &amp; stage luôn rộng rãi.',
-      'pwa.androidTitle': 'Cài đặt trên Android (Chrome / Edge)',
-      'pwa.androidSub': 'Hỗ trợ Chrome, Microsoft Edge & Samsung Internet',
-      'pwa.androidStep1': 'Truy cập <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> bằng <b class="text-white">Google Chrome</b> (hoặc Edge) trên điện thoại/tablet Android.',
-      'pwa.androidStep2': 'Chạm biểu tượng <b class="text-white">Menu 3 chấm dọc (<span class="font-mono text-white">⋮</span>)</b> ở <b class="text-white">góc trên bên phải</b> trình duyệt.',
-      'pwa.androidStep3': 'Chọn <strong class="text-white">"Cài đặt ứng dụng"</strong> <i>(Install app)</i> hoặc <strong class="text-white">"Thêm vào màn hình chính"</strong> → bấm <strong class="text-emerald-400">Cài đặt / Thêm</strong>.',
-      'pwa.androidTip': '<b>Cài nhanh 1 chạm:</b> Trên Chrome Android, thanh thông báo <i>"Thêm Spy Jam vào Màn hình chính"</i> có thể tự bật ở cạnh dưới — bạn chỉ cần bấm <b>Cài đặt</b>.',
-      'pwa.footerNote': 'Sau khi thêm, mở trực tiếp từ biểu tượng <b class="text-white">Spy Jam</b> trên màn hình chính.',
-      'pwa.goToApp': 'Đi tới trang App',
-      'compare.title': 'Tại sao nên chọn Spytify?',
-      'compare.subtitle': 'So sánh trực tiếp giữa Spytify với các trình phát nhạc và ứng dụng giao tiếp phổ biến.',
-      'compare.colMetric': 'Tiêu chí so sánh',
-      'compare.r1Label': 'Dung lượng RAM khi chạy',
-      'compare.r1Spy': '~60 - 100 MB (Tự xả Spy Jam sau 30s)',
-      'compare.r2Label': 'Kích thước bộ cài',
-      'compare.r2Spy': 'Chỉ ~15 MB',
-      'compare.r3Label': 'Gọi thoại & Chia sẻ màn hình',
-      'compare.r3Spy': '1080p Full HD · 60 FPS (Miễn phí 100%)',
-      'compare.r3Spot': 'Không có',
-      'compare.r3Disc': 'Giới hạn 720p 30 FPS (Cần Nitro cho 1080p 60 FPS)',
-      'compare.r4Label': 'Xem chung & Nghe nhạc cùng bạn bè',
-      'compare.r4Spot': 'Jam (Cần Premium)',
-      'compare.r4Disc': 'Cần Bot ngoài / Activities',
-      'compare.r5Label': 'Bảo mật & Dữ liệu cá nhân',
-      'compare.r5Spot': 'Thu thập & Theo dõi hành vi',
-      'compare.r5Disc': 'Lưu trữ máy chủ đám mây',
-      'compare.r6Label': 'Quảng cáo làm phiền',
-      'compare.r6Spy': '100% Không quảng cáo',
-      'compare.r6Spot': 'Có quảng cáo âm thanh & banner',
-      'compare.r6Disc': 'Gợi ý Nitro & In-app Ads',
-      'faq.title': 'Cài đặt, Bảo mật & Hỏi đáp',
-      'faq.subtitle': 'Các thắc mắc phổ biến nhất khi sử dụng Spytify.',
-      'faq.q1Title': 'Windows Defender báo "Windows protected your PC" khi cài đặt?',
-      'faq.q1Body': 'Đây là cảnh báo tự động của <b class="text-white">Windows SmartScreen</b> đối với các phần mềm mã nguồn mở mới phát hành chưa mua chứng chỉ số doanh nghiệp từ Microsoft.',
-      'faq.q1Step1': 'Bấm chữ <strong class="text-amber-300 underline">"More info"</strong> (Xem thêm)',
-      'faq.q1Step2': 'Chọn nút <strong class="text-emerald-400 underline">"Run anyway"</strong> (Vẫn chạy)',
-      'faq.q1Footer': 'Ứng dụng hoàn toàn sạch 100%, không chứa mã độc và mã nguồn mở công khai trên GitHub.',
-      'faq.q2Title': 'Dữ liệu cá nhân, tài khoản và đồng bộ đám mây được bảo mật thế nào?',
-      'faq.q2Body': 'Spytify tuân thủ nguyên tắc <b class="text-white">Local-First</b>: toàn bộ thư viện, album, lịch sử nghe và thông tin đăng nhập cục bộ nằm trong SQLite trên máy (<code class="text-cyan-300 font-mono text-xs">spytify.db</code>), hỗ trợ gắn kết <b class="text-white">Google Sign-In</b> và bảo vệ <b class="text-white">2FA (TOTP)</b>.',
-      'faq.q2b1': 'Hoạt động ngoại tuyến mượt mà với kho nhạc cá nhân và album đã lưu.',
-      'faq.q2b2': 'Không thu thập telemetry ẩn, không quảng cáo theo dõi hành vi.',
-      'faq.q2b3': 'Đồng bộ hồ sơ, banner, album và máy chủ lên Supabase Cloud khi đăng nhập cùng tài khoản trên thiết bị khác.',
-      'faq.q3Title': 'Chia sẻ màn hình 1080p 60 FPS & Watch Party có cần trả phí hay mở port không?',
-      'faq.q3Body': '<b class="text-white">Hoàn toàn miễn phí và không cần mở port.</b> Spy Jam chạy qua LiveKit SFU/TURN giúp bạn chia sẻ màn hình 720p/1080p ở 30/60 FPS kèm âm thanh hệ thống, gọi thoại, hoặc mở YouTube Watch Party đồng bộ trên mọi mạng Wifi, LAN và 4G/5G mà không có giới hạn gói Nitro hay Premium.',
-      'cta.title': 'Sẵn sàng nâng cấp trải nghiệm?',
-      'cta.subtitle': 'Tải Spytify cho Desktop hoặc mở Spy Jam Web trên iPhone, iPad và Android. Miễn phí, không quảng cáo.',
-      'cta.downloadWin': 'Tải Spytify cho Windows',
-      'cta.star': '★ Star trên GitHub',
+      'hero.meta': 'Miễn phí, mã nguồn mở · Windows, macOS & Web (iOS / Android)',
+      'preview.tabPlayer': 'Trình phát nhạc',
+      'preview.tabJam': 'Spy Jam',
+      'preview.navHome': 'Trang chủ',
+      'preview.navSearch': 'Tìm kiếm',
+      'preview.navAlbums': 'Album',
+      'preview.queueTitle': 'Đang phát từ nhiều nguồn',
+      'preview.remoteBadge': 'Remote đã kết nối',
+      'preview.jamHeader': 'Spy Jam — Cộng đồng Spytify',
+      'preview.textChannels': 'Kênh chat',
+      'preview.voiceChannels': 'Phòng thoại',
+      'preview.stageTitle': 'Minh đang chia sẻ màn hình (1080p 60fps)',
+      'preview.stageSub': 'Có âm thanh hệ thống · YouTube Watch Party đồng bộ',
+      'preview.watchBtn': 'Xem cùng',
+      'preview.botReply': 'Đã thêm “Chuyện Đôi Ta (ft. Muộii)” vào hàng đợi phòng thoại.',
+      'preview.chatHint': 'Nhắn tin, dán ảnh (Ctrl+V) hoặc gõ /play...',
+      'preview.sendBtn': 'Gửi',
+      'features.title': 'Đủ dùng mỗi ngày, không rườm rà.',
+      'features.f1Title': 'Gom nhạc về một chỗ',
+      'features.f1Desc': 'Nghe file trên máy, YouTube, SoundCloud và Audius liền mạch không quảng cáo; dán link playlist để lưu thành album.',
+      'features.f2Title': 'Chuyển bài mượt, chỉnh âm tự do',
+      'features.f2Desc': 'Crossfade tối đa 12 giây (kể cả khi lặp lại 1 bài), EQ 10 băng tần và chế độ Karaoke tách lời.',
+      'features.f3Title': 'Gọi thoại & share màn hình 1080p 60fps',
+      'features.f3Desc': 'Tạo phòng nói chuyện với bạn bè, dán ảnh trực tiếp vào khung chat và chia sẻ màn hình kèm âm thanh miễn phí.',
+      'features.f4Title': 'Xem YouTube chung (Watch Party)',
+      'features.f4Desc': 'Mở video xem cùng nhau ngay trong phòng thoại hoặc gọi 1-1, tự động đồng bộ tua và tạm dừng.',
+      'features.f5Title': 'Điều khiển từ điện thoại',
+      'features.f5Desc': 'Mở Spy Jam trên điện thoại hoặc iPad để chuyển bài, xem hàng đợi và chỉnh âm lượng cho máy tính.',
+      'features.f6Title': 'Nhẹ máy, dữ liệu ở trên máy bạn',
+      'features.f6Desc': 'Bộ cài khoảng 15 MB, dùng tầm 60–100 MB RAM và tự xả bộ nhớ Spy Jam sau 30 giây không mở.',
+      'mobile.title': 'Dùng trên iPhone, iPad và Android',
+      'mobile.desc': 'Spy Jam chạy trực tiếp trên trình duyệt, thêm ra màn hình chính để mở toàn màn hình như app thường.',
+      'mobile.openBtn': 'Mở ngay',
+      'mobile.iphone1': 'Mở <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> bằng trình duyệt <b>Safari</b>.',
+      'mobile.iphone2': 'Bấm nút <b>Chia sẻ (Share)</b> ở thanh dưới cùng.',
+      'mobile.iphone3': 'Chọn <b>Thêm vào MH chính</b> (Add to Home Screen) rồi bấm <b>Thêm</b>.',
+      'mobile.iphoneNote': 'Nếu mở link từ Zalo hoặc Messenger, chọn “Mở bằng Safari” trước để thấy nút thêm ra màn hình chính.',
+      'mobile.ipad1': 'Mở <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> bằng <b>Safari trên iPad</b>.',
+      'mobile.ipad2': 'Chạm biểu tượng <b>Chia sẻ</b> ở góc trên bên phải thanh địa chỉ.',
+      'mobile.ipad3': 'Chọn <b>Thêm vào MH chính</b> rồi xác nhận <b>Thêm</b>.',
+      'mobile.ipadNote': 'Giao diện tự co gọn khi dùng dọc hoặc Split View trên iPadOS.',
+      'mobile.android1': 'Truy cập <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> bằng <b>Chrome</b> hoặc <b>Edge</b>.',
+      'mobile.android2': 'Chạm nút menu <b>⋮</b> ở góc trên bên phải.',
+      'mobile.android3': 'Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.',
+      'mobile.androidNote': 'Trên Chrome Android đôi khi sẽ hiện sẵn thanh gợi ý “Cài đặt” ngay ở cạnh dưới.',
+      'faq.title': 'Một vài câu hỏi thường gặp',
+      'faq.q1Title': 'Windows hiện cảnh báo “Windows protected your PC” khi cài?',
+      'faq.q1Body': 'Do đây là app mã nguồn mở cá nhân chưa mua chứng chỉ ký số trả phí của Microsoft. Bạn bấm <b>More info</b> rồi chọn <b>Run anyway</b> để cài bình thường; toàn bộ mã nguồn đều công khai trên GitHub.',
+      'faq.q2Title': 'Chia sẻ màn hình 1080p 60fps và Watch Party có mất phí không?',
+      'faq.q2Body': 'Không. Toàn bộ tính năng nghe nhạc, gọi thoại, chia sẻ màn hình 1080p 60fps và xem YouTube Watch Party đều miễn phí và không quảng cáo.',
+      'faq.q3Title': 'Dữ liệu nhạc và tài khoản được lưu ở đâu?',
+      'faq.q3Body': 'Kho nhạc và album lưu cục bộ trong SQLite trên máy bạn (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). Tài khoản chỉ cần dùng khi bạn muốn đồng bộ hồ sơ/album sang máy khác hoặc vào phòng Spy Jam.',
+      'footer.download': 'Tải xuống',
       'footer.issues': 'Báo lỗi'
     },
     en: {
-      metaTitle: 'Spytify — Tauri/Rust Multi-Source Music Player & Spy Jam Community Hub',
-      metaDescription: 'Spytify is an ad-free multi-source music player and Spy Jam community hub built on Tauri + Rust & Local-First SQLite, featuring Web Audio 10-Band EQ, 12s Crossfade, free 1080p 60 FPS LiveKit voice & screen sharing, YouTube Watch Party, and Spytify Remote via Supabase Realtime.',
-      releasePrefix: 'Latest release: ',
-      'nav.problems': 'Problems Solved',
-      'nav.problemsShort': 'Why Spytify',
-      'nav.home': 'App Home',
-      'nav.jam': 'Spy Jam & Remote',
+      metaTitle: 'Spytify — Multi-source music player & Spy Jam rooms',
+      metaDescription: 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
       'nav.features': 'Features',
-      'nav.pwa': 'Mobile / iPad Install',
-      'nav.compare': 'Benchmarks',
-      'nav.faq': 'Setup & FAQ',
-      'nav.download': 'Download',
-      'nav.addHome': 'Add to Home Screen',
-      'nav.compareShort': 'Benchmarks',
-      'nav.faqShort': 'FAQ',
-      'hero.badgeSub': 'Tauri + Rust • Free 1080p 60 FPS • Watch Party',
-      'hero.title': '<span class="text-transparent bg-clip-text bg-gradient-to-r from-brand via-rose-400 to-white neon-text-glow">Ultra-Light Hi-Fi</span> Audio &amp; <span class="text-white">Spy Jam</span> Hub',
-      'hero.desc': 'An ad-free multi-source music player &amp; Spy Jam community hub built on <span class="text-zinc-200 font-semibold">Tauri + Rust &amp; Local-First SQLite</span>. Powered by Web Audio <span class="text-zinc-200 font-semibold">10-Band EQ &amp; 12s Crossfade</span>, free <span class="text-zinc-200 font-semibold">LiveKit 1080p 60 FPS voice &amp; screen share</span>, Watch Party, and <span class="text-zinc-200 font-semibold">Spytify Remote</span>.',
-      'problems.title': 'What Problems Does <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spytify Solve?</span>',
-      'problems.subtitle': 'Spytify is a music player and real-time community hub (not a Spotify recorder), built to eliminate fragmented tabs, intrusive ads, paywalled screen shares, and bloated Electron RAM usage.',
-      'problems.problemLabel': 'The Problem',
-      'problems.solutionLabel': 'How Spytify Solves It',
-      'problems.p1Badge': 'Ad-Free · Auto Fallback',
-      'problems.p1Title': 'Fragmented music sources & ads breaking playback flow',
-      'problems.p1Problem': 'Local tracks, YouTube, SoundCloud, and Audius sit across separate tabs and apps, constantly interrupted by ads, awkward track gaps, or broken Audius links.',
-      'problems.p1Solution': 'Combines local MP3/FLAC/WAV files + YouTube + SoundCloud + Audius in one ad-free queue with source tick filters, automatic YouTube replacement when Audius fails, 10-Band EQ & 12s Crossfade.',
-      'problems.p2Badge': 'Free 1080p 60 FPS',
-      'problems.p2Title': 'High-FPS screen sharing & Watch Party locked behind paywalls',
-      'problems.p2Problem': 'Discord caps free screen sharing at 720p 30 FPS (requiring Nitro for 1080p 60 FPS), while Jam sessions elsewhere lock participants behind paid subscriptions.',
-      'problems.p2Solution': 'Built-in Spy Jam powered by LiveKit SFU: voice chat, 100% free 1080p 60 FPS system-audio screen sharing, real-time synced YouTube Watch Party, and a /play music bot in one window.',
-      'problems.p3Badge': '~15 MB Installer · Auto RAM Free',
-      'problems.p3Title': 'Heavy Electron apps eating 400–600 MB RAM in the background',
-      'problems.p3Problem': 'Running both a desktop music player and a Chromium/Electron chat client consumes hundreds of megabytes of RAM and bloats installers while gaming or working.',
-      'problems.p3Solution': 'Built on Tauri + Rust + local SQLite for a ~15 MB installer and ~60–100 MB runtime memory, with minimize-to-tray and automatic Spy Jam RAM release 30s after leaving.',
-      'problems.p4Badge': 'Web PWA + Cloud Sync',
-      'problems.p4Title': 'Playing music on PC with no convenient control from your phone',
-      'problems.p4Problem': 'When stepping away from your desk or relaxing on the couch, switching tracks, adjusting PC speaker volume, or carrying albums to another device takes too much friction.',
-      'problems.p4Solution': 'Spytify Remote Web PWA (www.spytify.stream/app/) syncs playback commands via Supabase Realtime cleanly separated from LiveKit voice streams, plus cross-device Cloud sync for albums & profiles.',
-      'problems.archTitle': 'Transparent Architecture — Right Engine for Each Job',
-      'problems.archSub': 'No buzzword hype: local storage, audio playback, low-latency voice/video, and remote control each run on a dedicated layer.',
-      'problems.arch1Desc': '~15 MB desktop shell, local SQLite storage, offline folder scanning, stream resolvers & Rodio native fallback.',
-      'problems.arch2Desc': 'App.tsx coordinates HTML5 Audio + YouTube/SoundCloud iframes for 10-Band EQ, Spatial 3D & 12s Crossfade.',
-      'problems.arch3Desc': 'Dedicated LiveKit WebRTC layer for voice channels, 1-on-1 DM calls, YouTube Watch Party & 1080p 60 FPS screen share.',
-      'problems.arch4Desc': 'Real-time community chat, profile banners, Cloud albums, and Spytify Remote desktop playback commands.',
-      'hero.freeDownload': 'Free Download',
+      'nav.mobile': 'Mobile & iPad',
+      'nav.faq': 'FAQ',
+      'hero.title': 'Music, voice chat, and watch parties in one light app.',
+      'hero.desc': 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
+      'hero.downloadWin': 'Download for Windows',
       'hero.openWeb': 'Open Spy Jam Web',
-      'hero.pwaGuide': 'How to add Spy Jam to Home Screen (iPhone • iPad • Android) ↓',
-      'hero.platforms': 'Windows 10/11 64-bit • macOS Universal • Web PWA for iPhone, iPad & Android',
-      'telemetry.free': '100% Free',
-      'telemetry.eq': '10-Band EQ · 3D',
-      'home.title': 'Music Inside <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Obsidian Studio</span>',
-      'home.desc': 'Stream directly from YouTube (10+ hour mixes, pre-checked fallback sources &amp; <span class="text-zinc-200 font-semibold">YT STREAM</span> floating video), SoundCloud, Audius, or your local library with up to 12s Crossfade, Smart DJ, 10-Band EQ + Spatial 3D, Vocal-Cut Karaoke, and Desktop Mini Bar.',
-      'home.mockupTitle': 'Spytify Studio — Home & Smart DJ',
-      'home.navHome': 'Home & Smart DJ',
-      'home.navSearch': 'Multi-Source Search',
-      'home.navAlbums': 'My Albums',
-      'home.pillAll': 'All Top Hits',
-      'jam.desc': 'LiveKit WebRTC voice channels, <b class="text-zinc-200">free 1080p 60 FPS screen sharing</b> with system audio, synced <b class="text-zinc-200">YouTube Watch Party</b> in voice &amp; 1-on-1 DM calls, <code class="px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-200 font-mono text-sm">/play</code> Music Bot / 24/7 Radio, scroll-spy Server Settings, and Remote Control from phone or iPad.',
-      'jam.textChannels': 'Text Channels',
-      'jam.voiceChannels': 'Voice Channels',
-      'jam.leave': 'Leave',
-      'jam.systemAudio': 'LiveKit SFU · System Audio',
-      'jam.stageTitle': '1080p 60 FPS Screen Share & YouTube Watch Party',
-      'jam.stageSub': 'Streamer: @Scout • Real-time synced watching & in-channel Music Bot',
-      'jam.remoteStatus': 'Remote: Playing on PC',
-      'jam.botQueue': 'Sơn Tùng M-TP Official · Queue: 3 tracks',
-      'jam.chatPlaceholder': 'Send a message, share files, or type <span class="text-brand font-bold">/play</span> to summon the bot to #music-lounge...',
-      'jam.send': 'Send',
-      'features.title': 'Complete Real-World Features, <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Zero Paywalls</span>',
-      'features.subtitle': 'Every music player tool, watch party, voice room, and studio customization is unlocked out of the box.',
-      'features.v130c1Title': 'Import Albums from YouTube, SoundCloud & Spotify',
-      'features.v130c1Desc': 'Paste YouTube Playlists (up to 1,000 tracks), SoundCloud Playlists / Likes / shortlinks (up to 500 tracks, native playback), or public Spotify links with zero login required.',
-      'features.v130c2Title': 'Spinning 3-Layer Vinyl & Profile Image Cropper',
-      'features.v130c2Desc': 'Crisp locked 1:1 cover artwork with continuously spinning picture-label vinyl discs on hover, plus an interactive drag & 100%–300% zoom cropper for Profile Avatars and Banners.',
-      'features.v130c3Title': '12-Step Interactive Tour & Zero-Flicker Timeline',
-      'features.v130c3Desc': 'Interactive spotlight walkthrough across Spytify & Spy Jam with live Smart DJ switching and an always-visible Skip button, paired with flicker-free seekbar transitions.',
-      'features.c1Title': 'Free 1080p 60 FPS Screen Sharing',
-      'features.c1Desc': 'Choose 720p HD or 1080p Full HD at 30/60 FPS with system audio and no subscription; minimize streams into the voice grid like Discord to switch views effortlessly.',
-      'features.c2Title': 'Real-Time Synced YouTube Watch Party',
-      'features.c2Desc': 'Watch YouTube together inside Spy Jam voice channels or 1-on-1 DM calls with synchronized play/pause, timeline seeking, multi-source search, and shared queues.',
-      'features.c3Title': '12s Pre-Check Crossfade & 4-Corner YouTube',
-      'features.c3Desc': 'Vertical 48-track search across YouTube, SoundCloud & Audius with source tick filters; drag the floating YouTube MV window to any of 4 corners with seamless 12s Crossfade.',
-      'features.c4Title': '10-Band Equalizer, Quick EQ & Karaoke',
-      'features.c4Desc': 'Click BASS / MID / TREBLE right on the Visualizer bar or fine-tune 32Hz–16kHz + Spatial 3D presets; includes Vocal-Cut Karaoke and Desktop Mini Bar.',
-      'features.c5Title': 'Server Admin, /play Bot & Scroll-Spy Settings',
-      'features.c5Desc': 'Create servers with Owner/Mod roles, /play music bot or 24/7 Radio stations, normalized Cloud avatars/banners/chat images, and scroll-spy Server Settings.',
-      'features.c6Title': '30s Auto RAM Release & SQLite / 2FA Security',
-      'features.c6Desc': 'Automatically frees Spy Jam memory 30s after leaving while preserving notifications and restoring your room instantly; backed by Local-First SQLite, Google Sign-In & 2FA.',
-      'pwa.badge': 'WEB APP PWA • NO APP STORE OR PLAY STORE NEEDED',
-      'pwa.title': 'Add <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spy Jam</span> to Home Screen',
-      'pwa.subtitle': 'Install directly onto your home screen on <b class="text-zinc-200">iPhone</b>, <b class="text-zinc-200">iPad</b>, and <b class="text-zinc-200">Android</b> for full-screen launch, persistent profile sync, and Spytify Remote control anywhere.',
-      'pwa.appIconLabel': 'App Icon Preview',
-      'pwa.readyBadge': 'Ready to install',
-      'pwa.bullet1': 'Runs full screen (Standalone PWA) without browser address bars.',
-      'pwa.bullet2': 'Join LiveKit voice rooms, <b class="text-white">YouTube Watch Party</b>, and watch 1080p 60 FPS screen shares right on mobile.',
-      'pwa.bullet3': 'Control Desktop playback via <b class="text-white">Spytify Remote</b> (Player, Search, Albums, Queue).',
-      'pwa.openNow': 'Open Spy Jam Web Now',
-      'pwa.iphoneTitle': 'Install on iPhone (Safari)',
-      'pwa.iphoneSub': 'Supports iOS 15+ · Open using Safari browser',
-      'pwa.iphoneStep1': 'Open <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> in <b class="text-white">Safari</b> on your iPhone.',
-      'pwa.iphoneStep2': 'Tap the <b class="text-white">Share</b> button <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[11px]">⬆️ square with arrow</span> on the <b class="text-white">bottom toolbar</b>.',
-      'pwa.iphoneStep3': 'Scroll down and tap <strong class="text-white">"Add to Home Screen"</strong> → tap <strong class="text-emerald-400">Add</strong> in the top-right corner.',
-      'pwa.iphoneTip': '<b>Quick Tip:</b> If you opened this link from an in-app browser (Messenger, TikTok, Zalo), tap <b>Open in Safari</b> first to see <i>"Add to Home Screen"</i>.',
-      'pwa.ipadTitle': 'Install on iPad (iPadOS Safari)',
-      'pwa.ipadSub': 'Optimized for landscape, portrait & iPad Split View',
-      'pwa.ipadStep1': 'Open <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> in <b class="text-white">Safari on iPad</b>.',
-      'pwa.ipadStep2': 'Tap the <b class="text-white">Share (⬆️)</b> icon at the <b class="text-white">top-right of the address bar</b> <i>(located at the top on iPadOS instead of the bottom bar)</i>.',
-      'pwa.ipadStep3': 'Choose <strong class="text-white">"Add to Home Screen"</strong> → confirm the name <b class="text-white">Spy Jam</b> and tap <strong class="text-emerald-400">Add</strong>.',
-      'pwa.ipadTip': '<b>Built for iPad:</b> Spy Jam automatically adapts channel columns and floating member panels in portrait/Split View so stage and chat always stay spacious.',
-      'pwa.androidTitle': 'Install on Android (Chrome / Edge)',
-      'pwa.androidSub': 'Supports Chrome, Microsoft Edge & Samsung Internet',
-      'pwa.androidStep1': 'Visit <a href="app/" class="text-white font-semibold underline decoration-brand/60 hover:text-brand">www.spytify.stream/app/</a> using <b class="text-white">Google Chrome</b> (or Edge) on Android.',
-      'pwa.androidStep2': 'Tap the <b class="text-white">3-dot menu (<span class="font-mono text-white">⋮</span>)</b> in the <b class="text-white">top-right corner</b> of the browser.',
-      'pwa.androidStep3': 'Select <strong class="text-white">"Install app"</strong> or <strong class="text-white">"Add to Home screen"</strong> → tap <strong class="text-emerald-400">Install / Add</strong>.',
-      'pwa.androidTip': '<b>1-Tap Install:</b> On Chrome Android, an <i>"Add Spy Jam to Home screen"</i> banner may pop up automatically at the bottom — just tap <b>Install</b>.',
-      'pwa.footerNote': 'Once added, launch directly from the <b class="text-white">Spy Jam</b> icon on your home screen.',
-      'pwa.goToApp': 'Go to App',
-      'compare.title': 'Why Choose Spytify?',
-      'compare.subtitle': 'Head-to-head comparison between Spytify and popular music & communication apps.',
-      'compare.colMetric': 'Comparison Metric',
-      'compare.r1Label': 'Active RAM Usage',
-      'compare.r1Spy': '~60 - 100 MB (Auto-unmounts Spy Jam after 30s)',
-      'compare.r2Label': 'Installer Size',
-      'compare.r2Spy': 'Only ~15 MB',
-      'compare.r3Label': 'Voice Chat & Screen Sharing',
-      'compare.r3Spy': '1080p Full HD · 60 FPS (100% Free)',
-      'compare.r3Spot': 'Not available',
-      'compare.r3Disc': 'Capped at 720p 30 FPS (Nitro required for 1080p 60 FPS)',
-      'compare.r4Label': 'Watch Party & Listen Together',
-      'compare.r4Spot': 'Jam (Premium required)',
-      'compare.r4Disc': 'Requires 3rd-party bots / Activities',
-      'compare.r5Label': 'Privacy & Personal Data',
-      'compare.r5Spot': 'Telemetry & behavior tracking',
-      'compare.r5Disc': 'Cloud server storage',
-      'compare.r6Label': 'Intrusive Ads',
-      'compare.r6Spy': '100% Ad-Free',
-      'compare.r6Spot': 'Audio & banner ads',
-      'compare.r6Disc': 'Nitro upsells & in-app ads',
-      'faq.title': 'Setup, Security & FAQ',
-      'faq.subtitle': 'Common questions when installing and using Spytify.',
-      'faq.q1Title': 'Why does Windows Defender show "Windows protected your PC"?',
-      'faq.q1Body': 'This is an automatic <b class="text-white">Windows SmartScreen</b> prompt for newly released open-source apps that have not yet purchased an expensive Microsoft EV code-signing certificate.',
-      'faq.q1Step1': 'Click <strong class="text-amber-300 underline">"More info"</strong>',
-      'faq.q1Step2': 'Click <strong class="text-emerald-400 underline">"Run anyway"</strong>',
-      'faq.q1Footer': 'Spytify is 100% clean, malware-free, and fully open-source on GitHub.',
-      'faq.q2Title': 'How are personal data, accounts, and cloud sync secured?',
-      'faq.q2Body': 'Spytify follows a <b class="text-white">Local-First</b> design: your library, albums, playback history, and local credentials live inside local SQLite (<code class="text-cyan-300 font-mono text-xs">spytify.db</code>), with optional <b class="text-white">Google Sign-In</b> and <b class="text-white">2FA (TOTP)</b> protection.',
-      'faq.q2b1': 'Works smoothly offline with your local music library and saved albums.',
-      'faq.q2b2': 'Zero hidden telemetry and zero ad-tracking.',
-      'faq.q2b3': 'Syncs profile, banners, albums, and servers via Supabase Cloud when signing in on another device.',
-      'faq.q3Title': 'Do 1080p 60 FPS Screen Share & Watch Party need a subscription or port forwarding?',
-      'faq.q3Body': '<b class="text-white">Completely free with zero port forwarding needed.</b> Spy Jam runs over LiveKit SFU/TURN so 720p/1080p 30/60 FPS screen sharing with system audio, voice rooms, and YouTube Watch Party work across any Wi-Fi, LAN, or 4G/5G network with zero paywalls.',
-      'cta.title': 'Ready to Upgrade Your Listening Experience?',
-      'cta.subtitle': 'Download Spytify for Desktop or open Spy Jam Web on iPhone, iPad, and Android. Free & ad-free.',
-      'cta.downloadWin': 'Download Spytify for Windows',
-      'cta.star': '★ Star on GitHub',
-      'footer.issues': 'Report Issues'
+      'hero.meta': 'Free & open-source · Windows, macOS & Web (iOS / Android)',
+      'preview.tabPlayer': 'Music Player',
+      'preview.tabJam': 'Spy Jam',
+      'preview.navHome': 'Home',
+      'preview.navSearch': 'Search',
+      'preview.navAlbums': 'Albums',
+      'preview.queueTitle': 'Multi-source queue',
+      'preview.remoteBadge': 'Remote linked',
+      'preview.jamHeader': 'Spy Jam — Spytify Community',
+      'preview.textChannels': 'Text channels',
+      'preview.voiceChannels': 'Voice rooms',
+      'preview.stageTitle': 'Minh is sharing screen (1080p 60fps)',
+      'preview.stageSub': 'System audio on · Synced YouTube Watch Party',
+      'preview.watchBtn': 'Watch',
+      'preview.botReply': 'Added “Chuyện Đôi Ta (ft. Muộii)” to the voice room queue.',
+      'preview.chatHint': 'Message, paste image (Ctrl+V), or type /play...',
+      'preview.sendBtn': 'Send',
+      'features.title': 'Everything you actually use, nothing bloated.',
+      'features.f1Title': 'All your music in one place',
+      'features.f1Desc': 'Play local files, YouTube, SoundCloud, and Audius ad-free in one queue; paste playlist links to save albums.',
+      'features.f2Title': 'Smooth playback & sound control',
+      'features.f2Desc': 'Up to 12s crossfade (including Repeat One), 10-band EQ, and vocal-cut karaoke mode.',
+      'features.f3Title': 'Voice rooms & free 1080p 60fps sharing',
+      'features.f3Desc': 'Hang out in voice channels, paste images directly into chat, and share your screen with audio at no cost.',
+      'features.f4Title': 'Synced YouTube Watch Party',
+      'features.f4Desc': 'Watch YouTube together inside voice rooms or 1-on-1 calls with synced play, pause, and seeking.',
+      'features.f5Title': 'Control from your phone',
+      'features.f5Desc': 'Open Spy Jam on your phone or iPad to skip tracks, browse your queue, and adjust desktop volume.',
+      'features.f6Title': 'Light on RAM, local-first',
+      'features.f6Desc': 'Around a 15 MB installer, ~60–100 MB RAM in use, and Spy Jam frees its memory 30s after you leave.',
+      'mobile.title': 'Use on iPhone, iPad, and Android',
+      'mobile.desc': 'Spy Jam runs in the browser and installs to your home screen for a clean full-screen view.',
+      'mobile.openBtn': 'Open',
+      'mobile.iphone1': 'Open <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> in <b>Safari</b>.',
+      'mobile.iphone2': 'Tap the <b>Share</b> button on the bottom toolbar.',
+      'mobile.iphone3': 'Choose <b>Add to Home Screen</b>, then tap <b>Add</b>.',
+      'mobile.iphoneNote': 'If you opened this link inside Messenger or Zalo, tap “Open in Safari” first.',
+      'mobile.ipad1': 'Open <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> in <b>Safari on iPad</b>.',
+      'mobile.ipad2': 'Tap <b>Share</b> at the top-right next to the address bar.',
+      'mobile.ipad3': 'Select <b>Add to Home Screen</b> and tap <b>Add</b>.',
+      'mobile.ipadNote': 'The layout automatically adapts for portrait mode and iPad Split View.',
+      'mobile.android1': 'Visit <a href="app/" class="text-white underline decoration-zinc-600 hover:decoration-white">www.spytify.stream/app/</a> in <b>Chrome</b> or <b>Edge</b>.',
+      'mobile.android2': 'Tap the <b>⋮</b> menu in the top-right corner.',
+      'mobile.android3': 'Tap <b>Install app</b> or <b>Add to Home screen</b>.',
+      'mobile.androidNote': 'Chrome on Android may also show an “Install” prompt directly at the bottom.',
+      'faq.title': 'Common questions',
+      'faq.q1Title': 'Why does Windows show “Windows protected your PC”?',
+      'faq.q1Body': 'This is a personal open-source project without a paid Microsoft EV signing certificate. Click <b>More info</b> and then <b>Run anyway</b> to install; all source code is public on GitHub.',
+      'faq.q2Title': 'Do 1080p 60fps screen share and Watch Party cost anything?',
+      'faq.q2Body': 'No. Playback, voice rooms, 1080p 60fps screen sharing, and YouTube Watch Party are completely free and ad-free.',
+      'faq.q3Title': 'Where are my music library and account stored?',
+      'faq.q3Body': 'Your library and albums live locally in SQLite (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). An account is only used if you sync profiles/albums across devices or join Spy Jam.',
+      'footer.download': 'Download',
+      'footer.issues': 'Report bug'
     }
   };
 
@@ -1507,7 +691,7 @@
     });
 
     var hv = document.getElementById('hero-tag-text');
-    if (hv) hv.textContent = dict.releasePrefix + latestReleaseLabel;
+    if (hv) hv.textContent = latestReleaseLabel;
 
     document.querySelectorAll('[data-lang-btn]').forEach(function (btn) {
       var active = btn.getAttribute('data-lang-btn') === normalized;
@@ -1519,24 +703,34 @@
     } catch (e) {}
   }
 
+  function setActivePreviewTab(tab) {
+    document.querySelectorAll('[data-preview-tab]').forEach(function (btn) {
+      var active = btn.getAttribute('data-preview-tab') === tab;
+      btn.classList.toggle('tab-btn-active', active);
+    });
+    document.querySelectorAll('[data-preview-panel]').forEach(function (panel) {
+      var show = panel.getAttribute('data-preview-panel') === tab;
+      panel.classList.toggle('hidden', !show);
+    });
+  }
+
   function setActivePwaTab(tab) {
     document.querySelectorAll('[data-pwa-tab]').forEach(function (btn) {
       var active = btn.getAttribute('data-pwa-tab') === tab;
-      btn.classList.toggle('pwa-tab-active', active);
+      btn.classList.toggle('tab-btn-active', active);
     });
     document.querySelectorAll('[data-pwa-panel]').forEach(function (panel) {
       var show = panel.getAttribute('data-pwa-panel') === tab;
       panel.classList.toggle('hidden', !show);
     });
   }
+
   (function () {
     var ua = navigator.userAgent || '';
     var isIpad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    var isIphone = /iPhone|iPod/.test(ua);
     var isAndroid = /Android/i.test(ua);
     if (isIpad) setActivePwaTab('ipad');
     else if (isAndroid) setActivePwaTab('android');
-    else if (isIphone) setActivePwaTab('iphone');
     else setActivePwaTab('iphone');
 
     var initialLang = 'vi';
@@ -1555,40 +749,43 @@
     } catch (e) {}
     setLandingLanguage(initialLang);
   })();
+
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.getRegistrations().then(regs => {
-      regs.forEach(r => {
+    navigator.serviceWorker.getRegistrations().then(function (regs) {
+      regs.forEach(function (r) {
         if (r.scope === location.origin + '/') r.unregister();
       });
-    }).catch(() => {});
+    }).catch(function () {});
   }
-  (async function(){
+
+  (async function () {
     try {
-      const res = await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');
+      var res = await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');
       if (!res.ok) return;
-      const releases = await res.json();
-      let foundExe = false;
-      let foundDmg = false;
-      let updatedTag = false;
-      for (const rel of releases) {
+      var releases = await res.json();
+      var foundExe = false;
+      var foundDmg = false;
+      var updatedTag = false;
+      for (var i = 0; i < releases.length; i++) {
+        var rel = releases[i];
         if (rel.draft) continue;
         if (!updatedTag && rel.tag_name) {
-          latestReleaseLabel = rel.name || rel.tag_name;
-          const dict = LANDING_I18N[currentLandingLang] || LANDING_I18N.vi;
-          const hv = document.getElementById('hero-tag-text');
-          if (hv) hv.textContent = dict.releasePrefix + latestReleaseLabel;
+          latestReleaseLabel = rel.tag_name || rel.name;
+          var hv = document.getElementById('hero-tag-text');
+          if (hv) hv.textContent = latestReleaseLabel;
           updatedTag = true;
         }
-        const exe = (rel.assets || []).find(a => a.name && a.name.endsWith('.exe'));
-        const dmg = (rel.assets || []).find(a => a.name && a.name.endsWith('.dmg'));
+        var assets = rel.assets || [];
+        var exe = assets.find(function (a) { return a.name && a.name.endsWith('.exe'); });
+        var dmg = assets.find(function (a) { return a.name && a.name.endsWith('.dmg'); });
         if (!foundExe && exe) {
-          document.querySelectorAll('.btn-dl').forEach(b => { b.href = exe.browser_download_url; });
-          const sb = document.getElementById('file-size-badge');
+          document.querySelectorAll('.btn-dl').forEach(function (b) { b.href = exe.browser_download_url; });
+          var sb = document.getElementById('file-size-badge');
           if (sb) sb.textContent = (exe.size / 1048576).toFixed(1) + ' MB';
           foundExe = true;
         }
         if (!foundDmg && dmg) {
-          const mb = document.getElementById('btn-download-mac');
+          var mb = document.getElementById('btn-download-mac');
           if (mb) {
             mb.href = dmg.browser_download_url;
             mb.setAttribute('download', dmg.name || '');
@@ -1597,7 +794,7 @@
         }
         if (foundExe && foundDmg) break;
       }
-    } catch(e){ console.warn('GitHub API:',e); }
+    } catch (e) { console.warn('GitHub API:', e); }
   })();
   </script>
 </body>

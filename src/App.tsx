@@ -70,6 +70,15 @@ import {
 } from './services/supabase';
 import { ensureOfficialCommunityServerForUser } from './services/officialCommunityServer';
 import { isValidUsername, isValidDisplayName, hasValidEmail } from './utils/authValidation';
+import {
+  hasOAuthCallbackParams,
+  getOAuthCallbackError,
+  getCleanUrlAfterOAuth,
+  WEB_OAUTH_PENDING_KEY,
+  WEB_OAUTH_RETURN_PATH_KEY,
+  PENDING_LINK_GOOGLE_UID_KEY,
+  PENDING_GOOGLE_AVATAR_UID_KEY,
+} from './utils/oauthRedirect';
 import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
 import { computeEffectiveCrossfadeSecs, selectCrossfadeCandidate } from './utils/crossfade';
@@ -2489,27 +2498,89 @@ export default function App() {
 
     let cancelled = false;
     let processingOAuth = false;
+    let handledAccessToken: string | null = null;
+    // Snapshot OAuth callback query/hash before Supabase's detectSessionInUrl cleans the URL.
+    const initialHasOAuthUrlParams = typeof window !== 'undefined' && hasOAuthCallbackParams(window.location);
+    const oauthUrlError = typeof window !== 'undefined' ? getOAuthCallbackError(window.location) : null;
+
+    const clearPendingWebOAuthState = () => {
+      try {
+        sessionStorage.removeItem(WEB_OAUTH_PENDING_KEY);
+        sessionStorage.removeItem(WEB_OAUTH_RETURN_PATH_KEY);
+      } catch {}
+    };
+
+    const cleanupOAuthUrl = () => {
+      if (typeof window === 'undefined') return;
+      if (initialHasOAuthUrlParams || hasOAuthCallbackParams(window.location)) {
+        const cleanUrl = getCleanUrlAfterOAuth(window.location);
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+    };
+
+    if (oauthUrlError) {
+      try {
+        sessionStorage.removeItem(PENDING_LINK_GOOGLE_UID_KEY);
+        sessionStorage.removeItem(PENDING_GOOGLE_AVATAR_UID_KEY);
+      } catch {}
+      clearPendingWebOAuthState();
+      cleanupOAuthUrl();
+      showNotification(`Google OAuth error: ${oauthUrlError}`);
+    }
 
     const completeOAuthSession = async (session: any) => {
       if (cancelled || processingOAuth) return;
       const sessionUser = session?.user;
       if (!sessionUser?.email) return;
+      if (session?.access_token && handledAccessToken === session.access_token) return;
 
-      const hasOAuthUrlParams =
-        typeof window !== 'undefined' &&
-        (window.location.search.includes('code=') ||
-          window.location.hash.includes('access_token=') ||
-          window.location.search.includes('error='));
+      let hasPendingWebOAuth = false;
+      try {
+        hasPendingWebOAuth =
+          sessionStorage.getItem(WEB_OAUTH_PENDING_KEY) === '1' ||
+          Boolean(sessionStorage.getItem(PENDING_LINK_GOOGLE_UID_KEY)) ||
+          Boolean(sessionStorage.getItem(PENDING_GOOGLE_AVATAR_UID_KEY));
+      } catch {}
+
+      const isOAuthCallback =
+        initialHasOAuthUrlParams ||
+        (typeof window !== 'undefined' && hasOAuthCallbackParams(window.location)) ||
+        hasPendingWebOAuth;
 
       const savedUserId = localStorage.getItem('spytify_active_user_id');
       // On Desktop Tauri, AuthModal handles the loopback callback directly and sets currentUser.
-      // Only auto-complete here if URL has OAuth params (Web/PWA redirect) or no local user is logged in yet.
-      if (!hasOAuthUrlParams && (currentUserRef.current || (savedUserId && savedUserId.trim()))) {
+      // Only auto-complete here if URL/session indicates a Web/PWA redirect callback or no local user is logged in yet.
+      if (!isOAuthCallback && (currentUserRef.current || (savedUserId && savedUserId.trim()))) {
         return;
       }
 
       processingOAuth = true;
+      if (session?.access_token) {
+        handledAccessToken = session.access_token;
+      }
       try {
+        const avatar = await extractGoogleAvatarFromSessionUser(sessionUser, session?.provider_token);
+
+        let pendingAvatarUid: string | null = null;
+        try {
+          pendingAvatarUid = sessionStorage.getItem(PENDING_GOOGLE_AVATAR_UID_KEY);
+          if (pendingAvatarUid) sessionStorage.removeItem(PENDING_GOOGLE_AVATAR_UID_KEY);
+        } catch {}
+
+        if (pendingAvatarUid) {
+          clearPendingWebOAuthState();
+          cleanupOAuthUrl();
+          if (avatar) {
+            await invoke('auth_update_avatar', { userId: pendingAvatarUid, avatar }).catch(() => {});
+            setCurrentUser(prev => (prev && prev.id === pendingAvatarUid ? { ...prev, avatar } : prev));
+            if (isSupabaseConfigured()) {
+              cloudSyncPush(pendingAvatarUid, { avatar }).catch(() => {});
+            }
+            showNotification(getTranslation(language, 'toast.avatarUpdated'));
+          }
+          return;
+        }
+
         const googleId =
           sessionUser.user_metadata?.provider_id ||
           sessionUser.user_metadata?.sub ||
@@ -2520,12 +2591,11 @@ export default function App() {
           sessionUser.email.split('@')[0] ||
           'Google User'
         );
-        const avatar = await extractGoogleAvatarFromSessionUser(sessionUser, session?.provider_token);
 
         let pendingLinkUid: string | null = null;
         try {
-          pendingLinkUid = sessionStorage.getItem('spytify_pending_link_google_uid');
-          if (pendingLinkUid) sessionStorage.removeItem('spytify_pending_link_google_uid');
+          pendingLinkUid = sessionStorage.getItem(PENDING_LINK_GOOGLE_UID_KEY);
+          if (pendingLinkUid) sessionStorage.removeItem(PENDING_LINK_GOOGLE_UID_KEY);
         } catch {}
 
         if (pendingLinkUid) {
@@ -2543,10 +2613,8 @@ export default function App() {
             });
           }
           if (cancelled) return;
-          if (hasOAuthUrlParams && typeof window !== 'undefined') {
-            const cleanUrl = window.location.pathname + (window.location.hash && !window.location.hash.includes('access_token=') ? window.location.hash : '');
-            window.history.replaceState({}, document.title, cleanUrl || '/');
-          }
+          clearPendingWebOAuthState();
+          cleanupOAuthUrl();
           handleLoginSuccess(linkedUser);
           await verifyAccountCredentialsSetup(linkedUser);
           return;
@@ -2561,10 +2629,8 @@ export default function App() {
 
         if (cancelled) return;
 
-        if (hasOAuthUrlParams && typeof window !== 'undefined') {
-          const cleanUrl = window.location.pathname + (window.location.hash && !window.location.hash.includes('access_token=') ? window.location.hash : '');
-          window.history.replaceState({}, document.title, cleanUrl || '/');
-        }
+        clearPendingWebOAuthState();
+        cleanupOAuthUrl();
 
         handleLoginSuccess(user);
         if (needsCredentialSetup) {
@@ -2576,13 +2642,14 @@ export default function App() {
         }
       } catch (err) {
         console.error('[OAuth] Failed to finalize Google session:', err);
+        clearPendingWebOAuthState();
       } finally {
         processingOAuth = false;
       }
     };
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN' && session) {
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session) {
         completeOAuthSession(session);
       }
     });

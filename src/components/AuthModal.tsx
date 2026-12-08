@@ -53,6 +53,12 @@ import {
   evaluatePasswordStrength,
 } from '../utils/authValidation';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
+import {
+  resolveWebOAuthRedirectUrl,
+  WEB_OAUTH_PENDING_KEY,
+  WEB_OAUTH_RETURN_PATH_KEY,
+  PENDING_LINK_GOOGLE_UID_KEY,
+} from '../utils/oauthRedirect';
 
 export interface AccountSetupRequirements {
   needsEmail: boolean;
@@ -912,13 +918,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
     if (isWebShim) {
-      if (pendingLinkUserId) {
-        try { sessionStorage.setItem('spytify_pending_link_google_uid', pendingLinkUserId); } catch {}
-      }
+      const redirectTo = resolveWebOAuthRedirectUrl(window.location);
+      try {
+        sessionStorage.setItem(WEB_OAUTH_PENDING_KEY, '1');
+        sessionStorage.setItem(WEB_OAUTH_RETURN_PATH_KEY, new URL(redirectTo).pathname);
+        if (pendingLinkUserId) {
+          sessionStorage.setItem(PENDING_LINK_GOOGLE_UID_KEY, pendingLinkUserId);
+        }
+      } catch {}
       const { error: oauthErr } = await client.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo,
           queryParams: {
             prompt: 'select_account',
           },

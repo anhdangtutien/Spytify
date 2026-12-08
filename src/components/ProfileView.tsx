@@ -37,6 +37,12 @@ import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation } from '../locales/i1
 import { evaluatePasswordStrength } from '../utils/authValidation';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 import { ImageCropModal } from './ImageCropModal';
+import {
+  resolveWebOAuthRedirectUrl,
+  WEB_OAUTH_PENDING_KEY,
+  WEB_OAUTH_RETURN_PATH_KEY,
+  PENDING_GOOGLE_AVATAR_UID_KEY,
+} from '../utils/oauthRedirect';
 
 interface ProfileViewProps {
   currentUser: User | null;
@@ -652,9 +658,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       // 3. Otherwise trigger quick Google OAuth2 sign-in to fetch fresh Google profile picture
       if (isWebShim) {
+        const redirectTo = resolveWebOAuthRedirectUrl(window.location);
+        try {
+          sessionStorage.setItem(PENDING_GOOGLE_AVATAR_UID_KEY, currentUser.id);
+          sessionStorage.setItem(WEB_OAUTH_PENDING_KEY, '1');
+          sessionStorage.setItem(WEB_OAUTH_RETURN_PATH_KEY, new URL(redirectTo).pathname);
+        } catch {}
         await sb.auth.signInWithOAuth({
           provider: 'google',
-          options: { redirectTo: window.location.origin, queryParams: { prompt: 'select_account' } },
+          options: { redirectTo, queryParams: { prompt: 'select_account' } },
         });
         return;
       }
