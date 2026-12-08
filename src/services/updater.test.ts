@@ -19,6 +19,7 @@ import {
   CURRENT_VERSION,
   checkStartupUpdatePolicy,
   compareSemver,
+  evaluateUpdatePolicy,
   resolveDirectInstallerUrl,
 } from './updater';
 
@@ -167,5 +168,108 @@ describe('updater logic', () => {
 
     const result = await checkStartupUpdatePolicy(false);
     expect(result).toBeNull();
+  });
+
+  it('never triggers downgrade or mandatory lock when client version is newer than remote config hotfix', async () => {
+    const cfg = {
+      version: '1.2.7',
+      minSupportedVersion: '1.0.0',
+      patchId: 'patch_1796672666199',
+      isHotfix: true,
+      forceUpdate: true,
+      updatedAt: '2026-12-08T12:00:00.000Z',
+    };
+
+    expect(evaluateUpdatePolicy(cfg, null, { force: false, currentVersion: '1.2.8' })).toBeNull();
+
+    fetchLatestRemoteConfigMock.mockResolvedValue(cfg);
+    invokeMock.mockResolvedValue({
+      has_update: false,
+      current_version: `v${CURRENT_VERSION}`,
+      latest_version: 'v1.2.7',
+      release_name: 'Spytify v1.2.7',
+      published_at: '2026-12-07T19:44:27Z',
+      release_notes: '',
+      download_url: '',
+      release_url: 'https://github.com/anhdangtutien/Spytify/releases',
+    });
+
+    const result = await checkStartupUpdatePolicy(false);
+    expect(result).toBeNull();
+  });
+
+  it('suppresses a same-version mandatory hotfix on a brand-new fresh install of that version', () => {
+    const pastIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const cfg = {
+      version: CURRENT_VERSION,
+      minSupportedVersion: '1.0.0',
+      patchId: `patch_${Date.now() - 10 * 60 * 1000}`,
+      isHotfix: true,
+      forceUpdate: true,
+      updatedAt: pastIso,
+    };
+
+    const result = evaluateUpdatePolicy(cfg, null, {
+      force: false,
+      currentVersion: CURRENT_VERSION,
+      buildDate: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    });
+    expect(result).toBeNull();
+    expect(localStorage.getItem('spytify_applied_patch_id')).toBe(cfg.patchId);
+  });
+
+  it('prompts mandatory same-version hotfix only for existing older installs when a newer GitHub rebuild exists', () => {
+    const now = Date.now();
+    const buildDate = new Date(now - 3 * 60 * 60 * 1000).toISOString();
+    const installedAt = String(now - 2 * 60 * 60 * 1000);
+    setupBrowserGlobals('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', {
+      [`spytify_installed_at_${CURRENT_VERSION}`]: installedAt,
+    });
+
+    const cfg = {
+      version: CURRENT_VERSION,
+      minSupportedVersion: '1.0.0',
+      patchId: `patch_${now}`,
+      isHotfix: true,
+      forceUpdate: true,
+      updatedAt: new Date(now).toISOString(),
+    };
+    const ghInfo = {
+      version: `v${CURRENT_VERSION}`,
+      name: `Spytify v${CURRENT_VERSION}`,
+      publishedAt: new Date(now).toISOString(),
+      notes: 'Rebuild',
+      downloadUrl: `https://github.com/anhdangtutien/Spytify/releases/download/v${CURRENT_VERSION}/Spytify_${CURRENT_VERSION}_x64-setup.exe`,
+      releaseUrl: 'https://github.com/anhdangtutien/Spytify/releases',
+    };
+
+    const result = evaluateUpdatePolicy(cfg, ghInfo, {
+      force: false,
+      currentVersion: CURRENT_VERSION,
+      buildDate,
+    });
+    expect(result).not.toBeNull();
+    expect(result?.hasUpdate).toBe(true);
+    expect(result?.isMandatory).toBe(true);
+    expect(result?.info.isHotfix).toBe(true);
+  });
+
+  it('prompts mandatory update when an older client version sees a newer release with forceUpdate', () => {
+    const cfg = {
+      version: '1.2.8',
+      minSupportedVersion: '1.0.0',
+      isHotfix: false,
+      forceUpdate: true,
+      updatedAt: '2026-12-08T12:00:00.000Z',
+    };
+
+    const result = evaluateUpdatePolicy(cfg, null, {
+      force: false,
+      currentVersion: '1.2.7',
+    });
+    expect(result).not.toBeNull();
+    expect(result?.hasUpdate).toBe(true);
+    expect(result?.isMandatory).toBe(true);
+    expect(result?.info.version).toBe('v1.2.8');
   });
 });

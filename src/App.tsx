@@ -31,7 +31,7 @@ const SpyJamReadySignal: React.FC<{ onReady: () => void; onUnmount?: () => void 
   }, [onReady, onUnmount]);
   return null;
 };
-import { checkGitHubUpdate, checkStartupUpdatePolicy, UpdateInfo, CURRENT_VERSION, compareSemver, resolveDirectInstallerUrl } from './services/updater';
+import { checkGitHubUpdate, checkStartupUpdatePolicy, evaluateUpdatePolicy, UpdateInfo, CURRENT_VERSION, compareSemver } from './services/updater';
 
 const CommunityView = lazy(() => import('./components/CommunityView').then(m => ({ default: m.CommunityView })));
 import type { MiniSpyJamSession, MiniSpyJamActions } from './components/CommunityView';
@@ -477,63 +477,21 @@ export default function App() {
       if (!isDesktopTauri) return;
       const config = e.detail;
       if (!config || !config.version) return;
-      const semverDiff = compareSemver(config.version, CURRENT_VERSION);
-      const isNewer = semverDiff > 0;
 
-      // Check for hotfix patch pushed from Admin Dashboard
-      const appliedPatchId = localStorage.getItem('spytify_applied_patch_id');
-      const dismissedPatchId = localStorage.getItem('spytify_dismissed_patch_id');
-      const dismissedVer = localStorage.getItem('spytify_dismissed_update_version');
-      const cleanDismissedVer = dismissedVer ? dismissedVer.replace(/^v/i, '').trim() : '';
-      const cleanConfigVer = config.version.replace(/^v/i, '').trim();
-
-      const isBelowMin = config.minSupportedVersion
-        ? compareSemver(CURRENT_VERSION, config.minSupportedVersion) < 0
-        : false;
-
-      // If version is not strictly newer and not below minimum, ONLY notify if an unapplied hotfix patchId exists
-      if (!isNewer && !isBelowMin) {
-        if (!config.isHotfix || !config.patchId || config.patchId === appliedPatchId || config.patchId === dismissedPatchId) {
-          return;
-        }
-      }
-
-      if (cleanDismissedVer && cleanDismissedVer === cleanConfigVer && (!config.patchId || dismissedPatchId === config.patchId)) {
+      const policy = evaluateUpdatePolicy(config, null, { force: false });
+      if (!policy) {
+        setIsMandatoryUpdate(false);
         return;
       }
 
-      if (!isNewer && !isBelowMin && config.patchId && (appliedPatchId === config.patchId || dismissedPatchId === config.patchId)) {
-        return;
-      }
-
-      const isHotfix = Boolean(
-        !isNewer &&
-        config.isHotfix &&
-        config.patchId &&
-        config.patchId !== appliedPatchId &&
-        config.patchId !== dismissedPatchId
+      console.log(
+        '[Updater] Real-time release/hotfix update received from Dashboard:',
+        policy.info.version,
+        policy.info.isHotfix ? '(Hotfix)' : ''
       );
-
-      const isForce = !!config.forceUpdate && (isNewer || isHotfix);
-
-      if (isNewer || isHotfix || isBelowMin) {
-        console.log('[Updater] Real-time release/hotfix update received from Dashboard:', config.version, isHotfix ? '(Hotfix)' : '');
-        const info: UpdateInfo = {
-          version: config.version.startsWith('v') ? config.version : `v${config.version}`,
-          name: isHotfix
-            ? `Spytify ${config.version} (Bản vá lỗi mới)`
-            : `Spytify ${config.version}`,
-          publishedAt: config.updatedAt || new Date().toISOString(),
-          notes: config.releaseNotes || (isHotfix ? 'Bản vá sửa chữa các lỗi phát sinh cho phiên bản hiện tại.' : 'Bản cập nhật mới từ hệ thống Spytify.'),
-          downloadUrl: resolveDirectInstallerUrl(config.downloadUrl, config.version),
-          releaseUrl: config.releaseUrl || 'https://github.com/anhdangtutien/Spytify/releases',
-          patchId: config.patchId,
-          isHotfix,
-        };
-        setIsMandatoryUpdate(isBelowMin || isForce);
-        setUpdateInfo(info);
-        setIsUpdateModalOpen(true);
-      }
+      setIsMandatoryUpdate(policy.isMandatory);
+      setUpdateInfo(policy.info);
+      setIsUpdateModalOpen(true);
     };
 
     if (isDesktopTauri) {

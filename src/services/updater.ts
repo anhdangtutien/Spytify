@@ -1,5 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
-import { fetchLatestRemoteConfig, getLatestRemoteConfig } from './remoteConfigListener';
+import {
+  fetchLatestRemoteConfig,
+  getLatestRemoteConfig,
+  type RemoteConfigPayload,
+} from './remoteConfigListener';
+
+declare const __SPYTIFY_BUILD_DATE__: string | undefined;
 
 export interface UpdateInfo {
   version: string;
@@ -20,7 +26,10 @@ export interface UpdatePolicyResult {
 }
 
 // Baseline build timestamp for the current installed client
-export const CURRENT_BUILD_DATE = '2026-12-07T11:00:00Z';
+export const CURRENT_BUILD_DATE =
+  typeof __SPYTIFY_BUILD_DATE__ !== 'undefined' && typeof __SPYTIFY_BUILD_DATE__ === 'string' && __SPYTIFY_BUILD_DATE__
+    ? __SPYTIFY_BUILD_DATE__
+    : '2026-12-08T10:00:00Z';
 export const CURRENT_VERSION = '1.2.8';
 
 function isMacOSPlatform(): boolean {
@@ -194,6 +203,173 @@ export function dismissUpdate(infoOrTime: string | UpdateInfo) {
   }
 }
 
+function getOrInitVersionInstallTime(version = CURRENT_VERSION): number {
+  const cleanVer = (version || CURRENT_VERSION).replace(/^v/i, '').trim();
+  const key = `spytify_installed_at_${cleanVer}`;
+  const now = Date.now();
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? Number(raw) : NaN;
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+    localStorage.setItem(key, String(now));
+    localStorage.setItem('spytify_last_installed_version', cleanVer);
+    return now;
+  } catch {
+    return now;
+  }
+}
+
+function extractHotfixTimestampMs(cfg: Partial<RemoteConfigPayload> | null | undefined): number {
+  if (!cfg) return 0;
+  let best = 0;
+  if (cfg.updatedAt) {
+    const parsed = Date.parse(cfg.updatedAt);
+    if (Number.isFinite(parsed) && parsed > best) {
+      best = parsed;
+    }
+  }
+  if (cfg.patchId) {
+    const match = String(cfg.patchId).match(/(\d{13})$/);
+    if (match) {
+      const patchTs = Number(match[1]);
+      if (Number.isFinite(patchTs) && patchTs > best) {
+        best = patchTs;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Shared policy evaluator combining Remote Config and optional GitHub Release info.
+ * Prevents stale hotfix configs from flagging newer clients or freshly installed binaries.
+ */
+export function evaluateUpdatePolicy(
+  cfg: Partial<RemoteConfigPayload> | null | undefined,
+  ghInfo?: UpdateInfo | null,
+  options?: { force?: boolean; currentVersion?: string; buildDate?: string }
+): UpdatePolicyResult | null {
+  const curVer = options?.currentVersion || CURRENT_VERSION;
+  const force = Boolean(options?.force);
+
+  let targetVersion = cfg?.version || ghInfo?.version;
+  if (cfg?.version && ghInfo?.version && compareSemver(ghInfo.version, cfg.version) > 0) {
+    targetVersion = ghInfo.version;
+  }
+
+  if (!targetVersion) return null;
+
+  const semverDiff = compareSemver(targetVersion, curVer);
+  const isNewerThanCurrent = semverDiff > 0;
+
+  let appliedPatchId: string | null = null;
+  let dismissedPatchId: string | null = null;
+  let dismissedVer: string | null = null;
+  try {
+    appliedPatchId = localStorage.getItem('spytify_applied_patch_id');
+    dismissedPatchId = localStorage.getItem('spytify_dismissed_patch_id');
+    dismissedVer = localStorage.getItem('spytify_dismissed_update_version');
+  } catch {}
+
+  const isSameVersionCfg = Boolean(cfg?.version && compareSemver(cfg.version, curVer) === 0);
+
+  let isHotfix = Boolean(
+    !isNewerThanCurrent &&
+    isSameVersionCfg &&
+    cfg?.isHotfix &&
+    cfg?.patchId &&
+    cfg.patchId !== appliedPatchId &&
+    cfg.patchId !== dismissedPatchId
+  );
+
+  if (isHotfix && cfg?.patchId) {
+    const buildTs = Date.parse(options?.buildDate || CURRENT_BUILD_DATE) || 0;
+    const installedAtTs = getOrInitVersionInstallTime(curVer);
+    const hotfixTs = extractHotfixTimestampMs(cfg);
+
+    // If the hotfix was created at/before this binary was built or installed on this machine, treat it as already included
+    if (hotfixTs > 0 && ((buildTs > 0 && hotfixTs <= buildTs) || (installedAtTs > 0 && hotfixTs <= installedAtTs + 60_000))) {
+      try {
+        localStorage.setItem('spytify_applied_patch_id', cfg.patchId);
+      } catch {}
+      isHotfix = false;
+    }
+
+    // Also skip same-version hotfix if GitHub Release still serves an installer from the same build window
+    if (isHotfix && ghInfo?.version && compareSemver(ghInfo.version, curVer) === 0 && ghInfo.publishedAt) {
+      const ghAssetTs = Date.parse(ghInfo.publishedAt) || 0;
+      if (ghAssetTs > 0 && buildTs > 0 && ghAssetTs <= buildTs + 20 * 60 * 1000) {
+        isHotfix = false;
+      }
+    }
+  } else {
+    // Ensure install timestamp baseline is still initialized for the current version on startup
+    getOrInitVersionInstallTime(curVer);
+  }
+
+  const isBelowMin = cfg?.minSupportedVersion
+    ? compareSemver(curVer, cfg.minSupportedVersion) < 0
+    : false;
+  const isForceLocked = Boolean(cfg?.forceUpdate && (isNewerThanCurrent || isHotfix));
+  const isMandatory = Boolean(isBelowMin || isForceLocked);
+
+  if (!isNewerThanCurrent && !isHotfix && !isBelowMin) {
+    return null;
+  }
+
+  const targetVerClean = targetVersion.replace(/^v/i, '').trim();
+  const isCfgMatchingTarget = Boolean(cfg?.version && compareSemver(cfg.version, targetVerClean) === 0);
+
+  if (!force && !isMandatory) {
+    const cleanDismissedVer = dismissedVer ? dismissedVer.replace(/^v/i, '').trim() : '';
+    if (cleanDismissedVer && cleanDismissedVer === targetVerClean) {
+      if (!isHotfix || !cfg?.patchId || dismissedPatchId === cfg.patchId) {
+        return null;
+      }
+    }
+    if (!isNewerThanCurrent && isCfgMatchingTarget && cfg?.patchId && (appliedPatchId === cfg.patchId || dismissedPatchId === cfg.patchId)) {
+      return null;
+    }
+  }
+
+  const remotePatchTime = cfg?.updatedAt || ghInfo?.publishedAt || '';
+  const effectivePatchId = isCfgMatchingTarget
+    ? (cfg?.patchId || (isHotfix ? `patch_${remotePatchTime}` : undefined))
+    : undefined;
+
+  const preferredDownloadUrl = isCfgMatchingTarget
+    ? (cfg?.downloadUrl || ghInfo?.downloadUrl)
+    : (ghInfo?.downloadUrl || cfg?.downloadUrl);
+
+  const info: UpdateInfo = {
+    version: targetVersion.startsWith('v') ? targetVersion : `v${targetVersion}`,
+    name: isHotfix
+      ? `Spytify ${targetVersion} (Bản vá lỗi mới)`
+      : (ghInfo?.name || `Spytify ${targetVersion}`),
+    publishedAt: remotePatchTime || new Date().toISOString(),
+    notes:
+      (isCfgMatchingTarget ? cfg?.releaseNotes : ghInfo?.notes) ||
+      ghInfo?.notes ||
+      cfg?.releaseNotes ||
+      (isHotfix
+        ? 'Bản vá sửa chữa các lỗi phát sinh gần đây và tối ưu độ ổn định cho phiên bản hiện tại.'
+        : 'Bản cập nhật tối ưu hóa hiệu năng, cải tiến giao diện người dùng và bảo mật hệ thống.'),
+    downloadUrl: resolveDirectInstallerUrl(preferredDownloadUrl, targetVersion),
+    releaseUrl: (isCfgMatchingTarget ? cfg?.releaseUrl : ghInfo?.releaseUrl) || ghInfo?.releaseUrl || cfg?.releaseUrl || 'https://github.com/anhdangtutien/Spytify/releases',
+    patchId: effectivePatchId,
+    isHotfix,
+  };
+
+  return {
+    hasUpdate: true,
+    isMandatory,
+    info,
+    source: cfg?.version ? 'remote_config' : 'github',
+  };
+}
+
 /**
  * Unified check combining Supabase Remote Config and GitHub Releases
  * Evaluates whether an update is available:
@@ -211,95 +387,7 @@ export async function checkStartupUpdatePolicy(force = false): Promise<UpdatePol
     const cfg = remoteCfg.status === 'fulfilled' ? remoteCfg.value : getLatestRemoteConfig();
     const gh = ghResult.status === 'fulfilled' ? ghResult.value : null;
 
-    const ghInfo = gh?.info;
-    let targetVersion = cfg?.version || ghInfo?.version;
-    if (cfg?.version && ghInfo?.version && compareSemver(ghInfo.version, cfg.version) > 0) {
-      targetVersion = ghInfo.version;
-    }
-
-    if (!targetVersion) return null;
-
-    const semverDiff = compareSemver(targetVersion, CURRENT_VERSION);
-    const isNewerThanCurrent = semverDiff > 0;
-
-    // Hotfix check for SAME version (only if cfg matches CURRENT_VERSION and isn't superseded by a newer GitHub Release)
-    const appliedPatchId = localStorage.getItem('spytify_applied_patch_id');
-    const dismissedPatchId = localStorage.getItem('spytify_dismissed_patch_id');
-    const dismissedVer = localStorage.getItem('spytify_dismissed_update_version');
-
-    // If version is not strictly newer, ONLY treat as update if an explicit hotfix patchId exists for CURRENT_VERSION
-    const isHotfix = Boolean(
-      !isNewerThanCurrent &&
-      cfg?.version &&
-      compareSemver(cfg.version, CURRENT_VERSION) === 0 &&
-      cfg?.isHotfix &&
-      cfg?.patchId &&
-      cfg.patchId !== appliedPatchId &&
-      cfg.patchId !== dismissedPatchId
-    );
-
-    const isBelowMin = cfg?.minSupportedVersion
-      ? compareSemver(CURRENT_VERSION, cfg.minSupportedVersion) < 0
-      : false;
-    const isForceLocked = Boolean(cfg?.forceUpdate && (isNewerThanCurrent || isHotfix));
-    const isMandatory = Boolean(isBelowMin || isForceLocked);
-
-    // If not a newer version, not an unapplied hotfix, and not below minimum, no update needed
-    if (!isNewerThanCurrent && !isHotfix && !isBelowMin) {
-      return null;
-    }
-
-    const targetVerClean = targetVersion.replace(/^v/i, '').trim();
-    const isCfgMatchingTarget = Boolean(cfg?.version && compareSemver(cfg.version, targetVerClean) === 0);
-
-    if (!force) {
-      const cleanDismissedVer = dismissedVer ? dismissedVer.replace(/^v/i, '').trim() : '';
-      if (cleanDismissedVer && cleanDismissedVer === targetVerClean) {
-        if (!isHotfix || !cfg?.patchId || dismissedPatchId === cfg.patchId) {
-          return null;
-        }
-      }
-      // Patch ID suppression must ONLY apply to same-version hotfixes matching cfg.version,
-      // never to a newer GitHub release when Supabase remote_config_current still holds an old patchId.
-      if (!isNewerThanCurrent && isCfgMatchingTarget && cfg?.patchId && (appliedPatchId === cfg.patchId || dismissedPatchId === cfg.patchId)) {
-        return null;
-      }
-    }
-
-    const remotePatchTime = cfg?.updatedAt || ghInfo?.publishedAt || '';
-    const effectivePatchId = isCfgMatchingTarget
-      ? (cfg?.patchId || (isHotfix ? `patch_${remotePatchTime}` : undefined))
-      : undefined;
-
-    const preferredDownloadUrl = isCfgMatchingTarget
-      ? (cfg?.downloadUrl || ghInfo?.downloadUrl)
-      : (ghInfo?.downloadUrl || cfg?.downloadUrl);
-
-    const info: UpdateInfo = {
-      version: targetVersion.startsWith('v') ? targetVersion : `v${targetVersion}`,
-      name: isHotfix
-        ? `Spytify ${targetVersion} (Bản vá lỗi mới)`
-        : (ghInfo?.name || `Spytify ${targetVersion}`),
-      publishedAt: remotePatchTime || new Date().toISOString(),
-      notes:
-        (isCfgMatchingTarget ? cfg?.releaseNotes : ghInfo?.notes) ||
-        ghInfo?.notes ||
-        cfg?.releaseNotes ||
-        (isHotfix
-          ? 'Bản vá sửa chữa các lỗi phát sinh gần đây và tối ưu độ ổn định cho phiên bản hiện tại.'
-          : 'Bản cập nhật tối ưu hóa hiệu năng, cải tiến giao diện người dùng và bảo mật hệ thống.'),
-      downloadUrl: resolveDirectInstallerUrl(preferredDownloadUrl, targetVersion),
-      releaseUrl: (isCfgMatchingTarget ? cfg?.releaseUrl : ghInfo?.releaseUrl) || ghInfo?.releaseUrl || cfg?.releaseUrl || 'https://github.com/anhdangtutien/Spytify/releases',
-      patchId: effectivePatchId,
-      isHotfix,
-    };
-
-    return {
-      hasUpdate: true,
-      isMandatory,
-      info,
-      source: cfg?.version ? 'remote_config' : 'github',
-    };
+    return evaluateUpdatePolicy(cfg, gh?.info, { force });
   } catch (err) {
     console.warn('[Updater] Failed to check startup update policy:', err);
     return null;
