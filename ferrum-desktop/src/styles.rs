@@ -40,8 +40,9 @@ html, body, #main {
 
 ::-webkit-scrollbar,
 *::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 ::-webkit-scrollbar-track,
 *::-webkit-scrollbar-track {
@@ -50,21 +51,10 @@ html, body, #main {
 ::-webkit-scrollbar-thumb,
 *::-webkit-scrollbar-thumb {
   background: transparent !important;
-  border-radius: 9999px;
-  transition: background 0.3s ease;
 }
 * {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-html.is-scrolling ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.28) !important;
-}
-html.is-scrolling ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.55) !important;
-}
-html.is-scrolling * {
-  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
 button {
@@ -3782,5 +3772,24 @@ input {
 .tour-dot.active {
   width: 16px;
   background: var(--accent);
+}
+.active-now-card {
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.active-now-empty {
+  padding: 16px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
 }
 "#;

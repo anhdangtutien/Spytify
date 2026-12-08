@@ -493,21 +493,6 @@ pub const PLAYER_JS: &str = r#"
       keyQueue.push('mute');
     }
   });
-
-  var scrollTimer = null;
-  function markScrolling() {
-    if (document.documentElement) {
-      document.documentElement.classList.add('is-scrolling');
-    }
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(function () {
-      if (document.documentElement) {
-        document.documentElement.classList.remove('is-scrolling');
-      }
-    }, 900);
-  }
-  window.addEventListener('wheel', markScrolling, { capture: true, passive: true });
-  window.addEventListener('scroll', markScrolling, { capture: true, passive: true });
 })();
 "#;
 
@@ -659,50 +644,292 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     out
 }
 
-pub async fn fetch_lyrics_native(title: &str, artist: &str) -> Result<Vec<LyricLine>, String> {
-    let clean_title = title.trim();
-    let clean_artist = artist.trim();
-    if clean_title.is_empty() {
-        return Err("Thiếu tên bài hát".to_string());
-    }
-    let client = reqwest::Client::builder()
-        .user_agent("Spytify/1.0")
-        .timeout(std::time::Duration::from_secs(7))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .get("https://lrclib.net/api/get")
-        .query(&[("track_name", clean_title), ("artist_name", clean_artist)])
-        .send()
-        .await
-        .map_err(|e| format!("Lỗi tải lời bài hát: {e}"))?;
+const LYRICS_NOISE_WORDS: &[&str] = &[
+    "official",
+    "video",
+    "audio",
+    "music video",
+    "mv",
+    "hd",
+    "4k",
+    "lyrics",
+    "lyric",
+    "live",
+    "concert",
+    "remastered",
+    "explicit",
+    "visualizer",
+    "session",
+];
 
-    if !resp.status().is_success() {
-        return Err("Chưa tìm thấy lời đồng bộ cho bài hát này.".to_string());
+fn remove_noise_enclosed(input: &str, open: char, close: char) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find(open) {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + open.len_utf8()..];
+        if let Some(end) = after_open.find(close) {
+            let inner = &after_open[..end];
+            let lower = inner.to_lowercase();
+            if LYRICS_NOISE_WORDS.iter().any(|w| lower.contains(w)) {
+                rest = &after_open[end + close.len_utf8()..];
+                continue;
+            }
+            out.push(open);
+            out.push_str(inner);
+            out.push(close);
+            rest = &after_open[end + close.len_utf8()..];
+        } else {
+            out.push(open);
+            rest = after_open;
+        }
     }
+    out.push_str(rest);
+    out
+}
 
-    let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+pub fn strip_parens_and_brackets(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    for ch in raw.chars() {
+        match ch {
+            '(' => paren_depth += 1,
+            ')' if paren_depth > 0 => paren_depth -= 1,
+            '[' => bracket_depth += 1,
+            ']' if bracket_depth > 0 => bracket_depth -= 1,
+            _ if paren_depth == 0 && bracket_depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn clean_lyrics_title(raw: &str) -> String {
+    let before_pipe = raw.split('|').next().unwrap_or(raw);
+    let no_sq = remove_noise_enclosed(before_pipe, '[', ']');
+    let no_par = remove_noise_enclosed(&no_sq, '(', ')');
+    let lower = no_par.to_lowercase();
+    let cut_idx = [" feat.", " feat ", " ft.", " ft "]
+        .iter()
+        .filter_map(|pat| lower.find(pat))
+        .min();
+    let sliced = match cut_idx {
+        Some(idx) => &no_par[..idx],
+        None => &no_par,
+    };
+    sliced.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn split_yt_artist_title(clean_title: &str) -> Option<(String, String)> {
+    for sep in [" - ", " – ", " — "] {
+        if let Some((left, right)) = clean_title.split_once(sep) {
+            let artist_part = strip_parens_and_brackets(left).trim().to_string();
+            let track_part = strip_parens_and_brackets(right).trim().to_string();
+            if !artist_part.is_empty() && !track_part.is_empty() {
+                return Some((artist_part, track_part));
+            }
+        }
+    }
+    None
+}
+
+pub fn clean_lyrics_artist(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    for suffix in [" - Topic", " - topic", "VEVO", "vevo", "Official", "official"] {
+        if let Some(prefix) = s.strip_suffix(suffix) {
+            s = prefix.trim().to_string();
+        }
+    }
+    let primary = s
+        .split([',', '&', '/'])
+        .next()
+        .unwrap_or(&s)
+        .trim()
+        .to_string();
+    if primary.is_empty() {
+        raw.trim().to_string()
+    } else {
+        primary
+    }
+}
+
+fn extract_lines_from_lrclib_item(
+    val: &serde_json::Value,
+    duration_secs: Option<u64>,
+) -> Option<(bool, Vec<LyricLine>)> {
     if let Some(synced) = val.get("syncedLyrics").and_then(|v| v.as_str()) {
         let lines = parse_lrc(synced);
         if !lines.is_empty() {
-            return Ok(lines);
+            return Some((true, lines));
         }
     }
     if let Some(plain) = val.get("plainLyrics").and_then(|v| v.as_str()) {
-        let lines: Vec<LyricLine> = plain
+        let raw_lines: Vec<String> = plain
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty())
-            .enumerate()
-            .map(|(i, l)| LyricLine {
-                time_secs: (i as f64) * 3.0,
-                text: l.to_string(),
-            })
+            .map(|l| l.to_string())
             .collect();
-        if !lines.is_empty() {
+        if !raw_lines.is_empty() {
+            let step = match duration_secs {
+                Some(d) if d > 10 && d < 3600 => {
+                    (d as f64 / raw_lines.len().max(1) as f64).clamp(1.8, 6.0)
+                }
+                _ => 3.0,
+            };
+            let lines = raw_lines
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| LyricLine {
+                    time_secs: (i as f64) * step,
+                    text,
+                })
+                .collect();
+            return Some((false, lines));
+        }
+    }
+    None
+}
+
+async fn try_lrclib_get(
+    client: &reqwest::Client,
+    track: &str,
+    artist: &str,
+    duration_secs: Option<u64>,
+) -> Option<(bool, Vec<LyricLine>)> {
+    if track.trim().is_empty() || artist.trim().is_empty() {
+        return None;
+    }
+    let resp = client
+        .get("https://lrclib.net/api/get")
+        .query(&[("track_name", track.trim()), ("artist_name", artist.trim())])
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val = resp.json::<serde_json::Value>().await.ok()?;
+    extract_lines_from_lrclib_item(&val, duration_secs)
+}
+
+pub async fn fetch_lyrics_native(
+    title: &str,
+    artist: &str,
+    duration_secs: Option<u64>,
+) -> Result<Vec<LyricLine>, String> {
+    let clean_t = clean_lyrics_title(title);
+    if clean_t.is_empty() {
+        return Err("Thiếu tên bài hát".to_string());
+    }
+    let stripped_t = strip_parens_and_brackets(&clean_t);
+    let clean_a = clean_lyrics_artist(artist);
+    let split_pair = split_yt_artist_title(&clean_t);
+
+    let client = reqwest::Client::builder()
+        .user_agent("SpytifyMusicPlayer/1.3 (https://github.com/anhdangtutien/Spytify)")
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    // Stage 1: exact /api/get attempts
+    if let Some((_, lines)) = try_lrclib_get(&client, &clean_t, &clean_a, duration_secs).await {
+        return Ok(lines);
+    }
+    if let Some((ref parsed_a, ref parsed_t)) = split_pair {
+        if let Some((_, lines)) =
+            try_lrclib_get(&client, parsed_t, parsed_a, duration_secs).await
+        {
             return Ok(lines);
         }
     }
+    if !stripped_t.is_empty() && stripped_t != clean_t {
+        if let Some((_, lines)) =
+            try_lrclib_get(&client, &stripped_t, &clean_a, duration_secs).await
+        {
+            return Ok(lines);
+        }
+    }
+
+    // Stage 2: broad /api/search?q=... ranked by duration proximity & synced preference
+    let mut queries: Vec<String> = Vec::new();
+    let mut push_q = |q: String| {
+        let trimmed = q.trim().to_string();
+        if !trimmed.is_empty() && !queries.iter().any(|x| x.eq_ignore_ascii_case(&trimmed)) {
+            queries.push(trimmed);
+        }
+    };
+
+    if let Some((ref parsed_a, ref parsed_t)) = split_pair {
+        push_q(format!("{parsed_t} {parsed_a}"));
+    }
+    if !clean_a.is_empty() {
+        push_q(format!("{clean_t} {clean_a}"));
+        if !stripped_t.is_empty() {
+            push_q(format!("{stripped_t} {clean_a}"));
+        }
+    }
+    if !stripped_t.is_empty() {
+        push_q(stripped_t.clone());
+    }
+    if let Some((_, ref parsed_t)) = split_pair {
+        push_q(parsed_t.clone());
+    }
+
+    let target_dur = duration_secs.filter(|&d| d > 0 && d < 86_400);
+
+    for q in queries {
+        let Ok(resp) = client
+            .get("https://lrclib.net/api/search")
+            .query(&[("q", q.as_str())])
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        let Ok(serde_json::Value::Array(items)) = resp.json::<serde_json::Value>().await else {
+            continue;
+        };
+        if items.is_empty() {
+            continue;
+        }
+
+        let mut synced_hits: Vec<(u64, Vec<LyricLine>)> = Vec::new();
+        let mut plain_hits: Vec<(u64, Vec<LyricLine>)> = Vec::new();
+        for item in &items {
+            let item_dur = item
+                .get("duration")
+                .and_then(|v| v.as_f64())
+                .map(|d| d.round().max(0.0) as u64)
+                .unwrap_or(0);
+            let dur_diff = match target_dur {
+                Some(td) if item_dur > 0 => td.abs_diff(item_dur),
+                Some(_) => 9_999,
+                None => 0,
+            };
+            if let Some((is_synced, lines)) = extract_lines_from_lrclib_item(item, duration_secs) {
+                if is_synced {
+                    synced_hits.push((dur_diff, lines));
+                } else {
+                    plain_hits.push((dur_diff, lines));
+                }
+            }
+        }
+
+        if !synced_hits.is_empty() {
+            synced_hits.sort_by_key(|(diff, _)| *diff);
+            return Ok(synced_hits.into_iter().next().unwrap().1);
+        }
+        if !plain_hits.is_empty() {
+            plain_hits.sort_by_key(|(diff, _)| *diff);
+            return Ok(plain_hits.into_iter().next().unwrap().1);
+        }
+    }
+
     Err("Chưa tìm thấy lời bài hát.".to_string())
 }
 
@@ -825,6 +1052,19 @@ mod tests {
         let merged = interleave_search_tracks(yt, sc, aud);
         let ids: Vec<&str> = merged.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, vec!["yt1", "yt2", "sc1", "au1", "yt3", "au2"]);
+    }
+
+    #[test]
+    fn cleans_messy_youtube_titles_for_lyrics() {
+        let raw = "NGỌT - LẦN CUỐI (đi XE ĐẠP bên em xót xa người ơi) | CAM CONCERT: NHẠC NGỌT ĐỂ ĐỜI";
+        let clean = clean_lyrics_title(raw);
+        assert_eq!(clean, "NGỌT - LẦN CUỐI (đi XE ĐẠP bên em xót xa người ơi)");
+        let stripped = strip_parens_and_brackets(&clean);
+        assert_eq!(stripped, "NGỌT - LẦN CUỐI");
+        let split = split_yt_artist_title(&clean).expect("should split Artist - Title");
+        assert_eq!(split.0, "NGỌT");
+        assert_eq!(split.1, "LẦN CUỐI");
+        assert_eq!(clean_lyrics_artist("Sơn Tùng M-TP - Topic"), "Sơn Tùng M-TP");
     }
 }
 

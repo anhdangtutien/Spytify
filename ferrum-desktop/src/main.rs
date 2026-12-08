@@ -37,6 +37,7 @@ mod voice_bridge;
 
 use ai::MusicAiEngine;
 use audio::AudioPlayerManager;
+use base64::Engine as _;
 use cloud_auth::{
     cloud_login, cloud_register, cloud_sync_pull, cloud_sync_push, validate_auth_inputs,
 };
@@ -709,18 +710,21 @@ fn main() {
             if path == "/logo" {
                 return HttpResponse::builder()
                     .header("Content-Type", "image/png")
+                    .header("Access-Control-Allow-Origin", "*")
                     .body(Cow::Borrowed(BRAND_LOGO_PNG))
                     .unwrap();
             }
             if path == "/spyjam-icon" {
                 return HttpResponse::builder()
                     .header("Content-Type", "image/png")
+                    .header("Access-Control-Allow-Origin", "*")
                     .body(Cow::Borrowed(SPY_JAM_ICON_PNG))
                     .unwrap();
             }
             if path == "/spyjam-brand" {
                 return HttpResponse::builder()
                     .header("Content-Type", "image/png")
+                    .header("Access-Control-Allow-Origin", "*")
                     .body(Cow::Borrowed(SPY_JAM_BRAND_PNG))
                     .unwrap();
             }
@@ -728,6 +732,7 @@ fn main() {
                 if let Some(ref bytes) = *avatar_arc {
                     return HttpResponse::builder()
                         .header("Content-Type", "image/jpeg")
+                        .header("Access-Control-Allow-Origin", "*")
                         .body(Cow::Owned(bytes.clone()))
                         .unwrap();
                 }
@@ -1126,10 +1131,11 @@ fn app_root() -> Element {
         if show_lyrics_drawer() {
             let t_name = track.title.clone();
             let a_name = track.artist.clone();
+            let t_dur = if track.duration_secs > 0 { Some(track.duration_secs) } else { None };
             is_loading_lyrics.set(true);
             lyrics_lines.set(Vec::new());
             spawn(async move {
-                match fetch_lyrics_native(&t_name, &a_name).await {
+                match fetch_lyrics_native(&t_name, &a_name, t_dur).await {
                     Ok(lines) => {
                         lyrics_status.set(String::new());
                         lyrics_lines.set(lines);
@@ -2187,7 +2193,10 @@ fn app_root() -> Element {
     };
 
     let _logo_url = format!("{}/logo", protocol_origin());
-    let spyjam_icon_url = format!("{}/spyjam-icon", protocol_origin());
+    let spyjam_icon_url = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(SPY_JAM_ICON_PNG)
+    );
     let avatar_url = format!("{}/avatar", protocol_origin());
     let vi = language() == "vi";
 
@@ -4536,7 +4545,7 @@ fn app_root() -> Element {
                                                                         button {
                                                                             key: "cf_{sec}",
                                                                             class: if is_cf { "btn-primary-cta" } else { "settings-btn-sec" },
-                                                                            style: "justify-content:center;padding:7px 8px;border-radius:8px;",
+                                                                            style: "width:100%;justify-content:center;padding:7px 8px;border-radius:8px;",
                                                                             onclick: move |_| {
                                                                                 crossfade_secs.set(sec);
                                                                                 if let Some(ref db) = db_c {
@@ -5472,7 +5481,10 @@ fn app_root() -> Element {
                                                 class: "srv-icon-btn",
                                                 title: if vi { "Spy Jam — Bạn bè & Tin nhắn trực tiếp" } else { "Spy Jam — Friends & Direct Messages" },
                                                 onclick: move |_| spyjam_friends_mode.set(true),
-                                                SvgIcon { path_html: ICON_RADIO, size: 17 }
+                                                span {
+                                                    class: "spyjam-nav-mask",
+                                                    style: "width:22px;height:22px;-webkit-mask-image:url('{spyjam_icon_url}');mask-image:url('{spyjam_icon_url}');",
+                                                }
                                             }
                                         }
                                         div { class: "srv-divider" }
@@ -6927,11 +6939,10 @@ fn app_root() -> Element {
                                         }
                                     }
 
-                                    if !spyjam_friends_mode() {
-                                        div {
-                                            class: "spyjam-rail-right",
-                                            "data-tour": "spyjam-active",
-                                            if let Some((ref vsid, _, ref cname)) = active_voice() {
+                                    div {
+                                        class: "spyjam-rail-right",
+                                        "data-tour": "spyjam-active",
+                                        if let Some((ref vsid, _, ref cname)) = active_voice() {
                                                 div {
                                                     class: "voice-card",
                                                     div {
@@ -7009,13 +7020,33 @@ fn app_root() -> Element {
                                             }
 
                                             div {
-                                                style: "display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10px;color:var(--text-muted);font-weight:700;",
-                                                SvgIcon { path_html: ICON_USERS, size: 13 }
-                                                span { "TRỰC TUYẾN ({online_peers().len()})" }
+                                                style: "display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10.5px;color:var(--text-muted);font-weight:700;letter-spacing:0.05em;",
+                                                SvgIcon { path_html: if spyjam_friends_mode() { ICON_AUDIO_LINES } else { ICON_USERS }, size: 13 }
+                                                span {
+                                                    {if spyjam_friends_mode() {
+                                                        if vi { "ĐANG HOẠT ĐỘNG".to_string() } else { "ACTIVE NOW".to_string() }
+                                                    } else {
+                                                        format!("TRỰC TUYẾN ({})", online_peers().len())
+                                                    }}
+                                                }
                                             }
                                             div {
                                                 style: "flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;",
-                                                if online_peers().is_empty() {
+                                                if spyjam_friends_mode() && online_peers().is_empty() {
+                                                    div {
+                                                        class: "active-now-empty",
+                                                        div { style: "font-size:12px;font-weight:700;color:var(--text-primary);",
+                                                            {if vi { "Chưa có ai đang hoạt động" } else { "Quiet for now" }}
+                                                        }
+                                                        div { style: "font-size:11px;line-height:1.5;color:var(--text-muted);",
+                                                            {if vi {
+                                                                "Khi bạn bè nghe nhạc hoặc vào phòng thoại, hoạt động của họ sẽ hiển thị tại đây."
+                                                            } else {
+                                                                "When friends listen to music or join voice rooms, their activity will show up here."
+                                                            }}
+                                                        }
+                                                    }
+                                                } else if online_peers().is_empty() {
                                                     p { style: "font-size:11px;color:var(--text-muted);", "Chưa có thành viên khác online." }
                                                 }
                                                 for p in online_peers().values() {
@@ -7028,7 +7059,7 @@ fn app_root() -> Element {
                                                         rsx! {
                                                             div {
                                                                 key: "{p.id}",
-                                                                style: "display:flex;flex-direction:column;gap:3px;",
+                                                                class: "active-now-card",
                                                                 div {
                                                                     style: "display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;",
                                                                     span { class: "emerald-dot" }
@@ -7090,7 +7121,6 @@ fn app_root() -> Element {
                                                     }
                                                 }
                                             }
-                                        }
                                     }
                                 }
                             }
@@ -7301,8 +7331,9 @@ fn app_root() -> Element {
                                             is_loading_lyrics.set(true);
                                             let t_n = tr.title.clone();
                                             let a_n = tr.artist.clone();
+                                            let t_dur = if tr.duration_secs > 0 { Some(tr.duration_secs) } else { let d = duration().round() as u64; if d > 0 { Some(d) } else { None } };
                                             spawn(async move {
-                                                match fetch_lyrics_native(&t_n, &a_n).await {
+                                                match fetch_lyrics_native(&t_n, &a_n, t_dur).await {
                                                     Ok(lines) => {
                                                         lyrics_status.set(String::new());
                                                         lyrics_lines.set(lines);
@@ -7825,8 +7856,9 @@ fn app_root() -> Element {
                                                 is_loading_lyrics.set(true);
                                                 let t_n = tr.title.clone();
                                                 let a_n = tr.artist.clone();
+                                                let t_dur = if tr.duration_secs > 0 { Some(tr.duration_secs) } else { let d = duration().round() as u64; if d > 0 { Some(d) } else { None } };
                                                 spawn(async move {
-                                                    match fetch_lyrics_native(&t_n, &a_n).await {
+                                                    match fetch_lyrics_native(&t_n, &a_n, t_dur).await {
                                                         Ok(lines) => {
                                                             lyrics_status.set(String::new());
                                                             lyrics_lines.set(lines);
@@ -9449,7 +9481,7 @@ fn app_root() -> Element {
                                 }
                             }
                             div {
-                                key: "{active_step.id}",
+                                id: "tour-card-{active_step.id}",
                                 class: "tour-card",
                                 style: "left:{card_left}px;top:{card_top}px;",
                                 onclick: move |e| e.stop_propagation(),
