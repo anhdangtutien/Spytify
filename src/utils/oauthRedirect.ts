@@ -2,6 +2,7 @@ export const WEB_OAUTH_PENDING_KEY = 'spytify_pending_web_oauth';
 export const WEB_OAUTH_RETURN_PATH_KEY = 'spytify_web_oauth_return_path';
 export const PENDING_LINK_GOOGLE_UID_KEY = 'spytify_pending_link_google_uid';
 export const PENDING_GOOGLE_AVATAR_UID_KEY = 'spytify_pending_google_avatar_uid';
+export const PASSWORD_RESET_OTP_ACTIVE_KEY = 'spytify_password_reset_otp_active';
 
 const OAUTH_SEARCH_KEYS = ['code', 'error', 'error_code', 'error_description'] as const;
 const OAUTH_SEARCH_STRIP_KEYS = ['code', 'state', 'error', 'error_code', 'error_description'] as const;
@@ -116,4 +117,22 @@ export function getLandingOAuthForwardUrl(
   }
 
   return `${targetPath}${locationLike.search || ''}${locationLike.hash || ''}`;
+}
+
+/**
+ * Ensures Supabase Email OTP password-reset verification sessions never trigger Google OAuth login handling.
+ */
+export function isGoogleOAuthSessionUser(
+  sessionUser: { app_metadata?: { provider?: string; providers?: string[] } } | null | undefined,
+  isPasswordResetOtpActive = false
+): boolean {
+  if (isPasswordResetOtpActive || !sessionUser) return false;
+  const provider = sessionUser.app_metadata?.provider;
+  if (provider === 'email') return false;
+  if (provider === 'google') return true;
+  return Boolean(
+    !provider &&
+      Array.isArray(sessionUser.app_metadata?.providers) &&
+      sessionUser.app_metadata.providers.includes('google')
+  );
 }

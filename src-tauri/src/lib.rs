@@ -1232,6 +1232,11 @@ fn auth_update_password(
 }
 
 #[tauri::command]
+fn auth_delete_user(user_id: String, db: State<'_, DatabaseManager>) -> Result<(), String> {
+    db.delete_user(&user_id)
+}
+
+#[tauri::command]
 fn auth_get_current_user(
     user_id: String,
     db: State<'_, DatabaseManager>,
@@ -2384,6 +2389,7 @@ pub fn run() {
             auth_get_saved_accounts,
             auth_update_avatar,
             auth_update_password,
+            auth_delete_user,
             auth_import_user,
             auth_get_recoverable_password,
             auth_setup_username_and_password,

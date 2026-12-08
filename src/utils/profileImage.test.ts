@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import imageCropModalSource from '../components/ImageCropModal.tsx?raw';
 import {
   CHAT_IMAGE_PRESET,
   PROFILE_IMAGE_PRESETS,
@@ -151,5 +152,11 @@ describe('profileImage presets & geometry helpers', () => {
       files: [pdfFile] as unknown as FileList,
     });
     expect(nonImageFile).toBeNull();
+  });
+
+  it('stacks the crop image and cutout overlay in separate absolute layers', () => {
+    expect(imageCropModalSource).toContain('absolute inset-0 flex items-center justify-center pointer-events-none');
+    expect(imageCropModalSource).toContain('shrink-0 pointer-events-none select-none object-fill');
+    expect(imageCropModalSource).toContain('absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2');
   });
 });

@@ -59,6 +59,18 @@ import {
   CloudServerInvite,
 } from '../services/supabase';
 import {
+  CloudReadState,
+  cloudFetchReadState,
+  cloudPushReadState,
+  createEmptyReadState,
+  findAdvancedReadTargets,
+  loadLocalReadState,
+  maxIsoTimestamp,
+  mergeReadStates,
+  saveLocalReadState,
+  shouldCountIncomingDmAsUnread,
+} from '../services/readStateSync';
+import {
   OFFICIAL_COMMUNITY_SERVER_ID,
   OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID,
   hasOptedOutOfficialServer,
@@ -606,7 +618,7 @@ const INITIAL_USERS: CommunityUserProfile[] = [
     avatar: null,
     role: 'DJ / HOST',
     status: 'online',
-    bio: 'Resident DJ tại Cyber Lounge 2077. Chuyên dòng nhạc Synthwave, Cyberpunk Beats & Lofi chill 320Kbps.',
+    bio: 'Resident DJ tại Cyber Lounge 2077. Chuyên dòng nhạc Synthwave, Cyberpunk Beats & Lofi chill.',
     listening: 'After Dark - Mr.Kitty',
     listeningTrack: DEFAULT_DJ_TRACK,
     isHost: true,
@@ -5834,6 +5846,105 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     messageId: string | null;
   } | null>(null);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
+  const readStateRef = useRef<CloudReadState>(
+    currentUser?.id ? loadLocalReadState(currentUser.id) : createEmptyReadState()
+  );
+  const hasCloudReadStateRef = useRef<boolean>(false);
+  const readStatePushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleCloudReadStatePush = (kind?: 'dm' | 'channel', targetId?: string, readAt?: string) => {
+    if (!currentUser?.id) return;
+    saveLocalReadState(currentUser.id, readStateRef.current);
+    if (kind && targetId && readAt) {
+      globalSocialChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'read_state_sync',
+        payload: {
+          userId: currentUser.id,
+          kind,
+          targetId,
+          readAt,
+        },
+      });
+    }
+    if (readStatePushTimerRef.current) clearTimeout(readStatePushTimerRef.current);
+    const snapshotUser = {
+      id: currentUser.id,
+      username: currentUser.username,
+      display_name: currentUser.display_name,
+    };
+    const snapshotState = readStateRef.current;
+    readStatePushTimerRef.current = setTimeout(() => {
+      cloudPushReadState(snapshotUser, snapshotState).catch(() => {});
+    }, 600);
+  };
+
+  const applyRemoteReadState = (remote: CloudReadState) => {
+    if (!currentUser?.id) return;
+    const prev = readStateRef.current;
+    const merged = mergeReadStates(prev, remote);
+    const clearedDmIds = findAdvancedReadTargets(prev.dmReadAt, merged.dmReadAt);
+    const clearedChIds = findAdvancedReadTargets(prev.channelReadAt, merged.channelReadAt);
+    readStateRef.current = merged;
+    saveLocalReadState(currentUser.id, merged);
+
+    if (clearedDmIds.length > 0) {
+      setUnreadDmCounts(curr => {
+        let changed = false;
+        const next = { ...curr };
+        for (const fid of clearedDmIds) {
+          if (fid in next) {
+            delete next[fid];
+            changed = true;
+          }
+        }
+        if (changed) {
+          try {
+            localStorage.setItem(`spytify_unread_dm_${currentUser.id}`, JSON.stringify(next));
+          } catch {}
+          return next;
+        }
+        return curr;
+      });
+    }
+
+    if (clearedChIds.length > 0) {
+      setUnreadChannelCounts(curr => {
+        let changed = false;
+        const next = { ...curr };
+        for (const chId of clearedChIds) {
+          if (chId in next) {
+            delete next[chId];
+            changed = true;
+          }
+        }
+        if (changed) {
+          try {
+            localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
+          } catch {}
+          return next;
+        }
+        return curr;
+      });
+      setFirstUnreadMessageIds(curr => {
+        let changed = false;
+        const next = { ...curr };
+        for (const chId of clearedChIds) {
+          if (chId in next) {
+            delete next[chId];
+            changed = true;
+          }
+        }
+        if (changed) {
+          try {
+            localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
+          } catch {}
+          return next;
+        }
+        return curr;
+      });
+    }
+  };
 
   const persistSeenMessageIds = () => {
     if (!currentUser?.id) return;
@@ -5851,6 +5962,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
       persistSeenMessageIds();
     }
+    const readAt = maxIsoTimestamp(
+      new Date().toISOString(),
+      ...(messagesInRoom || []).map(m => {
+        const ts = parseMsgTimestamp(m.created_at, m.id);
+        return ts > 0 ? new Date(ts).toISOString() : null;
+      })
+    );
+    const nextDmReadAt = maxIsoTimestamp(readStateRef.current.dmReadAt[friendId], readAt);
+    const dmAdvanced = nextDmReadAt !== readStateRef.current.dmReadAt[friendId];
+    if (dmAdvanced) {
+      readStateRef.current = {
+        ...readStateRef.current,
+        dmReadAt: { ...readStateRef.current.dmReadAt, [friendId]: nextDmReadAt },
+        updatedAt: new Date().toISOString(),
+      };
+      hasCloudReadStateRef.current = true;
+      scheduleCloudReadStatePush('dm', friendId, nextDmReadAt);
+    }
     setUnreadDmCounts(prev => {
       if (!prev[friendId]) return prev;
       const next = { ...prev };
@@ -5864,10 +5993,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const markChannelAsRead = (channelId: string) => {
     if (!currentUser?.id || !channelId) return;
+    const channelMsgTimes: Array<string | null> = [];
     messages.forEach(message => {
-      if (message.channel_id === channelId && message.id) seenMessageIdsRef.current.add(message.id);
+      if (message.channel_id === channelId && message.id) {
+        seenMessageIdsRef.current.add(message.id);
+        const ts = parseMsgTimestamp(message.created_at, message.id);
+        if (ts > 0) channelMsgTimes.push(new Date(ts).toISOString());
+      }
     });
     persistSeenMessageIds();
+    const readAt = maxIsoTimestamp(new Date().toISOString(), ...channelMsgTimes);
+    const nextChReadAt = maxIsoTimestamp(readStateRef.current.channelReadAt[channelId], readAt);
+    if (nextChReadAt !== readStateRef.current.channelReadAt[channelId]) {
+      readStateRef.current = {
+        ...readStateRef.current,
+        channelReadAt: { ...readStateRef.current.channelReadAt, [channelId]: nextChReadAt },
+        updatedAt: new Date().toISOString(),
+      };
+      hasCloudReadStateRef.current = true;
+      scheduleCloudReadStatePush('channel', channelId, nextChReadAt);
+    }
     setUnreadChannelCounts(prev => {
       if (!prev[channelId]) return prev;
       const next = { ...prev };
@@ -10468,9 +10613,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       isChatAtBottomRef.current = true;
       setIsChatScrolledFromBottom(false);
       seenMessageIdsRef.current = new Set();
+      readStateRef.current = createEmptyReadState();
+      hasCloudReadStateRef.current = false;
       onActiveServerChange?.(null);
       return;
     }
+
+    readStateRef.current = loadLocalReadState(currentUser.id);
+    hasCloudReadStateRef.current = Boolean(
+      Object.keys(readStateRef.current.dmReadAt).length ||
+        Object.keys(readStateRef.current.channelReadAt).length
+    );
 
     const userServers = loadUserServersFromStorage(currentUser.id);
 
@@ -10652,6 +10805,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (isViewingThisDm) {
       seenMessageIdsRef.current.add(msg.id);
       persistSeenMessageIds();
+      const ts = parseMsgTimestamp(msg.created_at, msg.id);
+      const readAt = maxIsoTimestamp(new Date().toISOString(), ts > 0 ? new Date(ts).toISOString() : null);
+      if (readAt !== readStateRef.current.dmReadAt[senderId]) {
+        readStateRef.current = {
+          ...readStateRef.current,
+          dmReadAt: { ...readStateRef.current.dmReadAt, [senderId]: readAt },
+          updatedAt: new Date().toISOString(),
+        };
+        hasCloudReadStateRef.current = true;
+        scheduleCloudReadStatePush('dm', senderId, readAt);
+      }
       setDmMessages(prev => {
         if (prev.some(m => m.id === msg.id)) return prev;
         return [...prev, msg].slice(-MAX_CHAT_MESSAGES_LIMIT);
@@ -10684,11 +10848,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const syncIncomingCloudDms = async (isFirstSync = false) => {
       try {
         const dmSyncSince = localStorage.getItem(dmSyncCursorKey) || undefined;
-        const [incomingRows, partnerIds] = await Promise.all([
+        const [incomingRows, partnerIds, readStateRes] = await Promise.all([
           fetchIncomingCloudDirectMessages(currentUser.id, dmSyncSince),
           isFirstSync ? fetchCloudDmPartners(currentUser.id) : Promise.resolve([] as string[]),
+          cloudFetchReadState(currentUser.id),
         ]);
         if (!isMounted) return;
+        if (readStateRes.existsInCloud) {
+          hasCloudReadStateRef.current = true;
+          applyRemoteReadState(readStateRes.state);
+        }
         if (partnerIds.length > 0) {
           rememberChattedDmPartner(partnerIds);
           fetchCloudProfilesByIds(partnerIds)
@@ -10764,8 +10933,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           return;
         }
 
+        let seededBaseline = false;
+        let seededSeenIds = false;
         incomingRows.forEach(r => {
           if (!r.id || r.sender_id === currentUser.id) return;
+          const fallbackTs = parseMsgTimestamp(r.created_at, r.id);
+          const msgSentAt =
+            r.sent_at || (fallbackTs > 0 ? new Date(fallbackTs).toISOString() : null);
+
+          const shouldCount = shouldCountIncomingDmAsUnread({
+            messageSentAt: msgSentAt,
+            dmReadAt: readStateRef.current.dmReadAt[r.sender_id],
+            isAlreadyInitialized,
+            hasCloudReadState: hasCloudReadStateRef.current,
+          });
+
+          if (!shouldCount) {
+            seenMessageIdsRef.current.add(r.id);
+            seededSeenIds = true;
+            rememberChattedDmPartner(r.sender_id);
+            if (!hasCloudReadStateRef.current && msgSentAt) {
+              const nextWm = maxIsoTimestamp(readStateRef.current.dmReadAt[r.sender_id], msgSentAt);
+              if (nextWm !== readStateRef.current.dmReadAt[r.sender_id]) {
+                readStateRef.current = {
+                  ...readStateRef.current,
+                  dmReadAt: { ...readStateRef.current.dmReadAt, [r.sender_id]: nextWm },
+                  updatedAt: new Date().toISOString(),
+                };
+                seededBaseline = true;
+              }
+            }
+            return;
+          }
+
           const dmMsg: CommunityMessage = {
             id: r.id,
             server_id: 'dm_private',
@@ -10781,6 +10981,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           // Khi lần đầu khởi tạo ứng dụng: nạp tin nhắn vào bộ nhớ nhưng không phát âm thanh chuông hàng loạt
           handleIncomingDmMessage(dmMsg, r.sender_id, r.room_id, isAlreadyInitialized && !isFirstSync);
         });
+        if (seededSeenIds) {
+          persistSeenMessageIds();
+        }
+        if (seededBaseline) {
+          hasCloudReadStateRef.current = true;
+          saveLocalReadState(currentUser.id, readStateRef.current);
+          cloudPushReadState(currentUser, readStateRef.current).catch(() => {});
+        }
         if (!isAlreadyInitialized) {
           try {
             localStorage.setItem(initFlagKey, '1');
@@ -11394,6 +11602,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           avatar: resolveUserAvatar(payload.senderId || payload.message.user_id, payload.message.avatar) || null,
         });
       }
+    });
+
+    socialCh.on('broadcast', { event: 'read_state_sync' }, ({ payload }) => {
+      if (!payload || payload.userId !== currentUser.id || !payload.targetId || !payload.readAt) return;
+      hasCloudReadStateRef.current = true;
+      const partial: CloudReadState = {
+        dmReadAt: payload.kind === 'dm' ? { [payload.targetId]: payload.readAt } : {},
+        channelReadAt: payload.kind === 'channel' ? { [payload.targetId]: payload.readAt } : {},
+        updatedAt: payload.readAt,
+      };
+      applyRemoteReadState(partial);
     });
 
     socialCh.on('broadcast', { event: 'voice_call_invite' }, ({ payload }) => {
@@ -15059,118 +15278,99 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   if (!currentUser) {
     return (
       <div
-        className={`flex-1 flex flex-col items-center justify-center h-full select-none overflow-hidden font-sans p-6 relative ${
-          isLight ? 'bg-[#f8fafc] text-[#0f172a]' : 'bg-[#07070a] text-white'
+        className={`flex-1 flex flex-col items-center justify-center h-full select-none overflow-hidden font-sans p-5 sm:p-6 ${
+          isLight ? 'bg-[#ece9e2] text-[#1c1917]' : 'bg-[#09090b] text-white'
         }`}
       >
-        {/* Ambient glow */}
-        <div
-          className="absolute w-96 h-96 rounded-full blur-[130px] opacity-15 pointer-events-none"
-          style={{ backgroundColor: accentColor }}
-        />
-
         <div
           data-tour="spyjam-root"
-          className={`relative z-10 w-full max-w-md rounded-2xl border p-7 flex flex-col items-center text-center shadow-2xl ${
+          className={`w-full max-w-[380px] rounded-2xl border p-6 sm:p-7 text-left ${
             isLight
-              ? 'bg-white border-[#e2e8f0]'
-              : 'bg-[#0c0c14]/95 border-[#1e1e2d] shadow-black/80'
+              ? 'bg-[#f4f2ec] border-black/[0.08] shadow-[0_16px_40px_rgba(28,25,23,0.08)]'
+              : 'bg-[#111114] border-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.55)]'
           }`}
         >
-          <div
-            className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 border relative"
-            style={{
-              backgroundColor: `${accentColor}15`,
-              borderColor: `${accentColor}40`,
-              boxShadow: `0 0 24px ${accentColor}25`,
-            }}
-          >
-            <SpyJamIcon className="w-8 h-8" style={{ color: accentColor }} />
+          <div className="flex items-center gap-3">
             <div
-              className="w-6 h-6 rounded-full flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-[#0c0c14]"
-              style={{
-                backgroundColor: accentColor,
-                color: getContrastTextColor(accentColor),
-              }}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center border shrink-0 ${
+                isLight
+                  ? 'bg-black/[0.04] border-black/[0.08] text-[#1c1917]'
+                  : 'bg-white/[0.05] border-white/[0.08] text-white'
+              }`}
             >
-              <Lock className="w-3 h-3" />
+              <SpyJamIcon className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold leading-tight">Spy Jam</div>
+              <div className={`text-xs truncate ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                {language === 'vi' ? 'Phòng thoại, nhắn tin & xem chung' : 'Voice rooms, chat & watch parties'}
+              </div>
             </div>
           </div>
 
-          <span
-            className="text-[10px] font-mono uppercase tracking-widest px-2.5 py-1 rounded-full border font-bold mb-3"
-            style={{
-              color: accentColor,
-              backgroundColor: `${accentColor}12`,
-              borderColor: `${accentColor}30`,
-            }}
-          >
-            {getTranslation(language, 'community.loginBadge')}
-          </span>
-
-          <h2 className={`text-lg font-bold tracking-tight ${isLight ? 'text-[#0f172a]' : 'text-white'}`}>
-            {getTranslation(language, 'community.loginRequiredTitle')}
+          <h2 className="mt-5 text-[17px] font-semibold tracking-tight">
+            {language === 'vi' ? 'Đăng nhập để vào Spy Jam' : 'Sign in to open Spy Jam'}
           </h2>
-          <p className="text-xs text-[#8e8e9f] mt-2 leading-relaxed">
-            {isStandaloneDiscordMode
-              ? (language === 'vi'
-                  ? 'Vui lòng đăng nhập để tạo máy chủ, tham gia phòng thoại thời gian thực, kết bạn và trò chuyện cùng cộng đồng.'
-                  : 'Sign in to create servers, join real-time voice rooms, make friends, and chat with the community.')
-              : getTranslation(language, 'community.loginRequiredDesc')}
+          <p className={`mt-1.5 text-[13px] leading-relaxed ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+            {language === 'vi'
+              ? 'Dùng tài khoản Spytify để vào phòng thoại, chia sẻ màn hình 1080p 60fps và đồng bộ máy chủ, bạn bè.'
+              : 'Use your Spytify account to join voice rooms, share your screen at 1080p 60fps, and sync servers and friends.'}
           </p>
 
           <div
-            className={`w-full mt-5 p-3.5 rounded-xl border text-left space-y-2.5 ${
-              isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#08080e] border-[rgba(255,255,255,0.08)]'
+            className={`mt-5 pt-4 border-t space-y-2.5 text-xs ${
+              isLight ? 'border-black/[0.08] text-[#44403c]' : 'border-white/[0.07] text-zinc-300'
             }`}
           >
-            <div className="flex items-center gap-2.5 text-xs">
-              <Crown className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
-              <span className={isLight ? 'text-[#334155]' : 'text-[#c4c4d4]'}>
-                {getTranslation(language, 'community.loginFeatureServers')}
+            <div className="flex items-center gap-2.5">
+              <Headphones className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-[#78716c]' : 'text-zinc-500'}`} />
+              <span>
+                {language === 'vi' ? 'Phòng thoại & chia sẻ màn hình miễn phí' : 'Voice rooms & free screen sharing'}
               </span>
             </div>
-            <div className="flex items-center gap-2.5 text-xs">
-              <Headphones className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
-              <span className={isLight ? 'text-[#334155]' : 'text-[#c4c4d4]'}>
-                {getTranslation(language, 'community.loginFeatureVoice')}
+            <div className="flex items-center gap-2.5">
+              <Users className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-[#78716c]' : 'text-zinc-500'}`} />
+              <span>
+                {language === 'vi' ? 'Tạo máy chủ, kết bạn và nhắn tin' : 'Create servers, add friends & message'}
               </span>
             </div>
-            <div className="flex items-center gap-2.5 text-xs">
-              <Users className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
-              <span className={isLight ? 'text-[#334155]' : 'text-[#c4c4d4]'}>
-                {getTranslation(language, 'community.loginFeatureSync')}
+            <div className="flex items-center gap-2.5">
+              <Crown className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-[#78716c]' : 'text-zinc-500'}`} />
+              <span>
+                {language === 'vi' ? 'Đồng bộ hồ sơ và máy chủ trên mọi thiết bị' : 'Sync your profile and servers everywhere'}
               </span>
             </div>
           </div>
 
-          <button
-            onClick={() => onOpenAuth?.()}
-            className="w-full mt-6 py-3 px-5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all hover:opacity-95 active:scale-[0.98]"
-            style={{
-              backgroundColor: accentColor,
-              color: getContrastTextColor(accentColor),
-              boxShadow: `0 0 20px ${accentColor}40`,
-            }}
-          >
-            <LogIn className="w-4 h-4" />
-            <span>{getTranslation(language, 'community.loginAction')}</span>
-          </button>
-
-          {isStandaloneDiscordMode && (
+          <div className="mt-6 space-y-2">
             <button
               type="button"
-              onClick={handleReturnHome}
-              className={`w-full mt-2.5 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border cursor-pointer transition-all ${
+              onClick={() => onOpenAuth?.()}
+              className={`w-full py-2.5 px-4 rounded-xl text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99] ${
                 isLight
-                  ? 'bg-[#f8fafc] hover:bg-[#e2e8f0] border-[#cbd5e1] text-[#334155]'
-                  : 'bg-[#12121d] hover:bg-[#1a1a28] border-white/10 text-zinc-300 hover:text-white'
+                  ? 'bg-[#1c1917] hover:bg-[#292524] text-[#f4f2ec]'
+                  : 'bg-white hover:bg-zinc-200 text-[#09090b]'
               }`}
             >
-              <Home className="w-4 h-4" />
-              <span>{language === 'vi' ? 'Quay lại trang chủ' : 'Back to Home'}</span>
+              <LogIn className="w-4 h-4" />
+              <span>{language === 'vi' ? 'Đăng nhập' : 'Sign in'}</span>
             </button>
-          )}
+
+            {isStandaloneDiscordMode && (
+              <button
+                type="button"
+                onClick={handleReturnHome}
+                className={`w-full py-2.5 px-4 rounded-xl text-[13px] font-medium flex items-center justify-center gap-2 border cursor-pointer transition-colors ${
+                  isLight
+                    ? 'bg-transparent hover:bg-black/[0.04] border-black/[0.1] text-[#44403c]'
+                    : 'bg-transparent hover:bg-white/[0.05] border-white/[0.1] text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span>{language === 'vi' ? 'Quay lại trang chủ' : 'Back to Home'}</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );

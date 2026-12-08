@@ -19,6 +19,7 @@ export const SUPPORTED_LANGUAGES: LanguageInfo[] = [
 
 export const translations: Record<LanguageCode, Record<string, string>> = {
   'vi': {
+    'common.cancel': 'Hủy',
     // Sidebar
     'nav.trending': 'Trang chủ & Smart DJ',
     'nav.search': 'Tìm kiếm',
@@ -30,7 +31,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'nav.localMusic': 'Nhạc trên máy',
     'nav.youtube': 'YouTube',
     'nav.soundCloud': 'SoundCloud',
-    'nav.audius': 'Audius (320k)',
+    'nav.audius': 'Audius',
     'nav.favorites': 'Yêu thích',
 
     // Header
@@ -378,7 +379,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'stream.soundcloudTitle': 'SoundCloud Stream',
     'stream.soundcloudSub': 'Kho nhạc Remix, Lo-Fi, Deep House & Indie phong phú',
     'stream.audiusTitle': 'Audius Hi-Fi Lossless',
-    'stream.audiusSub': 'Kho nhạc phi tập trung 320kbps Lossless từ Audius Network',
+    'stream.audiusSub': 'Kho nhạc độc lập từ Audius Network',
     'stream.findSong': 'Tìm bài hát',
 
     // Next Track Popup Mode Labels
@@ -402,7 +403,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.top10': '10 Bài Hát Hot Nhất',
     'trending.collections': 'Bộ sưu tập thịnh hành',
     'trending.tagUsuk': 'Billboard US/UK Hot 100',
-    'trending.tagAudius': 'Audius 320K Charts',
+    'trending.tagAudius': 'Audius Charts',
     'trending.tagLofi': 'Lo-Fi Chillout',
     'album.createAndAdd': 'Tạo Album',
     'trending.tagKpopJpop': 'J-Pop & K-Pop Thịnh Hành',
@@ -642,6 +643,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
   },
 
   'en-US': {
+    'common.cancel': 'Cancel',
     // Sidebar
     'nav.trending': 'Home & Smart DJ',
     'nav.search': 'Search',
@@ -653,7 +655,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'nav.localMusic': 'Local Tracks',
     'nav.youtube': 'YouTube',
     'nav.soundCloud': 'SoundCloud',
-    'nav.audius': 'Audius (320k)',
+    'nav.audius': 'Audius',
     'nav.favorites': 'Favorites',
 
     // Header
@@ -1001,7 +1003,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'stream.soundcloudTitle': 'SoundCloud Stream',
     'stream.soundcloudSub': 'Rich library of Remixes, Lo-Fi, Deep House & Indie tracks',
     'stream.audiusTitle': 'Audius Hi-Fi Lossless',
-    'stream.audiusSub': 'Decentralized 320kbps high-fidelity music from Audius Network',
+    'stream.audiusSub': 'Decentralized music from Audius Network',
     'stream.findSong': 'Search Songs',
 
     // Next Track Popup Mode Labels
@@ -1025,7 +1027,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.top10': 'Top 10 Hottest Tracks',
     'trending.collections': 'Trending Collections',
     'trending.tagUsuk': 'Billboard US/UK Hot 100',
-    'trending.tagAudius': 'Audius 320K Charts',
+    'trending.tagAudius': 'Audius Charts',
     'trending.tagLofi': 'Lo-Fi Chillout',
     'album.createAndAdd': 'Create Album',
     'trending.tagKpopJpop': 'Trending J-Pop & K-Pop',
@@ -1044,7 +1046,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.preview': 'Preview',
     'trending.topicBadge': 'TOPIC #{index}',
     'trending.colVpopTitle': 'V-Pop Top Hits',
-    'trending.colAudiusDesc': 'Unlimited underground 320K lossless',
+    'trending.colAudiusDesc': 'Unlimited underground music',
     'trending.colLofiDesc': 'Deep focus covert agent beats',
     'trending.discoverMore': 'Discover More',
     'home.discoverMusic': 'Discover Music Today',
@@ -1265,6 +1267,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
   },
 
   'ja': {
+    'common.cancel': 'キャンセル',
     // Sidebar
     'nav.trending': 'ホーム & Smart DJ',
     'nav.search': '検索',
@@ -1276,7 +1279,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'nav.localMusic': 'ローカル楽曲',
     'nav.youtube': 'YouTube',
     'nav.soundCloud': 'SoundCloud',
-    'nav.audius': 'Audius (320k)',
+    'nav.audius': 'Audius',
     'nav.favorites': 'お気に入り',
 
     // Header
@@ -1624,7 +1627,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'stream.soundcloudTitle': 'SoundCloud ストリーミング',
     'stream.soundcloudSub': 'リミックス、Lo-Fi、Deep House、インディーズ楽曲が満載',
     'stream.audiusTitle': 'Audius Hi-Fi Lossless',
-    'stream.audiusSub': 'Audiusネットワーク提供の分散型320kbps高音質音楽',
+    'stream.audiusSub': 'Audiusネットワークの分散型音楽ライブラリ',
     'stream.findSong': '楽曲を検索',
 
     // Next Track Popup Mode Labels
@@ -1648,7 +1651,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.top10': '人気トップ10曲',
     'trending.collections': '注目のコレクション',
     'trending.tagUsuk': 'Billboard US/UK Top 100',
-    'trending.tagAudius': 'Audius 320K チャート',
+    'trending.tagAudius': 'Audius チャート',
     'trending.tagLofi': 'Lo-Fi チルアウト',
     'album.createAndAdd': 'アルバムを作成',
     'trending.tagKpopJpop': '注目の J-Pop & K-Pop',
@@ -1667,7 +1670,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.preview': '試聴',
     'trending.topicBadge': 'トピック #{index}',
     'trending.colVpopTitle': 'V-Pop トップヒット',
-    'trending.colAudiusDesc': '無制限の320K高音質アンダーグラウンド',
+    'trending.colAudiusDesc': '無制限のアンダーグラウンド高音質音楽',
     'trending.colLofiDesc': '深い集中のためのシークレットビート',
     'trending.discoverMore': 'さらに発見する',
     'home.discoverMusic': '今日の音楽を発見',
@@ -1888,6 +1891,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
   },
 
   'zh-CN': {
+    'common.cancel': '取消',
     // Sidebar
     'nav.trending': '首页 & 智能 DJ',
     'nav.search': '搜索',
@@ -1899,7 +1903,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'nav.localMusic': '本地音乐',
     'nav.youtube': 'YouTube',
     'nav.soundCloud': 'SoundCloud',
-    'nav.audius': 'Audius (320k)',
+    'nav.audius': 'Audius',
     'nav.favorites': '我的收藏',
 
     // Header
@@ -2247,7 +2251,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'stream.soundcloudTitle': 'SoundCloud 音频流',
     'stream.soundcloudSub': '汇聚混音 Remix、Lo-Fi、Deep House 与独立音乐',
     'stream.audiusTitle': 'Audius 无损 Hi-Fi',
-    'stream.audiusSub': '来自 Audius 去中心化网络的 320kbps 高保真无损音乐',
+    'stream.audiusSub': '来自 Audius 去中心化网络的独立音乐',
     'stream.findSong': '搜索歌曲',
 
     // Next Track Popup Mode Labels
@@ -2271,7 +2275,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.top10': '最热 Top 10 单曲',
     'trending.collections': '精选合辑',
     'trending.tagUsuk': 'Billboard 欧美 Hot 100',
-    'trending.tagAudius': 'Audius 320K 榜单',
+    'trending.tagAudius': 'Audius 榜单',
     'trending.tagLofi': 'Lo-Fi 轻松旋律',
     'album.createAndAdd': '创建专辑',
     'trending.tagKpopJpop': '热门 J-Pop & K-Pop',
@@ -2290,7 +2294,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.preview': '试听',
     'trending.topicBadge': '主题 #{index}',
     'trending.colVpopTitle': 'V-Pop 冠军单曲',
-    'trending.colAudiusDesc': '无限畅听 320K 无损独立音乐',
+    'trending.colAudiusDesc': '无限畅听独立地下音乐',
     'trending.colLofiDesc': '深度专注特工律动节拍',
     'trending.discoverMore': '发现更多',
     'home.discoverMusic': '探索今日音乐',
@@ -2510,6 +2514,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'community.activationThreshold': '激活门限: {level}',
   },
   'ko': {
+    'common.cancel': '취소',
     'nav.trending': "홈 & 스마트 DJ",
     'nav.search': "검색",
     'nav.myAlbums': "내 앨범",
@@ -2520,7 +2525,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'nav.localMusic': "로컬 트랙",
     'nav.youtube': "YouTube",
     'nav.soundCloud': "SoundCloud",
-    'nav.audius': "Audius (320k)",
+    'nav.audius': "Audius",
     'nav.favorites': "좋아요한 곡",
     'header.selectFolder': "폴더 선택",
     'header.minimizeMv': "MV 최소화",
@@ -2846,7 +2851,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'stream.soundcloudTitle': "SoundCloud 스트리밍",
     'stream.soundcloudSub': "리믹스, Lo-Fi, Deep House 및 인디 음악의 보고",
     'stream.audiusTitle': "Audius Hi-Fi 무손실",
-    'stream.audiusSub': "Audius 네트워크의 탈중앙화 320kbps 고음질 오디오",
+    'stream.audiusSub': "Audius 네트워크의 탈중앙화 음악 라이브러리",
     'stream.findSong': "곡 검색",
     'mode.freshPopup': "🌟 새로운 발견 (<10m)",
     'mode.mixPopup': "🎵 스마트 믹스 블렌드",
@@ -2864,7 +2869,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.top10': "가장 핫한 트랙 Top 10",
     'trending.collections': "트렌딩 컬렉션",
     'trending.tagUsuk': '빌보드 US/UK 핫 100',
-    'trending.tagAudius': '아우디우스 320K 차트',
+    'trending.tagAudius': 'Audius 차트',
     'trending.tagLofi': '로파이 칠아웃',
     'album.createAndAdd': '앨범 만들기',
     'trending.tagKpopJpop': "인기 J-Pop & K-Pop",
@@ -2883,7 +2888,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.preview': "미리보기",
     'trending.topicBadge': "토픽 #{index}",
     'trending.colVpopTitle': "V-Pop 인기 차트",
-    'trending.colAudiusDesc': "무제한 언더그라운드 320K 무손실 오디오",
+    'trending.colAudiusDesc': "무제한 언더그라운드 인디 오디오",
     'trending.colLofiDesc': "비밀 요원을 위한 깊은 집중 Lo-Fi 비트",
     'trending.discoverMore': "더 찾아보기",
     'home.discoverMusic': '오늘의 음악 탐색',

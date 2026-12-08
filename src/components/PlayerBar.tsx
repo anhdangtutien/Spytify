@@ -433,7 +433,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         return (
           <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#16161c] text-white border border-white/20 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
             <AudiusIcon className="w-2.5 h-2.5 text-[var(--accent-color, #ff2a55)] shrink-0" />
-            <span className="whitespace-nowrap">AUDIUS 320K</span>
+            <span className="whitespace-nowrap">AUDIUS</span>
           </span>
         );
       default:

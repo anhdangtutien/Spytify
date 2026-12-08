@@ -157,6 +157,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="p-4 pb-3.5 flex items-center justify-between border-b border-[#141418]">
           <div 
             onClick={handleToggle}
+            style={{ ['--brand-accent' as any]: accentColor }}
             className="flex items-center gap-3 cursor-pointer group/brand"
             title={getTranslation(language, 'sidebar.collapse')}
           >
@@ -166,7 +167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="w-9 h-9 rounded-xl"
             />
             <div>
-              <h1 className="text-sm font-bold tracking-tight text-white flex items-center gap-1.5 group-hover/brand:text-[#00E5FF] transition-colors">
+              <h1 className="text-sm font-bold tracking-tight text-white flex items-center gap-1.5 group-hover/brand:text-[var(--brand-accent)] transition-colors">
                 <span>Spytify</span>
                 <span 
                   className="w-1.5 h-1.5 rounded-full animate-ping"
@@ -243,8 +244,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {navItem('soundcloud', 'SoundCloud', <SoundCloudIcon className="w-4 h-4" />,
           <span className="text-[8.5px] px-1.5 py-0.2 rounded font-mono font-bold bg-orange-500/15 text-orange-400 border border-orange-500/30">SC</span>
         )}
-        {navItem('audius', 'Audius (320k)', <AudiusIcon className="w-4 h-4 text-white" />,
-          <span className="text-[9px] px-1.5 py-0.5 rounded font-medium bg-white/[0.08] text-zinc-300 border border-white/[0.1]">320k</span>
+        {navItem('audius', 'Audius', <AudiusIcon className="w-4 h-4 text-white" />,
+          <span className="text-[8.5px] px-1.5 py-0.2 rounded font-mono font-bold bg-white/[0.08] text-zinc-300 border border-white/[0.12]">AU</span>
         )}
         {navItem('favorites', getTranslation(language, 'nav.favorites'), <Heart className="w-4 h-4" style={{ color: accentColor }} />,
           <span className="text-[10px] text-[#666] font-mono">{favoritesCount}</span>

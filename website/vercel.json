@@ -1,5 +1,7 @@
 {
   "rewrites": [
+    { "source": "/terms", "destination": "/terms.html" },
+    { "source": "/privacy", "destination": "/terms.html" },
     { "source": "/assets/(.*)", "destination": "/app/assets/$1" },
     { "source": "/mobile/(.*)", "destination": "/app/$1" },
     { "source": "/mobile", "destination": "/app/index.html" },

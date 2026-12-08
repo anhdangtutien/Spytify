@@ -38,6 +38,11 @@ import { evaluatePasswordStrength } from '../utils/authValidation';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 import { ImageCropModal } from './ImageCropModal';
 import {
+  pauseAccountLifecycle,
+  deleteAccountLifecycle,
+  matchesDeleteConfirmation,
+} from '../services/accountLifecycle';
+import {
   resolveWebOAuthRedirectUrl,
   WEB_OAUTH_PENDING_KEY,
   WEB_OAUTH_RETURN_PATH_KEY,
@@ -205,6 +210,49 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [launchStartupMsg, setLaunchStartupMsg] = useState<string | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [accountActionModal, setAccountActionModal] = useState<'pause' | 'delete' | null>(null);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [accountActionLoading, setAccountActionLoading] = useState(false);
+  const [accountActionError, setAccountActionError] = useState<string | null>(null);
+
+  const openAccountActionModal = (mode: 'pause' | 'delete') => {
+    setAccountActionModal(mode);
+    setDeleteConfirmInput('');
+    setAccountActionError(null);
+  };
+
+  const handleConfirmAccountAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !accountActionModal || accountActionLoading) return;
+    if (accountActionModal === 'delete' && !matchesDeleteConfirmation(deleteConfirmInput, currentUser.username)) {
+      setAccountActionError(
+        language === 'vi'
+          ? `Vui lòng nhập chính xác "@${currentUser.username}" để xác nhận.`
+          : `Please type "@${currentUser.username}" to confirm.`
+      );
+      return;
+    }
+
+    setAccountActionLoading(true);
+    setAccountActionError(null);
+    try {
+      if (accountActionModal === 'pause') {
+        await pauseAccountLifecycle(currentUser);
+      } else {
+        await deleteAccountLifecycle(currentUser);
+      }
+      setAccountActionModal(null);
+      setDeleteConfirmInput('');
+      onLogout();
+    } catch (err: any) {
+      setAccountActionError(
+        err?.message ||
+          (language === 'vi' ? 'Không thể thực hiện thao tác lúc này.' : 'Unable to complete this action right now.')
+      );
+    } finally {
+      setAccountActionLoading(false);
+    }
+  };
   const [userBio, setUserBio] = useState(() => {
     try {
       return localStorage.getItem('spytify_user_bio') || getTranslation(language, 'settings.defaultBio');
@@ -1920,6 +1968,61 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Account Management: Pause & Delete Account */}
+            {currentUser && (
+              <div className="space-y-2.5 pt-2">
+                <h3 className={`text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  {language === 'vi' ? 'Quản lý tài khoản' : 'Account Management'}
+                </h3>
+                <div className={`${cardCls} divide-y ${dividerCls}`}>
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {language === 'vi' ? 'Tạm dừng tài khoản' : 'Pause Account'}
+                      </p>
+                      <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {language === 'vi'
+                          ? 'Tạm ẩn và đăng xuất tài khoản khỏi thiết bị này. Toàn bộ album, lịch sử và máy chủ được giữ nguyên; đăng nhập lại bất cứ lúc nào để mở lại.'
+                          : 'Temporarily pause and sign out on this device. Your albums, history, and servers stay intact; sign back in anytime to reactivate.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openAccountActionModal('pause')}
+                      className={`${btnSecondaryCls} shrink-0 self-start sm:self-center`}
+                    >
+                      {language === 'vi' ? 'Tạm dừng' : 'Pause'}
+                    </button>
+                  </div>
+
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-rose-700' : 'text-rose-400'}`}>
+                        {language === 'vi' ? 'Xóa tài khoản vĩnh viễn' : 'Delete Account'}
+                      </p>
+                      <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {language === 'vi'
+                          ? 'Xóa vĩnh viễn hồ sơ, album, danh sách yêu thích, lịch sử nghe và dữ liệu đồng bộ. Không thể hoàn tác.'
+                          : 'Permanently delete your profile, albums, favorites, listening history, and synced cloud data. This cannot be undone.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openAccountActionModal('delete')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 self-start sm:self-center inline-flex items-center gap-1.5 ${
+                        isLight
+                          ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
+                          : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/25 text-rose-400'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Xóa tài khoản' : 'Delete Account'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* ─── SECTION 2: PROFILE & APPEARANCE ─── */}
@@ -3746,6 +3849,169 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           closePendingAvatarCrop();
         }}
       />
+
+      {accountActionModal && currentUser && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          onClick={() => {
+            if (!accountActionLoading) setAccountActionModal(null);
+          }}
+        >
+          <div
+            className={`w-full max-w-[400px] rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 ${
+              isLight
+                ? 'bg-[#f4f2ec] border-black/[0.08] text-[#1c1917]'
+                : 'bg-[#111114] border-white/[0.1] text-white'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
+                    accountActionModal === 'delete'
+                      ? isLight
+                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                        : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
+                      : isLight
+                      ? 'bg-black/[0.04] border-black/[0.08] text-[#1c1917]'
+                      : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                  }`}
+                >
+                  {accountActionModal === 'delete' ? (
+                    <AlertTriangle className="w-4 h-4" />
+                  ) : (
+                    <LogOut className="w-4 h-4" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">
+                    {accountActionModal === 'pause'
+                      ? language === 'vi'
+                        ? 'Tạm dừng tài khoản'
+                        : 'Pause Account'
+                      : language === 'vi'
+                      ? 'Xóa tài khoản vĩnh viễn'
+                      : 'Delete Account Permanently'}
+                  </h3>
+                  <p className={`text-xs ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                    @{currentUser.username}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={accountActionLoading}
+                onClick={() => setAccountActionModal(null)}
+                aria-label="Close"
+                className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'text-stone-500 hover:bg-black/[0.05]' : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {accountActionModal === 'pause' ? (
+              <ul className={`text-xs space-y-1.5 pl-4 list-disc leading-relaxed ${isLight ? 'text-[#44403c]' : 'text-zinc-300'}`}>
+                <li>
+                  {language === 'vi'
+                    ? 'Đăng xuất và xóa mật khẩu lưu nhanh khỏi thiết bị này để đảm bảo riêng tư.'
+                    : 'Signs out and clears any quick-login password saved on this device.'}
+                </li>
+                <li>
+                  {language === 'vi'
+                    ? 'Giữ nguyên toàn bộ album, yêu thích và máy chủ; đăng nhập lại bằng Google hoặc mật khẩu để mở lại.'
+                    : 'Keeps all albums, favorites, and servers safe; sign in again with Google or your password to reactivate.'}
+                </li>
+              </ul>
+            ) : (
+              <div className="space-y-3">
+                <p className={`text-xs leading-relaxed ${isLight ? 'text-[#44403c]' : 'text-zinc-300'}`}>
+                  {language === 'vi'
+                    ? 'Hành động này sẽ xóa vĩnh viễn hồ sơ, album, danh sách yêu thích, lịch sử nghe và dữ liệu đồng bộ trên Cloud lẫn thiết bị này.'
+                    : 'This will permanently erase your profile, albums, favorites, listening history, and synced data on both Cloud and this device.'}
+                </p>
+                <div>
+                  <label className={`block text-[11px] font-medium mb-1.5 ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                    {language === 'vi'
+                      ? `Nhập "${currentUser.username}" để xác nhận xóa:`
+                      : `Type "${currentUser.username}" to confirm deletion:`}
+                  </label>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={deleteConfirmInput}
+                    onChange={(e) => {
+                      setDeleteConfirmInput(e.target.value);
+                      if (accountActionError) setAccountActionError(null);
+                    }}
+                    placeholder={currentUser.username}
+                    className={`w-full px-3 py-2 rounded-xl text-xs border outline-none transition-colors ${
+                      isLight
+                        ? 'bg-[#ece9e2] border-black/[0.12] text-[#1c1917] placeholder:text-stone-400 focus:border-stone-600'
+                        : 'bg-[#09090c] border-white/[0.1] text-white placeholder:text-zinc-600 focus:border-white/30'
+                    }`}
+                  />
+                </div>
+              </div>
+            )}
+
+            {accountActionError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-400 text-xs flex items-start gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{accountActionError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmAccountAction} className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={accountActionLoading}
+                onClick={() => setAccountActionModal(null)}
+                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                  isLight
+                    ? 'bg-black/[0.06] hover:bg-black/[0.1] text-[#1c1917]'
+                    : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                }`}
+              >
+                {getTranslation(language, 'common.cancel')}
+              </button>
+              {accountActionModal === 'pause' ? (
+                <button
+                  type="submit"
+                  disabled={accountActionLoading}
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50 ${
+                    isLight ? 'bg-[#1c1917] hover:bg-[#292524] text-[#f4f2ec]' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                  }`}
+                >
+                  {accountActionLoading
+                    ? language === 'vi'
+                      ? 'Đang xử lý...'
+                      : 'Pausing...'
+                    : language === 'vi'
+                    ? 'Xác nhận tạm dừng'
+                    : 'Confirm Pause'}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={accountActionLoading || !matchesDeleteConfirmation(deleteConfirmInput, currentUser.username)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {accountActionLoading
+                    ? language === 'vi'
+                      ? 'Đang xóa...'
+                      : 'Deleting...'
+                    : language === 'vi'
+                    ? 'Xóa vĩnh viễn'
+                    : 'Delete Permanently'}
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -53,7 +53,7 @@ const CATEGORIES: CategoryFilter[] = [
   { id: 'kpop_jpop', label: 'J-Pop & K-Pop', icon: '' },
   { id: 'vpop', label: 'V-Pop Thịnh Hành', icon: '' },
   { id: 'lofi', label: 'Lo-Fi Chillout', icon: '' },
-  { id: 'audius', label: 'Audius 320K', icon: '' },
+  { id: 'audius', label: 'Audius', icon: '' },
 ];
 
 // Curated Top Hits categorized: Real songs only, strictly no chart review / ranking countdown videos
@@ -872,7 +872,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
     {
       title: 'Fragments',
       artist: 'Xsetra',
-      album: 'Audius Drum & Bass 320K',
+      album: 'Audius Drum & Bass',
       duration_secs: 212,
       source: 'audius',
       url_or_id: 'https://api.audius.co/v1/tracks/V66vyPP/stream?app_name=Spytify',
@@ -881,7 +881,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
     {
       title: 'Never Let Me Go',
       artist: 'Duelle',
-      album: 'Audius Bass 320K',
+      album: 'Audius Bass',
       duration_secs: 198,
       source: 'audius',
       url_or_id: 'https://api.audius.co/v1/tracks/Duelle/stream?app_name=Spytify',
@@ -897,7 +897,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       thumbnail: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop&q=80',
     },
     {
-      title: 'Neon Drive 320K',
+      title: 'Neon Drive',
       artist: 'Kavinsky & Lorn',
       album: 'Audius Synthwave',
       duration_secs: 220,
@@ -978,9 +978,9 @@ const THEMED_COLLECTIONS: ThemedCollection[] = [
   },
   {
     id: 'audius',
-    title: 'Audius Lossless 320K Hi-Fi',
-    desc: 'Lossless underground 320Kbps chất lượng cao chuẩn phòng thu',
-    badge: '⚡ LOSSLESS 320K',
+    title: 'Audius Indie & Underground',
+    desc: 'Kho nhạc độc lập chất lượng cao từ cộng đồng nghệ sĩ Audius',
+    badge: 'AUDIUS',
     cover: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
     categoryKey: 'audius',
   },
@@ -1380,7 +1380,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
 
     // Nguồn trực tuyến
     { id: 'soundcloud', label: getTranslation(language, 'trending.tagSoundcloud') || 'Top SoundCloud Remix', icon: '☁️', group: language === 'vi' ? 'Nền tảng âm nhạc' : 'Streaming Platforms' },
-    { id: 'audius', label: getTranslation(language, 'trending.tagAudius') || 'Audius 320K Hi-Fi', icon: '🟣', group: language === 'vi' ? 'Nền tảng âm nhạc' : 'Streaming Platforms' },
+    { id: 'audius', label: getTranslation(language, 'trending.tagAudius') || 'Audius Charts', icon: '🟣', group: language === 'vi' ? 'Nền tảng âm nhạc' : 'Streaming Platforms' },
   ];
 
   const currentCategory = categories.find(c => c.id === activeCategory);

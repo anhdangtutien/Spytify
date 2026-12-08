@@ -10,6 +10,7 @@ import {
   getLandingOAuthForwardUrl,
   getOAuthCallbackError,
   hasOAuthCallbackParams,
+  isGoogleOAuthSessionUser,
   resolveWebOAuthRedirectUrl,
 } from './oauthRedirect';
 
@@ -92,5 +93,14 @@ describe('oauthRedirect helpers', () => {
     expect(landingHtml).toContain("hashParams.has('access_token')");
     expect(landingHtml).toContain('window.location.replace');
     expect(landingHtml).toContain('./app/');
+  });
+
+  it('rejects email OTP sessions and password-reset flows in isGoogleOAuthSessionUser', () => {
+    expect(isGoogleOAuthSessionUser({ app_metadata: { provider: 'email' } })).toBe(false);
+    expect(isGoogleOAuthSessionUser({ app_metadata: { provider: 'google' } }, true)).toBe(false);
+    expect(isGoogleOAuthSessionUser({ app_metadata: { provider: 'google' } }, false)).toBe(true);
+    expect(isGoogleOAuthSessionUser({ app_metadata: { providers: ['google'] } })).toBe(true);
+    expect(isGoogleOAuthSessionUser(null)).toBe(false);
+    expect(isGoogleOAuthSessionUser({})).toBe(false);
   });
 });

@@ -152,9 +152,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         titleVi: 'Chuyển đổi nguồn nhạc & chọn thư mục máy',
         titleEn: 'Switch Sources & Local Library Folder',
         descVi:
-          'Thanh bên giúp chuyển nhanh giữa Trang chủ & Smart DJ, Tìm kiếm, Spy Jam, Album của bạn, Nhạc trong máy (bấm dấu + cạnh mục Thư viện để thêm thư mục nhạc), YouTube, SoundCloud, Audius 320k và Yêu thích.',
+          'Thanh bên giúp chuyển nhanh giữa Trang chủ & Smart DJ, Tìm kiếm, Spy Jam, Album của bạn, Nhạc trong máy (bấm dấu + cạnh mục Thư viện để thêm thư mục nhạc), YouTube, SoundCloud, Audius và Yêu thích.',
         descEn:
-          'Switch between Home & Smart DJ, Search, Spy Jam, My Albums, Local Music (click + next to Library to pick your local folder), YouTube, SoundCloud, Audius 320k, and Favorites.',
+          'Switch between Home & Smart DJ, Search, Spy Jam, My Albums, Local Music (click + next to Library to pick your local folder), YouTube, SoundCloud, Audius, and Favorites.',
       },
       {
         id: 'tracktable-toolbar',

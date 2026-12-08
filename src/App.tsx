@@ -69,15 +69,25 @@ import {
   isRealPasswordHash,
 } from './services/supabase';
 import { ensureOfficialCommunityServerForUser } from './services/officialCommunityServer';
+import { cloudGetAccountPauseStatus, cloudSetAccountPaused } from './services/accountLifecycle';
+import {
+  cloudFetchReadState,
+  findAdvancedReadTargets,
+  loadLocalReadState,
+  mergeReadStates,
+  saveLocalReadState,
+} from './services/readStateSync';
 import { isValidUsername, isValidDisplayName, hasValidEmail } from './utils/authValidation';
 import {
   hasOAuthCallbackParams,
   getOAuthCallbackError,
   getCleanUrlAfterOAuth,
+  isGoogleOAuthSessionUser,
   WEB_OAUTH_PENDING_KEY,
   WEB_OAUTH_RETURN_PATH_KEY,
   PENDING_LINK_GOOGLE_UID_KEY,
   PENDING_GOOGLE_AVATAR_UID_KEY,
+  PASSWORD_RESET_OTP_ACTIVE_KEY,
 } from './utils/oauthRedirect';
 import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
@@ -2532,6 +2542,15 @@ export default function App() {
       if (cancelled || processingOAuth) return;
       const sessionUser = session?.user;
       if (!sessionUser?.email) return;
+
+      let isPasswordResetOtpActive = false;
+      try {
+        isPasswordResetOtpActive = sessionStorage.getItem(PASSWORD_RESET_OTP_ACTIVE_KEY) === '1';
+      } catch {}
+      if (!isGoogleOAuthSessionUser(sessionUser, isPasswordResetOtpActive)) {
+        return;
+      }
+
       if (session?.access_token && handledAccessToken === session.access_token) return;
 
       let hasPendingWebOAuth = false;
@@ -2694,6 +2713,18 @@ export default function App() {
 
     // Auto-sync with Supabase Cloud if configured
     if (isSupabaseConfigured()) {
+      cloudGetAccountPauseStatus(user.id)
+        .then(status => {
+          if (status.paused) {
+            cloudSetAccountPaused(user, false).catch(() => {});
+            showNotification(
+              language === 'vi'
+                ? `Tài khoản @${user.username} đã được kích hoạt lại.`
+                : `Welcome back! @${user.username} has been reactivated.`
+            );
+          }
+        })
+        .catch(() => {});
       invoke<[string, string] | null>('auth_get_credentials', { userId: user.id })
         .then(creds => {
           if (creds) {
@@ -4835,7 +4866,7 @@ export default function App() {
     };
   }, [bgVoiceInvite]);
 
-  // Seed unread badge từ localStorage khi đăng nhập / khởi động (chỉ tính các kênh còn tồn tại và không bật tự xóa)
+  // Seed unread badge từ localStorage + đối chiếu Read-State từ Cloud khi đăng nhập / khởi động
   useEffect(() => {
     if (!currentUser?.id) {
       setCommunityUnreadCount(0);
@@ -4843,34 +4874,85 @@ export default function App() {
       setBgSocialToast(null);
       return;
     }
-    try {
-      const rawDm = localStorage.getItem(`spytify_unread_dm_${currentUser.id}`);
-      const rawCh = localStorage.getItem(`spytify_unread_ch_${currentUser.id}`);
-      const rawSrvs = localStorage.getItem(`spytify_user_servers_${currentUser.id}`);
-      const dmMap = rawDm ? JSON.parse(rawDm) : {};
-      const chMap = rawCh ? JSON.parse(rawCh) : {};
-      const validChIds = new Set<string>();
-      if (rawSrvs) {
-        const parsedSrvs = JSON.parse(rawSrvs);
-        if (Array.isArray(parsedSrvs)) {
-          parsedSrvs.forEach((s: any) => {
-            if (!s || (s.auto_delete_hours && s.auto_delete_hours > 0)) return;
-            (s.channels || []).forEach((c: any) => {
-              if (c?.id) validChIds.add(c.id);
+    const uid = currentUser.id;
+    let cancelled = false;
+
+    const recomputeUnreadFromStorage = () => {
+      try {
+        const rawDm = localStorage.getItem(`spytify_unread_dm_${uid}`);
+        const rawCh = localStorage.getItem(`spytify_unread_ch_${uid}`);
+        const rawSrvs = localStorage.getItem(`spytify_user_servers_${uid}`);
+        const dmMap = rawDm ? JSON.parse(rawDm) : {};
+        const chMap = rawCh ? JSON.parse(rawCh) : {};
+        const validChIds = new Set<string>();
+        if (rawSrvs) {
+          const parsedSrvs = JSON.parse(rawSrvs);
+          if (Array.isArray(parsedSrvs)) {
+            parsedSrvs.forEach((s: any) => {
+              if (!s || (s.auto_delete_hours && s.auto_delete_hours > 0)) return;
+              (s.channels || []).forEach((c: any) => {
+                if (c?.id) validChIds.add(c.id);
+              });
             });
-          });
+          }
         }
-      }
-      const dmSum = Object.entries(dmMap).reduce((acc: number, [fid, v]: [string, any]) => {
-        if (!fid || fid === currentUser.id || fid === 'usr_me') return acc;
-        return acc + (Number(v) || 0);
-      }, 0);
-      const chSum = Object.entries(chMap).reduce((acc: number, [chId, v]: [string, any]) => {
-        if (validChIds.size > 0 && !validChIds.has(chId)) return acc;
-        return acc + (Number(v) || 0);
-      }, 0);
-      setCommunityUnreadCount(dmSum + chSum);
-    } catch {}
+        const dmSum = Object.entries(dmMap).reduce((acc: number, [fid, v]: [string, any]) => {
+          if (!fid || fid === uid || fid === 'usr_me') return acc;
+          return acc + (Number(v) || 0);
+        }, 0);
+        const chSum = Object.entries(chMap).reduce((acc: number, [chId, v]: [string, any]) => {
+          if (validChIds.size > 0 && !validChIds.has(chId)) return acc;
+          return acc + (Number(v) || 0);
+        }, 0);
+        setCommunityUnreadCount(dmSum + chSum);
+      } catch {}
+    };
+
+    recomputeUnreadFromStorage();
+
+    const prevLocalState = loadLocalReadState(uid);
+    cloudFetchReadState(uid)
+      .then(({ state: remoteMerged, existsInCloud }) => {
+        if (cancelled || !existsInCloud) return;
+        const clearedDmIds = findAdvancedReadTargets(prevLocalState.dmReadAt, remoteMerged.dmReadAt);
+        const clearedChIds = findAdvancedReadTargets(prevLocalState.channelReadAt, remoteMerged.channelReadAt);
+        if (clearedDmIds.length > 0) {
+          try {
+            const rawDm = localStorage.getItem(`spytify_unread_dm_${uid}`);
+            const dmMap = rawDm ? JSON.parse(rawDm) : {};
+            let changed = false;
+            for (const fid of clearedDmIds) {
+              if (fid in dmMap) {
+                delete dmMap[fid];
+                changed = true;
+              }
+            }
+            if (changed) localStorage.setItem(`spytify_unread_dm_${uid}`, JSON.stringify(dmMap));
+          } catch {}
+        }
+        if (clearedChIds.length > 0) {
+          try {
+            const rawCh = localStorage.getItem(`spytify_unread_ch_${uid}`);
+            const chMap = rawCh ? JSON.parse(rawCh) : {};
+            let changed = false;
+            for (const chId of clearedChIds) {
+              if (chId in chMap) {
+                delete chMap[chId];
+                changed = true;
+              }
+            }
+            if (changed) localStorage.setItem(`spytify_unread_ch_${uid}`, JSON.stringify(chMap));
+          } catch {}
+        }
+        if (clearedDmIds.length > 0 || clearedChIds.length > 0) {
+          recomputeUnreadFromStorage();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [currentUser?.id]);
 
   const bgPresenceContextRef = useRef({
@@ -4995,6 +5077,46 @@ export default function App() {
           body: payload.message.content || 'Đã gửi tệp đính kèm',
           avatar: payload.message.avatar || null,
         });
+      });
+
+      socialCh.on('broadcast', { event: 'read_state_sync' }, ({ payload }: { payload: any }) => {
+        if (!payload || payload.userId !== myUserId || !payload.targetId || !payload.readAt) return;
+        try {
+          const prevLocal = loadLocalReadState(myUserId);
+          const merged = mergeReadStates(prevLocal, {
+            dmReadAt: payload.kind === 'dm' ? { [payload.targetId]: payload.readAt } : {},
+            channelReadAt: payload.kind === 'channel' ? { [payload.targetId]: payload.readAt } : {},
+            updatedAt: payload.readAt,
+          });
+          saveLocalReadState(myUserId, merged);
+
+          if (payload.kind === 'dm') {
+            const rawDm = localStorage.getItem(`spytify_unread_dm_${myUserId}`);
+            const dmMap = rawDm ? JSON.parse(rawDm) : {};
+            if (payload.targetId in dmMap) {
+              delete dmMap[payload.targetId];
+              localStorage.setItem(`spytify_unread_dm_${myUserId}`, JSON.stringify(dmMap));
+            }
+          } else if (payload.kind === 'channel') {
+            const rawCh = localStorage.getItem(`spytify_unread_ch_${myUserId}`);
+            const chMap = rawCh ? JSON.parse(rawCh) : {};
+            if (payload.targetId in chMap) {
+              delete chMap[payload.targetId];
+              localStorage.setItem(`spytify_unread_ch_${myUserId}`, JSON.stringify(chMap));
+            }
+          }
+
+          const rawDm = localStorage.getItem(`spytify_unread_dm_${myUserId}`);
+          const rawCh = localStorage.getItem(`spytify_unread_ch_${myUserId}`);
+          const dmMap = rawDm ? JSON.parse(rawDm) : {};
+          const chMap = rawCh ? JSON.parse(rawCh) : {};
+          const dmSum = Object.entries(dmMap).reduce((acc: number, [fid, v]: [string, any]) => {
+            if (!fid || fid === myUserId || fid === 'usr_me') return acc;
+            return acc + (Number(v) || 0);
+          }, 0);
+          const chSum = Object.values(chMap).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
+          setCommunityUnreadCount(dmSum + chSum);
+        } catch {}
       });
 
       socialCh.on('broadcast', { event: 'server_message_notify' }, ({ payload }: { payload: any }) => {

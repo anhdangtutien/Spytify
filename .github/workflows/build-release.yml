@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
     tags:
-      - 'v*' # Triggers once on new release tag like v1.3.2
+      - 'v*' # Triggers once on new release tag like v1.3.3
 
 permissions:
   contents: write
@@ -62,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.2: Nâng cấp Chế độ sáng (Light Mode) tông trắng kem dịu mắt và sửa toàn diện lỗi trùng màu chữ; ra mắt máy chủ Cộng đồng Spytify mặc định trong Spy Jam kèm lời cảm ơn chân thành (tự do rời bất cứ lúc nào); hỗ trợ copy-paste ảnh (Ctrl+V) vào khung chat Server & DM; sửa Crossfade 12s khi Lặp lại 1 bài chạy song song 2 kênh mượt mà; khóa chặt đồng bộ xóa Album đa thiết bị không còn hồi sinh.'
+          releaseBody: 'Spytify v1.3.3: Khôi phục mật khẩu qua mã OTP Email thực (Resend SMTP); đồng bộ trạng thái đã đọc tin nhắn DM & Server đa thiết bị không còn báo chưa đọc lại; bổ sung Điều khoản tài khoản cùng tùy chọn Tạm dừng & Xóa tài khoản trong Cài đặt; sửa lỗi khung crop ảnh đại diện/ảnh bìa; tinh gọn giao diện đăng nhập Spy Jam, đồng bộ màu hover logo theo theme và loại bỏ nhãn 320k thừa trên Audius.'
           releaseDraft: false
           prerelease: false
 
@@ -126,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.2: Nâng cấp Chế độ sáng (Light Mode) tông trắng kem dịu mắt và sửa toàn diện lỗi trùng màu chữ; ra mắt máy chủ Cộng đồng Spytify mặc định trong Spy Jam kèm lời cảm ơn chân thành (tự do rời bất cứ lúc nào); hỗ trợ copy-paste ảnh (Ctrl+V) vào khung chat Server & DM; sửa Crossfade 12s khi Lặp lại 1 bài chạy song song 2 kênh mượt mà; khóa chặt đồng bộ xóa Album đa thiết bị không còn hồi sinh. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.3.3: Khôi phục mật khẩu qua mã OTP Email thực (Resend SMTP); đồng bộ trạng thái đã đọc tin nhắn DM & Server đa thiết bị không còn báo chưa đọc lại; bổ sung Điều khoản tài khoản cùng tùy chọn Tạm dừng & Xóa tài khoản trong Cài đặt; sửa lỗi khung crop ảnh đại diện/ảnh bìa; tinh gọn giao diện đăng nhập Spy Jam, đồng bộ màu hover logo theo theme và loại bỏ nhãn 320k thừa trên Audius. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

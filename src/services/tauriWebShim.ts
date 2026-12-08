@@ -384,7 +384,7 @@ const WEB_CURATED_CATALOG: Record<string, SearchResult[]> = {
     {
       title: 'Fragments',
       artist: 'Xsetra',
-      album: 'Audius Drum & Bass 320K',
+      album: 'Audius Drum & Bass',
       duration_secs: 212,
       source: 'audius',
       url_or_id: 'https://v.monophonic.digital/tracks/cidstream/baeaaaiqsebhalqg3k6nic5q26xapepplxugf6flwp7ngqehjuw2tykhrbnco4?signature=%7B%22data%22%3A%22%7B%5C%22cid%5C%22%3A%5C%22baeaaaiqsebhalqg3k6nic5q26xapepplxugf6flwp7ngqehjuw2tykhrbnco4%5C%22%2C%5C%22timestamp%5C%22%3A1795380495000%2C%5C%22trackId%5C%22%3A2024274216%2C%5C%22userId%5C%22%3A0%7D%22%2C%22signature%22%3A%220x55a94a2adb18f889e5de845ee12f9acba62869124b743c0a94cd1fec9b3daeeb6ad0fbda2c83939674f786e769c2eab400b7ccbfaae6e0376ca7b660e851b1c901%22%7D',
@@ -393,7 +393,7 @@ const WEB_CURATED_CATALOG: Record<string, SearchResult[]> = {
     {
       title: 'Overkill',
       artist: 'Rubberband$',
-      album: 'Audius Hi-Fi 320K',
+      album: 'Audius Hi-Fi',
       duration_secs: 291,
       source: 'audius',
       url_or_id: 'https://v.monophonic.digital/tracks/cidstream/baeaaaiqseated7yegekwtau5gvsownk6f7kzfbsmmubj2bozui3vsixkxflia?signature=%7B%22data%22%3A%22%7B%5C%22cid%5C%22%3A%5C%22baeaaaiqseated7yegekwtau5gvsownk6f7kzfbsmmubj2bozui3vsixkxflia%5C%22%2C%5C%22timestamp%5C%22%3A1795380495000%2C%5C%22trackId%5C%22%3A1089078384%2C%5C%22userId%5C%22%3A0%7D%22%2C%22signature%22%3A%220x7a1e7c9cf149d845d91c002b7f9308da7b9b9ca409d3dc50f87baf5f59268abd2a891dda14d4815cc5b5d1012d7245bd4d457a75bc76fd134a982b7cd71265f000%22%7D',
@@ -402,7 +402,7 @@ const WEB_CURATED_CATALOG: Record<string, SearchResult[]> = {
     {
       title: 'OBSESSION - THORNHILL (MORTALA. REMIX)',
       artist: 'Mortala.',
-      album: 'Audius Hi-Fi 320K',
+      album: 'Audius Hi-Fi',
       duration_secs: 168,
       source: 'audius',
       url_or_id: 'https://v.monophonic.digital/tracks/cidstream/baeaaaiqsedbrn4h7pedjflq26lcxi5wvebniilivzkeohzollw5gjsqnoyyh6?signature=%7B%22data%22%3A%22%7B%5C%22cid%5C%22%3A%5C%22baeaaaiqsedbrn4h7pedjflq26lcxi5wvebniilivzkeohzollw5gjsqnoyyh6%5C%22%2C%5C%22timestamp%5C%22%3A1795380495000%2C%5C%22trackId%5C%22%3A1474714520%2C%5C%22userId%5C%22%3A0%7D%22%2C%22signature%22%3A%220xf49247881e705b4f9a5eb585c19ef8ce96884d2e9f6736cc53f734934d43a5091dc781203a3f3a19543590bbd89ac1fc78bf99e2a66bd70b9393066a381311f901%22%7D',
@@ -411,7 +411,7 @@ const WEB_CURATED_CATALOG: Record<string, SearchResult[]> = {
     {
       title: 'Beneath the Lily',
       artist: 'parasox',
-      album: 'Audius Hi-Fi 320K',
+      album: 'Audius Hi-Fi',
       duration_secs: 188,
       source: 'audius',
       url_or_id: 'https://audius-discovery-2.altego.net/tracks/cidstream/baeaaaiqseaf5fnvgtvgqfndfgqmc7dzai6llddfvs2om7hmaw3zjusnj677n4?signature=%7B%22data%22%3A%22%7B%5C%22cid%5C%22%3A%5C%22baeaaaiqseaf5fnvgtvgqfndfgqmc7dzai6llddfvs2om7hmaw3zjusnj677n4%5C%22%2C%5C%22timestamp%5C%22%3A1795380495000%2C%5C%22trackId%5C%22%3A1298426820%2C%5C%22userId%5C%22%3A0%7D%22%2C%22signature%22%3A%220xf52c3b5619af393794b6e4945551c5f08fbe96bdc3ca174b5c69bd16ebb09b2d77ec28435381c51b15aee211c7b4ef52a7b9565835370c228e79e8f65615775f00%22%7D',
@@ -639,7 +639,7 @@ async function searchAudiusWeb(query: string): Promise<SearchResult[]> {
         return {
           title: item.title || 'Audius Track',
           artist: item?.user?.name || 'Audius Artist',
-          album: 'Audius Open Music 320K',
+          album: 'Audius Open Music',
           duration_secs: Number(item.duration) || 180,
           source: 'audius',
           url_or_id: streamUrl,
@@ -1238,6 +1238,22 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
         writeJson(USERS_KEY, users);
       }
       return [hash, salt];
+    }
+
+    case 'auth_delete_user': {
+      const targetUid = String(args.userId || '').trim();
+      if (targetUid) {
+        const users = readJson<StoredWebUser[]>(USERS_KEY, []);
+        writeJson(
+          USERS_KEY,
+          users.filter(u => u.id !== targetUid)
+        );
+        try {
+          localStorage.removeItem(`${FAVS_PREFIX}${targetUid}`);
+          localStorage.removeItem(`${HIST_PREFIX}${targetUid}`);
+        } catch {}
+      }
+      return null;
     }
 
     case 'auth_get_user_2fa': {

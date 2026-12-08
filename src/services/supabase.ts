@@ -529,8 +529,10 @@ export async function cloudFindUserByUsernameOrEmail(identifier: string): Promis
   const client = getSupabaseClient();
   if (!client || !identifier) return null;
   try {
-    const clean = identifier.trim().toLowerCase();
-    const isEmail = clean.includes('@');
+    const raw = identifier.trim().toLowerCase();
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
+    const clean = isEmail ? raw : raw.replace(/^@+/, '');
+    if (!clean) return null;
     const query = client
       .from('spytify_profiles')
       .select('id, username, display_name, email, two_factor_enabled, two_factor_secret, two_factor_scope');

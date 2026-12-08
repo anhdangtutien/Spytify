@@ -58,7 +58,9 @@ import {
   WEB_OAUTH_PENDING_KEY,
   WEB_OAUTH_RETURN_PATH_KEY,
   PENDING_LINK_GOOGLE_UID_KEY,
+  PASSWORD_RESET_OTP_ACTIVE_KEY,
 } from '../utils/oauthRedirect';
+import { ACCOUNT_POLICY_COPY, ACCOUNT_POLICY_VERSION } from '../data/accountPolicy';
 
 export interface AccountSetupRequirements {
   needsEmail: boolean;
@@ -148,6 +150,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   // Remember password state (default false for privacy unless user explicitly checks it)
   const [rememberPassword, setRememberPassword] = useState<boolean>(false);
+  const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
+  const [showPolicyModal, setShowPolicyModal] = useState<boolean>(false);
 
   // Saved accounts state
   const [savedAccounts, setSavedAccounts] = useState<SavedAccountProfile[]>(() => {
@@ -196,6 +200,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       );
       setSetupPasswordInput('');
       setSetupConfirmPasswordInput('');
+      setAcceptedTerms(false);
       setError(null);
       setSuccessMsg(null);
     } else if (!setupCredentialsUser && !isOpen) {
@@ -225,6 +230,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setQuickRememberPassword(false);
     setRememberPassword(false);
     setSetupRememberPassword(false);
+    setAcceptedTerms(false);
+    setShowPolicyModal(false);
     if (!setupCredentialsUser) {
       setPendingCredentialUser(null);
       setSetupPasswordInput('');
@@ -697,6 +704,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
+  const sendEmailRecoveryOtp = async (cleanMail: string): Promise<void> => {
+    const client = getSupabaseClient();
+    if (!client) {
+      throw new Error(
+        language === 'vi'
+          ? 'Chưa kết nối Supabase Cloud để gửi mã OTP qua Email.'
+          : 'Supabase Cloud is not configured to send Email OTP.'
+      );
+    }
+
+    const { error: otpErr } = await client.auth.signInWithOtp({
+      email: cleanMail,
+      options: {
+        shouldCreateUser: true,
+      },
+    });
+
+    if (otpErr) {
+      const rawMsg = String(otpErr.message || '');
+      const lower = rawMsg.toLowerCase();
+      if (lower.includes('rate limit') || lower.includes('security purposes') || lower.includes('seconds')) {
+        throw new Error(
+          language === 'vi'
+            ? 'Bạn thao tác hơi nhanh, vui lòng đợi khoảng 60 giây rồi gửi lại mã.'
+            : 'Too many requests. Please wait ~60 seconds before requesting another code.'
+        );
+      }
+      throw new Error(rawMsg || (language === 'vi' ? 'Không thể gửi email OTP.' : 'Failed to send Email OTP.'));
+    }
+  };
+
   const handleSendRecoveryCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -724,10 +762,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       
       if (!foundUser) {
+        const cleanLower = cleanInput.toLowerCase();
+        const cleanUsername = cleanInput.replace(/^@+/, '').toLowerCase();
         // Fallback kiểm tra savedAccounts hoặc SQLite
-        const matchedSaved = savedAccounts.find(a => 
-          a.email?.toLowerCase() === cleanInput.toLowerCase() ||
-          a.username.toLowerCase() === cleanInput.toLowerCase()
+        const matchedSaved = savedAccounts.find(a =>
+          a.email?.toLowerCase() === cleanLower ||
+          a.username.toLowerCase() === cleanUsername
         );
         if (matchedSaved && matchedSaved.email) {
           foundUser = {
@@ -739,9 +779,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         } else {
           try {
             const localUsers = await invoke<User[]>('auth_get_saved_accounts');
-            const foundLocal = localUsers?.find(u => 
-              u.email?.toLowerCase() === cleanInput.toLowerCase() ||
-              u.username.toLowerCase() === cleanInput.toLowerCase()
+            const foundLocal = localUsers?.find(u =>
+              u.email?.toLowerCase() === cleanLower ||
+              u.username.toLowerCase() === cleanUsername
             );
             if (foundLocal && foundLocal.email) {
               foundUser = {
@@ -795,21 +835,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             : 'Two-factor authentication is required. Please enter the 6-digit code from your Authenticator app.'
         );
       } else {
-        // Tài khoản không yêu cầu 2FA cho đặt lại mật khẩu: Tạo mã OTP bảo mật gửi qua Email
-        const code = Math.floor(100000 + Math.random() * 900000).toString();
-
-        // Gửi email qua Supabase Auth
-        const client = getSupabaseClient();
-        if (client) {
-          try {
-            await client.auth.resetPasswordForEmail(cleanMail);
-          } catch {}
-        }
-
-        // Lưu tạm mã OTP vào sessionStorage cục bộ (hết hạn sau 15 phút)
-        const expiry = Date.now() + 15 * 60 * 1000;
-        sessionStorage.setItem(`spytify_otp_${cleanMail}`, JSON.stringify({ code, expiry, userId: foundUser.id }));
-
+        // Tài khoản không yêu cầu 2FA cho đặt lại mật khẩu: Gửi OTP thật qua Supabase Auth + Custom SMTP (Resend)
+        await sendEmailRecoveryOtp(cleanMail);
         setCodeSentStep(true);
         setSuccessMsg(t('resetCodeSent'));
       }
@@ -833,43 +860,61 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     const cleanMail = targetResetUser.email.toLowerCase();
+    const cleanToken = resetCodeInput.trim();
     let valid = false;
-
-    // 1. Nếu tài khoản yêu cầu 2FA khi đặt lại mật khẩu, xác minh bằng mã Google Authenticator (TOTP)
-    if (resetUserHas2Fa) {
-      try {
-        const check2fa = await invoke<[boolean, string | null, string | null]>('auth_get_user_2fa', { userId: targetResetUser.id });
-        if (check2fa && check2fa[0] && check2fa[1]) {
-          const isValidTotp = await verifyTotp(resetCodeInput.trim(), check2fa[1]);
-          if (isValidTotp) {
-            valid = true;
-          }
-        }
-      } catch {}
-    } else {
-      // 2. Nếu không yêu cầu 2FA khi đặt lại mật khẩu, xác minh bằng mã OTP đã gửi qua Email
-      const storedOtpRaw = sessionStorage.getItem(`spytify_otp_${cleanMail}`);
-      if (storedOtpRaw) {
-        try {
-          const stored = JSON.parse(storedOtpRaw);
-          if (stored.code === resetCodeInput.trim() && Date.now() < stored.expiry) {
-            valid = true;
-          }
-        } catch {}
-      }
-    }
-
-    if (!valid) {
-      setError(
-        resetUserHas2Fa
-          ? (language === 'vi' ? 'Mã xác thực 2FA (Google Authenticator) không đúng hoặc đã hết hạn.' : 'Invalid or expired 2FA Authenticator code.')
-          : t('invalidCode')
-      );
-      return;
-    }
 
     setLoading(true);
     try {
+      // 1. Nếu tài khoản yêu cầu 2FA khi đặt lại mật khẩu, xác minh bằng mã Google Authenticator (TOTP)
+      if (resetUserHas2Fa) {
+        try {
+          const check2fa = await invoke<[boolean, string | null, string | null]>('auth_get_user_2fa', { userId: targetResetUser.id });
+          if (check2fa && check2fa[0] && check2fa[1]) {
+            const isValidTotp = await verifyTotp(cleanToken, check2fa[1]);
+            if (isValidTotp) {
+              valid = true;
+            }
+          }
+        } catch {}
+      } else if (cleanToken.length >= 6) {
+        // 2. Xác minh OTP thật qua Supabase Auth verifyOtp
+        const client = getSupabaseClient();
+        if (!client) {
+          throw new Error(
+            language === 'vi'
+              ? 'Chưa kết nối Supabase Cloud để xác minh mã Email OTP.'
+              : 'Supabase Cloud is not configured to verify Email OTP.'
+          );
+        }
+        try {
+          try {
+            sessionStorage.setItem(PASSWORD_RESET_OTP_ACTIVE_KEY, '1');
+          } catch {}
+          const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
+            email: cleanMail,
+            token: cleanToken,
+            type: 'email',
+          });
+          if (!verifyErr && (verifyData?.session || verifyData?.user)) {
+            valid = true;
+          }
+          await client.auth.signOut({ scope: 'local' }).catch(() => {});
+        } finally {
+          try {
+            sessionStorage.removeItem(PASSWORD_RESET_OTP_ACTIVE_KEY);
+          } catch {}
+        }
+      }
+
+      if (!valid) {
+        setError(
+          resetUserHas2Fa
+            ? (language === 'vi' ? 'Mã xác thực 2FA (Google Authenticator) không đúng hoặc đã hết hạn.' : 'Invalid or expired 2FA Authenticator code.')
+            : t('invalidCode')
+        );
+        return;
+      }
+
       // 1. Cập nhật mật khẩu trong SQLite nội bộ bằng Rust
       const [newHash, newSalt] = await invoke<[string, string]>('auth_update_password', {
         userId: targetResetUser.id,
@@ -882,7 +927,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         await cloudResetUserPassword(targetResetUser.id, newHash, newSalt, cipher);
       }
 
-      sessionStorage.removeItem(`spytify_otp_${cleanMail}`);
       setSuccessMsg(t('resetSuccess'));
       setTimeout(() => {
         setActiveTab('login');
@@ -894,7 +938,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setSuccessMsg(null);
       }, 2000);
     } catch (err: any) {
-      setError(typeof err === 'string' ? err : 'Không thể cập nhật mật khẩu.');
+      setError(typeof err === 'string' ? err : (err?.message || 'Không thể cập nhật mật khẩu.'));
     } finally {
       setLoading(false);
     }
@@ -1171,6 +1215,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
     }
 
+    if (!acceptedTerms) {
+      setError(
+        language === 'vi'
+          ? 'Vui lòng đồng ý với Điều khoản sử dụng & Chính sách tài khoản trước khi tiếp tục.'
+          : 'Please agree to the Terms of Use & Account Policy before continuing.'
+      );
+      return;
+    }
+
     setLoading(true);
     try {
       let finalUser: User = pendingCredentialUser;
@@ -1250,6 +1303,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       try {
         localStorage.setItem(`spytify_user_display_name_${finalUser.id}`, cleanDisplayName);
+        localStorage.setItem(`spytify_terms_accepted_${finalUser.id}`, ACCOUNT_POLICY_VERSION);
       } catch {}
 
       saveAccountProfileToStorage(finalUser, rememberedPwd, pendingSetupNeedsPassword ? setupRememberPassword : false);
@@ -1309,6 +1363,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             !setupNeedsEmail &&
             setupDisplayNameValid &&
             setupUsernameValid &&
+            acceptedTerms &&
             (!pendingSetupNeedsPassword ||
               (setupPwdEval.isValid && setupPasswordInput === setupConfirmPasswordInput));
 
@@ -1503,6 +1558,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </label>
                   </>
                 )}
+
+                <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => {
+                      setAcceptedTerms(e.target.checked);
+                      if (e.target.checked) setError(null);
+                    }}
+                    className="mt-0.5 w-3.5 h-3.5 rounded border border-white/25 bg-[#121218] focus:ring-0 cursor-pointer accent-white shrink-0"
+                  />
+                  <span className="text-[11px] text-zinc-400 leading-relaxed">
+                    {language === 'vi' ? 'Tôi đồng ý với ' : 'I agree to the '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShowPolicyModal(true);
+                      }}
+                      className="text-white underline decoration-zinc-500 hover:decoration-white font-medium cursor-pointer"
+                    >
+                      {language === 'vi'
+                        ? 'Điều khoản sử dụng & Chính sách tài khoản'
+                        : 'Terms of Use & Account Policy'}
+                    </button>
+                    {language === 'vi' ? ' của Spytify.' : ' of Spytify.'}
+                  </span>
+                </label>
 
                 <button
                   type="submit"
@@ -1738,7 +1822,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         required
                         value={forgotEmail}
                         onChange={(e) => setForgotEmail(e.target.value)}
-                        placeholder={selectedSavedAccount?.username ? `${selectedSavedAccount.username} hoặc email...` : 'anhdangtutien hoặc email...'}
+                        placeholder={language === 'vi' ? 'Username hoặc email...' : 'Username or email...'}
                         className="w-full pl-9 pr-3 py-2.5 bg-[#09090c] text-white placeholder:text-zinc-500 text-[13px] rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors font-sans"
                       />
                     </div>
@@ -1773,11 +1857,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <div className="pt-2 flex items-center justify-between border-t border-white/[0.07]">
                         <button
                           type="button"
-                          onClick={() => {
-                            setResetUserHas2Fa(false);
+                          disabled={loading}
+                          onClick={async () => {
+                            if (!targetResetUser?.email) return;
                             setError(null);
+                            setSuccessMsg(null);
+                            setLoading(true);
+                            try {
+                              await sendEmailRecoveryOtp(targetResetUser.email.toLowerCase());
+                              setResetUserHas2Fa(false);
+                              setResetCodeInput('');
+                              setSuccessMsg(t('resetCodeSent'));
+                            } catch (err: any) {
+                              setError(err?.message || 'Không thể gửi email OTP.');
+                            } finally {
+                              setLoading(false);
+                            }
                           }}
-                          className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer transition-colors"
+                          className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
                         >
                           <Mail className="w-3 h-3" />
                           <span>Chuyển sang xác nhận bằng Email</span>
@@ -1807,26 +1904,50 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <span>Xác thực qua Email</span>
                       </span>
                       <span className="text-[10px] font-medium text-emerald-400/90 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-                        OTP 15 min
+                        Email OTP
                       </span>
                     </div>
                     <p className="text-[11px] text-zinc-300 leading-relaxed">
-                      Mã xác nhận 6 chữ số đã được gửi tới email <strong className="text-white">{targetResetUser?.email}</strong>{targetResetUser?.username ? <> (Tài khoản: <strong className="text-white">@{targetResetUser.username}</strong>)</> : null}. Vui lòng kiểm tra hộp thư đến (và thư mục Spam/Rác) để lấy mã xác nhận.
+                      Mã xác nhận OTP đã được gửi tới email <strong className="text-white">{targetResetUser?.email}</strong>{targetResetUser?.username ? <> (Tài khoản: <strong className="text-white">@{targetResetUser.username}</strong>)</> : null}. Vui lòng kiểm tra hộp thư đến (và thư mục Spam/Rác) để lấy mã.
                     </p>
-                    <div className="pt-2 flex items-center justify-between border-t border-white/[0.07]">
-                      {targetResetUser?.two_factor_secret ? (
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07]">
+                      <div className="flex items-center gap-3">
                         <button
                           type="button"
-                          onClick={() => {
-                            setResetUserHas2Fa(true);
+                          disabled={loading || !targetResetUser?.email}
+                          onClick={async () => {
+                            if (!targetResetUser?.email) return;
                             setError(null);
+                            setSuccessMsg(null);
+                            setLoading(true);
+                            try {
+                              await sendEmailRecoveryOtp(targetResetUser.email.toLowerCase());
+                              setSuccessMsg(t('resetCodeSent'));
+                            } catch (err: any) {
+                              setError(err?.message || 'Không thể gửi lại mã OTP.');
+                            } finally {
+                              setLoading(false);
+                            }
                           }}
-                          className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer transition-colors"
+                          className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer transition-colors disabled:opacity-50"
                         >
-                          <ShieldCheck className="w-3 h-3" />
-                          <span>Dùng Google Authenticator (Xác thực tức thì)</span>
+                          {language === 'vi' ? 'Gửi lại mã' : 'Resend code'}
                         </button>
-                      ) : <span />}
+                        {targetResetUser?.two_factor_secret && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetUserHas2Fa(true);
+                              setResetCodeInput('');
+                              setError(null);
+                            }}
+                            className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>Dùng Google Authenticator</span>
+                          </button>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
@@ -1853,9 +1974,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="text"
                     required
                     inputMode="numeric"
-                    maxLength={6}
+                    maxLength={resetUserHas2Fa ? 6 : 8}
                     value={resetCodeInput}
-                    onChange={(e) => setResetCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onChange={(e) => setResetCodeInput(e.target.value.replace(/\D/g, '').slice(0, resetUserHas2Fa ? 6 : 8))}
                     placeholder="000000"
                     autoFocus
                     className="w-full py-2.5 px-3 text-center tracking-[0.3em] font-mono font-bold text-lg bg-[#09090c] text-white rounded-xl border border-white/[0.1] focus:border-white/35 outline-none transition-colors"
@@ -2181,7 +2302,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
                       <UserIcon className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Username & Mật khẩu</span>
+                      <span>{language === 'vi' ? 'Username hoặc Email & Mật khẩu' : 'Username or Email & Password'}</span>
                     </span>
                     <button
                       type="button"
@@ -2209,7 +2330,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             setSelectedSavedAccount(null);
                           }
                         }}
-                        placeholder="Nhập @username hoặc Email..."
+                        placeholder={language === 'vi' ? 'Username hoặc email...' : 'Username or email...'}
                         className="w-full pl-9 pr-3 py-2.5 bg-[#09090c] text-white placeholder:text-zinc-500 text-[13px] rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
                       />
                     </div>
@@ -2284,7 +2405,86 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <p className="text-[11px] text-zinc-500 text-center mt-5 leading-relaxed">
           {t('sqliteFooter')}
         </p>
+        <div className="mt-2 text-center">
+          <button
+            type="button"
+            onClick={() => setShowPolicyModal(true)}
+            className="text-[11px] text-zinc-400 hover:text-white underline decoration-zinc-600 hover:decoration-white transition-colors cursor-pointer"
+          >
+            {language === 'vi'
+              ? 'Điều khoản sử dụng & Chính sách tài khoản'
+              : 'Terms of Use & Account Policy'}
+          </button>
+        </div>
       </div>
+
+      {showPolicyModal && (() => {
+        const policy = language === 'vi' ? ACCOUNT_POLICY_COPY.vi : ACCOUNT_POLICY_COPY.en;
+        return (
+          <div
+            className="fixed inset-0 z-[150] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+            onClick={() => setShowPolicyModal(false)}
+          >
+            <div
+              className="w-full max-w-[460px] bg-[#111114] border border-white/[0.1] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[82vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">{policy.title}</h3>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">{policy.updatedAt}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPolicyModal(false)}
+                  aria-label="Close policy"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-5 py-4 overflow-y-auto space-y-4 text-xs text-zinc-300 leading-relaxed max-h-[65vh]">
+                <p className="text-zinc-400">{policy.intro}</p>
+                {policy.sections.map((section) => (
+                  <div key={section.title} className="space-y-1.5">
+                    <h4 className="text-[13px] font-semibold text-white">{section.title}</h4>
+                    <ul className="space-y-1.5 pl-4 list-disc text-zinc-300">
+                      {section.items.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-white/[0.08] flex items-center justify-end gap-2 bg-[#0d0d10]">
+                {pendingCredentialUser ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAcceptedTerms(true);
+                      setError(null);
+                      setShowPolicyModal(false);
+                    }}
+                    className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                  >
+                    {language === 'vi' ? 'Tôi đồng ý & Đóng' : 'Agree & Close'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowPolicyModal(false)}
+                    className="px-4 py-2 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                  >
+                    {language === 'vi' ? 'Đóng' : 'Close'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

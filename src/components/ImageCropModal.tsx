@@ -228,37 +228,39 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             className="relative max-w-full rounded-xl bg-[#07070b] border border-white/[0.08] overflow-hidden flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing"
           >
             {/* Scaled & panned source image */}
-            <img
-              src={imageSrc}
-              alt="Crop preview"
-              draggable={false}
-              crossOrigin={
-                !imageSrc.startsWith('data:') && !imageSrc.startsWith('blob:')
-                  ? 'anonymous'
-                  : undefined
-              }
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                const w = img.naturalWidth || img.width || 1;
-                const h = img.naturalHeight || img.height || 1;
-                setNaturalSize({ w, h });
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-              style={{
-                width: `${dispW}px`,
-                height: `${dispH}px`,
-                maxWidth: 'none',
-                maxHeight: 'none',
-                transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
-              }}
-              className="pointer-events-none select-none object-fill"
-            />
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <img
+                src={imageSrc}
+                alt="Crop preview"
+                draggable={false}
+                crossOrigin={
+                  !imageSrc.startsWith('data:') && !imageSrc.startsWith('blob:')
+                    ? 'anonymous'
+                    : undefined
+                }
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  const w = img.naturalWidth || img.width || 1;
+                  const h = img.naturalHeight || img.height || 1;
+                  setNaturalSize({ w, h });
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                style={{
+                  width: `${dispW}px`,
+                  height: `${dispH}px`,
+                  maxWidth: 'none',
+                  maxHeight: 'none',
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
+                }}
+                className="shrink-0 pointer-events-none select-none object-fill"
+              />
+            </div>
 
             {/* Cutout overlay mask */}
             <div
               style={{ width: spec.vpW, height: spec.vpH }}
-              className={`pointer-events-none relative border-2 border-white/85 shadow-[0_0_0_9999px_rgba(0,0,0,0.68)] transition-opacity ${
+              className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-white/85 shadow-[0_0_0_9999px_rgba(0,0,0,0.68)] transition-opacity ${
                 kind === 'avatar' ? 'rounded-full' : 'rounded-xl'
               }`}
             >

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Users, Image as ImageIcon, Repeat, X, CheckCircle2, Sparkles } from 'lucide-react';
+import { MailCheck, ShieldCheck, CheckCheck, Crop, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { LanguageCode } from '../locales/i18n';
 import { getContrastTextColor } from '../utils/trackUtils';
 
@@ -24,36 +24,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Sun className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Soft Light Mode • Eye Comfort' : 'Soft Light Mode • Eye Comfort',
-      title: isVi ? 'Chế độ sáng tông kem dịu mắt & sửa tương phản toàn App' : 'Soft Warm Light Mode & App-Wide Contrast Fix',
+      icon: <MailCheck className="w-5 h-5 text-cyan-400" />,
+      tag: isVi ? 'OTP Email thực • Bảo mật' : 'Real Email OTP • Security',
+      title: isVi ? 'Khôi phục mật khẩu bằng mã OTP gửi qua Email' : 'Password Reset via Verified Email OTP',
       desc: isVi
-        ? 'Chuyển sang bảng màu trắng kem dịu mắt (#ece9e2 / #f4f2ec), khắc phục triệt để lỗi trùng màu chữ ở chế độ sáng và giữ chữ trắng rõ nét trên mọi nút tối, badge và vùng media.'
-        : 'Introduces a soothing warm off-white palette (#ece9e2 / #f4f2ec), fixing washed-out labels and keeping crisp white text across dark buttons, badges, and media overlays.',
+        ? 'Xác thực đổi mật khẩu trực tiếp qua mã OTP gửi về email (Supabase + Resend SMTP), hỗ trợ gửi lại mã và chuyển nhanh từ 2FA sang Email.'
+        : 'Reset your password using real verification codes delivered to your email, with quick resend and direct 2FA-to-Email fallback.',
     },
     {
-      icon: <Users className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Spy Jam • Cộng đồng chính thức' : 'Spy Jam • Official Community',
-      title: isVi ? 'Máy chủ Cộng đồng Spytify mặc định cho mọi tài khoản' : 'Official Spytify Community Server in Spy Jam',
+      icon: <CheckCheck className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Spy Jam • Cross-Device Sync' : 'Spy Jam • Cross-Device Sync',
+      title: isVi ? 'Đồng bộ trạng thái đã đọc DM & Server đa thiết bị' : 'Cross-Device Read-State Sync for DM & Servers',
       desc: isVi
-        ? 'Tất cả người dùng (mới & cũ) đều được thêm vào Cộng đồng Spytify với lời cảm ơn chân thành, kênh giao lưu, chia sẻ nhạc và có thể tự do rời máy chủ bất cứ lúc nào.'
-        : 'All new and existing accounts join Cộng đồng Spytify automatically with a sincere thank-you message, music/chat channels, and freedom to leave permanently anytime.',
+        ? 'Trạng thái đã đọc tin nhắn riêng và kênh máy chủ được đồng bộ tức thì qua Cloud & Realtime, không còn hiện thông báo chưa đọc cũ khi đăng nhập thiết bị mới.'
+        : 'Direct message and server channel read watermarks now sync via Cloud & Realtime so already-read messages stay read on other devices.',
     },
     {
-      icon: <ImageIcon className="w-5 h-5 text-cyan-400" />,
-      tag: isVi ? 'Chat Ctrl+V • Image Paste' : 'Chat Ctrl+V • Image Paste',
-      title: isVi ? 'Dán ảnh (Ctrl+V) trực tiếp vào khung chat Server & DM' : 'Copy-Paste Images Directly into Server & DM Chat',
+      icon: <ShieldCheck className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Tài khoản • Quyền riêng tư' : 'Account • Privacy Controls',
+      title: isVi ? 'Điều khoản tài khoản, Tạm dừng & Xóa tài khoản' : 'Account Terms, Pause & Permanent Deletion',
       desc: isVi
-        ? 'Hỗ trợ dán ảnh chụp màn hình hoặc file ảnh từ clipboard trực tiếp vào ô nhập tin nhắn trong phòng chat máy chủ và tin nhắn riêng (DM), tự động nén mượt trước khi gửi.'
-        : 'Paste screenshots or copied image files directly into Spy Jam server chat and DM inputs with automatic resizing and compression before sending.',
+        ? 'Bổ sung Điều khoản sử dụng minh bạch khi tạo tài khoản cùng tùy chọn Tạm dừng tài khoản hoặc Xóa vĩnh viễn ngay trong phần Cài đặt.'
+        : 'Adds clear Account Terms during registration plus Pause Account and Permanent Account Deletion options inside Settings.',
     },
     {
-      icon: <Repeat className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Repeat-One Crossfade • Cloud Sync' : 'Repeat-One Crossfade • Cloud Sync',
-      title: isVi ? 'Crossfade 12s khi Lặp bài & đồng bộ xóa Album đa thiết bị' : 'Parallel Repeat-One Crossfade & Multi-Device Album Sync',
+      icon: <Crop className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'UI Polish • Khắc phục Cropper' : 'UI Polish • Cropper Fix',
+      title: isVi ? 'Sửa khung crop ảnh, làm gọn Spy Jam & đồng bộ theme' : 'Fixed Avatar Cropper, Cleaner Spy Jam & Theme Sync',
       desc: isVi
-        ? 'Bật lặp lại 1 bài giờ chạy song song 2 kênh hòa âm mượt 12s thay vì cắt ngang, đồng thời khóa chặt đồng bộ xóa Album đa thiết bị tránh hồi sinh album cũ.'
-        : 'Repeat-One now launches seamless dual-channel equal-power crossfades instead of cutting off abruptly, plus authoritative tombstone sync prevents deleted albums from resurrecting.',
+        ? 'Khắc phục triệt để lỗi méo khung cắt ảnh đại diện/ảnh bìa, tinh gọn màn hình đăng nhập Spy Jam, đồng bộ màu hover logo Spytify theo theme và bỏ nhãn 320k thừa.'
+        : 'Fixes avatar/banner cropper distortion, streamlines the Spy Jam login card, syncs Spytify hover accent with your theme, and removes redundant 320k badges.',
     },
   ];
 

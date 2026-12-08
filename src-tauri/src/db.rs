@@ -644,6 +644,27 @@ impl DatabaseManager {
         Ok((password_hash, salt))
     }
 
+    /// Permanently deletes a local user account and its cached favorites/history from SQLite.
+    pub fn delete_user(&self, user_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM user_favorites WHERE user_id = ?1",
+            rusqlite::params![user_id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM playback_history WHERE user_id = ?1",
+            rusqlite::params![user_id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM users WHERE id = ?1",
+            rusqlite::params![user_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn get_recoverable_password(&self, user_id: &str) -> Option<String> {
         let conn = self.conn.lock().ok()?;
         let mut stmt = conn

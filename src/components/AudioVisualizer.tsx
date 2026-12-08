@@ -55,7 +55,7 @@ interface AudioVisualizerProps {
 const SOURCE_LABELS: Record<string, string> = {
   youtube: 'YT Stream',
   soundcloud: 'SoundCloud',
-  audius: 'Audius 320K',
+  audius: 'Audius',
   local: 'Local File',
 };
 
