@@ -1832,6 +1832,14 @@ input {
   color: #ffffff;
   border-color: #fb7185;
 }
+.yt-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fb7185;
+  flex-shrink: 0;
+  animation: spytify-eq-bar 1.2s ease-in-out infinite;
+}
 .player-left {
   display: flex;
   align-items: center;
@@ -2056,6 +2064,7 @@ input {
 }
 
 /* Hidden playback containers for YouTube IFrame & SoundCloud Widget */
+/* ─── Unified Draggable YouTube MV PiP Card (App.tsx parity) ────── */
 #spytify-media-dock {
   position: fixed;
   left: -9999px;
@@ -2065,55 +2074,134 @@ input {
   opacity: 0.001;
   pointer-events: none;
 }
-
-/* ─── Live YouTube MV PiP Dock ──────────────────────────────────── */
 #spytify-media-dock.mv-visible {
   left: auto;
   top: auto;
   right: 20px;
-  bottom: 96px;
-  width: 380px;
-  height: 214px;
+  bottom: 92px;
+  width: 360px;
+  height: 202px;
   opacity: 1;
   pointer-events: auto;
   z-index: 85;
-  border-radius: 14px;
+  border-radius: 16px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: #000000;
+  transition: left 0.24s ease, top 0.24s ease, right 0.24s ease, bottom 0.24s ease;
+}
+#spytify-media-dock.mv-visible.mv-dragging {
+  transition: none !important;
+}
+#spytify-yt-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   background: #000000;
 }
 #spytify-media-dock.mv-visible #spytify-yt-host,
-#spytify-media-dock.mv-visible iframe {
+#spytify-media-dock.mv-visible #spytify-yt-stage iframe {
   width: 100% !important;
   height: 100% !important;
   border: 0;
 }
-.mv-pip-bar {
-  position: fixed;
-  right: 20px;
-  bottom: 314px;
-  width: 380px;
-  height: 32px;
-  z-index: 86;
-  border-radius: 10px;
-  background: rgba(12, 12, 18, 0.94);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 0 10px;
+#spytify-media-dock.mv-dragging iframe {
+  pointer-events: none !important;
+}
+#spytify-mv-header {
+  display: none;
+}
+#spytify-media-dock.mv-visible #spytify-mv-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 6px 10px;
+  background: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  cursor: grab;
+  user-select: none;
 }
-.mv-pip-title {
+#spytify-media-dock.mv-dragging #spytify-mv-header {
+  cursor: grabbing;
+}
+.mv-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.mv-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f43f5e;
+  flex-shrink: 0;
+}
+.mv-header-title {
   font-size: 11px;
   font-weight: 600;
-  color: #f4f4f6;
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.mv-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mv-corner-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 8px);
+  gap: 3px;
+  padding: 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.mv-corner-sq {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+  border: none;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.mv-corner-sq:hover {
+  background: rgba(255, 255, 255, 0.55);
+}
+.mv-corner-sq.active {
+  background: #ffffff;
+}
+#spytify-mv-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #a1a1aa;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+#spytify-mv-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 /* ─── Animated Equalizer Bars (Active Row & PlayerBar Visualizer) ─ */
@@ -2553,31 +2641,47 @@ input {
 }
 
 /* ─── 4-Corner MV PiP Positioning ───────────────────────────────── */
-#spytify-media-dock.mv-visible.mv-pos-br { right: 20px; bottom: 96px; left: auto; top: auto; }
-#spytify-media-dock.mv-visible.mv-pos-bl { left: 20px; bottom: 96px; right: auto; top: auto; }
-#spytify-media-dock.mv-visible.mv-pos-tr { right: 20px; top: 96px; left: auto; bottom: auto; }
-#spytify-media-dock.mv-visible.mv-pos-tl { left: 20px; top: 96px; right: auto; bottom: auto; }
+#spytify-media-dock.mv-visible.mv-pos-br { right: 20px; bottom: 92px; left: auto; top: auto; }
+#spytify-media-dock.mv-visible.mv-pos-bl { left: 20px; bottom: 92px; right: auto; top: auto; }
+#spytify-media-dock.mv-visible.mv-pos-tr { right: 20px; top: 60px; left: auto; bottom: auto; }
+#spytify-media-dock.mv-visible.mv-pos-tl { left: 20px; top: 60px; right: auto; bottom: auto; }
 
-.mv-pip-bar.mv-pos-br { right: 20px; bottom: 314px; left: auto; top: auto; }
-.mv-pip-bar.mv-pos-bl { left: 20px; bottom: 314px; right: auto; top: auto; }
-.mv-pip-bar.mv-pos-tr { right: 20px; top: 60px; left: auto; bottom: auto; }
-.mv-pip-bar.mv-pos-tl { left: 20px; top: 60px; right: auto; bottom: auto; }
-
-.mv-snap-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  font-size: 11px;
-  color: #a1a1aa;
-  display: inline-flex;
+.google-oauth-btn {
+  width: 100%;
+  display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.12s ease, color 0.12s ease;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #18181b;
+  font-size: 12.5px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.12s ease;
 }
-.mv-snap-btn:hover,
-.mv-snap-btn.active {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-  color: #ffffff;
+.google-oauth-btn:hover:not(:disabled) {
+  opacity: 0.94;
+}
+.google-oauth-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.auth-divider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.auth-divider-row::before,
+.auth-divider-row::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.09);
 }
 
 /* ─── Fullscreen Karaoke Studio Overlay ─────────────────────────── */

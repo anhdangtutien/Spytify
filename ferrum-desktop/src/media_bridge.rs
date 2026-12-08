@@ -2,9 +2,36 @@ use crate::models::{Track, TrackSource};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 
-pub const PLAYER_JS: &str = r#"
+pub const PLAYER_JS: &str = r##"
 (function () {
   if (window.__spytifyPlayer) return;
+
+  var mvVisible = false;
+  var mvCorner = 'br';
+  var mvTitle = 'YouTube MV';
+  var mvArtist = '';
+  var mvHeaderBuilt = false;
+
+  function applyCornerClass(dock) {
+    dock.classList.remove('mv-pos-tl', 'mv-pos-tr', 'mv-pos-bl', 'mv-pos-br');
+    dock.classList.add('mv-pos-' + mvCorner);
+    dock.style.left = '';
+    dock.style.top = '';
+    dock.style.right = '';
+    dock.style.bottom = '';
+    var sqs = dock.querySelectorAll('.mv-corner-sq');
+    for (var i = 0; i < sqs.length; i++) {
+      var c = sqs[i].getAttribute('data-corner');
+      if (c === mvCorner) sqs[i].classList.add('active');
+      else sqs[i].classList.remove('active');
+    }
+  }
+
+  function refreshMvLabel() {
+    var lbl = document.getElementById('spytify-mv-label');
+    if (!lbl) return;
+    lbl.textContent = mvArtist ? (mvTitle + ' • ' + mvArtist) : mvTitle;
+  }
 
   function ensureDock() {
     var dock = document.getElementById('spytify-media-dock');
@@ -13,7 +40,119 @@ pub const PLAYER_JS: &str = r#"
       dock.id = 'spytify-media-dock';
       (document.body || document.documentElement).appendChild(dock);
     }
+    var stage = document.getElementById('spytify-yt-stage');
+    if (!stage) {
+      stage = document.createElement('div');
+      stage.id = 'spytify-yt-stage';
+      dock.appendChild(stage);
+    }
+    if (!mvHeaderBuilt) {
+      mvHeaderBuilt = true;
+      var header = document.createElement('div');
+      header.id = 'spytify-mv-header';
+      header.title = 'Kéo để di chuyển sang 4 góc màn hình';
+
+      var left = document.createElement('div');
+      left.className = 'mv-header-left';
+      left.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="1"/><circle cx="19" cy="9" r="1"/><circle cx="5" cy="9" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="19" cy="15" r="1"/><circle cx="5" cy="15" r="1"/></svg><span class="mv-live-dot"></span>';
+
+      var labelSpan = document.createElement('span');
+      labelSpan.id = 'spytify-mv-label';
+      labelSpan.className = 'mv-header-title';
+      labelSpan.textContent = 'YouTube MV';
+      left.appendChild(labelSpan);
+
+      var right = document.createElement('div');
+      right.className = 'mv-header-right';
+
+      var grid = document.createElement('div');
+      grid.className = 'mv-corner-grid';
+      ['tl', 'tr', 'bl', 'br'].forEach(function (cid) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mv-corner-sq' + (cid === mvCorner ? ' active' : '');
+        b.setAttribute('data-corner', cid);
+        b.title = cid.toUpperCase();
+        b.onclick = function (ev) {
+          ev.stopPropagation();
+          mvCorner = cid;
+          applyCornerClass(dock);
+        };
+        grid.appendChild(b);
+      });
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.id = 'spytify-mv-close';
+      closeBtn.title = 'Đóng Video MV';
+      closeBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+      closeBtn.onclick = function (ev) {
+        ev.stopPropagation();
+        if (window.__spytifyPlayer) {
+          window.__spytifyPlayer.setMvVisible(false);
+        }
+      };
+
+      right.appendChild(grid);
+      right.appendChild(closeBtn);
+      header.appendChild(left);
+      header.appendChild(right);
+      dock.appendChild(header);
+
+      header.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        e.preventDefault();
+        var rect = dock.getBoundingClientRect();
+        var startX = e.clientX;
+        var startY = e.clientY;
+        var startLeft = rect.left;
+        var startTop = rect.top;
+        var w = rect.width || 360;
+        var h = rect.height || 202;
+        var moved = false;
+
+        function onMove(me) {
+          var dx = me.clientX - startX;
+          var dy = me.clientY - startY;
+          if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+          if (!moved) {
+            moved = true;
+            dock.classList.add('mv-dragging');
+          }
+          var nx = Math.max(8, Math.min((window.innerWidth || 1240) - w - 8, startLeft + dx));
+          var ny = Math.max(48, Math.min((window.innerHeight || 780) - h - 76, startTop + dy));
+          dock.style.left = nx + 'px';
+          dock.style.top = ny + 'px';
+          dock.style.right = 'auto';
+          dock.style.bottom = 'auto';
+        }
+
+        function onUp() {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          dock.classList.remove('mv-dragging');
+          if (moved) {
+            var r = dock.getBoundingClientRect();
+            var cx = r.left + r.width / 2;
+            var cy = r.top + r.height / 2;
+            var isRight = cx >= (window.innerWidth || 1240) / 2;
+            var isBottom = cy >= (window.innerHeight || 780) / 2;
+            mvCorner = (isBottom ? 'b' : 't') + (isRight ? 'r' : 'l');
+          }
+          applyCornerClass(dock);
+        }
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
     return dock;
+  }
+
+  function ensureStage() {
+    ensureDock();
+    return document.getElementById('spytify-yt-stage') || ensureDock();
   }
 
   var state = {
@@ -26,7 +165,6 @@ pub const PLAYER_JS: &str = r#"
   };
 
   var volumePct = 80;
-  var mvCorner = 'br';
   var keyQueue = [];
   var playbackRate = 1.0;
   var eqEnabled = true;
@@ -123,20 +261,21 @@ pub const PLAYER_JS: &str = r#"
     var prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = function () {
       if (typeof prev === 'function') prev();
-      var dock = ensureDock();
+      var stage = ensureStage();
       var host = document.getElementById('spytify-yt-host');
       if (!host) {
         host = document.createElement('div');
         host.id = 'spytify-yt-host';
-        dock.appendChild(host);
+        stage.appendChild(host);
       }
       ytPlayer = new window.YT.Player('spytify-yt-host', {
-        height: '180',
-        width: '320',
+        height: '202',
+        width: '360',
         playerVars: {
           autoplay: 1,
-          controls: 0,
-          disablekb: 1,
+          controls: 1,
+          modestbranding: 1,
+          rel: 0,
           playsinline: 1,
           origin: window.location.origin
         },
@@ -372,16 +511,25 @@ pub const PLAYER_JS: &str = r#"
       }
     },
 
+    setMvMeta: function (title, artist) {
+      mvTitle = String(title || 'YouTube MV');
+      mvArtist = String(artist || '');
+      ensureDock();
+      refreshMvLabel();
+    },
+
     setMvVisible: function (visible) {
       var dock = ensureDock();
-      if (visible) {
-        dock.classList.remove('mv-pos-tl', 'mv-pos-tr', 'mv-pos-bl', 'mv-pos-br');
-        dock.classList.add('mv-visible', 'mv-pos-' + mvCorner);
+      mvVisible = !!visible;
+      if (mvVisible) {
+        dock.classList.add('mv-visible');
+        applyCornerClass(dock);
+        refreshMvLabel();
         if (ytPlayer && ytReady) {
-          try { ytPlayer.setSize(380, 214); } catch (_) {}
+          try { ytPlayer.setSize(360, 202); } catch (_) {}
         }
       } else {
-        dock.classList.remove('mv-visible');
+        dock.classList.remove('mv-visible', 'mv-dragging');
         if (ytPlayer && ytReady) {
           try { ytPlayer.setSize(320, 180); } catch (_) {}
         }
@@ -392,8 +540,7 @@ pub const PLAYER_JS: &str = r#"
       var allowed = ['tl', 'tr', 'bl', 'br'];
       mvCorner = allowed.indexOf(corner) >= 0 ? corner : 'br';
       var dock = ensureDock();
-      dock.classList.remove('mv-pos-tl', 'mv-pos-tr', 'mv-pos-bl', 'mv-pos-br');
-      dock.classList.add('mv-pos-' + mvCorner);
+      applyCornerClass(dock);
     },
 
     popKeys: function () {
@@ -446,6 +593,8 @@ pub const PLAYER_JS: &str = r#"
         currentTime: state.currentTime,
         duration: state.duration,
         endedSeq: state.endedSeq,
+        mvVisible: mvVisible,
+        mvCorner: mvCorner,
         error: state.error
       };
     }
@@ -506,7 +655,7 @@ pub const PLAYER_JS: &str = r#"
     }
   });
 })();
-"#;
+"##;
 
 pub const GENRE_CATEGORIES: &[(&str, &str, &str)] = &[
     ("all", "Tất cả Top Hits", "Top Hits 2025 official music"),

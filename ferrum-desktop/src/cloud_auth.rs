@@ -213,6 +213,115 @@ pub async fn cloud_register(
     Ok(())
 }
 
+pub async fn cloud_login_or_create_google_user(
+    cfg: FerrumCloudConfig,
+    google_id: &str,
+    email: &str,
+    display_name: &str,
+    avatar: Option<&str>,
+) -> Result<CloudAuthProfile, String> {
+    if !cfg.is_supabase_ready() {
+        return Err("Chưa cấu hình kết nối đám mây.".to_string());
+    }
+    let clean_email = email.trim().to_lowercase();
+    let client = build_client()?;
+    let lookup_url = format!(
+        "{}/rest/v1/spytify_profiles?select=id,username,email,display_name,avatar,bio,accent_color,theme_mode,password_hash,salt&email=ilike.{clean_email}&limit=1",
+        cfg.supabase_url
+    );
+    let resp = client
+        .get(&lookup_url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await
+        .map_err(|e| format!("Tra cứu hồ sơ Google thất bại: {e}"))?;
+    if resp.status().is_success() {
+        let rows: Vec<CloudAuthProfile> = resp.json().await.unwrap_or_default();
+        if let Some(mut existing) = rows.into_iter().next() {
+            if existing.avatar.is_none() {
+                if let Some(av) = avatar {
+                    let patch_url = format!("{}/rest/v1/spytify_profiles?id=eq.{}", cfg.supabase_url, existing.id);
+                    let _ = client
+                        .patch(&patch_url)
+                        .header("apikey", &cfg.supabase_anon_key)
+                        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+                        .header("Prefer", "return=minimal")
+                        .json(&json!({ "avatar": av }))
+                        .send()
+                        .await;
+                    existing.avatar = Some(av.to_string());
+                }
+            }
+            return Ok(existing);
+        }
+    }
+
+    let raw_prefix = clean_email.split('@').next().unwrap_or("listener");
+    let clean_base: String = raw_prefix
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .take(16)
+        .collect();
+    let base_uname = if clean_base.len() >= 3 {
+        clean_base
+    } else {
+        "spytify_user".to_string()
+    };
+    let suffix = &uuid::Uuid::new_v4().to_string()[..4];
+    let username = format!("{base_uname}_{suffix}");
+    let uid = if !google_id.trim().is_empty() {
+        format!("usr_g_{}", &google_id.chars().filter(|c| c.is_ascii_alphanumeric()).take(18).collect::<String>())
+    } else {
+        format!("usr_g_{}", uuid::Uuid::new_v4().simple())
+    };
+    let salt = uuid::Uuid::new_v4().to_string();
+    let pass_hash = DatabaseManager::hash_password(&uuid::Uuid::new_v4().to_string(), &salt);
+    let disp = if display_name.trim().is_empty() {
+        username.clone()
+    } else {
+        display_name.trim().to_string()
+    };
+
+    let insert_url = format!("{}/rest/v1/spytify_profiles", cfg.supabase_url);
+    let payload = json!({
+        "id": uid,
+        "username": username,
+        "email": clean_email,
+        "display_name": disp,
+        "avatar": avatar,
+        "password_hash": pass_hash,
+        "salt": salt,
+    });
+    let create_resp = client
+        .post(&insert_url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .header("Prefer", "resolution=merge-duplicates,return=minimal")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Tạo hồ sơ Google trên đám mây thất bại: {e}"))?;
+    if !create_resp.status().is_success() {
+        let code = create_resp.status().as_u16();
+        let txt = create_resp.text().await.unwrap_or_default();
+        return Err(format!("Cloud Google signup ({code}): {txt}"));
+    }
+
+    Ok(CloudAuthProfile {
+        id: uid,
+        username,
+        email: Some(clean_email),
+        display_name: disp,
+        avatar: avatar.map(|s| s.to_string()),
+        bio: None,
+        accent_color: None,
+        theme_mode: None,
+        password_hash: pass_hash,
+        salt,
+    })
+}
+
 pub async fn cloud_sync_pull(
     cfg: FerrumCloudConfig,
     user_id: &str,

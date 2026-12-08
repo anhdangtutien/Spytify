@@ -22,6 +22,7 @@ pub mod proxy {
 
 mod cloud_auth;
 mod env_config;
+mod google_oauth;
 mod livekit_auth;
 mod media_bridge;
 mod media_cache;
@@ -40,8 +41,10 @@ use ai::MusicAiEngine;
 use audio::AudioPlayerManager;
 use base64::Engine as _;
 use cloud_auth::{
-    cloud_login, cloud_register, cloud_sync_pull, cloud_sync_push, validate_auth_inputs,
+    cloud_login, cloud_login_or_create_google_user, cloud_register, cloud_sync_pull,
+    cloud_sync_push, validate_auth_inputs,
 };
+use google_oauth::run_google_oauth_login;
 use db::DatabaseManager;
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::wry::http::Response as HttpResponse;
@@ -880,7 +883,6 @@ fn app_root() -> Element {
     let mut show_lyrics_drawer = use_signal(|| false);
     let mut show_eq_modal = use_signal(|| false);
     let mut show_mv_pip = use_signal(|| false);
-    let mut mv_corner = use_signal(|| "br");
     let mut lyric_offset = use_signal(|| 0.0f64);
     let mut show_whats_new = use_signal(|| false);
     let mut show_create_album_modal = use_signal(|| false);
@@ -1095,6 +1097,7 @@ fn app_root() -> Element {
     let mut auth_display_input = use_signal(String::new);
     let mut auth_password = use_signal(String::new);
     let mut auth_busy = use_signal(|| false);
+    let mut google_auth_busy = use_signal(|| false);
     let mut auth_error = use_signal(String::new);
     let mut auth_success = use_signal(String::new);
     let mut totp_enabled = use_signal(|| {
@@ -1299,10 +1302,20 @@ fn app_root() -> Element {
             let _ = svc_p.audio.stop();
             let id_json = serde_json::to_string(&track.path_or_url).unwrap_or_default();
             let vol_val = volume();
+            let is_yt = track.source == TrackSource::YouTube;
+            let title_json = serde_json::to_string(&track.title).unwrap_or_else(|_| "\"\"".to_string());
+            let artist_json = serde_json::to_string(&track.artist).unwrap_or_else(|_| "\"\"".to_string());
             current_track.set(Some(track));
             is_playing.set(true);
+            let meta_js = if is_yt {
+                format!(
+                    "window.__spytifyPlayer && window.__spytifyPlayer.setMvMeta({title_json}, {artist_json});"
+                )
+            } else {
+                String::new()
+            };
             let js = format!(
-                "window.__spytifyPlayer && window.__spytifyPlayer.play(\"{src_kind}\", {id_json}, {vol_val});"
+                "{meta_js}window.__spytifyPlayer && window.__spytifyPlayer.play(\"{src_kind}\", {id_json}, {vol_val});"
             );
             let _ = document::eval(&js);
         }
@@ -2084,6 +2097,11 @@ fn app_root() -> Element {
                                     if let Some(next) = queue.write().next_track_auto() {
                                         play_auto(next);
                                     }
+                                }
+                            }
+                            if let Some(mv_vis) = obj.get("mvVisible").and_then(|v| v.as_bool()) {
+                                if show_mv_pip() != mv_vis {
+                                    show_mv_pip.set(mv_vis);
                                 }
                             }
                         }
@@ -8407,49 +8425,6 @@ fn app_root() -> Element {
                 }
             }
 
-            // Live YouTube MV 4-Corner PiP Header Pill
-            if show_mv_pip() {
-                {
-                    let mv_bar_class = format!("mv-pip-bar mv-pos-{}", mv_corner());
-                    let cur_c = mv_corner();
-                    rsx! {
-                        div {
-                            class: "{mv_bar_class}",
-                            span {
-                                class: "mv-pip-title",
-                                {cur_track.as_ref().map(|t| format!("MV • {}", t.title)).unwrap_or_else(|| "YouTube MV".to_string())}
-                            }
-                            div {
-                                style: "display:flex;align-items:center;gap:2px;flex-shrink:0;",
-                                for (cid, arrow) in [("tl", "↖"), ("tr", "↗"), ("bl", "↙"), ("br", "↘")] {
-                                    button {
-                                        key: "snap_{cid}",
-                                        class: if cur_c == cid { "mv-snap-btn active" } else { "mv-snap-btn" },
-                                        onclick: move |_| {
-                                            mv_corner.set(cid);
-                                            let js = format!(
-                                                "window.__spytifyPlayer && window.__spytifyPlayer.setMvCorner(\"{cid}\");"
-                                            );
-                                            let _ = document::eval(&js);
-                                        },
-                                        "{arrow}"
-                                    }
-                                }
-                                button {
-                                    class: "ghost-icon-btn",
-                                    style: "width:22px;height:22px;",
-                                    onclick: move |_| {
-                                        show_mv_pip.set(false);
-                                        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);");
-                                    },
-                                    SvgIcon { path_html: ICON_CLOSE, size: 13 }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             // Full 2-Column 10-Band Equalizer & Audio FX Studio (EqualizerModal.tsx exact parity)
             if show_eq_modal() {
                 {
@@ -9215,6 +9190,9 @@ fn app_root() -> Element {
                                             },
                                             SvgIcon { path_html: if show_mv_pip() { ICON_TV } else { ICON_YOUTUBE }, size: 11 }
                                             span { "YT STREAM" }
+                                            if show_mv_pip() {
+                                                span { class: "yt-live-dot" }
+                                            }
                                         }
                                     } else {
                                         span { class: "{source_badge_class(&tr.source)}", "{source_badge_label(&tr.source)}" }
@@ -10075,6 +10053,8 @@ fn app_root() -> Element {
                     };
                     let finalize_login_cb = finalize_login.clone();
                     let finalize_login_2fa = finalize_login.clone();
+                    let finalize_login_google = finalize_login.clone();
+                    let svc_google = svc_auth.clone();
                     let mut submit_auth = move || {
                         let is_reg = auth_tab() == "register";
                         let ident = auth_identifier();
@@ -10276,6 +10256,94 @@ fn app_root() -> Element {
                                         }
                                     }
                                 } else {
+                                    {
+                                        let s_g = svc_google.clone();
+                                        let fin_g = finalize_login_google.clone();
+                                        rsx! {
+                                            button {
+                                                r#type: "button",
+                                                class: "google-oauth-btn",
+                                                disabled: auth_busy() || google_auth_busy(),
+                                                onclick: move |_| {
+                                                    if auth_busy() || google_auth_busy() {
+                                                        return;
+                                                    }
+                                                    auth_error.set(String::new());
+                                                    auth_success.set(String::new());
+                                                    google_auth_busy.set(true);
+                                                    let s = s_g.clone();
+                                                    let mut fin_google = fin_g.clone();
+                                                    spawn(async move {
+                                                        let resolved = match run_google_oauth_login(s.cloud_cfg.clone()).await {
+                                                            Ok(gp) => {
+                                                                match cloud_login_or_create_google_user(
+                                                                    s.cloud_cfg.clone(),
+                                                                    &gp.google_id,
+                                                                    &gp.email,
+                                                                    &gp.display_name,
+                                                                    gp.avatar.as_deref(),
+                                                                )
+                                                                .await
+                                                                {
+                                                                    Ok(cp) => {
+                                                                        if let Some(ref db) = s.db {
+                                                                            db.import_user(
+                                                                                &cp.id,
+                                                                                &cp.username,
+                                                                                cp.email.as_deref(),
+                                                                                &cp.password_hash,
+                                                                                &cp.salt,
+                                                                                &cp.display_name,
+                                                                                cp.avatar.as_deref(),
+                                                                                None,
+                                                                            )
+                                                                        } else {
+                                                                            Err("Không có DB cục bộ.".to_string())
+                                                                        }
+                                                                    }
+                                                                    Err(e) => Err(e),
+                                                                }
+                                                            }
+                                                            Err(e) => Err(e),
+                                                        };
+                                                        match resolved {
+                                                            Ok(user) => {
+                                                                let has_totp = s
+                                                                    .db
+                                                                    .as_ref()
+                                                                    .and_then(|d| d.kv_get("ferrum_totp", &user.id).ok().flatten())
+                                                                    .filter(|v| !v.trim().is_empty())
+                                                                    .is_some();
+                                                                if has_totp {
+                                                                    pending_totp_user.set(Some(user));
+                                                                    pending_totp_code.set(String::new());
+                                                                } else {
+                                                                    fin_google(user, s);
+                                                                }
+                                                            }
+                                                            Err(e) => auth_error.set(e),
+                                                        }
+                                                        google_auth_busy.set(false);
+                                                    });
+                                                },
+                                                span {
+                                                    style: "display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;",
+                                                    dangerous_inner_html: "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"#4285F4\" d=\"M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z\"/><path fill=\"#34A853\" d=\"M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z\"/><path fill=\"#FBBC05\" d=\"M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z\"/><path fill=\"#EA4335\" d=\"M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z\"/></svg>"
+                                                }
+                                                if google_auth_busy() {
+                                                    if vi { "Đang mở trình duyệt Google..." } else { "Waiting for Google sign-in..." }
+                                                } else {
+                                                    if vi { "Tiếp tục với Google" } else { "Continue with Google" }
+                                                }
+                                            }
+                                            div {
+                                                class: "auth-divider-row",
+                                                span { class: "auth-divider-line" }
+                                                span { class: "auth-divider-text", {if vi { "hoặc" } else { "or" }} }
+                                                span { class: "auth-divider-line" }
+                                            }
+                                        }
+                                    }
                                     div {
                                         class: "auth-tabs",
                                         button {
