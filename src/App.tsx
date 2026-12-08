@@ -52,7 +52,22 @@ import {
   ONBOARDING_AUTO_SHOW_KEY,
   ONBOARDING_SEEN_VERSION_KEY,
 } from './components/OnboardingTour';
-import { cloudSyncPull, cloudSyncPush, isSupabaseConfigured, cloudRegisterUser, getSupabaseClient, cloudLoginOrLinkGoogleUser, cloudGetAccountSecurityStatus, cloudLinkGoogleToExistingUser, extractGoogleAvatarFromSessionUser, isRealPasswordHash } from './services/supabase';
+import {
+  cloudSyncPull,
+  cloudSyncPush,
+  deleteCloudAlbum,
+  getDeletedAlbumIds,
+  recordDeletedAlbumId,
+  mergeCloudAlbumsWithLocal,
+  isSupabaseConfigured,
+  cloudRegisterUser,
+  getSupabaseClient,
+  cloudLoginOrLinkGoogleUser,
+  cloudGetAccountSecurityStatus,
+  cloudLinkGoogleToExistingUser,
+  extractGoogleAvatarFromSessionUser,
+  isRealPasswordHash,
+} from './services/supabase';
 import { isValidUsername, isValidDisplayName, hasValidEmail } from './utils/authValidation';
 import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
@@ -1130,10 +1145,13 @@ export default function App() {
       }
       if (stored) {
         const parsed: UserAlbum[] = JSON.parse(stored);
-        return parsed.map(alb => ({
-          ...alb,
-          tracks: deduplicateTracks(alb.tracks || [])
-        }));
+        const deletedIds = getDeletedAlbumIds(userId);
+        return parsed
+          .filter(alb => alb && !deletedIds.has(alb.id))
+          .map(alb => ({
+            ...alb,
+            tracks: deduplicateTracks(alb.tracks || [])
+          }));
       }
       return [];
     } catch {
@@ -1233,11 +1251,12 @@ export default function App() {
 
   const handleDeleteAlbum = (albumId: string) => {
     const userId = currentUserRef.current?.id;
+    recordDeletedAlbumId(userId, albumId);
     setAlbums(prev => {
       const updated = prev.filter(a => a.id !== albumId);
       persistAlbumsForUser(userId, updated);
       if (userId && isSupabaseConfigured()) {
-        cloudSyncPush(userId, { albums: updated }).catch(console.error);
+        deleteCloudAlbum(userId, albumId).catch(console.error);
       }
       syncAlbumsToRemoteHost(updated);
       return updated;
@@ -2424,11 +2443,7 @@ export default function App() {
                 }
                 if (cloudData?.albums?.length) {
                   const localAlbums = loadAlbumsForUser(user.id);
-                  const existingIds = new Set(localAlbums.map(album => album.id));
-                  const mergedAlbums = [
-                    ...localAlbums,
-                    ...cloudData.albums.filter(album => !existingIds.has(album.id)),
-                  ];
+                  const mergedAlbums = mergeCloudAlbumsWithLocal(user.id, localAlbums, cloudData.albums);
                   persistAlbumsForUser(user.id, mergedAlbums);
                   if (currentUserRef.current?.id === user.id) setAlbums(mergedAlbums);
                 }
@@ -2654,11 +2669,7 @@ export default function App() {
           }
           if (cloudData.albums && cloudData.albums.length > 0) {
             const localAlbums = loadAlbumsForUser(user.id);
-            const existingIds = new Set(localAlbums.map(album => album.id));
-            const mergedAlbums = [
-              ...localAlbums,
-              ...cloudData.albums.filter(album => !existingIds.has(album.id)),
-            ];
+            const mergedAlbums = mergeCloudAlbumsWithLocal(user.id, localAlbums, cloudData.albums);
             persistAlbumsForUser(user.id, mergedAlbums);
             if (currentUserRef.current?.id === user.id) setAlbums(mergedAlbums);
           }
@@ -7863,9 +7874,12 @@ export default function App() {
           }
           case 'SYNC_ALBUMS':
             if (Array.isArray(cmd.albums)) {
-              setAlbums(cmd.albums);
-              albumsRef.current = cmd.albums;
-              persistAlbumsForUser(currentUserRef.current?.id, cmd.albums);
+              const uid = currentUserRef.current?.id;
+              const deletedIds = getDeletedAlbumIds(uid);
+              const filteredAlbums = cmd.albums.filter(alb => alb && !deletedIds.has(alb.id));
+              setAlbums(filteredAlbums);
+              albumsRef.current = filteredAlbums;
+              persistAlbumsForUser(uid, filteredAlbums);
             }
             break;
           case 'REQUEST_STATE':

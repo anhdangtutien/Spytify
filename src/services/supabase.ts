@@ -1269,6 +1269,104 @@ export async function cloudGetAccountSecurityStatus(userId: string): Promise<{
   }
 }
 
+const DELETED_ALBUMS_KEY_PREFIX = 'spytify_deleted_album_ids_';
+const MAX_DELETED_ALBUMS_TOMBSTONES = 500;
+
+function getDeletedAlbumsStorageKey(userId?: string | null): string {
+  const cleanId = (userId || '').trim();
+  return cleanId ? `${DELETED_ALBUMS_KEY_PREFIX}${cleanId}` : `${DELETED_ALBUMS_KEY_PREFIX}guest`;
+}
+
+function readDeletedAlbumIdsOrdered(userId?: string | null): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(getDeletedAlbumsStorageKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export function getDeletedAlbumIds(userId?: string | null): Set<string> {
+  return new Set(readDeletedAlbumIdsOrdered(userId));
+}
+
+export function recordDeletedAlbumId(userId: string | null | undefined, albumId: string): void {
+  const cleanAlbumId = (albumId || '').trim();
+  if (!cleanAlbumId) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const existing = readDeletedAlbumIdsOrdered(userId).filter(id => id !== cleanAlbumId);
+    existing.push(cleanAlbumId);
+    const trimmed =
+      existing.length > MAX_DELETED_ALBUMS_TOMBSTONES
+        ? existing.slice(existing.length - MAX_DELETED_ALBUMS_TOMBSTONES)
+        : existing;
+    localStorage.setItem(getDeletedAlbumsStorageKey(userId), JSON.stringify(trimmed));
+  } catch {}
+}
+
+export function clearDeletedAlbumId(userId: string | null | undefined, albumId: string): void {
+  const cleanAlbumId = (albumId || '').trim();
+  if (!cleanAlbumId) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const filtered = readDeletedAlbumIdsOrdered(userId).filter(id => id !== cleanAlbumId);
+    localStorage.setItem(getDeletedAlbumsStorageKey(userId), JSON.stringify(filtered));
+  } catch {}
+}
+
+export function mergeCloudAlbumsWithLocal(
+  userId: string | null | undefined,
+  localAlbums: UserAlbum[],
+  cloudAlbums: UserAlbum[]
+): UserAlbum[] {
+  const deletedIds = getDeletedAlbumIds(userId);
+  const filteredLocal = (localAlbums || []).filter(album => album && !deletedIds.has(album.id));
+  const existingIds = new Set(filteredLocal.map(album => album.id));
+  const filteredCloud = (cloudAlbums || []).filter(
+    album => album && !deletedIds.has(album.id) && !existingIds.has(album.id)
+  );
+  return [...filteredLocal, ...filteredCloud];
+}
+
+export async function deleteCloudAlbums(userId: string, albumIds: string[]): Promise<boolean> {
+  const uniqueIds = Array.from(
+    new Set((albumIds || []).map(id => (id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) return true;
+
+  for (const id of uniqueIds) {
+    recordDeletedAlbumId(userId, id);
+  }
+
+  const client = getSupabaseClient();
+  if (!client || !userId) return false;
+
+  try {
+    const { error } = await client
+      .from('spytify_albums')
+      .delete()
+      .eq('user_id', userId)
+      .in('id', uniqueIds);
+    if (error) {
+      console.warn('[CloudSync] Failed to delete albums from Supabase:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[CloudSync] Error deleting albums from Supabase:', err);
+    return false;
+  }
+}
+
+export async function deleteCloudAlbum(userId: string, albumId: string): Promise<boolean> {
+  return deleteCloudAlbums(userId, [albumId]);
+}
+
 /**
  * Pushes local data (albums, favorites, history, avatar, settings) to Supabase Cloud
  */
@@ -1353,9 +1451,21 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
       }
     }
 
-    // 2. Sync Albums
+    // 2. Sync Albums (purge deleted tombstones first, then upsert active albums)
     if (data.albums) {
-      const albumRows = data.albums.map(a => ({
+      const deletedIds = getDeletedAlbumIds(userId);
+      if (deletedIds.size > 0) {
+        try {
+          await client
+            .from('spytify_albums')
+            .delete()
+            .eq('user_id', userId)
+            .in('id', Array.from(deletedIds));
+        } catch {}
+      }
+
+      const activeAlbums = data.albums.filter(a => a && !deletedIds.has(a.id));
+      const albumRows = activeAlbums.map(a => ({
         id: a.id,
         user_id: userId,
         title: a.title,
@@ -1460,7 +1570,29 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
     }
 
     if (albumsRes.data) {
-      result.albums = albumsRes.data.map((row: any) => ({
+      const deletedIds = getDeletedAlbumIds(userId);
+      const staleDeletedIds: string[] = [];
+      const activeRows: any[] = [];
+
+      for (const row of albumsRes.data) {
+        if (row?.id && deletedIds.has(row.id)) {
+          staleDeletedIds.push(row.id);
+        } else if (row) {
+          activeRows.push(row);
+        }
+      }
+
+      if (staleDeletedIds.length > 0) {
+        Promise.resolve(
+          client
+            .from('spytify_albums')
+            .delete()
+            .eq('user_id', userId)
+            .in('id', staleDeletedIds)
+        ).catch(() => {});
+      }
+
+      result.albums = activeRows.map((row: any) => ({
         id: row.id,
         title: row.title,
         description: row.description || '',

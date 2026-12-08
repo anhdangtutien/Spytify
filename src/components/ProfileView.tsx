@@ -18,6 +18,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { 
   getStoredSupabaseConfig, getCustomSupabaseConfig, saveStoredSupabaseConfig, resetToDefaultSupabase,
   isSupabaseConfigured, cloudSyncPush, cloudSyncPull, SUPABASE_SCHEMA_SQL, testSupabaseConnection,
+  mergeCloudAlbumsWithLocal,
   cloudSetTwoFactor,
   cloudSetTwoFactorScope,
   cloudResetUserPassword,
@@ -828,11 +829,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         if (cloudData.albums && cloudData.albums.length > 0) {
           const storedAlbums = localStorage.getItem(albumsStorageKey);
           const localAlbums: UserAlbum[] = storedAlbums ? JSON.parse(storedAlbums) : [];
-          const existingIds = new Set(localAlbums.map(album => album.id));
-          const mergedAlbums = [
-            ...localAlbums,
-            ...cloudData.albums.filter(album => !existingIds.has(album.id)),
-          ];
+          const mergedAlbums = mergeCloudAlbumsWithLocal(currentUser.id, localAlbums, cloudData.albums);
           localStorage.setItem(albumsStorageKey, JSON.stringify(mergedAlbums));
           onUpdateAlbums(mergedAlbums);
         }
