@@ -1,4 +1,12 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        match std::env::var("CARGO_CFG_TARGET_ENV").as_deref() {
+            Ok("msvc") => println!("cargo:rustc-link-arg=/STACK:16777216"),
+            Ok("gnu") => println!("cargo:rustc-link-arg=-Wl,--stack,16777216"),
+            _ => {}
+        }
+    }
+
     #[cfg(target_os = "windows")]
     {
         println!("cargo:rerun-if-changed=../src-tauri/icons/icon.ico");
