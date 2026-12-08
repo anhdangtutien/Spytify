@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link2, Disc, Compass, Volume2, X, CheckCircle2, Sparkles } from 'lucide-react';
+import { Link2, Crop, Disc, Volume2, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { LanguageCode } from '../locales/i18n';
 
 interface WhatsNewModalProps {
@@ -24,35 +24,35 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
   const features = [
     {
       icon: <Link2 className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Album Importer • YouTube & Spotify' : 'Album Importer • YouTube & Spotify',
-      title: isVi ? 'Nhập Album trực tiếp từ YouTube & Spotify' : 'Import Albums from YouTube & Spotify',
+      tag: isVi ? 'SoundCloud • YouTube 1000+' : 'SoundCloud • YouTube 1000+',
+      title: isVi ? 'Nhập Album SoundCloud & Nâng YouTube lên 1.000 bài' : 'SoundCloud Album Import & 1,000-Track YouTube',
       desc: isVi
-        ? 'Dán link YouTube / YouTube Music Playlist hoặc Spotify Playlist/Album công khai không cần đăng nhập; tự đọc ảnh bìa, danh sách bài và tự động ghép nguồn phát song song 4 luồng kèm thanh tiến độ.'
-        : 'Paste any YouTube / YouTube Music playlist or public Spotify playlist/album URL with no login required; fetches artwork, tracklists, and matches audio sources across 4 parallel workers.',
+        ? 'Dán link SoundCloud Playlist/Set, Likes, Artist hoặc link rút gọn (on.soundcloud.com) để lưu thẳng tới 500 bài phát trực tiếp; sửa phân trang YouTube hỗ trợ playlist dài lên tới 1.000 bài.'
+        : 'Paste SoundCloud Playlists/Sets, Likes, Artist pages, or shortlinks (on.soundcloud.com) to import up to 500 native tracks directly, plus fixed YouTube pagination supporting up to 1,000 songs.',
+    },
+    {
+      icon: <Crop className="w-5 h-5 text-cyan-400" />,
+      tag: isVi ? 'Profile Cropper • Pan & Zoom' : 'Profile Cropper • Pan & Zoom',
+      title: isVi ? 'Chế độ Cắt & Thu phóng Avatar / Banner Hồ sơ' : 'Interactive Avatar & Banner Crop / Zoom Mode',
+      desc: isVi
+        ? 'Kéo căn chỉnh vị trí và phóng to/thu nhỏ (100%–300%) trực tiếp ngay khi đổi ảnh đại diện hoặc ảnh nền trong Spy Jam và Cài đặt Hồ sơ, xuất ảnh siêu nét chuẩn tỉ lệ.'
+        : 'Drag to reposition and zoom (100%–300%) directly when updating your Avatar or Banner in both Spy Jam Profile Editor and Settings, exporting crisp ratio-locked images.',
     },
     {
       icon: <Disc className="w-5 h-5 text-fuchsia-400" />,
-      tag: isVi ? 'Album UI • Đĩa than xoay 3 tầng' : 'Album UI • Spinning Vinyl Covers',
-      title: isVi ? 'Giao diện Album kiểu Spotify & Đĩa than xoay 3 tầng' : 'Spotify-Style Albums & Spinning 3-Layer Vinyl',
+      tag: isVi ? '1:1 Cover Lock • Vinyl UI' : '1:1 Cover Lock • Vinyl UI',
+      title: isVi ? 'Chuẩn hóa tỉ lệ hình ảnh 1:1 toàn ứng dụng' : 'Strict 1:1 Image Aspect Ratios Across Views',
       desc: isVi
-        ? 'Thiết kế lại trang chi tiết Album tinh gọn phủ nền mờ theo ảnh bìa; bìa vuông ở danh sách Album khi rê chuột bung 3 lớp vỏ đĩa và nhô đĩa than in bìa đĩa xoay liên tục kèm tick xanh tải Lossless.'
-        : 'Redesigned Album detail pages with ambient cover backdrops; hovering any square album cover fans out 3 vinyl sleeves with a continuously spinning picture-label disc and Lossless download ticks.',
-    },
-    {
-      icon: <Compass className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Interactive Tour • Smart DJ' : 'Interactive Tour • Smart DJ',
-      title: isVi ? 'Hướng dẫn tương tác Spytify & Spy Jam (12 bước)' : '12-Step Interactive Walkthrough & Smart DJ',
-      desc: isVi
-        ? 'Hướng dẫn spotlight 12 bước xuyên suốt từ Trang chủ, Tìm kiếm, Hàng đợi (chuyển trực tiếp chế độ Smart DJ FRESH/MIX/Tắt), Album đến Spy Jam; luôn có nút Bỏ qua, tự hiện sau mỗi bản cập nhật và tùy chỉnh trong Cài đặt.'
-        : '12-step spotlight tour across Home, Search, Queue (with live Smart DJ FRESH/MIX/Off switching), Albums, and Spy Jam; always shows a Skip button, auto-runs after each update, and toggles in Settings.',
+        ? 'Khóa cứng tỉ lệ vuông 1:1 cho toàn bộ bìa Album, đĩa than 3 tầng, trang Chủ và AI Mix để ảnh dọc hoặc ảnh siêu rộng không còn làm lệch/biến dạng khung thẻ.'
+        : 'Locks strict 1:1 square frames across Albums, 3-layer spinning Vinyl discs, Home Trending, and AI Mix so portrait or ultrawide artwork never stretches or distorts cards.',
     },
     {
       icon: <Volume2 className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Hàng đợi • Kiểu chữ • Bộ cài' : 'Queue • Typography • Installer',
-      title: isVi ? 'Listen Along thông minh, Kéo-thả Hàng đợi & Bộ cài mới' : 'Smart Listen Along, Queue Drag & NSIS Logo',
+      tag: isVi ? 'Smooth Seekbar • Playback' : 'Smooth Seekbar • Playback',
+      title: isVi ? 'Thanh thời gian (Timeline) chuyển bài mượt, không nháy' : 'Flicker-Free Timeline Transitions on Track Switch',
       desc: isVi
-        ? 'Tự tìm bản phát online khi nghe cùng bạn bè đang mở file local/lossless, thêm nút Phát tiếp theo/Thêm hàng đợi trong Tìm kiếm, sửa kéo-thả hàng đợi trên Desktop, chuẩn hóa font chữ nhỏ (tabular-nums) và cập nhật logo chuẩn cho file cài đặt Windows NSIS.'
-        : 'Automatically resolves online streams when listening along to friends’ local tracks, adds Play Next/Add to Queue in Search, fixes Desktop pointer queue drag, unifies tabular-nums typography, and updates the Windows NSIS installer icon.',
+        ? 'Loại bỏ hoàn toàn hiện tượng giật, quét ngược hoặc nháy trạng thái đang tải khi chuyển bài YouTube, SoundCloud, Audius và nhạc cục bộ nhờ lọc gói thời gian cũ.'
+        : 'Eliminates progress bar sweeps, stale timestamp jumps, and buffering flashes when switching between YouTube, SoundCloud, Audius, and local audio tracks.',
     },
   ];
 

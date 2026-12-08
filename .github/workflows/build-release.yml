@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
     tags:
-      - 'v*' # Triggers once on new release tag like v1.3.0
+      - 'v*' # Triggers once on new release tag like v1.3.1
 
 permissions:
   contents: write
@@ -62,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.0: Nhập Album trực tiếp từ link YouTube Playlist và Spotify Playlist/Album công khai (không cần đăng nhập, tự ghép nguồn phát song song); thiết kế lại trang chi tiết Album kiểu Spotify với bìa vuông bung 3 tầng đĩa than in bìa đĩa xoay mượt khi rê chuột; hướng dẫn tương tác 12 bước cho cả Spytify & Spy Jam kèm thử chuyển Smart DJ, nút Bỏ qua và tự hiện theo bản cập nhật; bổ sung Phát tiếp theo/Thêm vào hàng đợi trong Tìm kiếm, sửa kéo-thả hàng đợi trên Desktop, tự giải quyết bài local khi Listen Along, đồng bộ kiểu chữ tabular-nums và khắc phục biểu tượng file cài đặt Windows NSIS.'
+          releaseBody: 'Spytify v1.3.1: Thêm nhập Album trực tiếp từ link SoundCloud (Playlist/Set, Likes, Artist, link rút gọn & secret_token lên tới 500 bài phát trực tiếp); sửa phân trang YouTube Playlist hỗ trợ tối đa 1.000 bài; chuẩn hóa khóa tỉ lệ ảnh vuông 1:1 cho toàn bộ thẻ Album, trang Chủ và AI Mix; bổ sung trình cắt, kéo & thu phóng ảnh đại diện/ảnh nền (100%-300%) trong hồ sơ Spy Jam và Cài đặt; sửa triệt để lỗi nháy/giật thanh thời gian (timeline) khi chuyển bài trên YouTube, SoundCloud, Audius và nhạc máy.'
           releaseDraft: false
           prerelease: false
 
@@ -126,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.0: Nhập Album trực tiếp từ link YouTube Playlist và Spotify Playlist/Album công khai (không cần đăng nhập, tự ghép nguồn phát song song); thiết kế lại trang chi tiết Album kiểu Spotify với bìa vuông bung 3 tầng đĩa than in bìa đĩa xoay mượt khi rê chuột; hướng dẫn tương tác 12 bước cho cả Spytify & Spy Jam kèm thử chuyển Smart DJ, nút Bỏ qua và tự hiện theo bản cập nhật; bổ sung Phát tiếp theo/Thêm vào hàng đợi trong Tìm kiếm, sửa kéo-thả hàng đợi trên Desktop, tự giải quyết bài local khi Listen Along, đồng bộ kiểu chữ tabular-nums và khắc phục biểu tượng file cài đặt Windows NSIS. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.3.1: Thêm nhập Album trực tiếp từ link SoundCloud (Playlist/Set, Likes, Artist, link rút gọn & secret_token lên tới 500 bài phát trực tiếp); sửa phân trang YouTube Playlist hỗ trợ tối đa 1.000 bài; chuẩn hóa khóa tỉ lệ ảnh vuông 1:1 cho toàn bộ thẻ Album, trang Chủ và AI Mix; bổ sung trình cắt, kéo & thu phóng ảnh đại diện/ảnh nền (100%-300%) trong hồ sơ Spy Jam và Cài đặt; sửa triệt để lỗi nháy/giật thanh thời gian (timeline) khi chuyển bài trên YouTube, SoundCloud, Audius và nhạc máy. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
