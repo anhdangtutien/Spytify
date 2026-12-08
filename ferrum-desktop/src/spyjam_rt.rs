@@ -494,6 +494,148 @@ pub async fn post_channel_message(
     Ok(msg)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpyJamProfile {
+    pub id: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub bio: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpyJamDmMessage {
+    pub id: String,
+    #[serde(default)]
+    pub room_id: String,
+    #[serde(default)]
+    pub sender_id: String,
+    #[serde(default)]
+    pub receiver_id: String,
+    #[serde(default)]
+    pub sender_username: String,
+    #[serde(default)]
+    pub sender_display_name: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+pub fn dm_room_id(uid1: &str, uid2: &str) -> String {
+    if uid1 <= uid2 {
+        format!("dm_{uid1}_{uid2}")
+    } else {
+        format!("dm_{uid2}_{uid1}")
+    }
+}
+
+pub async fn fetch_cloud_profiles(cfg: FerrumCloudConfig) -> Result<Vec<SpyJamProfile>, String> {
+    if !cfg.is_supabase_ready() {
+        return Err("Chưa cấu hình Supabase".to_string());
+    }
+    let client = build_supabase_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_profiles?select=id,username,display_name,avatar,bio&limit=60",
+        cfg.supabase_url
+    );
+    let resp = client
+        .get(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi tải hồ sơ Spy Jam: {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("Tải hồ sơ ({code}): {text}"));
+    }
+
+    resp.json::<Vec<SpyJamProfile>>()
+        .await
+        .map_err(|e| format!("Giải mã hồ sơ JSON: {e}"))
+}
+
+pub async fn fetch_dm_messages(
+    cfg: FerrumCloudConfig,
+    room_id: String,
+    limit: usize,
+) -> Result<Vec<SpyJamDmMessage>, String> {
+    if !cfg.is_supabase_ready() {
+        return Err("Chưa cấu hình Supabase".to_string());
+    }
+    let client = build_supabase_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,created_at&room_id=eq.{room_id}&order=sent_at.desc&limit={}",
+        cfg.supabase_url,
+        limit.clamp(1, 100)
+    );
+    let resp = client
+        .get(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi tải DM: {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("Tải DM ({code}): {text}"));
+    }
+
+    let mut rows = resp
+        .json::<Vec<SpyJamDmMessage>>()
+        .await
+        .map_err(|e| format!("Giải mã DM JSON: {e}"))?;
+    rows.reverse();
+    Ok(rows)
+}
+
+pub async fn post_dm_message(
+    cfg: FerrumCloudConfig,
+    msg: &SpyJamDmMessage,
+) -> Result<(), String> {
+    if !cfg.is_supabase_ready() {
+        return Err("Chưa cấu hình Supabase".to_string());
+    }
+    let client = build_supabase_client()?;
+    let url = format!("{}/rest/v1/spytify_direct_messages", cfg.supabase_url);
+    let body = json!({
+        "id": msg.id,
+        "room_id": msg.room_id,
+        "sender_id": msg.sender_id,
+        "receiver_id": msg.receiver_id,
+        "sender_username": msg.sender_username,
+        "sender_display_name": msg.sender_display_name,
+        "content": msg.content,
+        "created_at": msg.created_at,
+        "sent_at": now_millis() as i64,
+    });
+    let resp = client
+        .post(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .header("Prefer", "return=minimal")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Gửi DM thất bại: {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("Gửi DM ({code}): {text}"));
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct SpyJamRtHandle {
     cmd_tx: mpsc::UnboundedSender<RtCommand>,
@@ -991,5 +1133,11 @@ mod tests {
         let hbv: Value = serde_json::from_str(&hb).unwrap();
         assert_eq!(hbv["topic"], "phoenix");
         assert_eq!(hbv["event"], "heartbeat");
+    }
+
+    #[test]
+    fn dm_room_id_is_symmetric_and_sorted() {
+        assert_eq!(dm_room_id("u_b", "u_a"), "dm_u_a_u_b");
+        assert_eq!(dm_room_id("u_a", "u_b"), "dm_u_a_u_b");
     }
 }
