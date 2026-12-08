@@ -1188,7 +1188,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 return (
                   <div>
                     {/* Sticky-feel Column Header Row */}
-                    <div className="grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_32px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 pb-2 mb-1.5 border-b border-white/[0.08] text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+                    <div className="grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_96px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 pb-2 mb-1.5 border-b border-white/[0.08] text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
                       <span aria-hidden="true" />
                       <span className="text-center">#</span>
                       <span>{language === 'vi' ? 'Tiêu đề' : 'Title'}</span>
@@ -1224,7 +1224,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                 position: null,
                               };
                             }}
-                            className={`grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_32px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-2 rounded-lg group transition-colors relative select-none ${
+                            className={`grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_96px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-2 rounded-lg group transition-colors relative select-none ${
                               isDragEnabled ? 'cursor-grab active:cursor-grabbing' : ''
                             } ${
                               draggedIndex === idx ? 'opacity-30 scale-[0.98] pointer-events-none' : ''
@@ -1371,14 +1371,17 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             <div className="flex items-center justify-center">
                               {downloaded ? (
                                 <span
-                                  className="w-[18px] h-[18px] rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0"
+                                  className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-wide text-emerald-400"
                                   title={
                                     language === 'vi'
                                       ? 'Đã tải về máy (Offline Lossless)'
                                       : 'Downloaded (Offline Lossless)'
                                   }
                                 >
-                                  <Check className="w-3 h-3 stroke-[3]" />
+                                  <span className="w-[18px] h-[18px] rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0">
+                                    <Check className="w-3 h-3 stroke-[3]" />
+                                  </span>
+                                  <span className="hidden md:inline uppercase">LOSSLESS</span>
                                 </span>
                               ) : isDownloadingThis ? (
                                 <Loader2 className="w-4 h-4 animate-spin shrink-0" style={{ color: accentColor }} />
