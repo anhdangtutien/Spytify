@@ -24,6 +24,13 @@ pub const PLAYER_JS: &str = r#"
   };
 
   var volumePct = 80;
+  var playbackRate = 1.0;
+  var eqGains = [0, 0, 0, 0, 0];
+  var eqFreqs = [60, 230, 910, 3600, 14000];
+  var audioCtx = null;
+  var eqSource = null;
+  var eqFilters = [];
+
   var ytPlayer = null;
   var ytReady = false;
   var pendingYt = null;
@@ -35,6 +42,41 @@ pub const PLAYER_JS: &str = r#"
 
   var htmlAudio = null;
 
+  function ensureEqGraph() {
+    if (!htmlAudio) return;
+    if (!eqSource) {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = audioCtx || new AC();
+        eqSource = audioCtx.createMediaElementSource(htmlAudio);
+        eqFilters = eqFreqs.map(function (freq, idx) {
+          var f = audioCtx.createBiquadFilter();
+          f.type = 'peaking';
+          f.frequency.value = freq;
+          f.Q.value = 1.0;
+          f.gain.value = eqGains[idx] || 0;
+          return f;
+        });
+        var prev = eqSource;
+        eqFilters.forEach(function (f) {
+          prev.connect(f);
+          prev = f;
+        });
+        prev.connect(audioCtx.destination);
+      } catch (_) {
+        eqSource = null;
+        eqFilters = [];
+      }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      try { audioCtx.resume(); } catch (_) {}
+    }
+    eqFilters.forEach(function (f, idx) {
+      try { f.gain.value = eqGains[idx] || 0; } catch (_) {}
+    });
+  }
+
   function ensureHtmlAudio() {
     if (htmlAudio) return htmlAudio;
     htmlAudio = document.createElement('audio');
@@ -42,6 +84,7 @@ pub const PLAYER_JS: &str = r#"
     htmlAudio.crossOrigin = 'anonymous';
     htmlAudio.preload = 'auto';
     htmlAudio.volume = volumePct / 100;
+    htmlAudio.playbackRate = playbackRate;
     htmlAudio.addEventListener('playing', function () {
       if (state.source === 'audius') {
         state.isPlaying = true;
@@ -96,12 +139,14 @@ pub const PLAYER_JS: &str = r#"
           onReady: function () {
             ytReady = true;
             try { ytPlayer.setVolume(volumePct); } catch (_) {}
+            try { ytPlayer.setPlaybackRate(playbackRate); } catch (_) {}
             if (pendingYt) {
               var id = pendingYt;
               pendingYt = null;
               try {
                 ytPlayer.loadVideoById(id);
                 ytPlayer.playVideo();
+                try { ytPlayer.setPlaybackRate(playbackRate); } catch (_) {}
                 state.isPlaying = true;
               } catch (e) {
                 state.error = String(e);
@@ -181,6 +226,10 @@ pub const PLAYER_JS: &str = r#"
         }
         var a = ensureHtmlAudio();
         a.volume = volumePct / 100;
+        a.playbackRate = playbackRate;
+        if (eqGains.some(function (g) { return Math.abs(g) > 0.05; })) {
+          ensureEqGraph();
+        }
         a.src = url;
         a.play().then(function () {
           state.isPlaying = true;
@@ -198,6 +247,7 @@ pub const PLAYER_JS: &str = r#"
             ytPlayer.setVolume(volumePct);
             ytPlayer.loadVideoById(vid);
             ytPlayer.playVideo();
+            try { ytPlayer.setPlaybackRate(playbackRate); } catch (_) {}
             state.isPlaying = true;
           } catch (e) {
             state.error = String(e);
@@ -284,6 +334,43 @@ pub const PLAYER_JS: &str = r#"
       if (scWidget) { try { scWidget.setVolume(volumePct); } catch (_) {} }
     },
 
+    setPlaybackRate: function (rate) {
+      var r = Math.max(0.5, Math.min(2.0, Number(rate) || 1.0));
+      playbackRate = r;
+      if (htmlAudio) {
+        try { htmlAudio.playbackRate = r; } catch (_) {}
+      }
+      if (ytPlayer && ytReady) {
+        try { ytPlayer.setPlaybackRate(r); } catch (_) {}
+      }
+    },
+
+    setEqGains: function (gains) {
+      if (Array.isArray(gains) && gains.length === 5) {
+        eqGains = gains.map(function (g) {
+          return Math.max(-12, Math.min(12, Number(g) || 0));
+        });
+      }
+      if (eqGains.some(function (g) { return Math.abs(g) > 0.05; }) || eqSource) {
+        ensureEqGraph();
+      }
+    },
+
+    setMvVisible: function (visible) {
+      var dock = ensureDock();
+      if (visible) {
+        dock.classList.add('mv-visible');
+        if (ytPlayer && ytReady) {
+          try { ytPlayer.setSize(380, 214); } catch (_) {}
+        }
+      } else {
+        dock.classList.remove('mv-visible');
+        if (ytPlayer && ytReady) {
+          try { ytPlayer.setSize(320, 180); } catch (_) {}
+        }
+      }
+    },
+
     getState: function () {
       if (state.source === 'audius' && htmlAudio) {
         state.currentTime = Number(htmlAudio.currentTime || 0);
@@ -323,6 +410,98 @@ pub const GENRE_CATEGORIES: &[(&str, &str, &str)] = &[
     ("lofi", "Lo-Fi Chillout", "lofi hip hop chill beats"),
     ("audius", "Audius 320K", "audius_trending"),
 ];
+
+pub const POPULAR_SEARCHES: &[&str] = &[
+    "Die With A Smile",
+    "APT. ROSÉ",
+    "Sơn Tùng M-TP",
+    "Creepy Nuts",
+    "Alan Walker",
+    "V-Pop 2025",
+    "Lo-Fi Beats",
+    "Billie Eilish",
+];
+
+pub const THEME_PALETTE: &[(&str, &str)] = &[
+    ("#ff2a55", "Crimson Red"),
+    ("#00E5FF", "Cyber Cyan"),
+    ("#FFE600", "Solar Gold"),
+    ("#10B981", "Matrix Green"),
+    ("#A855F7", "Phantom Violet"),
+    ("#FFFFFF", "Titanium White"),
+    ("#FF6B00", "Agent Orange"),
+    ("#3B82F6", "Cobalt Blue"),
+];
+
+pub const EQ_BAND_LABELS: &[&str] = &["60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz"];
+
+pub const EQ_PRESETS: &[(&str, &str, [f32; 5])] = &[
+    ("flat", "Flat", [0.0, 0.0, 0.0, 0.0, 0.0]),
+    ("bass", "Bass Boost", [7.0, 4.5, 0.0, 1.0, 2.0]),
+    ("vocal", "Vocal Clear", [-2.0, 0.0, 4.5, 5.0, 1.5]),
+    ("electronic", "Electronic", [5.0, 2.0, -1.0, 3.5, 5.5]),
+    ("lofi", "Lo-Fi Warm", [3.5, 2.5, 0.5, -3.5, -5.0]),
+    ("rock", "Rock Punch", [4.5, 1.5, -1.5, 3.0, 4.5]),
+];
+
+pub const SPY_PRESET_AVATARS: &[(&str, &str, &str)] = &[
+    (
+        "agent007",
+        "Cyber Agent 007",
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='18' fill='%23101018'/><circle cx='32' cy='25' r='12' fill='%23ff2a55'/><path d='M14 54c3-11 12-16 18-16s15 5 18 16' fill='%23ff2a55' opacity='0.85'/><rect x='20' y='21' width='24' height='6' rx='3' fill='%23050508'/></svg>",
+    ),
+    (
+        "hacker",
+        "Cyber Hacker",
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='18' fill='%2308161a'/><polygon points='32,10 52,22 52,42 32,54 12,42 12,22' fill='none' stroke='%2300E5FF' stroke-width='3'/><circle cx='32' cy='32' r='9' fill='%2300E5FF'/><circle cx='32' cy='32' r='4' fill='%2308161a'/></svg>",
+    ),
+    (
+        "golden",
+        "Golden Eye",
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='18' fill='%23191408'/><circle cx='32' cy='32' r='20' fill='none' stroke='%23FFE600' stroke-width='3'/><circle cx='32' cy='32' r='10' fill='%23FFE600'/><line x1='32' y1='8' x2='32' y2='20' stroke='%23FFE600' stroke-width='2.5'/><line x1='32' y1='44' x2='32' y2='56' stroke='%23FFE600' stroke-width='2.5'/></svg>",
+    ),
+    (
+        "shadow",
+        "Phantom Shadow",
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='18' fill='%23140e1f'/><path d='M32 11c11 0 18 8 18 19v17l-6-4-6 4-6-4-6 4-6-4-6 4V30c0-11 7-19 18-19z' fill='%23A855F7'/><circle cx='25' cy='30' r='3' fill='%23fff'/><circle cx='39' cy='30' r='3' fill='%23fff'/></svg>",
+    ),
+    (
+        "dj",
+        "Covert DJ",
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='18' fill='%23071812'/><path d='M16 36v-6a16 16 0 0 1 32 0v6' fill='none' stroke='%2310B981' stroke-width='4'/><rect x='12' y='33' width='8' height='14' rx='4' fill='%2310B981'/><rect x='44' y='33' width='8' height='14' rx='4' fill='%2310B981'/><circle cx='32' cy='38' r='6' fill='%2310B981' opacity='0.7'/></svg>",
+    ),
+    (
+        "viper",
+        "Viper Spec-Ops",
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='18' fill='%231c0f08'/><polygon points='32,12 52,50 32,41 12,50' fill='%23FF6B00'/><polygon points='32,20 42,41 32,36 22,41' fill='%231c0f08'/></svg>",
+    ),
+];
+
+/// Interleave multi-source search results in Spytify's 2 YouTube : 1 SoundCloud : 1 Audius cadence.
+pub fn interleave_search_tracks(
+    yt: Vec<Track>,
+    sc: Vec<Track>,
+    audius: Vec<Track>,
+) -> Vec<Track> {
+    let mut yt_it = yt.into_iter().peekable();
+    let mut sc_it = sc.into_iter().peekable();
+    let mut aud_it = audius.into_iter().peekable();
+    let mut out = Vec::new();
+    while yt_it.peek().is_some() || sc_it.peek().is_some() || aud_it.peek().is_some() {
+        for _ in 0..2 {
+            if let Some(t) = yt_it.next() {
+                out.push(t);
+            }
+        }
+        if let Some(t) = sc_it.next() {
+            out.push(t);
+        }
+        if let Some(t) = aud_it.next() {
+            out.push(t);
+        }
+    }
+    out
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LyricLine {
@@ -481,6 +660,31 @@ mod tests {
         assert!((lines[0].time_secs - 4.25).abs() < 0.01);
         assert_eq!(lines[1].text, "Second line");
         assert!((lines[1].time_secs - 15.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_interleave_search_tracks() {
+        let mk = |id: &str, source: TrackSource| Track {
+            id: id.to_string(),
+            title: id.to_string(),
+            artist: "Art".to_string(),
+            album: "Alb".to_string(),
+            duration_secs: 180,
+            path_or_url: id.to_string(),
+            cover_art: None,
+            source,
+            file_size_bytes: None,
+        };
+        let yt = vec![
+            mk("yt1", TrackSource::YouTube),
+            mk("yt2", TrackSource::YouTube),
+            mk("yt3", TrackSource::YouTube),
+        ];
+        let sc = vec![mk("sc1", TrackSource::SoundCloud)];
+        let aud = vec![mk("au1", TrackSource::Audius), mk("au2", TrackSource::Audius)];
+        let merged = interleave_search_tracks(yt, sc, aud);
+        let ids: Vec<&str> = merged.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec!["yt1", "yt2", "sc1", "au1", "yt3", "au2"]);
     }
 }
 

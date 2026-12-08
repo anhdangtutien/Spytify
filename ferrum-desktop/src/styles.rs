@@ -1584,4 +1584,341 @@ input {
   opacity: 0.001;
   pointer-events: none;
 }
+
+/* ─── Live YouTube MV PiP Dock ──────────────────────────────────── */
+#spytify-media-dock.mv-visible {
+  left: auto;
+  top: auto;
+  right: 20px;
+  bottom: 96px;
+  width: 380px;
+  height: 214px;
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 85;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+  background: #000000;
+}
+#spytify-media-dock.mv-visible #spytify-yt-host,
+#spytify-media-dock.mv-visible iframe {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+}
+.mv-pip-bar {
+  position: fixed;
+  right: 20px;
+  bottom: 314px;
+  width: 380px;
+  height: 32px;
+  z-index: 86;
+  border-radius: 10px;
+  background: rgba(12, 12, 18, 0.94);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+}
+.mv-pip-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f4f4f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ─── Animated Equalizer Bars (Active Row & PlayerBar Visualizer) ─ */
+@keyframes spytify-eq-bar {
+  0%, 100% { height: 28%; }
+  50% { height: 95%; }
+}
+.eq-bars {
+  width: 18px;
+  height: 14px;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+}
+.eq-bars span {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: spytify-eq-bar 0.72s ease-in-out infinite;
+}
+.eq-bars span:nth-child(2) { animation-delay: 0.18s; animation-duration: 0.56s; }
+.eq-bars span:nth-child(3) { animation-delay: 0.34s; animation-duration: 0.68s; }
+
+.player-vis-strip {
+  position: absolute;
+  top: -12px;
+  left: 0;
+  right: 0;
+  height: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 28px;
+  pointer-events: none;
+  opacity: 0.85;
+}
+.player-vis-bar {
+  flex: 1;
+  max-width: 10px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+  animation: spytify-eq-bar 0.85s ease-in-out infinite;
+}
+.player-vis-bar:nth-child(2n) { animation-duration: 0.58s; animation-delay: 0.12s; }
+.player-vis-bar:nth-child(3n) { animation-duration: 0.72s; animation-delay: 0.25s; }
+.player-vis-bar:nth-child(5n) { animation-duration: 0.96s; animation-delay: 0.38s; }
+
+/* ─── Full Equalizer & Audio FX Modal ───────────────────────────── */
+.eq-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+  z-index: 150;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.eq-modal {
+  width: 520px;
+  max-width: 96vw;
+  border-radius: 20px;
+  background: #0d0d14;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.88);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.app-shell.light-mode .eq-modal {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+.eq-band-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+.eq-band-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.eq-slider-track {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.eq-fx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ─── TrackTable Toolbar & Column Header ─────────────────────────── */
+.track-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.track-table-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+/* ─── 4-Column Discord-Style Spy Jam ────────────────────────────── */
+.spyjam-server-strip {
+  width: 64px;
+  min-width: 64px;
+  background: #020204;
+  border-right: 1px solid var(--border);
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  overflow-y: auto;
+}
+.srv-pill-wrap {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.srv-pill-indicator {
+  position: absolute;
+  left: 0;
+  width: 4px;
+  height: 18px;
+  border-radius: 0 4px 4px 0;
+  background: #ffffff;
+  transition: height 0.15s ease, background 0.15s ease;
+}
+.srv-pill-wrap.active .srv-pill-indicator {
+  height: 32px;
+  background: var(--accent);
+}
+.srv-icon-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #14141c;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e4e4e7;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-radius 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+.srv-icon-btn:hover,
+.srv-pill-wrap.active .srv-icon-btn {
+  border-radius: 14px;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, #14141c);
+  color: #ffffff;
+}
+.srv-add-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px dashed rgba(52, 211, 153, 0.45);
+  color: var(--emerald);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.18s ease;
+}
+.srv-add-btn:hover {
+  border-radius: 14px;
+  background: rgba(52, 211, 153, 0.24);
+}
+.spyjam-channel-col {
+  width: 214px;
+  min-width: 214px;
+  background: #050508;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.spyjam-srv-header {
+  height: 46px;
+  min-height: 46px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+}
+.spyjam-user-footer {
+  padding: 9px 10px;
+  border-top: 1px solid var(--border);
+  background: #030306;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ─── Profile Preset Avatars & Search Suggest Chips ─────────────── */
+.avatar-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 46px);
+  gap: 10px;
+}
+.avatar-preset-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+  background: #12121a;
+  padding: 2px;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.avatar-preset-btn:hover {
+  transform: scale(1.06);
+}
+.avatar-preset-btn.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.avatar-preset-btn img {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.search-suggest-section {
+  margin-top: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: all 0.15s ease;
+}
+.search-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
 "#;

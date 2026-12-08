@@ -83,6 +83,73 @@ pub enum SearchSourceFilter {
     YouTube,
     Audius,
     SoundCloud,
+    Local,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TrackSortMode {
+    #[default]
+    Default,
+    TitleAsc,
+    ArtistAsc,
+    DurationDesc,
+}
+
+impl TrackSortMode {
+    pub fn cycle(self) -> Self {
+        match self {
+            TrackSortMode::Default => TrackSortMode::TitleAsc,
+            TrackSortMode::TitleAsc => TrackSortMode::ArtistAsc,
+            TrackSortMode::ArtistAsc => TrackSortMode::DurationDesc,
+            TrackSortMode::DurationDesc => TrackSortMode::Default,
+        }
+    }
+
+    pub fn label(self, vi: bool) -> &'static str {
+        match (self, vi) {
+            (TrackSortMode::Default, true) => "Mặc định",
+            (TrackSortMode::Default, false) => "Default",
+            (TrackSortMode::TitleAsc, true) => "Tên A-Z",
+            (TrackSortMode::TitleAsc, false) => "Title A-Z",
+            (TrackSortMode::ArtistAsc, true) => "Nghệ sĩ",
+            (TrackSortMode::ArtistAsc, false) => "Artist",
+            (TrackSortMode::DurationDesc, true) => "Thời lượng",
+            (TrackSortMode::DurationDesc, false) => "Duration",
+        }
+    }
+}
+
+pub fn filter_and_sort_tracks(
+    tracks: &[Track],
+    filter_text: &str,
+    sort: TrackSortMode,
+) -> Vec<Track> {
+    let needle = filter_text.trim().to_lowercase();
+    let mut out: Vec<Track> = if needle.is_empty() {
+        tracks.to_vec()
+    } else {
+        tracks
+            .iter()
+            .filter(|t| {
+                t.title.to_lowercase().contains(&needle)
+                    || t.artist.to_lowercase().contains(&needle)
+            })
+            .cloned()
+            .collect()
+    };
+    match sort {
+        TrackSortMode::Default => {}
+        TrackSortMode::TitleAsc => {
+            out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        }
+        TrackSortMode::ArtistAsc => {
+            out.sort_by(|a, b| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()));
+        }
+        TrackSortMode::DurationDesc => {
+            out.sort_by(|a, b| b.duration_secs.cmp(&a.duration_secs));
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,5 +450,41 @@ mod tests {
         assert_eq!(track.id, "yt_MV_3Dpw-BRY");
         assert_eq!(track.path_or_url, "MV_3Dpw-BRY");
         assert_eq!(source_badge_label(&track.source), "YT");
+    }
+
+    #[test]
+    fn test_filter_and_sort_tracks() {
+        let mut a = sample_track("a");
+        a.title = "Zebra Song".to_string();
+        a.artist = "Bruno".to_string();
+        a.duration_secs = 120;
+
+        let mut b = sample_track("b");
+        b.title = "Alpha Beat".to_string();
+        b.artist = "Alan".to_string();
+        b.duration_secs = 310;
+
+        let mut c = sample_track("c");
+        c.title = "Moonlight".to_string();
+        c.artist = "Camila".to_string();
+        c.duration_secs = 240;
+
+        let all = vec![a.clone(), b.clone(), c.clone()];
+        let filtered = filter_and_sort_tracks(&all, "alan", TrackSortMode::Default);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, "b");
+
+        let by_title = filter_and_sort_tracks(&all, "", TrackSortMode::TitleAsc);
+        assert_eq!(
+            by_title.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["b", "c", "a"]
+        );
+
+        let by_dur = filter_and_sort_tracks(&all, "", TrackSortMode::DurationDesc);
+        assert_eq!(
+            by_dur.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["b", "c", "a"]
+        );
+        assert_eq!(TrackSortMode::Default.cycle(), TrackSortMode::TitleAsc);
     }
 }

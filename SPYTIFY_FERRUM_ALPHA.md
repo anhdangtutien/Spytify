@@ -75,9 +75,12 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
     - **Local Audio:** phát trực tiếp bằng **Rust `rodio`**.
   - **Custom Protocol `spytify`**: phục vụ trực tiếp logo nhúng và avatar nhị phân từ `DiskMediaCache` qua HTTP nội bộ không dùng Base64 DOM.
   - **Đồng bộ 100% giao diện Spytify gốc (`src/styles.rs`, `src/main.rs`)**:
-    - `CustomTitleBar`: menu `•••`, thanh tìm kiếm **Carpet-Unroll** co giãn mượt, nút chuyển ngôn ngữ `VI/EN` và nút Hồ sơ.
-    - `Sidebar` + `Home`: tiêu đề Smart DJ thống nhất, **Hero Showcase Billboard** ảnh nền grayscale kèm chấm chuyển nghệ sĩ tự xoay 8s, hàng ngang **Nghệ sĩ bạn hay nghe gần đây**, **Bảng Xếp Hạng Thịnh Hành TOP 10** 2 vùng (Champion `#1` bên trái + danh sách `#02–#10` bên phải + menu thả xuống **11 thể loại**).
-    - Đầy đủ trang **Album của tôi**, **Nhạc máy tính** (`rodio` quét thư mục), **Hồ sơ & Cài đặt** (6 màu Accent, Dark/Light mode, dọn cache đĩa AppData), cùng **Karaoke & Lời bài hát đồng bộ** (`lrclib.net`), **Hàng đợi phát** dạng drawer trượt và **Hẹn giờ tắt nhạc**.
+    - `CustomTitleBar`: menu `•••`, thanh tìm kiếm **Carpet-Unroll** co giãn mượt, nút chuyển ngôn ngữ `VI/EN` và nút Hồ sơ (hỗ trợ avatar đặc vụ).
+    - `Sidebar` + `Home`: tiêu đề Smart DJ thống nhất, **Hero Showcase Billboard** ảnh nền grayscale kèm chấm chuyển nghệ sĩ tự xoay 8s, hàng ngang **Nghệ sĩ bạn hay nghe gần đây**, **Bảng Xếp Hạng Thịnh Hành TOP 10** 2 vùng (Champion `#1` bên trái + danh sách `#02–#10` bên phải + thanh equalizer nhảy động ở bài đang phát + menu thả xuống **11 thể loại**).
+    - **Tìm kiếm & Bảng bài hát chuẩn gốc**: trộn kết quả đa nguồn `2 YT : 1 SC : 1 Audius`, tab lọc **Nhạc máy tính**, chip **Tìm kiếm gần đây** (lưu SQLite) & **Xu hướng tìm kiếm**, thanh **lọc nhanh + sắp xếp** (`Mặc định / Tên A-Z / Nghệ sĩ / Thời lượng`) và tiêu đề cột `# / TIÊU ĐỀ / NGUỒN / THỜI LƯỢNG`.
+    - **Equalizer 5 băng tần & Live YouTube MV PiP**: cửa sổ chỉnh âm **Equalizer FX** (`Flat / Bass Boost / Vocal Clear / Electronic / Lo-Fi / Rock`, kéo `-12dB..+12dB` qua Web Audio `BiquadFilterNode`, tốc độ `0.85x Slowed / 1.0x / 1.15x / 1.22x Nightcore`, **Visualizer** dải sóng trên PlayerBar, hẹn giờ tắt nhạc) cùng nút **Tv** bật **MV YouTube PiP** nổi góc phải không ngắt nhạc.
+    - **Spy Jam 4 cột kiểu Discord**: dải icon Server tròn bên trái (`+` tạo server), cột kênh Chat & Phòng thoại LiveKit kèm thanh User Footer, khung chat hỗ trợ `/play`, và danh sách thành viên online.
+    - **Hồ sơ & Cài đặt đầy đủ**: sửa Tên & Tiểu sử (lưu SQLite), chọn **6 Avatar Đặc vụ SVG**, bảng **8 màu Spy Accent**, Dark/Light mode, **Karaoke Lời đồng bộ** (`lrclib.net`), **Hàng đợi phát** và **Dọn cache nhị phân AppData**.
 - Chạy thử bản Dioxus Desktop (`Spytify.exe`):
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

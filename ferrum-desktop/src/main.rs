@@ -35,14 +35,15 @@ use dioxus::prelude::*;
 use env_config::FerrumCloudConfig;
 use livekit_auth::{create_livekit_token, validate_livekit_session};
 use media_bridge::{
-    default_featured_tracks, fetch_lyrics_native, scan_local_audio_dir, LyricLine,
-    GENRE_CATEGORIES, PLAYER_JS,
+    default_featured_tracks, fetch_lyrics_native, interleave_search_tracks, scan_local_audio_dir,
+    LyricLine, EQ_BAND_LABELS, EQ_PRESETS, GENRE_CATEGORIES, PLAYER_JS, POPULAR_SEARCHES,
+    SPY_PRESET_AVATARS, THEME_PALETTE,
 };
 use media_cache::{decode_data_url_image, format_bytes, DiskMediaCache, MediaKind};
-use models::{SearchResult, Track, TrackSource};
+use models::{Track, TrackSource};
 use player_state::{
-    format_duration, search_result_to_track, source_badge_label, AppView, NavHistory,
-    QueueNavigator, RepeatMode, SearchSourceFilter, WindowMode,
+    filter_and_sort_tracks, format_duration, search_result_to_track, source_badge_label, AppView,
+    NavHistory, QueueNavigator, RepeatMode, SearchSourceFilter, TrackSortMode, WindowMode,
 };
 use serde::{Deserialize, Serialize};
 use spyjam_rt::{
@@ -63,15 +64,6 @@ const FULL_HEIGHT: f64 = 780.0;
 const MINI_WIDTH: f64 = 360.0;
 const MINI_HEIGHT: f64 = 136.0;
 const BRAND_LOGO_PNG: &[u8] = include_bytes!("../../src-tauri/icons/128x128.png");
-
-const ACCENT_PRESETS: &[(&str, &str)] = &[
-    ("#ff2a55", "Crimson"),
-    ("#00E5FF", "Cyan"),
-    ("#10B981", "Emerald"),
-    ("#A855F7", "Violet"),
-    ("#F59E0B", "Amber"),
-    ("#FFFFFF", "Monochrome"),
-];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct FerrumAlbum {
@@ -119,6 +111,10 @@ struct AppServices {
     initial_lang: String,
     initial_albums: Vec<FerrumAlbum>,
     initial_local_dir: String,
+    initial_bio: String,
+    initial_avatar_preset: String,
+    initial_search_history: Vec<String>,
+    initial_visualizer: bool,
 }
 
 fn load_window_icon() -> Option<Icon> {
@@ -166,9 +162,13 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         lang,
         albums,
         local_dir,
+        profile_bio,
+        avatar_preset,
+        search_hist,
+        vis_enabled,
     ) = if let Some(ref db_arc) = db {
         let users = db_arc.get_all_local_users().unwrap_or_default();
-        let (uid, uname, dname, lbl, av) = users
+        let (uid, uname, mut dname, lbl, av) = users
             .first()
             .map(|u| {
                 let disp = if u.display_name.trim().is_empty() {
@@ -193,6 +193,36 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
                     None,
                 )
             });
+        if let Some(custom_name) = db_arc
+            .kv_get("ferrum_prefs", "ferrum_profile_name")
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+        {
+            dname = custom_name;
+        }
+        let bio = db_arc
+            .kv_get("ferrum_prefs", "ferrum_profile_bio")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "Obsidian Studio Agent • Spytify Ferrum".to_string());
+        let av_preset = db_arc
+            .kv_get("ferrum_prefs", "ferrum_profile_avatar_preset")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let s_hist: Vec<String> = db_arc
+            .kv_get("ferrum_prefs", "ferrum_search_history")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let vis_on = db_arc
+            .kv_get("ferrum_prefs", "ferrum_visualizer")
+            .ok()
+            .flatten()
+            .map(|v| v != "0")
+            .unwrap_or(true);
         let favs = db_arc.get_favorites(&uid).unwrap_or_default();
         let plays = db_arc.get_stats(&uid).map(|s| s.total_played).unwrap_or(0);
         let mut hist_tracks = Vec::new();
@@ -272,6 +302,10 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
             lng,
             albs,
             ldir,
+            bio,
+            av_preset,
+            s_hist,
+            vis_on,
         )
     } else {
         (
@@ -288,6 +322,10 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
             "vi".to_string(),
             Vec::new(),
             default_music_dir(),
+            "Obsidian Studio Agent • Spytify Ferrum".to_string(),
+            String::new(),
+            Vec::new(),
+            true,
         )
     };
 
@@ -341,6 +379,10 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         initial_lang: lang,
         initial_albums: albums,
         initial_local_dir: local_dir,
+        initial_bio: profile_bio,
+        initial_avatar_preset: avatar_preset,
+        initial_search_history: search_hist,
+        initial_visualizer: vis_enabled,
     };
 
     (services, avatar_bytes)
@@ -482,11 +524,21 @@ fn app_root() -> Element {
 
     let mut show_queue_drawer = use_signal(|| false);
     let mut show_lyrics_drawer = use_signal(|| false);
-    let mut show_audio_popover = use_signal(|| false);
+    let mut show_eq_modal = use_signal(|| false);
+    let mut show_mv_pip = use_signal(|| false);
+    let mut eq_preset = use_signal(|| "flat".to_string());
+    let mut eq_gains = use_signal(|| [0.0f32; 5]);
+    let mut playback_rate = use_signal(|| 1.0f32);
+    let mut show_visualizer = use_signal(|| svc.initial_visualizer);
     let mut lyrics_lines = use_signal(Vec::<LyricLine>::new);
     let mut lyrics_status = use_signal(String::new);
     let mut is_loading_lyrics = use_signal(|| false);
     let mut sleep_timer_end_ms = use_signal(|| Option::<u64>::None);
+    let mut profile_name = use_signal(|| svc.display_name.clone());
+    let mut profile_bio = use_signal(|| svc.initial_bio.clone());
+    let mut avatar_preset = use_signal(|| svc.initial_avatar_preset.clone());
+    let mut table_filter = use_signal(String::new);
+    let table_sort = use_signal(|| TrackSortMode::Default);
 
     let mut favorites = use_signal(|| svc.initial_favorites.clone());
     let mut favorite_ids = use_signal(|| {
@@ -520,6 +572,7 @@ fn app_root() -> Element {
     let mut search_query = use_signal(String::new);
     let mut search_filter = use_signal(|| SearchSourceFilter::All);
     let mut search_results = use_signal(Vec::<Track>::new);
+    let mut search_history = use_signal(|| svc.initial_search_history.clone());
     let mut is_searching = use_signal(|| false);
 
     let mut youtube_tracks = use_signal(default_featured_tracks);
@@ -577,6 +630,7 @@ fn app_root() -> Element {
     let mut spyjam_messages = use_signal(Vec::<SpyJamMessage>::new);
     let mut spyjam_draft = use_signal(String::new);
     let mut new_server_name = use_signal(String::new);
+    let mut show_create_server_input = use_signal(|| false);
     let mut spyjam_notice = use_signal(String::new);
     let mut online_peers = use_signal(HashMap::<String, OnlinePeer>::new);
     let mut voice_peers = use_signal(HashMap::<String, VoicePeer>::new);
@@ -673,6 +727,13 @@ fn app_root() -> Element {
                 }
                 is_loading_lyrics.set(false);
             });
+        }
+
+        if track.source != TrackSource::YouTube && show_mv_pip() {
+            show_mv_pip.set(false);
+            let _ = document::eval(
+                "window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);",
+            );
         }
 
         if track.source == TrackSource::Local {
@@ -981,10 +1042,25 @@ fn app_root() -> Element {
         }
     };
 
-    let handle_search_submit = move || {
-        let q = search_query().trim().to_string();
+    let svc_search = svc.clone();
+    let run_multi_search = move |raw_query: String| {
+        let q = raw_query.trim().to_string();
         if q.is_empty() {
             return;
+        }
+        search_query.set(q.clone());
+        {
+            let mut hist = search_history.write();
+            hist.retain(|item| !item.eq_ignore_ascii_case(&q));
+            hist.insert(0, q.clone());
+            if hist.len() > 8 {
+                hist.truncate(8);
+            }
+            if let Some(ref db) = svc_search.db {
+                if let Ok(json) = serde_json::to_string(&*hist) {
+                    let _ = db.kv_set("ferrum_prefs", "ferrum_search_history", &json);
+                }
+            }
         }
         is_searching.set(true);
         nav.write().navigate(AppView::Search);
@@ -995,26 +1071,32 @@ fn app_root() -> Element {
                 sources::audius::search_audius(&q),
                 sources::soundcloud::search_soundcloud(&q)
             );
-            let mut merged: Vec<SearchResult> = Vec::new();
-            if let Ok(items) = yt {
-                merged.extend(items.into_iter().take(12));
-            }
-            if let Ok(items) = aud {
-                merged.extend(items.into_iter().take(8));
-            }
-            if let Ok(items) = sc {
-                merged.extend(items.into_iter().take(8));
-            }
-            let tracks: Vec<Track> = merged.into_iter().map(search_result_to_track).collect();
+            let yt_tracks: Vec<Track> = yt
+                .map(|v| v.into_iter().take(12).map(search_result_to_track).collect())
+                .unwrap_or_default();
+            let aud_tracks: Vec<Track> = aud
+                .map(|v| v.into_iter().take(8).map(search_result_to_track).collect())
+                .unwrap_or_default();
+            let sc_tracks: Vec<Track> = sc
+                .map(|v| v.into_iter().take(8).map(search_result_to_track).collect())
+                .unwrap_or_default();
+            let tracks = interleave_search_tracks(yt_tracks, sc_tracks, aud_tracks);
             status_note.set(format!("Tìm thấy {} bài hát", tracks.len()));
             search_results.set(tracks);
             is_searching.set(false);
         });
     };
 
+    let mut run_search_enter = run_multi_search.clone();
+    let handle_search_submit = move || {
+        let q = search_query();
+        run_search_enter(q);
+    };
+
     let navigate_view = move |target: AppView| {
         is_menu_open.set(false);
         is_genre_menu_open.set(false);
+        table_filter.set(String::new());
         if target != AppView::Search && search_query().trim().is_empty() {
             is_search_expanded.set(false);
         }
@@ -1052,6 +1134,10 @@ fn app_root() -> Element {
         match mode {
             WindowMode::Mini => {
                 always_on_top.set(true);
+                show_mv_pip.set(false);
+                let _ = document::eval(
+                    "window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);",
+                );
                 win_mode_switch.window.set_always_on_top(true);
                 win_mode_switch
                     .window
@@ -1240,15 +1326,38 @@ fn app_root() -> Element {
         .map(|(_, lbl, _)| *lbl)
         .unwrap_or("Tất cả Top Hits");
 
-    let filtered_search: Vec<Track> = search_results()
-        .into_iter()
-        .filter(|t| match search_filter() {
-            SearchSourceFilter::All => true,
-            SearchSourceFilter::YouTube => t.source == TrackSource::YouTube,
-            SearchSourceFilter::Audius => t.source == TrackSource::Audius,
-            SearchSourceFilter::SoundCloud => t.source == TrackSource::SoundCloud,
-        })
-        .collect();
+    let effective_avatar_src: Option<String> = {
+        let preset_id = avatar_preset();
+        if let Some((_, _, url)) = SPY_PRESET_AVATARS.iter().find(|(id, _, _)| *id == preset_id) {
+            Some((*url).to_string())
+        } else if svc.has_avatar {
+            Some(avatar_url.clone())
+        } else {
+            None
+        }
+    };
+
+    let search_q_lower = search_query().trim().to_lowercase();
+    let filtered_search: Vec<Track> = match search_filter() {
+        SearchSourceFilter::Local => local_tracks()
+            .into_iter()
+            .filter(|t| {
+                search_q_lower.is_empty()
+                    || t.title.to_lowercase().contains(&search_q_lower)
+                    || t.artist.to_lowercase().contains(&search_q_lower)
+            })
+            .collect(),
+        other => search_results()
+            .into_iter()
+            .filter(|t| match other {
+                SearchSourceFilter::All => true,
+                SearchSourceFilter::YouTube => t.source == TrackSource::YouTube,
+                SearchSourceFilter::Audius => t.source == TrackSource::Audius,
+                SearchSourceFilter::SoundCloud => t.source == TrackSource::SoundCloud,
+                SearchSourceFilter::Local => false,
+            })
+            .collect(),
+    };
 
     let search_active = is_search_expanded() || !search_query().trim().is_empty() || cur_view == AppView::Search;
     let search_wrap_class = if search_active {
@@ -1421,10 +1530,10 @@ fn app_root() -> Element {
                     }
                     button {
                         class: "user-pill",
-                        title: "Hồ sơ & Cài đặt",
+                        title: if vi { "Hồ sơ & Cài đặt" } else { "Profile & Settings" },
                         onclick: move |_| nav_prof(AppView::Profile),
-                        if svc.has_avatar {
-                            img { class: "user-avatar-img", src: "{avatar_url}" }
+                        if let Some(ref av_src) = effective_avatar_src {
+                            img { class: "user-avatar-img", src: "{av_src}" }
                         } else {
                             span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_USER, size: 14 } }
                         }
@@ -1910,7 +2019,11 @@ fn app_root() -> Element {
                                                                         p(tr);
                                                                     }
                                                                 },
-                                                                span { class: "track-idx", "{rank_lbl}" }
+                                                                if is_cur && is_playing() {
+                                                                    div { class: "eq-bars", span {} span {} span {} }
+                                                                } else {
+                                                                    span { class: "track-idx", "{rank_lbl}" }
+                                                                }
                                                                 div {
                                                                     class: "track-cover",
                                                                     if let Some(ref cov) = item.cover_art {
@@ -2019,7 +2132,11 @@ fn app_root() -> Element {
                                     if alb.tracks.is_empty() {
                                         p { style: "color:var(--text-muted);padding:14px;", "Album \"{alb.title}\" chưa có bài nào. Bấm nút `+` ở cạnh bài hát bất kỳ để thêm!" }
                                     } else {
-                                        {render_track_table(&alb.tracks, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                        {render_track_toolbar(table_filter, table_sort, alb.tracks.len(), vi)}
+                                        {
+                                            let shown = filter_and_sort_tracks(&alb.tracks, &table_filter(), table_sort());
+                                            render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())
+                                        }
                                     }
                                 } else {
                                     p { style: "color:var(--text-muted);padding:14px;", "Chưa có Album nào — tạo Album đầu tiên ở góc trên nhé!" }
@@ -2029,10 +2146,11 @@ fn app_root() -> Element {
 
                         AppView::Local => {
                             let list = local_tracks();
+                            let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             let svc_scan = svc.clone();
                             rsx! {
-                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "Nhạc máy tính (Rodio Native)" }
-                                p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Quét & phát trực tiếp MP3, FLAC, WAV, OGG, M4A trên máy bằng Rust rodio" }
+                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", {if vi { "Nhạc máy tính (Rodio Native)" } else { "Local Music (Rodio Native)" }} }
+                                p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", {if vi { "Quét & phát trực tiếp MP3, FLAC, WAV, OGG, M4A trên máy bằng Rust rodio" } else { "Scan & play local MP3, FLAC, WAV, OGG, M4A natively with Rust rodio" }} }
                                 div {
                                     style: "display:flex;gap:8px;margin-bottom:16px;",
                                     input {
@@ -2058,13 +2176,14 @@ fn app_root() -> Element {
                                             });
                                         },
                                         SvgIcon { path_html: ICON_FOLDER_PLUS, size: 14 }
-                                        span { "Quét thư mục" }
+                                        span { {if vi { "Quét thư mục" } else { "Scan Folder" }} }
                                     }
                                 }
                                 if list.is_empty() {
-                                    p { style: "color:var(--text-muted);padding:12px;", "Chưa thấy file nhạc trong thư mục này." }
+                                    p { style: "color:var(--text-muted);padding:12px;", {if vi { "Chưa thấy file nhạc trong thư mục này." } else { "No audio files found in this folder." }} }
                                 } else {
-                                    {render_track_table(&list, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
+                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                                 }
                             }
                         }
@@ -2074,6 +2193,8 @@ fn app_root() -> Element {
                             let svc_pref_accent = svc.clone();
                             let svc_pref_theme = svc.clone();
                             let svc_pref_lang = svc.clone();
+                            let svc_pref_prof = svc.clone();
+                            let svc_pref_av = svc.clone();
                             let svc_clear = svc.clone();
                             rsx! {
                                 div {
@@ -2083,15 +2204,16 @@ fn app_root() -> Element {
                                         div {
                                             class: "player-art",
                                             style: "width:62px;height:62px;border-radius:18px;",
-                                            if svc.has_avatar {
-                                                img { src: "{avatar_url}" }
+                                            if let Some(ref av_src) = effective_avatar_src {
+                                                img { src: "{av_src}" }
                                             } else {
                                                 SvgIcon { path_html: ICON_USER, size: 24 }
                                             }
                                         }
                                         div {
-                                            h1 { class: "smartdj-h1", "{svc.display_name}" }
-                                            p { style: "color:var(--text-muted);font-size:12px;margin-top:2px;", "{svc.user_label} • {stats_plays()} lượt phát • {favorites().len()} yêu thích • {albums().len()} Album" }
+                                            h1 { class: "smartdj-h1", "{profile_name()}" }
+                                            p { style: "color:var(--text-muted);font-size:12px;margin-top:2px;", "{profile_bio()}" }
+                                            p { style: "color:var(--text-muted);font-size:11px;margin-top:2px;", "{svc.user_label} • {stats_plays()} lượt phát • {favorites().len()} yêu thích • {albums().len()} Album" }
                                         }
                                     }
                                 }
@@ -2100,10 +2222,93 @@ fn app_root() -> Element {
                                     class: "settings-grid",
                                     div {
                                         class: "settings-card",
-                                        h3 { style: "font-size:14px;font-weight:700;", "Màu chủ đạo (Accent Color)" }
+                                        div {
+                                            style: "display:flex;align-items:center;gap:8px;",
+                                            SvgIcon { path_html: ICON_EDIT, size: 15 }
+                                            h3 { style: "font-size:14px;font-weight:700;", {if vi { "Hồ sơ Đặc vụ Spytify" } else { "Spytify Agent Profile" }} }
+                                        }
+                                        input {
+                                            class: "plain-input",
+                                            placeholder: if vi { "Tên hiển thị..." } else { "Display name..." },
+                                            value: "{profile_name()}",
+                                            oninput: move |e| profile_name.set(e.value()),
+                                        }
+                                        input {
+                                            class: "plain-input",
+                                            placeholder: if vi { "Tiểu sử / trạng thái..." } else { "Bio / status..." },
+                                            value: "{profile_bio()}",
+                                            oninput: move |e| profile_bio.set(e.value()),
+                                        }
+                                        button {
+                                            class: "btn-primary-cta",
+                                            style: "padding:7px 14px;font-size:12px;",
+                                            onclick: move |_| {
+                                                let nm = profile_name().trim().to_string();
+                                                let bi = profile_bio().trim().to_string();
+                                                if let Some(ref db) = svc_pref_prof.db {
+                                                    if !nm.is_empty() {
+                                                        let _ = db.kv_set("ferrum_prefs", "ferrum_profile_name", &nm);
+                                                    }
+                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_profile_bio", &bi);
+                                                }
+                                                status_note.set(if vi { "Đã lưu thông tin hồ sơ.".to_string() } else { "Profile saved.".to_string() });
+                                            },
+                                            SvgIcon { path_html: ICON_CHECK, size: 13 }
+                                            span { {if vi { "Lưu hồ sơ" } else { "Save Profile" }} }
+                                        }
+                                    }
+
+                                    div {
+                                        class: "settings-card",
+                                        h3 { style: "font-size:14px;font-weight:700;", {if vi { "Avatar Đặc vụ & Ảnh đại diện" } else { "Spy Agent Presets" }} }
+                                        div {
+                                            class: "avatar-preset-grid",
+                                            for (aid, alabel, aurl) in SPY_PRESET_AVATARS {
+                                                {
+                                                    let is_sel = avatar_preset() == *aid;
+                                                    let aid_s = (*aid).to_string();
+                                                    let db_c = svc_pref_av.db.clone();
+                                                    rsx! {
+                                                        button {
+                                                            key: "{aid}",
+                                                            class: if is_sel { "avatar-preset-btn active" } else { "avatar-preset-btn" },
+                                                            title: "{alabel}",
+                                                            onclick: move |_| {
+                                                                avatar_preset.set(aid_s.clone());
+                                                                if let Some(ref db) = db_c {
+                                                                    let _ = db.kv_set("ferrum_prefs", "ferrum_profile_avatar_preset", &aid_s);
+                                                                }
+                                                            },
+                                                            img { src: "{aurl}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if svc.has_avatar {
+                                            button {
+                                                class: "btn-secondary-pill",
+                                                style: "width:fit-content;font-size:11px;",
+                                                onclick: {
+                                                    let db_c = svc_pref_av.db.clone();
+                                                    move |_| {
+                                                        avatar_preset.set(String::new());
+                                                        if let Some(ref db) = db_c {
+                                                            let _ = db.kv_set("ferrum_prefs", "ferrum_profile_avatar_preset", "");
+                                                        }
+                                                    }
+                                                },
+                                                span { {if vi { "Dùng ảnh gốc tài khoản" } else { "Use Original Account Avatar" }} }
+                                            }
+                                        }
+                                    }
+
+                                    div {
+                                        class: "settings-card",
+                                        h3 { style: "font-size:14px;font-weight:700;", {if vi { "Màu chủ đạo (8 Spy Themes)" } else { "Accent Color (8 Spy Themes)" }} }
                                         div {
                                             class: "swatch-row",
-                                            for (hex, label) in ACCENT_PRESETS {
+                                            for (hex, label) in THEME_PALETTE {
                                                 {
                                                     let is_on = accent_color().eq_ignore_ascii_case(hex);
                                                     let hex_s = (*hex).to_string();
@@ -2129,7 +2334,7 @@ fn app_root() -> Element {
 
                                     div {
                                         class: "settings-card",
-                                        h3 { style: "font-size:14px;font-weight:700;", "Giao diện & Ngôn ngữ" }
+                                        h3 { style: "font-size:14px;font-weight:700;", {if vi { "Giao diện & Ngôn ngữ" } else { "Theme & Language" }} }
                                         div {
                                             style: "display:flex;gap:8px;flex-wrap:wrap;",
                                             button {
@@ -2144,7 +2349,7 @@ fn app_root() -> Element {
                                                     }
                                                 },
                                                 SvgIcon { path_html: ICON_MOON, size: 13 }
-                                                span { "Tối (Obsidian)" }
+                                                span { {if vi { "Tối (Obsidian)" } else { "Dark (Obsidian)" }} }
                                             }
                                             button {
                                                 class: if theme_mode() == "light" { "btn-secondary-pill active" } else { "btn-secondary-pill" },
@@ -2158,7 +2363,7 @@ fn app_root() -> Element {
                                                     }
                                                 },
                                                 SvgIcon { path_html: ICON_SUN, size: 13 }
-                                                span { "Sáng (Light)" }
+                                                span { {if vi { "Sáng (Light)" } else { "Light" }} }
                                             }
                                             button {
                                                 class: "btn-secondary-pill",
@@ -2180,7 +2385,7 @@ fn app_root() -> Element {
 
                                     div {
                                         class: "settings-card",
-                                        h3 { style: "font-size:14px;font-weight:700;", "Cache nhị phân AppData (Ferrum)" }
+                                        h3 { style: "font-size:14px;font-weight:700;", {if vi { "Cache nhị phân AppData (Ferrum)" } else { "AppData Binary Disk Cache" }} }
                                         p { style: "font-size:12px;color:var(--text-secondary);", "{stats_snap.file_count} ảnh ({stats_snap.cover_count} bìa, {stats_snap.avatar_count} avatar) • {format_bytes(stats_snap.total_bytes)} / 64 MB" }
                                         button {
                                             class: "btn-secondary-pill",
@@ -2198,7 +2403,7 @@ fn app_root() -> Element {
                                                 });
                                             },
                                             SvgIcon { path_html: ICON_TRASH, size: 13 }
-                                            span { "Dọn cache đĩa" }
+                                            span { {if vi { "Dọn cache đĩa" } else { "Clear Disk Cache" }} }
                                         }
                                     }
                                 }
@@ -2206,15 +2411,18 @@ fn app_root() -> Element {
                         }
 
                         AppView::Search => {
+                            let svc_clr_hist = svc.clone();
+                            let hist_list = search_history();
+                            let shown_search = filter_and_sort_tracks(&filtered_search, &table_filter(), table_sort());
                             rsx! {
-                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "Tìm kiếm đa nguồn" }
+                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", {if vi { "Tìm kiếm đa nguồn" } else { "Multi-Source Search" }} }
                                 p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "{status_note()}" }
                                 div {
                                     class: "chip-row",
                                     button {
                                         class: if search_filter() == SearchSourceFilter::All { "btn-secondary-pill active" } else { "btn-secondary-pill" },
                                         onclick: move |_| search_filter.set(SearchSourceFilter::All),
-                                        "Tất cả"
+                                        {if vi { "Tất cả" } else { "All" }}
                                     }
                                     button {
                                         class: if search_filter() == SearchSourceFilter::YouTube { "btn-secondary-pill active" } else { "btn-secondary-pill" },
@@ -2231,19 +2439,91 @@ fn app_root() -> Element {
                                         onclick: move |_| search_filter.set(SearchSourceFilter::SoundCloud),
                                         "SoundCloud"
                                     }
+                                    button {
+                                        class: if search_filter() == SearchSourceFilter::Local { "btn-secondary-pill active" } else { "btn-secondary-pill" },
+                                        onclick: move |_| search_filter.set(SearchSourceFilter::Local),
+                                        {if vi { "Nhạc máy tính" } else { "Local Music" }}
+                                    }
                                 }
                                 if is_searching() {
-                                    p { style: "color:var(--text-muted);padding:12px;", "Đang tìm kiếm trên YouTube, Audius & SoundCloud..." }
+                                    p { style: "color:var(--text-muted);padding:12px;", {if vi { "Đang tìm kiếm trên YouTube, Audius & SoundCloud..." } else { "Searching YouTube, Audius & SoundCloud..." }} }
                                 } else if filtered_search.is_empty() {
-                                    p { style: "color:var(--text-muted);padding:12px;", "Gõ tên bài hát, nghệ sĩ hoặc dán URL lên thanh tìm kiếm trên TitleBar rồi nhấn Enter." }
+                                    div {
+                                        class: "search-suggest-section",
+                                        p { style: "color:var(--text-muted);font-size:12px;", {if vi { "Gõ tên bài hát, nghệ sĩ lên thanh tìm kiếm hoặc chạm gợi ý bên dưới:" } else { "Type a song or artist in the search bar, or tap a suggestion below:" }} }
+                                        if !hist_list.is_empty() {
+                                            div {
+                                                div {
+                                                    style: "display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;",
+                                                    span { style: "font-size:11px;font-weight:700;color:var(--text-secondary);", {if vi { "Tìm kiếm gần đây" } else { "Recent Searches" }} }
+                                                    button {
+                                                        style: "font-size:11px;color:var(--text-muted);",
+                                                        onclick: move |_| {
+                                                            search_history.set(Vec::new());
+                                                            if let Some(ref db) = svc_clr_hist.db {
+                                                                let _ = db.kv_set("ferrum_prefs", "ferrum_search_history", "[]");
+                                                            }
+                                                        },
+                                                        {if vi { "Xóa lịch sử" } else { "Clear" }}
+                                                    }
+                                                }
+                                                div {
+                                                    class: "chip-row",
+                                                    for hq in hist_list.iter() {
+                                                        {
+                                                            let hq_s = hq.clone();
+                                                            let mut run_h = run_multi_search.clone();
+                                                            rsx! {
+                                                                button {
+                                                                    key: "hist_{hq}",
+                                                                    class: "search-chip",
+                                                                    onclick: move |_| run_h(hq_s.clone()),
+                                                                    SvgIcon { path_html: ICON_HISTORY, size: 12 }
+                                                                    span { "{hq}" }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        div {
+                                            div {
+                                                style: "display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:11px;font-weight:700;color:var(--text-secondary);",
+                                                SvgIcon { path_html: ICON_TRENDING, size: 13 }
+                                                span { {if vi { "Xu hướng tìm kiếm" } else { "Popular Searches" }} }
+                                            }
+                                            div {
+                                                class: "chip-row",
+                                                style: "margin-bottom:0;",
+                                                for pq in POPULAR_SEARCHES {
+                                                    {
+                                                        let pq_s = (*pq).to_string();
+                                                        let mut run_p = run_multi_search.clone();
+                                                        rsx! {
+                                                            button {
+                                                                key: "pop_{pq}",
+                                                                class: "search-chip",
+                                                                onclick: move |_| run_p(pq_s.clone()),
+                                                                SvgIcon { path_html: ICON_SPARKLES, size: 12 }
+                                                                span { "{pq}" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
-                                    {render_track_table(&filtered_search, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_toolbar(table_filter, table_sort, filtered_search.len(), vi)}
+                                    {render_track_table(&shown_search, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                                 }
                             }
                         }
 
                         AppView::YouTube => {
                             let list = youtube_tracks();
+                            let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
                                 h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "YouTube Music" }
                                 p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Phát ổn định qua YouTube IFrame Player API" }
@@ -2267,12 +2547,14 @@ fn app_root() -> Element {
                                         }
                                     }
                                 }
-                                {render_track_table(&list, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
+                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                             }
                         }
 
                         AppView::SoundCloud => {
                             let list = soundcloud_tracks();
+                            let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
                                 h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "SoundCloud" }
                                 p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Phát trực tiếp qua SoundCloud Widget API" }
@@ -2299,27 +2581,31 @@ fn app_root() -> Element {
                                 if list.is_empty() {
                                     p { style: "color:var(--text-muted);padding:12px;", "Đang tải gợi ý SoundCloud..." }
                                 } else {
-                                    {render_track_table(&list, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
+                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                                 }
                             }
                         }
 
                         AppView::Audius => {
                             let list = trending_tracks();
+                            let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
                                 h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "Audius Studio (320K)" }
                                 p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Streaming MP3 320kbps tức thì" }
-                                {render_track_table(&list, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
+                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                             }
                         }
 
                         AppView::Favorites => {
                             let list = favorites();
+                            let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
                                 div {
                                     class: "section-header",
                                     style: "margin-top:0;",
-                                    h2 { style: "font-size:20px;font-weight:700;", "Bài hát yêu thích ({list.len()})" }
+                                    h2 { style: "font-size:20px;font-weight:700;", {if vi { format!("Bài hát yêu thích ({})", list.len()) } else { format!("Favorites ({})", list.len()) }} }
                                     button {
                                         class: "btn-primary-cta",
                                         onclick: {
@@ -2332,24 +2618,26 @@ fn app_root() -> Element {
                                             }
                                         },
                                         SvgIcon { path_html: ICON_PLAY, size: 14 }
-                                        span { "Phát tất cả" }
+                                        span { {if vi { "Phát tất cả" } else { "Play All" }} }
                                     }
                                 }
                                 if list.is_empty() {
-                                    p { style: "color:var(--text-muted);padding:12px;", "Chưa có bài hát yêu thích trong SQLite." }
+                                    p { style: "color:var(--text-muted);padding:12px;", {if vi { "Chưa có bài hát yêu thích trong SQLite." } else { "No favorite tracks yet." }} }
                                 } else {
-                                    {render_track_table(&list, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
+                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                                 }
                             }
                         }
 
                         AppView::History => {
                             let list = history_tracks();
+                            let shown = filter_and_sort_tracks(&list, &table_filter(), table_sort());
                             rsx! {
                                 div {
                                     class: "section-header",
                                     style: "margin-top:0;",
-                                    h2 { style: "font-size:20px;font-weight:700;", "Lịch sử nghe gần đây ({list.len()})" }
+                                    h2 { style: "font-size:20px;font-weight:700;", {if vi { format!("Lịch sử nghe gần đây ({})", list.len()) } else { format!("Listening History ({})", list.len()) }} }
                                     button {
                                         class: "btn-primary-cta",
                                         onclick: {
@@ -2362,18 +2650,19 @@ fn app_root() -> Element {
                                             }
                                         },
                                         SvgIcon { path_html: ICON_PLAY, size: 14 }
-                                        span { "Phát tất cả" }
+                                        span { {if vi { "Phát tất cả" } else { "Play All" }} }
                                     }
                                 }
-                                {render_track_table(&list, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
+                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                             }
                         }
 
                         AppView::Queue => {
                             let list = queue().tracks.clone();
                             rsx! {
-                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:14px;", "Hàng đợi phát ({list.len()})" }
-                                {render_track_table(&list, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                h2 { style: "font-size:20px;font-weight:700;margin-bottom:14px;", {if vi { format!("Hàng đợi phát ({})", list.len()) } else { format!("Play Queue ({})", list.len()) }} }
+                                {render_track_table(&list, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                             }
                         }
 
@@ -2396,6 +2685,10 @@ fn app_root() -> Element {
                             let svc_chat = svc.clone();
                             let svc_voice = svc.clone();
                             let mut play_bot_cb = play_track_now.clone();
+                            let srv_header_name = active_srv
+                                .as_ref()
+                                .map(|s| s.name.clone())
+                                .unwrap_or_else(|| "Spy Jam".to_string());
                             let ch_header_name = active_ch
                                 .as_ref()
                                 .map(|c| c.name.clone())
@@ -2406,96 +2699,124 @@ fn app_root() -> Element {
                                 div {
                                     class: "spyjam-layout",
 
+                                    // Column 1: Discord-style Server Icon Rail (64px)
                                     div {
-                                        class: "spyjam-rail-left",
-                                        div {
-                                            style: "display:flex;align-items:center;justify-content:space-between;",
-                                            span { class: "nav-group-row", style: "padding:0;", "MÁY CHỦ" }
-                                            button {
-                                                class: "ghost-icon-btn",
-                                                style: "width:24px;height:24px;",
-                                                onclick: {
-                                                    let cfg = svc.cloud_cfg.clone();
-                                                    move |_| {
-                                                        let c = cfg.clone();
-                                                        spawn(async move {
-                                                            if let Ok(list) = fetch_cloud_servers(c).await {
-                                                                spyjam_servers.set(list);
-                                                            }
-                                                        });
-                                                    }
-                                                },
-                                                SvgIcon { path_html: ICON_REFRESH, size: 12 }
-                                            }
-                                        }
-                                        div {
-                                            style: "display:flex;gap:6px;",
-                                            input {
-                                                class: "plain-input",
-                                                style: "height:28px;padding:0 10px;",
-                                                placeholder: "Tạo server...",
-                                                value: "{new_server_name()}",
-                                                oninput: move |e| new_server_name.set(e.value()),
-                                            }
-                                            button {
-                                                class: "circle-play-btn",
-                                                style: "width:28px;height:28px;border-radius:8px;flex-shrink:0;",
-                                                onclick: move |_| {
-                                                    let name = new_server_name().trim().to_string();
-                                                    if name.is_empty() { return; }
-                                                    new_server_name.set(String::new());
-                                                    let s = svc_create.clone();
-                                                    spawn(async move {
-                                                        match create_cloud_server(s.cloud_cfg.clone(), s.user_id.clone(), name).await {
-                                                            Ok(created) => {
-                                                                let sid = created.id.clone();
-                                                                let cid = created.channels.first().map(|c| c.id.clone());
-                                                                spyjam_servers.write().insert(0, created);
+                                        class: "spyjam-server-strip",
+                                        for srv in srvs.iter() {
+                                            {
+                                                let is_srv_sel = active_srv.as_ref().map(|a| &a.id) == Some(&srv.id);
+                                                let abbr: String = srv.name.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
+                                                let abbr = if abbr.is_empty() { "SJ".to_string() } else { abbr };
+                                                let sid = srv.id.clone();
+                                                let cid = srv.channels.iter().find(|c| c.kind != "voice").or_else(|| srv.channels.first()).map(|c| c.id.clone());
+                                                let s = svc_srv.clone();
+                                                rsx! {
+                                                    div {
+                                                        key: "rail_{srv.id}",
+                                                        class: if is_srv_sel { "srv-pill-wrap active" } else { "srv-pill-wrap" },
+                                                        div { class: "srv-pill-indicator" }
+                                                        button {
+                                                            class: "srv-icon-btn",
+                                                            title: "{srv.name}",
+                                                            onclick: move |_| {
                                                                 selected_server_id.set(Some(sid.clone()));
-                                                                selected_channel_id.set(cid);
+                                                                selected_channel_id.set(cid.clone());
                                                                 if let Some(ref rt) = s.rt_handle {
-                                                                    rt.set_active_server(sid);
+                                                                    rt.set_active_server(sid.clone());
                                                                 }
-                                                            }
-                                                            Err(err) => spyjam_notice.set(err),
+                                                                if let Some(ch_id) = cid.clone() {
+                                                                    let cfg = s.cloud_cfg.clone();
+                                                                    let sid_c = sid.clone();
+                                                                    spawn(async move {
+                                                                        if let Ok((_, _, msgs)) = fetch_channel_messages(cfg, sid_c, ch_id, 50).await {
+                                                                            spyjam_messages.set(msgs);
+                                                                        }
+                                                                    });
+                                                                }
+                                                            },
+                                                            "{abbr}"
                                                         }
-                                                    });
-                                                },
-                                                SvgIcon { path_html: ICON_PLUS, size: 14 }
-                                            }
-                                        }
-                                        div {
-                                            style: "flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;",
-                                            for srv in srvs.iter() {
-                                                button {
-                                                    key: "{srv.id}",
-                                                    class: if active_srv.as_ref().map(|a| &a.id) == Some(&srv.id) { "nav-item active" } else { "nav-item" },
-                                                    onclick: {
-                                                        let sid = srv.id.clone();
-                                                        let cid = srv.channels.iter().find(|c| c.kind != "voice").or_else(|| srv.channels.first()).map(|c| c.id.clone());
-                                                        let s = svc_srv.clone();
-                                                        move |_| {
-                                                            selected_server_id.set(Some(sid.clone()));
-                                                            selected_channel_id.set(cid.clone());
-                                                            if let Some(ref rt) = s.rt_handle {
-                                                                rt.set_active_server(sid.clone());
-                                                            }
-                                                            if let Some(ch_id) = cid.clone() {
-                                                                let cfg = s.cloud_cfg.clone();
-                                                                let sid_c = sid.clone();
-                                                                spawn(async move {
-                                                                    if let Ok((_, _, msgs)) = fetch_channel_messages(cfg, sid_c, ch_id, 50).await {
-                                                                        spyjam_messages.set(msgs);
-                                                                    }
-                                                                });
-                                                            }
-                                                        }
-                                                    },
-                                                    span { class: "nav-item-label", "{srv.name}" }
+                                                    }
                                                 }
                                             }
+                                        }
+                                        button {
+                                            class: "srv-add-btn",
+                                            title: if vi { "Tạo máy chủ mới" } else { "Create Server" },
+                                            onclick: move |_| show_create_server_input.set(!show_create_server_input()),
+                                            SvgIcon { path_html: ICON_PLUS, size: 17 }
+                                        }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            title: if vi { "Làm mới danh sách" } else { "Refresh Servers" },
+                                            onclick: {
+                                                let cfg = svc.cloud_cfg.clone();
+                                                move |_| {
+                                                    let c = cfg.clone();
+                                                    spawn(async move {
+                                                        if let Ok(list) = fetch_cloud_servers(c).await {
+                                                            spyjam_servers.set(list);
+                                                        }
+                                                    });
+                                                }
+                                            },
+                                            SvgIcon { path_html: ICON_REFRESH, size: 14 }
+                                        }
+                                    }
+
+                                    // Column 2: Channels & Bottom User Voice Footer (214px)
+                                    div {
+                                        class: "spyjam-channel-col",
+                                        div {
+                                            class: "spyjam-srv-header",
+                                            span { class: "nav-item-label", "{srv_header_name}" }
+                                            if rt_connected() {
+                                                span { class: "emerald-dot" }
+                                            }
+                                        }
+                                        if show_create_server_input() {
+                                            div {
+                                                style: "display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);",
+                                                input {
+                                                    class: "plain-input",
+                                                    style: "height:28px;padding:0 8px;",
+                                                    placeholder: "Tên server mới...",
+                                                    value: "{new_server_name()}",
+                                                    oninput: move |e| new_server_name.set(e.value()),
+                                                }
+                                                button {
+                                                    class: "circle-play-btn",
+                                                    style: "width:28px;height:28px;border-radius:8px;flex-shrink:0;",
+                                                    onclick: move |_| {
+                                                        let name = new_server_name().trim().to_string();
+                                                        if name.is_empty() { return; }
+                                                        new_server_name.set(String::new());
+                                                        show_create_server_input.set(false);
+                                                        let s = svc_create.clone();
+                                                        spawn(async move {
+                                                            match create_cloud_server(s.cloud_cfg.clone(), s.user_id.clone(), name).await {
+                                                                Ok(created) => {
+                                                                    let sid = created.id.clone();
+                                                                    let cid = created.channels.first().map(|c| c.id.clone());
+                                                                    spyjam_servers.write().insert(0, created);
+                                                                    selected_server_id.set(Some(sid.clone()));
+                                                                    selected_channel_id.set(cid);
+                                                                    if let Some(ref rt) = s.rt_handle {
+                                                                        rt.set_active_server(sid);
+                                                                    }
+                                                                }
+                                                                Err(err) => spyjam_notice.set(err),
+                                                            }
+                                                        });
+                                                    },
+                                                    SvgIcon { path_html: ICON_CHECK, size: 13 }
+                                                }
+                                            }
+                                        }
+                                        div {
+                                            style: "flex:1;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:3px;",
                                             if let Some(ref srv) = active_srv {
-                                                div { class: "nav-group-row", style: "padding:10px 4px 2px;", "KÊNH CHAT" }
+                                                div { class: "nav-group-row", style: "padding:6px 4px 2px;", {if vi { "KÊNH CHAT" } else { "TEXT CHANNELS" }} }
                                                 for ch in srv.channels.iter().filter(|c| c.kind != "voice") {
                                                     button {
                                                         key: "{ch.id}",
@@ -2523,7 +2844,7 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
-                                                div { class: "nav-group-row", style: "padding:10px 4px 2px;", "PHÒNG THOẠI (LIVEKIT)" }
+                                                div { class: "nav-group-row", style: "padding:10px 4px 2px;", {if vi { "PHÒNG THOẠI (LIVEKIT)" } else { "VOICE ROOMS" }} }
                                                 for ch in srv.channels.iter().filter(|c| c.kind == "voice") {
                                                     button {
                                                         key: "{ch.id}",
@@ -2533,6 +2854,7 @@ fn app_root() -> Element {
                                                             let cid = ch.id.clone();
                                                             let cname = ch.name.clone();
                                                             let s = svc_voice.clone();
+                                                            let dname_now = profile_name();
                                                             move |_| {
                                                                 let room = format!("spytify_{sid}_{cid}");
                                                                 active_voice.set(Some((sid.clone(), cid.clone(), cname.clone())));
@@ -2548,7 +2870,7 @@ fn app_root() -> Element {
                                                                     &s.cloud_cfg.livekit_api_secret,
                                                                     &room,
                                                                     &s.user_id,
-                                                                    &s.display_name,
+                                                                    &dname_now,
                                                                     3600,
                                                                 ) {
                                                                     Ok(tok) => {
@@ -2572,6 +2894,38 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
+                                            }
+                                        }
+                                        div {
+                                            class: "spyjam-user-footer",
+                                            div {
+                                                style: "display:flex;align-items:center;gap:8px;min-width:0;",
+                                                if let Some(ref av_src) = effective_avatar_src {
+                                                    img { class: "user-avatar-img", style: "width:26px;height:26px;", src: "{av_src}" }
+                                                } else {
+                                                    span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_USER, size: 15 } }
+                                                }
+                                                div {
+                                                    class: "track-meta",
+                                                    div { style: "font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{profile_name()}" }
+                                                    div { style: "font-size:10px;color:var(--text-muted);", "{svc.user_label}" }
+                                                }
+                                            }
+                                            button {
+                                                class: if voice_muted() { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                                style: "width:26px;height:26px;",
+                                                title: "{mic_btn_lbl}",
+                                                onclick: {
+                                                    let rt = svc.rt_handle.clone();
+                                                    move |_| {
+                                                        let next = !voice_muted();
+                                                        voice_muted.set(next);
+                                                        if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
+                                                            r.set_voice_state(sid, cid, next);
+                                                        }
+                                                    }
+                                                },
+                                                SvgIcon { path_html: if voice_muted() { ICON_MIC_OFF } else { ICON_MIC }, size: 13 }
                                             }
                                         }
                                     }
@@ -2765,7 +3119,7 @@ fn app_root() -> Element {
                         }
                         div {
                             class: "drawer-body",
-                            {render_track_table(&queue().tracks, &cur_track, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                            {render_track_table(&queue().tracks, &cur_track, is_playing(), false, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
                         }
                     }
                 }
@@ -2827,48 +3181,212 @@ fn app_root() -> Element {
                 }
             }
 
-            // Floating Audio / Sleep Timer Popover
-            if show_audio_popover() {
+            // Live YouTube MV PiP Header Pill
+            if show_mv_pip() {
                 div {
-                    class: "audio-popover",
-                    div {
-                        style: "display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:12px;",
-                        div {
-                            style: "display:flex;align-items:center;gap:6px;",
-                            SvgIcon { path_html: ICON_CLOCK, size: 14 }
-                            span { "Hẹn giờ tắt nhạc" }
-                        }
-                        button {
-                            class: "ghost-icon-btn",
-                            style: "width:22px;height:22px;",
-                            onclick: move |_| show_audio_popover.set(false),
-                            SvgIcon { path_html: ICON_CLOSE, size: 13 }
-                        }
+                    class: "mv-pip-bar",
+                    span {
+                        class: "mv-pip-title",
+                        {cur_track.as_ref().map(|t| format!("MV • {}", t.title)).unwrap_or_else(|| "YouTube MV".to_string())}
                     }
-                    div {
-                        style: "display:flex;gap:6px;flex-wrap:wrap;",
-                        for mins in [15u64, 30, 45, 60] {
-                            button {
-                                key: "{mins}",
-                                class: "btn-secondary-pill",
-                                style: "padding:5px 10px;font-size:11px;",
-                                onclick: move |_| {
-                                    sleep_timer_end_ms.set(Some(now_millis() + mins * 60_000));
-                                    show_audio_popover.set(false);
-                                    status_note.set(format!("Đã hẹn giờ tắt nhạc sau {mins} phút."));
-                                },
-                                "{mins} phút"
-                            }
-                        }
-                        if sleep_timer_end_ms().is_some() {
-                            button {
-                                class: "btn-secondary-pill",
-                                style: "padding:5px 10px;font-size:11px;color:#fb7185;",
-                                onclick: move |_| {
-                                    sleep_timer_end_ms.set(None);
-                                    show_audio_popover.set(false);
-                                },
-                                "Hủy hẹn giờ"
+                    button {
+                        class: "ghost-icon-btn",
+                        style: "width:22px;height:22px;",
+                        onclick: move |_| {
+                            show_mv_pip.set(false);
+                            let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);");
+                        },
+                        SvgIcon { path_html: ICON_CLOSE, size: 13 }
+                    }
+                }
+            }
+
+            // Full Equalizer & Audio FX Modal (EqualizerModal.tsx parity)
+            if show_eq_modal() {
+                {
+                    let svc_vis = svc.clone();
+                    let cur_gains = eq_gains();
+                    let cur_rate = playback_rate();
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| show_eq_modal.set(false),
+                            div {
+                                class: "eq-modal",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SLIDERS, size: 17 } }
+                                        span { {if vi { "Bộ chỉnh âm & Hiệu ứng (Equalizer FX)" } else { "Equalizer & Audio FX" }} }
+                                    }
+                                    div {
+                                        style: "display:flex;align-items:center;gap:6px;",
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            title: if vi { "Đặt lại Flat 1.0x" } else { "Reset Flat 1.0x" },
+                                            onclick: move |_| {
+                                                eq_preset.set("flat".to_string());
+                                                eq_gains.set([0.0; 5]);
+                                                playback_rate.set(1.0);
+                                                let _ = document::eval(
+                                                    "window.__spytifyPlayer && window.__spytifyPlayer.setEqGains([0,0,0,0,0]); window.__spytifyPlayer && window.__spytifyPlayer.setPlaybackRate(1.0);"
+                                                );
+                                            },
+                                            SvgIcon { path_html: ICON_ROTATE_CCW, size: 14 }
+                                        }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            onclick: move |_| show_eq_modal.set(false),
+                                            SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                        }
+                                    }
+                                }
+
+                                // EQ Presets
+                                div {
+                                    class: "chip-row",
+                                    style: "margin-bottom:0;",
+                                    for (pid, plabel, pgains) in EQ_PRESETS {
+                                        {
+                                            let is_p = eq_preset() == *pid;
+                                            let pid_s = (*pid).to_string();
+                                            let g_arr = *pgains;
+                                            rsx! {
+                                                button {
+                                                    key: "{pid}",
+                                                    class: if is_p { "btn-secondary-pill active" } else { "btn-secondary-pill" },
+                                                    style: "padding:5px 11px;font-size:11px;",
+                                                    onclick: move |_| {
+                                                        eq_preset.set(pid_s.clone());
+                                                        eq_gains.set(g_arr);
+                                                        let js = format!(
+                                                            "window.__spytifyPlayer && window.__spytifyPlayer.setEqGains([{:.1},{:.1},{:.1},{:.1},{:.1}]);",
+                                                            g_arr[0], g_arr[1], g_arr[2], g_arr[3], g_arr[4]
+                                                        );
+                                                        let _ = document::eval(&js);
+                                                    },
+                                                    "{plabel}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 5-Band Equalizer Sliders
+                                div {
+                                    class: "eq-band-grid",
+                                    for idx in 0..5usize {
+                                        {
+                                            let band_lbl = EQ_BAND_LABELS[idx];
+                                            let val_db = cur_gains[idx];
+                                            rsx! {
+                                                div {
+                                                    key: "band_{idx}",
+                                                    class: "eq-band-col",
+                                                    span { style: "font-size:11px;font-weight:700;color:var(--accent);", "{val_db:+.0} dB" }
+                                                    input {
+                                                        r#type: "range",
+                                                        class: "eq-slider-track",
+                                                        min: "-12",
+                                                        max: "12",
+                                                        step: "0.5",
+                                                        value: "{val_db}",
+                                                        oninput: move |e| {
+                                                            if let Ok(v) = e.value().parse::<f32>() {
+                                                                eq_preset.set("custom".to_string());
+                                                                let mut g = eq_gains();
+                                                                g[idx] = v.clamp(-12.0, 12.0);
+                                                                eq_gains.set(g);
+                                                                let js = format!(
+                                                                    "window.__spytifyPlayer && window.__spytifyPlayer.setEqGains([{:.1},{:.1},{:.1},{:.1},{:.1}]);",
+                                                                    g[0], g[1], g[2], g[3], g[4]
+                                                                );
+                                                                let _ = document::eval(&js);
+                                                            }
+                                                        }
+                                                    }
+                                                    span { style: "font-size:10px;font-family:ui-monospace,Consolas,monospace;color:var(--text-muted);", "{band_lbl}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Audio Speed / Nightcore / Slowed + Visualizer
+                                div {
+                                    class: "eq-fx-row",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap;",
+                                        for (rate, fx_lbl) in [(0.85f32, "0.85x Slowed"), (1.0f32, "1.0x Normal"), (1.15f32, "1.15x Fast"), (1.22f32, "1.22x Nightcore")] {
+                                            {
+                                                let is_r = (cur_rate - rate).abs() < 0.02;
+                                                rsx! {
+                                                    button {
+                                                        key: "{fx_lbl}",
+                                                        class: if is_r { "btn-secondary-pill active" } else { "btn-secondary-pill" },
+                                                        style: "padding:5px 9px;font-size:11px;",
+                                                        onclick: move |_| {
+                                                            playback_rate.set(rate);
+                                                            let _ = document::eval(&format!(
+                                                                "window.__spytifyPlayer && window.__spytifyPlayer.setPlaybackRate({rate});"
+                                                            ));
+                                                        },
+                                                        "{fx_lbl}"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    button {
+                                        class: if show_visualizer() { "btn-secondary-pill active" } else { "btn-secondary-pill" },
+                                        style: "padding:5px 10px;font-size:11px;",
+                                        onclick: move |_| {
+                                            let next = !show_visualizer();
+                                            show_visualizer.set(next);
+                                            if let Some(ref db) = svc_vis.db {
+                                                let _ = db.kv_set("ferrum_prefs", "ferrum_visualizer", if next { "1" } else { "0" });
+                                            }
+                                        },
+                                        SvgIcon { path_html: ICON_ACTIVITY, size: 13 }
+                                        span { {if vi { "Visualizer" } else { "Visualizer" }} }
+                                    }
+                                }
+
+                                // Sleep Timer
+                                div {
+                                    class: "eq-fx-row",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;",
+                                        SvgIcon { path_html: ICON_CLOCK, size: 14 }
+                                        span { {if vi { "Hẹn giờ tắt nhạc:" } else { "Sleep Timer:" }} }
+                                    }
+                                    div {
+                                        style: "display:flex;gap:6px;flex-wrap:wrap;",
+                                        for mins in [15u64, 30, 45, 60] {
+                                            button {
+                                                key: "{mins}",
+                                                class: "btn-secondary-pill",
+                                                style: "padding:4px 10px;font-size:11px;",
+                                                onclick: move |_| {
+                                                    sleep_timer_end_ms.set(Some(now_millis() + mins * 60_000));
+                                                    show_eq_modal.set(false);
+                                                    status_note.set(format!("Đã hẹn giờ tắt nhạc sau {mins} phút."));
+                                                },
+                                                "{mins}m"
+                                            }
+                                        }
+                                        if sleep_timer_end_ms().is_some() {
+                                            button {
+                                                class: "btn-secondary-pill",
+                                                style: "padding:4px 10px;font-size:11px;color:#fb7185;",
+                                                onclick: move |_| sleep_timer_end_ms.set(None),
+                                                {if vi { "Hủy" } else { "Cancel" }}
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2878,6 +3396,14 @@ fn app_root() -> Element {
             // ── Bottom PlayerBar (PlayerBar.tsx 100%) ───────────────
             footer {
                 class: "playerbar",
+                if show_visualizer() && is_playing() {
+                    div {
+                        class: "player-vis-strip",
+                        for bar_i in 0..24usize {
+                            div { key: "vis_{bar_i}", class: "player-vis-bar" }
+                        }
+                    }
+                }
                 div {
                     class: "player-left",
                     div {
@@ -2998,10 +3524,25 @@ fn app_root() -> Element {
 
                 div {
                     class: "player-right",
+                    if cur_track.as_ref().map(|t| t.source == TrackSource::YouTube).unwrap_or(false) {
+                        button {
+                            class: if show_mv_pip() { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                            title: if vi { "Xem MV YouTube (PiP)" } else { "Toggle YouTube MV PiP" },
+                            onclick: move |_| {
+                                let next = !show_mv_pip();
+                                show_mv_pip.set(next);
+                                let js = format!(
+                                    "window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible({next});"
+                                );
+                                let _ = document::eval(&js);
+                            },
+                            SvgIcon { path_html: ICON_TV, size: 15 }
+                        }
+                    }
                     button {
-                        class: if show_audio_popover() || sleep_timer_end_ms().is_some() { "ghost-icon-btn active" } else { "ghost-icon-btn" },
-                        title: "Cài đặt âm thanh & Hẹn giờ",
-                        onclick: move |_| show_audio_popover.set(!show_audio_popover()),
+                        class: if show_eq_modal() || sleep_timer_end_ms().is_some() || eq_preset() != "flat" || (playback_rate() - 1.0).abs() > 0.02 { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                        title: if vi { "Equalizer & Hiệu ứng âm thanh" } else { "Equalizer & Audio FX" },
+                        onclick: move |_| show_eq_modal.set(!show_eq_modal()),
                         SvgIcon { path_html: ICON_SLIDERS, size: 15 }
                     }
                     button {
@@ -3125,9 +3666,44 @@ fn sidebar_btn(
     }
 }
 
+fn render_track_toolbar(
+    mut table_filter: Signal<String>,
+    mut table_sort: Signal<TrackSortMode>,
+    total_count: usize,
+    vi: bool,
+) -> Element {
+    let sort_lbl = table_sort().label(vi);
+    rsx! {
+        div {
+            class: "track-toolbar",
+            input {
+                class: "plain-input",
+                style: "max-width:260px;height:32px;",
+                placeholder: if vi { "Lọc nhanh theo tên bài hoặc nghệ sĩ..." } else { "Filter by title or artist..." },
+                value: "{table_filter()}",
+                oninput: move |e| table_filter.set(e.value()),
+            }
+            div {
+                style: "display:flex;align-items:center;gap:8px;",
+                span { style: "font-size:11px;color:var(--text-muted);font-family:ui-monospace,Consolas,monospace;", "{total_count} bài" }
+                button {
+                    class: "btn-secondary-pill",
+                    style: "padding:5px 11px;font-size:11px;",
+                    onclick: move |_| table_sort.set(table_sort().cycle()),
+                    SvgIcon { path_html: ICON_ARROW_UP_DOWN, size: 13 }
+                    span { "{sort_lbl}" }
+                }
+            }
+        }
+    }
+}
+
 fn render_track_table(
     tracks: &[Track],
     cur_track: &Option<Track>,
+    is_playing_now: bool,
+    show_header: bool,
+    vi: bool,
     fav_ids: &HashSet<String>,
     mut queue: Signal<QueueNavigator>,
     on_play: impl FnMut(Track) + Clone + 'static,
@@ -3138,6 +3714,15 @@ fn render_track_table(
     rsx! {
         div {
             class: "track-table",
+            if show_header {
+                div {
+                    class: "track-table-head",
+                    span { style: "width:24px;text-align:center;", "#" }
+                    span { style: "flex:1;", {if vi { "TIÊU ĐỀ" } else { "TITLE" }} }
+                    span { style: "width:54px;text-align:center;", {if vi { "NGUỒN" } else { "SRC" }} }
+                    span { style: "width:96px;text-align:right;", {if vi { "THỜI LƯỢNG" } else { "TIME" }} }
+                }
+            }
             for (idx, tr) in tracks.iter().take(60).enumerate() {
                 {
                     let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
@@ -3159,7 +3744,11 @@ fn render_track_table(
                                         play_fn(picked);
                                     }
                                 },
-                                span { class: "track-idx", "{idx + 1}" }
+                                if is_active && is_playing_now {
+                                    div { class: "eq-bars", span {} span {} span {} }
+                                } else {
+                                    span { class: "track-idx", "{idx + 1}" }
+                                }
                                 div {
                                     class: "track-cover",
                                     if let Some(ref cov) = tr.cover_art {
