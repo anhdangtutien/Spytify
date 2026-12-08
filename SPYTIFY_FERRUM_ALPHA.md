@@ -74,6 +74,10 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
     - **Audius 320K:** phát trực tiếp streaming HTML5 `<audio>` tức thì không cần tải cả file vào RAM.
     - **Local Audio:** phát trực tiếp bằng **Rust `rodio`**.
   - **Custom Protocol `spytify`**: phục vụ trực tiếp logo nhúng và avatar nhị phân từ `DiskMediaCache` qua HTTP nội bộ không dùng Base64 DOM.
+  - **Đồng bộ 100% giao diện Spytify gốc (`src/styles.rs`, `src/main.rs`)**:
+    - `CustomTitleBar`: menu `•••`, thanh tìm kiếm **Carpet-Unroll** co giãn mượt, nút chuyển ngôn ngữ `VI/EN` và nút Hồ sơ.
+    - `Sidebar` + `Home`: tiêu đề Smart DJ thống nhất, **Hero Showcase Billboard** ảnh nền grayscale kèm chấm chuyển nghệ sĩ tự xoay 8s, hàng ngang **Nghệ sĩ bạn hay nghe gần đây**, **Bảng Xếp Hạng Thịnh Hành TOP 10** 2 vùng (Champion `#1` bên trái + danh sách `#02–#10` bên phải + menu thả xuống **11 thể loại**).
+    - Đầy đủ trang **Album của tôi**, **Nhạc máy tính** (`rodio` quét thư mục), **Hồ sơ & Cài đặt** (6 màu Accent, Dark/Light mode, dọn cache đĩa AppData), cùng **Karaoke & Lời bài hát đồng bộ** (`lrclib.net`), **Hàng đợi phát** dạng drawer trượt và **Hẹn giờ tắt nhạc**.
 - Chạy thử bản Dioxus Desktop (`Spytify.exe`):
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

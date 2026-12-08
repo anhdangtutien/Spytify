@@ -65,12 +65,16 @@ pub enum AppView {
     Home,
     Search,
     SpyJam,
+    Albums,
+    Local,
     YouTube,
     SoundCloud,
     Audius,
     Favorites,
     History,
+    #[allow(dead_code)]
     Queue,
+    Profile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

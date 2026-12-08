@@ -311,13 +311,178 @@ pub const PLAYER_JS: &str = r#"
 "#;
 
 pub const GENRE_CATEGORIES: &[(&str, &str, &str)] = &[
-    ("all", "Thịnh hành 320K", "audius_trending"),
-    ("vpop", "V-Pop Thịnh Hành", "V-Pop Hits 2025 official audio"),
-    ("usuk", "US-UK Top Hits", "Top Pop Hits official audio"),
-    ("kpop", "K-Pop & J-Pop", "K-Pop Hits official audio"),
+    ("all", "Tất cả Top Hits", "Top Hits 2025 official music"),
+    ("cortisol", "Low Cortisol & Chill", "ambient chill calm acoustic"),
+    ("working", "Deep Focus & Work", "deep focus instrumental study beats"),
+    ("lockin", "Lock In & Grind", "dark synthwave phonk focus"),
+    ("gym", "Gym & Workout", "gym workout high energy edm"),
+    ("nightdrive", "Late Night Drive", "night drive synthwave outrun"),
+    ("usuk", "Billboard Hot 100", "Billboard Hot 100 pop hits"),
+    ("kpop_jpop", "J-Pop & K-Pop", "K-Pop J-Pop top hits"),
+    ("vpop", "V-Pop Thịnh Hành", "V-Pop Top Hits 2025"),
     ("lofi", "Lo-Fi Chillout", "lofi hip hop chill beats"),
-    ("edm", "EDM & Synthwave", "synthwave night drive"),
+    ("audius", "Audius 320K", "audius_trending"),
 ];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LyricLine {
+    pub time_secs: f64,
+    pub text: String,
+}
+
+pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('[') {
+            continue;
+        }
+        let Some((tag, content)) = trimmed.split_once(']') else {
+            continue;
+        };
+        let ts = tag.trim_start_matches('[').trim();
+        let Some((mins_s, secs_s)) = ts.split_once(':') else {
+            continue;
+        };
+        let Ok(mins) = mins_s.trim().parse::<f64>() else {
+            continue;
+        };
+        let Ok(secs) = secs_s.trim().parse::<f64>() else {
+            continue;
+        };
+        let lyric = content.trim().to_string();
+        if !lyric.is_empty() {
+            out.push(LyricLine {
+                time_secs: mins * 60.0 + secs,
+                text: lyric,
+            });
+        }
+    }
+    out.sort_by(|a, b| {
+        a.time_secs
+            .partial_cmp(&b.time_secs)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
+}
+
+pub async fn fetch_lyrics_native(title: &str, artist: &str) -> Result<Vec<LyricLine>, String> {
+    let clean_title = title.trim();
+    let clean_artist = artist.trim();
+    if clean_title.is_empty() {
+        return Err("Thiếu tên bài hát".to_string());
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("Spytify/1.0")
+        .timeout(std::time::Duration::from_secs(7))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get("https://lrclib.net/api/get")
+        .query(&[("track_name", clean_title), ("artist_name", clean_artist)])
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi tải lời bài hát: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err("Chưa tìm thấy lời đồng bộ cho bài hát này.".to_string());
+    }
+
+    let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    if let Some(synced) = val.get("syncedLyrics").and_then(|v| v.as_str()) {
+        let lines = parse_lrc(synced);
+        if !lines.is_empty() {
+            return Ok(lines);
+        }
+    }
+    if let Some(plain) = val.get("plainLyrics").and_then(|v| v.as_str()) {
+        let lines: Vec<LyricLine> = plain
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .enumerate()
+            .map(|(i, l)| LyricLine {
+                time_secs: (i as f64) * 3.0,
+                text: l.to_string(),
+            })
+            .collect();
+        if !lines.is_empty() {
+            return Ok(lines);
+        }
+    }
+    Err("Chưa tìm thấy lời bài hát.".to_string())
+}
+
+pub fn scan_local_audio_dir(dir: &std::path::Path) -> Vec<Track> {
+    let mut tracks = Vec::new();
+    collect_audio_files(dir, 0, &mut tracks);
+    tracks
+}
+
+fn collect_audio_files(dir: &std::path::Path, depth: usize, out: &mut Vec<Track>) {
+    if depth > 4 || out.len() >= 300 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if out.len() >= 300 {
+            break;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_audio_files(&path, depth + 1, out);
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "mp3" | "flac" | "wav" | "ogg" | "m4a") {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Unknown Track")
+            .to_string();
+        let (artist, title) = stem
+            .split_once(" - ")
+            .map(|(a, t)| (a.trim().to_string(), t.trim().to_string()))
+            .unwrap_or_else(|| ("Local Audio".to_string(), stem));
+        let path_str = path.to_string_lossy().to_string();
+        let size = entry.metadata().map(|m| m.len()).ok();
+        out.push(Track {
+            id: format!("loc_{}", out.len() + 1),
+            title,
+            artist,
+            album: "Nhạc máy tính".to_string(),
+            duration_secs: 0,
+            path_or_url: path_str,
+            cover_art: None,
+            source: TrackSource::Local,
+            file_size_bytes: size,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_sorts_lrc_lines() {
+        let raw = "[00:15.50] Second line\n[ti:Song]\n[00:04.25] First line\n";
+        let lines = parse_lrc(raw);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].text, "First line");
+        assert!((lines[0].time_secs - 4.25).abs() < 0.01);
+        assert_eq!(lines[1].text, "Second line");
+        assert!((lines[1].time_secs - 15.5).abs() < 0.01);
+    }
+}
 
 pub fn default_featured_tracks() -> Vec<Track> {
     vec![
