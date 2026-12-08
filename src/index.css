@@ -467,3 +467,30 @@ video[data-screen-share-video]:-webkit-full-screen {
   }
 }
 
+/* Album Hover Vinyl Disc Continuous Spin */
+@keyframes spytify-vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spytify-vinyl-disc {
+  animation: spytify-vinyl-spin 5.5s linear infinite;
+  animation-play-state: paused;
+  will-change: transform;
+}
+
+.group:hover .spytify-vinyl-disc,
+.group\/cover:hover .spytify-vinyl-disc {
+  animation-play-state: running;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spytify-vinyl-disc {
+    animation: none;
+  }
+}
+

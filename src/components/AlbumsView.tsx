@@ -1311,7 +1311,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
             </div>
 
             {/* Top Back Navigation */}
-            <div className="relative z-10 mb-5 flex items-center justify-between">
+            <div className="relative z-10 mb-6 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => setSelectedAlbumId(null)}
@@ -1330,7 +1330,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 className="relative w-40 h-40 sm:w-48 sm:h-48 lg:w-[216px] lg:h-[216px] shrink-0 group/cover cursor-pointer"
               >
                 {/* Layer 3 (Back-most square sleeve on hover) */}
-                <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#1e1e28] border border-white/[0.1] shadow-sm pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-3 group-hover/cover:translate-y-3">
+                <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#1e1e28] border border-white/[0.1] shadow-sm pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-3 group-hover/cover:translate-y-3.5">
                   {selectedAlbumLayers.layer3Cover && (
                     <img
                       src={selectedAlbumLayers.layer3Cover}
@@ -1344,7 +1344,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 </div>
 
                 {/* Layer 2 (Middle square sleeve on hover) */}
-                <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#161620] border border-white/[0.14] shadow-md pointer-events-none z-[2] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-1.5 group-hover/cover:translate-y-1.5">
+                <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#161620] border border-white/[0.14] shadow-md pointer-events-none z-[2] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-1.5 group-hover/cover:translate-y-2">
                   {selectedAlbumLayers.layer2Cover && (
                     <img
                       src={selectedAlbumLayers.layer2Cover}
@@ -1357,24 +1357,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
                 </div>
 
-                {/* Peeking Vinyl Record Disc (rises out of middle top on hover) */}
+                {/* Peeking Spinning Vinyl Record Disc with Cover Art Label */}
                 <div
-                  className="absolute top-1 left-1/2 -translate-x-1/2 w-[82%] aspect-square rounded-full pointer-events-none z-[5] opacity-0 translate-y-2 scale-90 transition-all duration-500 ease-out group-hover/cover:opacity-100 group-hover/cover:-translate-y-[22%] group-hover/cover:scale-100 group-hover/cover:rotate-[40deg] shadow-[0_8px_24px_rgba(0,0,0,0.85)] ring-1 ring-white/20 flex items-center justify-center"
-                  style={{
-                    background:
-                      'repeating-radial-gradient(circle at center, #0b0b0f 0px, #0b0b0f 2px, #1d1d26 3px, #101016 4px)',
-                  }}
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-[86%] aspect-square rounded-full pointer-events-none z-[5] opacity-0 translate-y-2 scale-90 transition-all duration-500 ease-out group-hover/cover:opacity-100 group-hover/cover:-translate-y-[30%] group-hover/cover:scale-100 shadow-[0_10px_28px_rgba(0,0,0,0.88)]"
                 >
                   <div
-                    className="absolute inset-0 rounded-full opacity-35"
-                    style={{
-                      background:
-                        'conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.22) 35deg, transparent 70deg, transparent 200deg, rgba(255,255,255,0.14) 235deg, transparent 275deg)',
-                    }}
-                  />
-                  <div
-                    className="w-[34%] h-[34%] rounded-full overflow-hidden ring-1 ring-black/70 flex items-center justify-center relative"
-                    style={{ backgroundColor: accentColor }}
+                    className="spytify-vinyl-disc relative w-full h-full rounded-full overflow-hidden flex items-center justify-center"
+                    style={{ backgroundColor: '#0b0b10' }}
                   >
                     {heroCoverUrl && (
                       <img
@@ -1382,15 +1371,50 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         alt=""
                         aria-hidden="true"
                         referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover opacity-90"
+                        className="absolute inset-0 w-full h-full object-cover opacity-[0.28] saturate-125 scale-105"
                       />
                     )}
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#09090c] ring-1 ring-white/25 z-10" />
+                    <div
+                      className="absolute inset-0 rounded-full pointer-events-none"
+                      style={{
+                        background:
+                          'repeating-radial-gradient(circle at center, rgba(8,8,12,0.82) 0px, rgba(8,8,12,0.82) 1.5px, rgba(36,36,48,0.68) 2.5px, rgba(12,12,18,0.88) 4px)',
+                      }}
+                    />
+                    <div className="absolute inset-[14%] rounded-full border border-white/[0.12] pointer-events-none" />
+                    <div
+                      className="w-[54%] h-[54%] rounded-full overflow-hidden relative flex items-center justify-center shadow-[0_0_0_2px_rgba(0,0,0,0.85),0_0_0_3px_rgba(255,255,255,0.22)]"
+                      style={{
+                        background: `radial-gradient(circle at 35% 30%, ${accentColor}, #14141c 88%)`,
+                      }}
+                    >
+                      {heroCoverUrl && (
+                        <img
+                          src={heroCoverUrl}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover"
+                        />
+                      )}
+                      <span className="absolute inset-[7%] rounded-full border border-white/25 pointer-events-none" />
+                      <span
+                        className="w-[16%] h-[16%] rounded-full ring-1 ring-white/35 shadow-inner z-10"
+                        style={{ backgroundColor: '#09090c' }}
+                      />
+                    </div>
                   </div>
+                  <div
+                    className="absolute inset-0 rounded-full pointer-events-none ring-1 ring-white/20"
+                    style={{
+                      background:
+                        'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.24) 28deg, transparent 62deg, transparent 195deg, rgba(255,255,255,0.14) 225deg, transparent 262deg)',
+                    }}
+                  />
                 </div>
 
                 {/* Layer 1 (Front Square Outer Sleeve) */}
-                <div className="w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] relative z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:-translate-y-0.5 flex items-center justify-center">
+                <div className="w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] relative z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:translate-y-1 flex items-center justify-center">
                   {heroCoverUrl ? (
                     <img
                       src={heroCoverUrl}
@@ -2050,12 +2074,12 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <div
                     key={album.id}
                     onClick={() => setSelectedAlbumId(album.id)}
-                    className="p-3.5 rounded-2xl bg-zinc-900/35 hover:bg-zinc-900/75 border border-white/[0.06] hover:border-white/[0.14] transition-all duration-300 flex flex-col group cursor-pointer"
+                    className="relative hover:z-20 p-3.5 rounded-2xl bg-zinc-900/35 hover:bg-zinc-900/75 border border-white/[0.06] hover:border-white/[0.14] transition-all duration-300 flex flex-col group cursor-pointer"
                   >
                     {/* Clean Square Cover at rest -> 3-Layer Fan + Rising Vinyl Disc on hover */}
                     <div className="relative aspect-square w-full mb-3.5">
                       {/* Layer 3 (Back-most square sleeve) */}
-                      <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#1e1e28] border border-white/[0.1] shadow-sm pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-2.5 group-hover:translate-y-3">
+                      <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#1e1e28] border border-white/[0.1] shadow-sm pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-2.5 group-hover:translate-y-3.5">
                         {layer3Cover && (
                           <img
                             src={layer3Cover}
@@ -2069,7 +2093,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       </div>
 
                       {/* Layer 2 (Middle square sleeve) */}
-                      <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#161620] border border-white/[0.14] shadow-md pointer-events-none z-[2] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-1 group-hover:translate-y-1.5">
+                      <div className="absolute inset-0 rounded-xl overflow-hidden bg-[#161620] border border-white/[0.14] shadow-md pointer-events-none z-[2] opacity-0 translate-x-0 translate-y-0 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-1 group-hover:translate-y-2">
                         {layer2Cover && (
                           <img
                             src={layer2Cover}
@@ -2082,24 +2106,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
                       </div>
 
-                      {/* Vinyl Disc in middle (rises out top edge on hover) */}
+                      {/* Peeking Spinning Vinyl Disc with Cover Art Label */}
                       <div
-                        className="absolute top-1 left-1/2 -translate-x-1/2 w-[82%] aspect-square rounded-full pointer-events-none z-[5] opacity-0 translate-y-2 scale-90 transition-all duration-500 ease-out group-hover:opacity-100 group-hover:-translate-y-[24%] group-hover:scale-100 group-hover:rotate-[40deg] shadow-[0_8px_22px_rgba(0,0,0,0.85)] ring-1 ring-white/20 flex items-center justify-center"
-                        style={{
-                          background:
-                            'repeating-radial-gradient(circle at center, #0b0b0f 0px, #0b0b0f 2px, #1d1d26 3px, #101016 4px)',
-                        }}
+                        className="absolute top-0 left-1/2 -translate-x-1/2 w-[86%] aspect-square rounded-full pointer-events-none z-[5] opacity-0 translate-y-2 scale-90 transition-all duration-500 ease-out group-hover:opacity-100 group-hover:-translate-y-[34%] group-hover:scale-100 shadow-[0_10px_28px_rgba(0,0,0,0.88)]"
                       >
                         <div
-                          className="absolute inset-0 rounded-full opacity-35"
-                          style={{
-                            background:
-                              'conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.22) 35deg, transparent 70deg, transparent 200deg, rgba(255,255,255,0.14) 235deg, transparent 275deg)',
-                          }}
-                        />
-                        <div
-                          className="w-[34%] h-[34%] rounded-full overflow-hidden ring-1 ring-black/70 flex items-center justify-center relative"
-                          style={{ backgroundColor: accentColor }}
+                          className="spytify-vinyl-disc relative w-full h-full rounded-full overflow-hidden flex items-center justify-center"
+                          style={{ backgroundColor: '#0b0b10' }}
                         >
                           {primaryCover && (
                             <img
@@ -2107,15 +2120,50 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                               alt=""
                               aria-hidden="true"
                               referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover opacity-90"
+                              className="absolute inset-0 w-full h-full object-cover opacity-[0.28] saturate-125 scale-105"
                             />
                           )}
-                          <span className="w-2 h-2 rounded-full bg-[#09090c] ring-1 ring-white/25 z-10" />
+                          <div
+                            className="absolute inset-0 rounded-full pointer-events-none"
+                            style={{
+                              background:
+                                'repeating-radial-gradient(circle at center, rgba(8,8,12,0.82) 0px, rgba(8,8,12,0.82) 1.5px, rgba(36,36,48,0.68) 2.5px, rgba(12,12,18,0.88) 4px)',
+                            }}
+                          />
+                          <div className="absolute inset-[14%] rounded-full border border-white/[0.12] pointer-events-none" />
+                          <div
+                            className="w-[54%] h-[54%] rounded-full overflow-hidden relative flex items-center justify-center shadow-[0_0_0_2px_rgba(0,0,0,0.85),0_0_0_3px_rgba(255,255,255,0.22)]"
+                            style={{
+                              background: `radial-gradient(circle at 35% 30%, ${accentColor}, #14141c 88%)`,
+                            }}
+                          >
+                            {primaryCover && (
+                              <img
+                                src={primaryCover}
+                                alt=""
+                                aria-hidden="true"
+                                referrerPolicy="no-referrer"
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
+                            <span className="absolute inset-[7%] rounded-full border border-white/25 pointer-events-none" />
+                            <span
+                              className="w-[16%] h-[16%] rounded-full ring-1 ring-white/35 shadow-inner z-10"
+                              style={{ backgroundColor: '#09090c' }}
+                            />
+                          </div>
                         </div>
+                        <div
+                          className="absolute inset-0 rounded-full pointer-events-none ring-1 ring-white/20"
+                          style={{
+                            background:
+                              'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.24) 28deg, transparent 62deg, transparent 195deg, rgba(255,255,255,0.14) 225deg, transparent 262deg)',
+                          }}
+                        />
                       </div>
 
                       {/* Layer 1 (Front Square Cover) */}
-                      <div className="relative z-10 w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] shadow-[0_10px_24px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out group-hover:-translate-x-1 group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_32px_rgba(0,0,0,0.78)]">
+                      <div className="relative z-10 w-full h-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] shadow-[0_10px_24px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out group-hover:-translate-x-1 group-hover:translate-y-1 group-hover:shadow-[0_14px_32px_rgba(0,0,0,0.78)]">
                         {primaryCover ? (
                           <img
                             src={primaryCover}
