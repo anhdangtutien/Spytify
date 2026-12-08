@@ -3861,6 +3861,13 @@ export default function App() {
     } catch {}
   };
 
+  const audiusToYoutubeCacheRef = useRef<Map<string, SearchResult>>(new Map());
+  const audiusYtFallbackInFlightRef = useRef<string | null>(null);
+  const audiusResolvingSessionRef = useRef<number | null>(null);
+  const fallbackAudiusToYoutubeRef = useRef<(failedTrack: Track, expectedSession?: number) => Promise<boolean>>(
+    async () => false
+  );
+
   const playAudiusInAudioElement = async (
     audio: HTMLAudioElement,
     url: string,
@@ -4006,6 +4013,26 @@ export default function App() {
             return;
           }
         }
+        if (erroredTrack && erroredTrack.source === 'audius') {
+          if (audiusResolvingSessionRef.current === playSessionIdRef.current) {
+            return;
+          }
+          clearAudioElement(audio);
+          const activeSession = playSessionIdRef.current;
+          fallbackAudiusToYoutubeRef.current(erroredTrack, activeSession).then(switched => {
+            if (!switched && playSessionIdRef.current === activeSession && currentTrackRef.current?.id === erroredTrack.id) {
+              isPlayingRef.current = false;
+              setIsPlaying(false);
+              showNotification(getTranslation(language, 'toast.audiusError'));
+            }
+          }).catch(() => {
+            if (playSessionIdRef.current === activeSession) {
+              isPlayingRef.current = false;
+              setIsPlaying(false);
+            }
+          });
+          return;
+        }
         isPlayingRef.current = false;
         setIsPlaying(false);
       };
@@ -4107,6 +4134,141 @@ export default function App() {
     if (vid.includes('/shorts/')) vid = vid.split('/shorts/')[1].split('?')[0];
     return vid.trim();
   };
+
+  const pickBestYoutubeReplacementForAudius = (
+    failedTrack: Track,
+    results: SearchResult[],
+    blockedIds: Set<string>
+  ): SearchResult | null => {
+    const normalizeTokens = (text?: string): string[] =>
+      (text || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(t => t.length >= 2);
+
+    const artistLower = (failedTrack.artist || '').trim().toLowerCase();
+    const isGenericArtist = !artistLower || artistLower === 'audius' || artistLower === 'unknown' || artistLower === 'unknown artist';
+    const titleTokens = normalizeTokens(failedTrack.title);
+    const artistTokens = isGenericArtist ? [] : normalizeTokens(failedTrack.artist);
+
+    let bestHit: SearchResult | null = null;
+    let bestScore = -Infinity;
+
+    for (const r of results) {
+      if (r.source !== 'youtube' || !r.url_or_id) continue;
+      const vid = extractCleanYtId(r.url_or_id);
+      if (vid && blockedIds.has(vid)) continue;
+
+      const candText = `${r.title || ''} ${r.artist || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      let score = 0;
+      for (const tok of titleTokens) {
+        if (candText.includes(tok)) score += 2;
+      }
+      for (const tok of artistTokens) {
+        if (candText.includes(tok)) score += 1;
+      }
+      if ((failedTrack.duration_secs || 0) > 30 && (r.duration_secs || 0) > 0 && Math.abs(r.duration_secs - failedTrack.duration_secs) <= 60) {
+        score += 3;
+      }
+      if ((r.duration_secs || 0) > 1200 && (failedTrack.duration_secs || 0) < 900) {
+        score -= 4;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestHit = r;
+      }
+    }
+
+    return bestHit;
+  };
+
+  const fallbackAudiusToYoutube = async (failedTrack: Track, expectedSession?: number): Promise<boolean> => {
+    const cacheKey = `${failedTrack.id}|${failedTrack.path_or_url || ''}`;
+    const sessionAtStart = expectedSession ?? playSessionIdRef.current;
+
+    if (audiusYtFallbackInFlightRef.current === cacheKey) {
+      return true;
+    }
+    audiusYtFallbackInFlightRef.current = cacheKey;
+
+    try {
+      let hit = audiusToYoutubeCacheRef.current.get(cacheKey) || null;
+      if (!hit) {
+        const cleanTitle = (failedTrack.title || '').trim();
+        const rawArtist = (failedTrack.artist || '').trim();
+        const artistLower = rawArtist.toLowerCase();
+        const cleanArtist =
+          !rawArtist || artistLower === 'audius' || artistLower === 'unknown' || artistLower === 'unknown artist'
+            ? ''
+            : rawArtist;
+        const baseQuery = `${cleanTitle} ${cleanArtist}`.trim();
+        if (!baseQuery) return false;
+
+        showNotification(
+          language === 'vi'
+            ? `🔄 Audius bị lỗi, đang tìm bản thay thế trên YouTube: ${failedTrack.title}...`
+            : `🔄 Audius failed, finding YouTube replacement: ${failedTrack.title}...`
+        );
+
+        let results = await invoke<SearchResult[]>('search_online', {
+          query: `${baseQuery} audio`.trim(),
+          source: 'youtube',
+        }).catch(() => [] as SearchResult[]);
+
+        if ((!results || results.length === 0) && cleanTitle) {
+          results = await invoke<SearchResult[]>('search_online', {
+            query: cleanTitle,
+            source: 'youtube',
+          }).catch(() => [] as SearchResult[]);
+        }
+
+        hit = pickBestYoutubeReplacementForAudius(failedTrack, results || [], blockedYtVideoIdsRef.current);
+        if (hit) {
+          audiusToYoutubeCacheRef.current.set(cacheKey, hit);
+        }
+      }
+
+      if (playSessionIdRef.current !== sessionAtStart || currentTrackRef.current?.id !== failedTrack.id) {
+        return false;
+      }
+      if (!hit) return false;
+
+      const cleanVid = extractCleanYtId(hit.url_or_id) || hit.url_or_id;
+      const ytReplacement: Track = {
+        ...failedTrack,
+        id: `yt_${cleanVid}`,
+        source: 'youtube',
+        path_or_url: hit.url_or_id,
+        cover_art: failedTrack.cover_art || hit.thumbnail,
+        duration_secs: hit.duration_secs || failedTrack.duration_secs || 200,
+        is_downloaded: false,
+      };
+
+      clearAudioElement(onlineAudio1Ref.current);
+      clearAudioElement(onlineAudio2Ref.current);
+      try { invoke('stop_track').catch(() => {}); } catch {}
+
+      showNotification(
+        language === 'vi'
+          ? `▶ Đã chuyển sang bản YouTube thay thế: ${failedTrack.title}`
+          : `▶ Switched to YouTube replacement: ${failedTrack.title}`
+      );
+      playTrackInternalRef.current(ytReplacement, true, false);
+      return true;
+    } catch (err) {
+      console.warn('Audius -> YouTube fallback failed:', err);
+      return false;
+    } finally {
+      if (audiusYtFallbackInFlightRef.current === cacheKey) {
+        audiusYtFallbackInFlightRef.current = null;
+      }
+    }
+  };
+  fallbackAudiusToYoutubeRef.current = fallbackAudiusToYoutube;
 
   const sendYtCmd = (func: string, args: unknown[] = [], channel?: 1 | 2) => {
     const ch = channel ?? activeYtChannelRef.current;
@@ -6329,52 +6491,69 @@ export default function App() {
         onlineAudioRef.current = onlineAudio1Ref.current;
         clearAudioElement(onlineAudio2Ref.current);
 
-        let streamUrl = track.path_or_url;
+        audiusResolvingSessionRef.current = myPlaySession;
         try {
-          if (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co')) {
-            const resolved = await invoke<string>('resolve_audius_stream', { urlOrId: streamUrl });
-            if (resolved) streamUrl = resolved;
-          }
-        } catch (e) {
-          console.warn('Audius stream resolve error:', e);
-        }
-
-        let playedViaBrowser = false;
-        const targetVol = toPerceptualVolume(volumeRef.current);
-        if (onlineAudio1Ref.current) {
-          playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, streamUrl, targetVol);
-          if (!playedViaBrowser) {
-            try {
-              const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
-              if (fallback) {
-                streamUrl = fallback;
-                playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, fallback, targetVol);
-              }
-            } catch {}
-          }
-          if (playedViaBrowser) {
-            playStartTimestampRef.current = Date.now();
-            isPlayingRef.current = true;
-            setIsPlaying(true);
-            showNotification(`▶ Audius Hi-Fi 320K: ${track.title}`);
-          }
-        }
-
-        if (!playedViaBrowser && !isWebShim) {
+          let streamUrl = track.path_or_url;
           try {
-            clearAudioElement(onlineAudio1Ref.current);
-            await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
-            playStartTimestampRef.current = Date.now();
-            isPlayingRef.current = true;
-            setIsPlaying(true);
-            playedViaBrowser = true;
-            showNotification(`▶ Audius Native 320K: ${track.title}`);
-          } catch (rustErr) {
-            console.error('Rust native Audius play error:', rustErr);
-            showNotification(getTranslation(language, 'toast.audiusError'));
+            if (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co')) {
+              const resolved = await invoke<string>('resolve_audius_stream', { urlOrId: streamUrl });
+              if (resolved) streamUrl = resolved;
+            }
+          } catch (e) {
+            console.warn('Audius stream resolve error:', e);
           }
-        } else if (!playedViaBrowser) {
-          showNotification(getTranslation(language, 'toast.audiusError'));
+
+          if (playSessionIdRef.current !== myPlaySession) return;
+
+          let playedViaBrowser = false;
+          const targetVol = toPerceptualVolume(volumeRef.current);
+          if (onlineAudio1Ref.current) {
+            playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, streamUrl, targetVol);
+            if (!playedViaBrowser && playSessionIdRef.current === myPlaySession) {
+              try {
+                const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
+                if (fallback) {
+                  streamUrl = fallback;
+                  playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, fallback, targetVol);
+                }
+              } catch {}
+            }
+            if (playedViaBrowser && playSessionIdRef.current === myPlaySession) {
+              playStartTimestampRef.current = Date.now();
+              isPlayingRef.current = true;
+              setIsPlaying(true);
+              showNotification(`▶ Audius Hi-Fi 320K: ${track.title}`);
+            }
+          }
+
+          if (playSessionIdRef.current !== myPlaySession) return;
+
+          if (!playedViaBrowser && !isWebShim) {
+            try {
+              clearAudioElement(onlineAudio1Ref.current);
+              await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
+              playStartTimestampRef.current = Date.now();
+              isPlayingRef.current = true;
+              setIsPlaying(true);
+              playedViaBrowser = true;
+              showNotification(`▶ Audius Native 320K: ${track.title}`);
+            } catch (rustErr) {
+              console.error('Rust native Audius play error:', rustErr);
+            }
+          }
+
+          if (playSessionIdRef.current !== myPlaySession) return;
+
+          if (!playedViaBrowser) {
+            const switched = await fallbackAudiusToYoutube(track, myPlaySession);
+            if (!switched && playSessionIdRef.current === myPlaySession) {
+              showNotification(getTranslation(language, 'toast.audiusError'));
+            }
+          }
+        } finally {
+          if (audiusResolvingSessionRef.current === myPlaySession) {
+            audiusResolvingSessionRef.current = null;
+          }
         }
       }
       return;
@@ -6522,43 +6701,57 @@ export default function App() {
     } else if (track.source === 'audius') {
       activeAudioChannelRef.current = inAudioChannel;
       onlineAudioRef.current = inAudio;
-      let streamUrl = track.path_or_url;
-      try {
-        if (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co')) {
-          const resolved = await invoke<string>('resolve_audius_stream', { urlOrId: streamUrl });
-          if (resolved) streamUrl = resolved;
-        }
-      } catch (e) {
-        console.warn('Audius stream resolve error:', e);
-      }
+      audiusResolvingSessionRef.current = myPlaySession;
       let started = false;
-      if (inAudio) {
-        started = await playAudiusInAudioElement(inAudio, streamUrl, 0);
-        if (!started) {
-          try {
-            const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
-            if (fallback) {
-              streamUrl = fallback;
-              started = await playAudiusInAudioElement(inAudio, fallback, 0);
-            }
-          } catch {}
-        }
-      }
-      if (!started && !isWebShim) {
+      try {
+        let streamUrl = track.path_or_url;
         try {
-          clearAudioElement(inAudio ?? null);
-          await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
-          started = true;
-        } catch (rustErr) {
-          console.error('Rust native Audius crossfade error:', rustErr);
+          if (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co')) {
+            const resolved = await invoke<string>('resolve_audius_stream', { urlOrId: streamUrl });
+            if (resolved) streamUrl = resolved;
+          }
+        } catch (e) {
+          console.warn('Audius stream resolve error:', e);
         }
-      }
-      if (started) {
-        playStartTimestampRef.current = Date.now();
-        isPlayingRef.current = true;
-        setIsPlaying(true);
-      } else {
-        showNotification(getTranslation(language, 'toast.audiusError'));
+        if (playSessionIdRef.current !== myPlaySession) return;
+        if (inAudio) {
+          started = await playAudiusInAudioElement(inAudio, streamUrl, 0);
+          if (!started && playSessionIdRef.current === myPlaySession) {
+            try {
+              const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
+              if (fallback) {
+                streamUrl = fallback;
+                started = await playAudiusInAudioElement(inAudio, fallback, 0);
+              }
+            } catch {}
+          }
+        }
+        if (playSessionIdRef.current !== myPlaySession) return;
+        if (!started && !isWebShim) {
+          try {
+            clearAudioElement(inAudio ?? null);
+            await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
+            started = true;
+          } catch (rustErr) {
+            console.error('Rust native Audius crossfade error:', rustErr);
+          }
+        }
+        if (playSessionIdRef.current !== myPlaySession) return;
+        if (started) {
+          playStartTimestampRef.current = Date.now();
+          isPlayingRef.current = true;
+          setIsPlaying(true);
+        } else {
+          const switched = await fallbackAudiusToYoutube(track, myPlaySession);
+          if (switched) return;
+          if (playSessionIdRef.current === myPlaySession) {
+            showNotification(getTranslation(language, 'toast.audiusError'));
+          }
+        }
+      } finally {
+        if (audiusResolvingSessionRef.current === myPlaySession) {
+          audiusResolvingSessionRef.current = null;
+        }
       }
 
     } else if (track.source === 'soundcloud') {
