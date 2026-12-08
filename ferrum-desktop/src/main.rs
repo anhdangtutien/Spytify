@@ -72,6 +72,14 @@ struct FerrumAlbum {
     tracks: Vec<Track>,
 }
 
+fn persist_albums(db_opt: &Option<Arc<DatabaseManager>>, user_id: &str, albs: &[FerrumAlbum]) {
+    if let Some(ref db) = db_opt {
+        if let Ok(json) = serde_json::to_string(albs) {
+            let _ = db.kv_set("ferrum_albums", user_id, &json);
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct RecentArtistCard {
     artist: String,
@@ -526,6 +534,12 @@ fn app_root() -> Element {
     let mut show_lyrics_drawer = use_signal(|| false);
     let mut show_eq_modal = use_signal(|| false);
     let mut show_mv_pip = use_signal(|| false);
+    let mut mv_corner = use_signal(|| "br");
+    let mut lyric_offset = use_signal(|| 0.0f64);
+    let mut show_whats_new = use_signal(|| false);
+    let mut artist_mix_modal = use_signal(|| Option::<(String, String)>::None);
+    let mut artist_mix_tracks = use_signal(Vec::<Track>::new);
+    let mut is_loading_artist_mix = use_signal(|| false);
     let mut eq_preset = use_signal(|| "flat".to_string());
     let mut eq_gains = use_signal(|| [0.0f32; 5]);
     let mut playback_rate = use_signal(|| 1.0f32);
@@ -551,8 +565,12 @@ fn app_root() -> Element {
     let mut stats_plays = use_signal(|| svc.initial_plays);
 
     let mut albums = use_signal(|| svc.initial_albums.clone());
-    let mut selected_album_id = use_signal(|| svc.initial_albums.first().map(|a| a.id.clone()));
+    let mut selected_album_id = use_signal(|| Option::<String>::None);
     let mut new_album_title = use_signal(String::new);
+    let mut album_modal_track = use_signal(|| Option::<Track>::None);
+    let mut album_modal_new_name = use_signal(String::new);
+    let mut renaming_album_title = use_signal(String::new);
+    let mut is_renaming_album = use_signal(|| false);
 
     let mut local_folder_input = use_signal(|| svc.initial_local_dir.clone());
     let mut local_tracks = use_signal(|| {
@@ -934,31 +952,31 @@ fn app_root() -> Element {
         }
     };
 
-    let svc_alb = svc.clone();
-    let add_to_default_album = move |track: Track| {
-        let mut albs = albums.write();
-        if albs.is_empty() {
-            albs.push(FerrumAlbum {
-                id: format!("alb_{}", &Uuid::new_v4().simple().to_string()[..8]),
-                title: "Album yêu thích".to_string(),
-                tracks: vec![track.clone()],
-            });
-            selected_album_id.set(albs.first().map(|a| a.id.clone()));
-        } else {
-            let target_idx = selected_album_id()
-                .as_deref()
-                .and_then(|id| albs.iter().position(|a| a.id == id))
-                .unwrap_or(0);
-            if !albs[target_idx].tracks.iter().any(|t| t.id == track.id) {
-                albs[target_idx].tracks.push(track.clone());
-            }
+    let open_add_to_album = move |track: Track| {
+        album_modal_track.set(Some(track));
+    };
+
+    let open_artist_mix = move |artist: String, avatar: String| {
+        let trimmed = artist.trim().to_string();
+        if trimmed.is_empty() {
+            return;
         }
-        if let Some(ref db) = svc_alb.db {
-            if let Ok(json) = serde_json::to_string(&*albs) {
-                let _ = db.kv_set("ferrum_albums", &svc_alb.user_id, &json);
+        artist_mix_modal.set(Some((trimmed.clone(), avatar)));
+        is_loading_artist_mix.set(true);
+        artist_mix_tracks.set(Vec::new());
+        spawn(async move {
+            let q = format!("{trimmed} top songs");
+            if let Ok(items) = sources::youtube::search_youtube(&q).await {
+                artist_mix_tracks.set(
+                    items
+                        .into_iter()
+                        .take(15)
+                        .map(search_result_to_track)
+                        .collect(),
+                );
             }
-        }
-        status_note.set(format!("Đã thêm \"{}\" vào Album.", track.title));
+            is_loading_artist_mix.set(false);
+        });
     };
 
     let svc_play_btn = svc.clone();
@@ -1304,7 +1322,6 @@ fn app_root() -> Element {
     let mut nav_title = navigate_view.clone();
     let mut nav_browse = navigate_view.clone();
     let mut nav_prof = navigate_view.clone();
-    let mut nav_ver = navigate_view.clone();
     let mut nav_local_btn = navigate_view.clone();
     let mut search_submit_tb = handle_search_submit.clone();
 
@@ -1403,6 +1420,15 @@ fn app_root() -> Element {
                                 onclick: move |_| nav_menu(AppView::Profile),
                                 SvgIcon { path_html: ICON_USER, size: 15 }
                                 span { {if vi { "Hồ sơ & Cài đặt" } else { "Profile & Settings" }} }
+                            }
+                            button {
+                                class: "dropdown-item",
+                                onclick: move |_| {
+                                    is_menu_open.set(false);
+                                    show_whats_new.set(true);
+                                },
+                                span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 15 } }
+                                span { {if vi { "Có gì mới (What's New)" } else { "What's New" }} }
                             }
                             div { class: "dropdown-sep" }
                             button {
@@ -1659,7 +1685,8 @@ fn app_root() -> Element {
                             span { "Spytify Client" }
                             button {
                                 class: "version-chip",
-                                onclick: move |_| nav_ver(AppView::Profile),
+                                title: if vi { "Xem có gì mới trong v0.2-ferrum" } else { "What's new in v0.2-ferrum" },
+                                onclick: move |_| show_whats_new.set(true),
                                 "v0.2-ferrum"
                             }
                         }
@@ -1724,23 +1751,37 @@ fn app_root() -> Element {
                                                 SvgIcon { path_html: ICON_HEADPHONES, size: 14 }
                                                 span { "{hero.count} lượt nghe · {hero.top_track.title}" }
                                             }
-                                            button {
-                                                class: "btn-primary-cta",
-                                                onclick: {
-                                                    let mut p = play_track_now.clone();
-                                                    let tr = hero.top_track.clone();
-                                                    let mix = top_list.clone();
-                                                    move |_| {
-                                                        let mut q = mix.clone();
-                                                        q.retain(|t| t.id != tr.id);
-                                                        q.insert(0, tr.clone());
-                                                        if let Some(picked) = queue.write().set_queue_and_play(q, 0) {
-                                                            p(picked);
+                                            div {
+                                                style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap;",
+                                                button {
+                                                    class: "btn-primary-cta",
+                                                    onclick: {
+                                                        let mut p = play_track_now.clone();
+                                                        let tr = hero.top_track.clone();
+                                                        let mix = top_list.clone();
+                                                        move |_| {
+                                                            let mut q = mix.clone();
+                                                            q.retain(|t| t.id != tr.id);
+                                                            q.insert(0, tr.clone());
+                                                            if let Some(picked) = queue.write().set_queue_and_play(q, 0) {
+                                                                p(picked);
+                                                            }
                                                         }
-                                                    }
-                                                },
-                                                SvgIcon { path_html: ICON_PLAY, size: 15 }
-                                                span { {if vi { "Phát Album Mix" } else { "Play Artist Mix" }} }
+                                                    },
+                                                    SvgIcon { path_html: ICON_PLAY, size: 15 }
+                                                    span { {if vi { "Phát Album Mix" } else { "Play Artist Mix" }} }
+                                                }
+                                                button {
+                                                    class: "btn-secondary-pill",
+                                                    onclick: {
+                                                        let mut om = open_artist_mix.clone();
+                                                        let h_art = hero.artist.clone();
+                                                        let h_av = hero.avatar.clone();
+                                                        move |_| om(h_art.clone(), h_av.clone())
+                                                    },
+                                                    SvgIcon { path_html: ICON_SPARKLES, size: 14 }
+                                                    span { {if vi { "Xem Mix nghệ sĩ" } else { "Open Artist Mix" }} }
+                                                }
                                             }
                                         }
 
@@ -1793,7 +1834,10 @@ fn app_root() -> Element {
                                             {
                                                 let is_sel = idx == hero_idx;
                                                 let tr_play = ac.top_track.clone();
+                                                let ac_art = ac.artist.clone();
+                                                let ac_av = ac.avatar.clone();
                                                 let mut p = play_track_now.clone();
+                                                let mut om = open_artist_mix.clone();
                                                 rsx! {
                                                     div {
                                                         key: "{ac.artist}_{idx}",
@@ -1804,7 +1848,15 @@ fn app_root() -> Element {
                                                             if !ac.avatar.is_empty() {
                                                                 img { src: "{ac.avatar}" }
                                                             }
-                                                            span { class: "mix-tag", "Mix" }
+                                                            button {
+                                                                class: "mix-tag",
+                                                                title: "Mở Artist Mix",
+                                                                onclick: move |e| {
+                                                                    e.stop_propagation();
+                                                                    om(ac_art.clone(), ac_av.clone());
+                                                                },
+                                                                "Mix"
+                                                            }
                                                             button {
                                                                 class: "card-play-fab",
                                                                 onclick: move |e| {
@@ -2007,7 +2059,7 @@ fn app_root() -> Element {
                                                     let is_fav = favorite_ids().contains(&item.id);
                                                     let mut p = play_track_now.clone();
                                                     let mut f = toggle_favorite.clone();
-                                                    let mut a = add_to_default_album.clone();
+                                                    let mut a = open_add_to_album.clone();
                                                     rsx! {
                                                         div {
                                                             key: "{item.id}_{real_idx}",
@@ -2067,20 +2119,37 @@ fn app_root() -> Element {
                             let active_alb = selected_album_id()
                                 .as_deref()
                                 .and_then(|id| albs.iter().find(|a| a.id == id))
-                                .or_else(|| albs.first())
                                 .cloned();
                             let svc_create_alb = svc.clone();
+                            let svc_del_alb = svc.clone();
+                            let svc_ren_alb = svc.clone();
+                            let svc_rem_tr = svc.clone();
                             rsx! {
                                 div {
                                     class: "section-header",
                                     style: "margin-top:0;",
-                                    h2 { style: "font-size:20px;font-weight:700;", "Album của tôi ({albs.len()})" }
+                                    div {
+                                        style: "display:flex;align-items:center;gap:10px;",
+                                        if active_alb.is_some() {
+                                            button {
+                                                class: "btn-secondary-pill",
+                                                style: "padding:6px 11px;",
+                                                onclick: move |_| {
+                                                    selected_album_id.set(None);
+                                                    is_renaming_album.set(false);
+                                                },
+                                                SvgIcon { path_html: ICON_CHEVRON_LEFT, size: 14 }
+                                                span { {if vi { "Tất cả Album" } else { "All Albums" }} }
+                                            }
+                                        }
+                                        h2 { style: "font-size:20px;font-weight:700;", {if vi { format!("Album của tôi ({})", albs.len()) } else { format!("My Albums ({})", albs.len()) }} }
+                                    }
                                     div {
                                         style: "display:flex;gap:8px;align-items:center;",
                                         input {
                                             class: "plain-input",
                                             style: "width:220px;",
-                                            placeholder: "Tên Album mới...",
+                                            placeholder: if vi { "Tên Album mới..." } else { "New album name..." },
                                             value: "{new_album_title()}",
                                             oninput: move |e| new_album_title.set(e.value()),
                                         }
@@ -2100,46 +2169,239 @@ fn app_root() -> Element {
                                                 let mut w = albums.write();
                                                 w.insert(0, alb);
                                                 selected_album_id.set(Some(aid));
-                                                if let Some(ref db) = svc_create_alb.db {
-                                                    if let Ok(j) = serde_json::to_string(&*w) {
-                                                        let _ = db.kv_set("ferrum_albums", &svc_create_alb.user_id, &j);
-                                                    }
-                                                }
+                                                persist_albums(&svc_create_alb.db, &svc_create_alb.user_id, &w);
                                             },
                                             SvgIcon { path_html: ICON_PLUS, size: 14 }
-                                            span { "Tạo Album" }
+                                            span { {if vi { "Tạo Album" } else { "Create Album" }} }
                                         }
                                     }
                                 }
-                                div {
-                                    class: "chip-row",
-                                    for alb in albs.iter() {
-                                        {
-                                            let is_sel = active_alb.as_ref().map(|a| &a.id) == Some(&alb.id);
-                                            let aid = alb.id.clone();
-                                            rsx! {
-                                                button {
-                                                    key: "{alb.id}",
-                                                    class: if is_sel { "btn-secondary-pill active" } else { "btn-secondary-pill" },
-                                                    onclick: move |_| selected_album_id.set(Some(aid.clone())),
-                                                    "{alb.title} ({alb.tracks.len()})"
+
+                                if let Some(alb) = active_alb {
+                                    {
+                                        let alb_id_del = alb.id.clone();
+                                        let alb_id_ren = alb.id.clone();
+                                        let alb_tracks = alb.tracks.clone();
+                                        let alb_cover = alb.tracks.iter().find_map(|t| t.cover_art.clone());
+                                        let shown_alb = filter_and_sort_tracks(&alb_tracks, &table_filter(), table_sort());
+                                        rsx! {
+                                            div {
+                                                class: "album-detail-banner",
+                                                div {
+                                                    class: "player-art",
+                                                    style: "width:84px;height:84px;border-radius:16px;",
+                                                    if let Some(ref cov) = alb_cover {
+                                                        img { src: "{cov}" }
+                                                    } else {
+                                                        SvgIcon { path_html: ICON_LAYERS, size: 28 }
+                                                    }
+                                                }
+                                                div {
+                                                    style: "flex:1;min-width:180px;",
+                                                    if is_renaming_album() {
+                                                        div {
+                                                            style: "display:flex;gap:8px;align-items:center;",
+                                                            input {
+                                                                class: "plain-input",
+                                                                style: "max-width:260px;",
+                                                                value: "{renaming_album_title()}",
+                                                                oninput: move |e| renaming_album_title.set(e.value()),
+                                                            }
+                                                            button {
+                                                                class: "btn-primary-cta",
+                                                                style: "padding:7px 12px;font-size:12px;",
+                                                                onclick: move |_| {
+                                                                    let next_name = renaming_album_title().trim().to_string();
+                                                                    if !next_name.is_empty() {
+                                                                        let mut w = albums.write();
+                                                                        if let Some(a) = w.iter_mut().find(|a| a.id == alb_id_ren) {
+                                                                            a.title = next_name;
+                                                                        }
+                                                                        persist_albums(&svc_ren_alb.db, &svc_ren_alb.user_id, &w);
+                                                                    }
+                                                                    is_renaming_album.set(false);
+                                                                },
+                                                                SvgIcon { path_html: ICON_CHECK, size: 13 }
+                                                                span { {if vi { "Lưu" } else { "Save" }} }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        h3 { style: "font-size:22px;font-weight:800;", "{alb.title}" }
+                                                    }
+                                                    p { style: "font-size:12px;color:var(--text-muted);margin-top:4px;", "{alb.tracks.len()} bài hát • Lưu cục bộ SQLite" }
+                                                }
+                                                div {
+                                                    style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;",
+                                                    if !alb_tracks.is_empty() {
+                                                        button {
+                                                            class: "btn-primary-cta",
+                                                            style: "padding:8px 14px;",
+                                                            onclick: {
+                                                                let mut p = play_track_now.clone();
+                                                                let q_list = alb_tracks.clone();
+                                                                move |_| {
+                                                                    if let Some(tr) = queue.write().set_queue_and_play(q_list.clone(), 0) {
+                                                                        p(tr);
+                                                                    }
+                                                                }
+                                                            },
+                                                            SvgIcon { path_html: ICON_PLAY, size: 14 }
+                                                            span { {if vi { "Phát Album" } else { "Play Album" }} }
+                                                        }
+                                                    }
+                                                    button {
+                                                        class: "btn-secondary-pill",
+                                                        onclick: {
+                                                            let cur_title = alb.title.clone();
+                                                            move |_| {
+                                                                renaming_album_title.set(cur_title.clone());
+                                                                is_renaming_album.set(!is_renaming_album());
+                                                            }
+                                                        },
+                                                        SvgIcon { path_html: ICON_EDIT, size: 13 }
+                                                        span { {if vi { "Đổi tên" } else { "Rename" }} }
+                                                    }
+                                                    button {
+                                                        class: "btn-secondary-pill",
+                                                        style: "color:#fb7185;",
+                                                        onclick: move |_| {
+                                                            let mut w = albums.write();
+                                                            w.retain(|a| a.id != alb_id_del);
+                                                            persist_albums(&svc_del_alb.db, &svc_del_alb.user_id, &w);
+                                                            selected_album_id.set(None);
+                                                            is_renaming_album.set(false);
+                                                        },
+                                                        SvgIcon { path_html: ICON_TRASH, size: 13 }
+                                                        span { {if vi { "Xóa Album" } else { "Delete" }} }
+                                                    }
+                                                }
+                                            }
+                                            if alb_tracks.is_empty() {
+                                                p { style: "color:var(--text-muted);padding:14px;", "Album \"{alb.title}\" chưa có bài nào. Bấm nút `+` ở cạnh bài hát bất kỳ để thêm!" }
+                                            } else {
+                                                {render_track_toolbar(table_filter, table_sort, alb_tracks.len(), vi)}
+                                                div {
+                                                    class: "track-table",
+                                                    div {
+                                                        class: "track-table-head",
+                                                        span { style: "width:24px;text-align:center;", "#" }
+                                                        span { style: "flex:1;", {if vi { "TIÊU ĐỀ" } else { "TITLE" }} }
+                                                        span { style: "width:54px;text-align:center;", {if vi { "NGUỒN" } else { "SRC" }} }
+                                                        span { style: "width:96px;text-align:right;", {if vi { "THỜI LƯỢNG" } else { "TIME" }} }
+                                                    }
+                                                    for (idx, tr) in shown_alb.iter().enumerate() {
+                                                        {
+                                                            let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
+                                                            let is_fav = favorite_ids().contains(&tr.id);
+                                                            let list_click = shown_alb.clone();
+                                                            let tr_fav = tr.clone();
+                                                            let tid_rem = tr.id.clone();
+                                                            let aid_rem = alb.id.clone();
+                                                            let mut play_fn = play_track_now.clone();
+                                                            let mut fav_fn = toggle_favorite.clone();
+                                                            let svc_r = svc_rem_tr.clone();
+                                                            rsx! {
+                                                                div {
+                                                                    key: "alb_tr_{tr.id}_{idx}",
+                                                                    class: if is_active { "track-row active" } else { "track-row" },
+                                                                    button {
+                                                                        class: "track-row-main",
+                                                                        onclick: move |_| {
+                                                                            if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), idx) {
+                                                                                play_fn(picked);
+                                                                            }
+                                                                        },
+                                                                        if is_active && is_playing() {
+                                                                            div { class: "eq-bars", span {} span {} span {} }
+                                                                        } else {
+                                                                            span { class: "track-idx", "{idx + 1}" }
+                                                                        }
+                                                                        div {
+                                                                            class: "track-cover",
+                                                                            if let Some(ref cov) = tr.cover_art {
+                                                                                img { src: "{cov}" }
+                                                                            } else {
+                                                                                span { style: "color:var(--text-muted);", SvgIcon { path_html: ICON_MUSIC, size: 15 } }
+                                                                            }
+                                                                        }
+                                                                        div {
+                                                                            class: "track-meta",
+                                                                            div { class: "track-title", "{tr.title}" }
+                                                                            div { class: "track-artist", "{tr.artist}" }
+                                                                        }
+                                                                        span { class: "{source_badge_class(&tr.source)}", "{source_badge_label(&tr.source)}" }
+                                                                    }
+                                                                    button {
+                                                                        class: if is_fav { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                                                        style: "width:26px;height:26px;",
+                                                                        onclick: move |_| fav_fn(tr_fav.clone()),
+                                                                        SvgIcon { path_html: if is_fav { ICON_HEART_FILLED } else { ICON_HEART }, size: 14 }
+                                                                    }
+                                                                    button {
+                                                                        class: "ghost-icon-btn",
+                                                                        style: "width:26px;height:26px;color:#fb7185;",
+                                                                        title: if vi { "Xóa khỏi Album" } else { "Remove from Album" },
+                                                                        onclick: move |_| {
+                                                                            let mut w = albums.write();
+                                                                            if let Some(a) = w.iter_mut().find(|a| a.id == aid_rem) {
+                                                                                a.tracks.retain(|t| t.id != tid_rem);
+                                                                            }
+                                                                            persist_albums(&svc_r.db, &svc_r.user_id, &w);
+                                                                        },
+                                                                        SvgIcon { path_html: ICON_CLOSE, size: 13 }
+                                                                    }
+                                                                    span { class: "track-dur", "{format_duration(tr.duration_secs as f64)}" }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                if let Some(alb) = active_alb {
-                                    if alb.tracks.is_empty() {
-                                        p { style: "color:var(--text-muted);padding:14px;", "Album \"{alb.title}\" chưa có bài nào. Bấm nút `+` ở cạnh bài hát bất kỳ để thêm!" }
-                                    } else {
-                                        {render_track_toolbar(table_filter, table_sort, alb.tracks.len(), vi)}
-                                        {
-                                            let shown = filter_and_sort_tracks(&alb.tracks, &table_filter(), table_sort());
-                                            render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())
+                                } else if albs.is_empty() {
+                                    p { style: "color:var(--text-muted);padding:14px;", "Chưa có Album nào — tạo Album đầu tiên ở góc trên nhé!" }
+                                } else {
+                                    div {
+                                        class: "album-grid",
+                                        for alb in albs.iter() {
+                                            {
+                                                let aid = alb.id.clone();
+                                                let cov = alb.tracks.iter().find_map(|t| t.cover_art.clone());
+                                                let alb_tr = alb.tracks.clone();
+                                                let mut p = play_track_now.clone();
+                                                rsx! {
+                                                    div {
+                                                        key: "card_{alb.id}",
+                                                        class: "album-card",
+                                                        onclick: move |_| selected_album_id.set(Some(aid.clone())),
+                                                        div {
+                                                            class: "album-card-art",
+                                                            if let Some(ref c_url) = cov {
+                                                                img { src: "{c_url}" }
+                                                            } else {
+                                                                span { style: "color:var(--text-muted);", SvgIcon { path_html: ICON_LAYERS, size: 30 } }
+                                                            }
+                                                            if !alb_tr.is_empty() {
+                                                                button {
+                                                                    class: "card-play-fab",
+                                                                    onclick: move |e| {
+                                                                        e.stop_propagation();
+                                                                        if let Some(tr) = queue.write().set_queue_and_play(alb_tr.clone(), 0) {
+                                                                            p(tr);
+                                                                        }
+                                                                    },
+                                                                    SvgIcon { path_html: ICON_PLAY, size: 14 }
+                                                                }
+                                                            }
+                                                        }
+                                                        div { class: "card-title", "{alb.title}" }
+                                                        div { class: "card-sub", "{alb.tracks.len()} bài hát" }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
-                                } else {
-                                    p { style: "color:var(--text-muted);padding:14px;", "Chưa có Album nào — tạo Album đầu tiên ở góc trên nhé!" }
                                 }
                             }
                         }
@@ -2183,7 +2445,7 @@ fn app_root() -> Element {
                                     p { style: "color:var(--text-muted);padding:12px;", {if vi { "Chưa thấy file nhạc trong thư mục này." } else { "No audio files found in this folder." }} }
                                 } else {
                                     {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
-                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                                 }
                             }
                         }
@@ -2516,7 +2778,7 @@ fn app_root() -> Element {
                                     }
                                 } else {
                                     {render_track_toolbar(table_filter, table_sort, filtered_search.len(), vi)}
-                                    {render_track_table(&shown_search, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_table(&shown_search, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                                 }
                             }
                         }
@@ -2548,7 +2810,7 @@ fn app_root() -> Element {
                                     }
                                 }
                                 {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
-                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                             }
                         }
 
@@ -2582,7 +2844,7 @@ fn app_root() -> Element {
                                     p { style: "color:var(--text-muted);padding:12px;", "Đang tải gợi ý SoundCloud..." }
                                 } else {
                                     {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
-                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                                 }
                             }
                         }
@@ -2594,7 +2856,7 @@ fn app_root() -> Element {
                                 h2 { style: "font-size:20px;font-weight:700;margin-bottom:4px;", "Audius Studio (320K)" }
                                 p { style: "color:var(--text-muted);font-size:12px;margin-bottom:14px;", "Streaming MP3 320kbps tức thì" }
                                 {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
-                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                             }
                         }
 
@@ -2625,7 +2887,7 @@ fn app_root() -> Element {
                                     p { style: "color:var(--text-muted);padding:12px;", {if vi { "Chưa có bài hát yêu thích trong SQLite." } else { "No favorite tracks yet." }} }
                                 } else {
                                     {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
-                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                    {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                                 }
                             }
                         }
@@ -2654,7 +2916,7 @@ fn app_root() -> Element {
                                     }
                                 }
                                 {render_track_toolbar(table_filter, table_sort, list.len(), vi)}
-                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                {render_track_table(&shown, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                             }
                         }
 
@@ -2662,7 +2924,7 @@ fn app_root() -> Element {
                             let list = queue().tracks.clone();
                             rsx! {
                                 h2 { style: "font-size:20px;font-weight:700;margin-bottom:14px;", {if vi { format!("Hàng đợi phát ({})", list.len()) } else { format!("Play Queue ({})", list.len()) }} }
-                                {render_track_table(&list, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
+                                {render_track_table(&list, &cur_track, is_playing(), true, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
                             }
                         }
 
@@ -3104,65 +3366,215 @@ fn app_root() -> Element {
                     }
                 }
 
-                // Slide-in Queue Drawer
+                // Slide-in Queue Drawer (with Shuffle / Repeat / Remove / Clear)
                 if show_queue_drawer() {
-                    aside {
-                        class: "side-drawer",
-                        div {
-                            class: "drawer-head",
-                            span { "Hàng đợi phát ({queue().tracks.len()})" }
-                            button {
-                                class: "ghost-icon-btn",
-                                onclick: move |_| show_queue_drawer.set(false),
-                                SvgIcon { path_html: ICON_CLOSE, size: 15 }
-                            }
-                        }
-                        div {
-                            class: "drawer-body",
-                            {render_track_table(&queue().tracks, &cur_track, is_playing(), false, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), add_to_default_album.clone())}
-                        }
-                    }
-                }
-
-                // Slide-in Karaoke / Synced Lyrics Drawer
-                if show_lyrics_drawer() {
                     aside {
                         class: "side-drawer",
                         div {
                             class: "drawer-head",
                             div {
                                 style: "display:flex;align-items:center;gap:8px;",
-                                span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_MIC2, size: 15 } }
-                                span { "Karaoke & Lời bài hát" }
+                                span { "Hàng đợi phát ({queue().tracks.len()})" }
                             }
-                            button {
-                                class: "ghost-icon-btn",
-                                onclick: move |_| show_lyrics_drawer.set(false),
-                                SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                            div {
+                                style: "display:flex;align-items:center;gap:6px;",
+                                button {
+                                    class: if queue().is_shuffle { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                    style: "width:26px;height:26px;",
+                                    title: "Trộn bài",
+                                    onclick: move |_| {
+                                        let mut q = queue.write();
+                                        q.is_shuffle = !q.is_shuffle;
+                                    },
+                                    SvgIcon { path_html: ICON_SHUFFLE, size: 13 }
+                                }
+                                button {
+                                    class: if queue().repeat_mode != RepeatMode::Off { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                    style: "width:26px;height:26px;",
+                                    title: "Lặp lại",
+                                    onclick: move |_| {
+                                        let mut q = queue.write();
+                                        q.repeat_mode = q.repeat_mode.cycle();
+                                    },
+                                    SvgIcon { path_html: ICON_REPEAT, size: 13 }
+                                }
+                                button {
+                                    class: "ghost-icon-btn",
+                                    style: "width:26px;height:26px;color:#fb7185;",
+                                    title: if vi { "Xóa hàng đợi" } else { "Clear Queue" },
+                                    onclick: move |_| queue.write().clear(),
+                                    SvgIcon { path_html: ICON_TRASH, size: 13 }
+                                }
+                                button {
+                                    class: "ghost-icon-btn",
+                                    style: "width:26px;height:26px;",
+                                    onclick: move |_| show_queue_drawer.set(false),
+                                    SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                }
                             }
                         }
                         div {
                             class: "drawer-body",
+                            if queue().tracks.is_empty() {
+                                p { style: "color:var(--text-muted);font-size:12px;", {if vi { "Hàng đợi đang trống." } else { "Queue is empty." }} }
+                            } else {
+                                {
+                                    let q_tracks = queue().tracks.clone();
+                                    rsx! {
+                                        for (idx, tr) in q_tracks.iter().enumerate() {
+                                            {
+                                                let is_active = cur_track.as_ref().map(|c| c.id == tr.id).unwrap_or(false);
+                                                let list_click = q_tracks.clone();
+                                                let mut play_fn = play_track_now.clone();
+                                                rsx! {
+                                                    div {
+                                                        key: "q_{tr.id}_{idx}",
+                                                        class: if is_active { "track-row active" } else { "track-row" },
+                                                        button {
+                                                            class: "track-row-main",
+                                                            onclick: move |_| {
+                                                                if let Some(picked) = queue.write().set_queue_and_play(list_click.clone(), idx) {
+                                                                    play_fn(picked);
+                                                                }
+                                                            },
+                                                            if is_active && is_playing() {
+                                                                div { class: "eq-bars", span {} span {} span {} }
+                                                            } else {
+                                                                span { class: "track-idx", "{idx + 1}" }
+                                                            }
+                                                            div {
+                                                                class: "track-cover",
+                                                                if let Some(ref cov) = tr.cover_art {
+                                                                    img { src: "{cov}" }
+                                                                } else {
+                                                                    SvgIcon { path_html: ICON_MUSIC, size: 14 }
+                                                                }
+                                                            }
+                                                            div {
+                                                                class: "track-meta",
+                                                                div { class: "track-title", "{tr.title}" }
+                                                                div { class: "track-artist", "{tr.artist}" }
+                                                            }
+                                                        }
+                                                        button {
+                                                            class: "ghost-icon-btn",
+                                                            style: "width:24px;height:24px;color:#fb7185;",
+                                                            title: if vi { "Xóa khỏi hàng đợi" } else { "Remove" },
+                                                            onclick: move |_| queue.write().remove_at(idx),
+                                                            SvgIcon { path_html: ICON_CLOSE, size: 12 }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Fullscreen Karaoke Studio Overlay (KaraokeModal.tsx parity)
+                if show_lyrics_drawer() {
+                    div {
+                        class: "karaoke-overlay",
+                        if let Some(ref cov) = cur_track.as_ref().and_then(|t| t.cover_art.clone()) {
+                            img { class: "karaoke-bg", src: "{cov}" }
+                        }
+                        div { class: "karaoke-scrim" }
+                        div {
+                            class: "karaoke-head",
+                            div {
+                                style: "display:flex;align-items:center;gap:12px;min-width:0;",
+                                div {
+                                    class: "player-art",
+                                    style: "width:44px;height:44px;",
+                                    if let Some(ref cov) = cur_track.as_ref().and_then(|t| t.cover_art.clone()) {
+                                        img { src: "{cov}" }
+                                    } else {
+                                        SvgIcon { path_html: ICON_MIC2, size: 18 }
+                                    }
+                                }
+                                div {
+                                    class: "track-meta",
+                                    div { style: "font-size:15px;font-weight:700;", {cur_track.as_ref().map(|t| t.title.clone()).unwrap_or_else(|| "Karaoke Studio".to_string())} }
+                                    div { style: "font-size:12px;color:#a1a1aa;", {cur_track.as_ref().map(|t| t.artist.clone()).unwrap_or_else(|| "Spytify • Synced Lyrics".to_string())} }
+                                }
+                            }
+                            div {
+                                style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap;",
+                                button {
+                                    class: "btn-secondary-pill",
+                                    style: "padding:5px 10px;font-size:11px;",
+                                    onclick: move |_| lyric_offset.set(lyric_offset() - 0.5),
+                                    "-0.5s"
+                                }
+                                span { style: "font-size:11px;font-family:ui-monospace,Consolas,monospace;color:var(--accent);min-width:44px;text-align:center;", "{lyric_offset():+.1}s" }
+                                button {
+                                    class: "btn-secondary-pill",
+                                    style: "padding:5px 10px;font-size:11px;",
+                                    onclick: move |_| lyric_offset.set(lyric_offset() + 0.5),
+                                    "+0.5s"
+                                }
+                                if lyric_offset().abs() > 0.05 {
+                                    button {
+                                        class: "btn-secondary-pill",
+                                        style: "padding:5px 10px;font-size:11px;",
+                                        onclick: move |_| lyric_offset.set(0.0),
+                                        "0s"
+                                    }
+                                }
+                                button {
+                                    class: "ghost-icon-btn",
+                                    title: if vi { "Tải lại lời bài hát" } else { "Refetch Lyrics" },
+                                    onclick: move |_| {
+                                        if let Some(tr) = current_track() {
+                                            is_loading_lyrics.set(true);
+                                            let t_n = tr.title.clone();
+                                            let a_n = tr.artist.clone();
+                                            spawn(async move {
+                                                match fetch_lyrics_native(&t_n, &a_n).await {
+                                                    Ok(lines) => {
+                                                        lyrics_status.set(String::new());
+                                                        lyrics_lines.set(lines);
+                                                    }
+                                                    Err(e) => lyrics_status.set(e),
+                                                }
+                                                is_loading_lyrics.set(false);
+                                            });
+                                        }
+                                    },
+                                    SvgIcon { path_html: ICON_REFRESH, size: 14 }
+                                }
+                                button {
+                                    class: "ghost-icon-btn",
+                                    onclick: move |_| show_lyrics_drawer.set(false),
+                                    SvgIcon { path_html: ICON_CLOSE, size: 16 }
+                                }
+                            }
+                        }
+
+                        div {
+                            class: "karaoke-body",
                             if is_loading_lyrics() {
-                                p { style: "color:var(--text-muted);font-size:12px;", "Đang tải lời bài hát đồng bộ..." }
+                                p { style: "color:#a1a1aa;font-size:15px;margin-top:40px;", "Đang tải lời bài hát đồng bộ..." }
                             } else if lyrics_lines().is_empty() {
-                                p { style: "color:var(--text-muted);font-size:12px;", "{lyrics_status()}" }
+                                p { style: "color:#a1a1aa;font-size:15px;margin-top:40px;", "{lyrics_status()}" }
                             } else {
                                 {
                                     let lines = lyrics_lines();
-                                    let ct = current_time();
+                                    let ct = current_time() + lyric_offset();
                                     let active_line_idx = lines
                                         .iter()
-                                        .rposition(|l| l.time_secs <= ct + 0.35);
+                                        .rposition(|l| l.time_secs <= ct + 0.25);
                                     rsx! {
                                         for (i, ln) in lines.iter().enumerate() {
                                             {
                                                 let t_seek = ln.time_secs;
                                                 rsx! {
                                                     button {
-                                                        key: "{i}",
-                                                        class: if active_line_idx == Some(i) { "lyric-line active" } else { "lyric-line" },
-                                                        style: "text-align:left;",
+                                                        key: "kar_{i}",
+                                                        class: if active_line_idx == Some(i) { "karaoke-line active" } else { "karaoke-line" },
                                                         onclick: move |_| {
                                                             let _ = document::eval(&format!(
                                                                 "window.__spytifyPlayer && window.__spytifyPlayer.seek({t_seek});"
@@ -3177,26 +3589,73 @@ fn app_root() -> Element {
                                 }
                             }
                         }
+
+                        div {
+                            class: "karaoke-footer",
+                            span { class: "time-label", "{format_duration(cur_pos)}" }
+                            div {
+                                class: "transport-row",
+                                button {
+                                    class: "ghost-icon-btn",
+                                    onclick: handle_prev.clone(),
+                                    SvgIcon { path_html: ICON_SKIP_BACK, size: 17 }
+                                }
+                                button {
+                                    class: "circle-play-btn",
+                                    onclick: handle_toggle_play.clone(),
+                                    SvgIcon { path_html: if is_playing() { ICON_PAUSE } else { ICON_PLAY }, size: 17 }
+                                }
+                                button {
+                                    class: "ghost-icon-btn",
+                                    onclick: handle_next.clone(),
+                                    SvgIcon { path_html: ICON_SKIP_FORWARD, size: 17 }
+                                }
+                            }
+                            span { class: "time-label", style: "text-align:right;", "{format_duration(duration())}" }
+                        }
                     }
                 }
             }
 
-            // Live YouTube MV PiP Header Pill
+            // Live YouTube MV 4-Corner PiP Header Pill
             if show_mv_pip() {
-                div {
-                    class: "mv-pip-bar",
-                    span {
-                        class: "mv-pip-title",
-                        {cur_track.as_ref().map(|t| format!("MV • {}", t.title)).unwrap_or_else(|| "YouTube MV".to_string())}
-                    }
-                    button {
-                        class: "ghost-icon-btn",
-                        style: "width:22px;height:22px;",
-                        onclick: move |_| {
-                            show_mv_pip.set(false);
-                            let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);");
-                        },
-                        SvgIcon { path_html: ICON_CLOSE, size: 13 }
+                {
+                    let mv_bar_class = format!("mv-pip-bar mv-pos-{}", mv_corner());
+                    let cur_c = mv_corner();
+                    rsx! {
+                        div {
+                            class: "{mv_bar_class}",
+                            span {
+                                class: "mv-pip-title",
+                                {cur_track.as_ref().map(|t| format!("MV • {}", t.title)).unwrap_or_else(|| "YouTube MV".to_string())}
+                            }
+                            div {
+                                style: "display:flex;align-items:center;gap:2px;flex-shrink:0;",
+                                for (cid, arrow) in [("tl", "↖"), ("tr", "↗"), ("bl", "↙"), ("br", "↘")] {
+                                    button {
+                                        key: "snap_{cid}",
+                                        class: if cur_c == cid { "mv-snap-btn active" } else { "mv-snap-btn" },
+                                        onclick: move |_| {
+                                            mv_corner.set(cid);
+                                            let js = format!(
+                                                "window.__spytifyPlayer && window.__spytifyPlayer.setMvCorner(\"{cid}\");"
+                                            );
+                                            let _ = document::eval(&js);
+                                        },
+                                        "{arrow}"
+                                    }
+                                }
+                                button {
+                                    class: "ghost-icon-btn",
+                                    style: "width:22px;height:22px;",
+                                    onclick: move |_| {
+                                        show_mv_pip.set(false);
+                                        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);");
+                                    },
+                                    SvgIcon { path_html: ICON_CLOSE, size: 13 }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -3429,7 +3888,7 @@ fn app_root() -> Element {
                         {
                             let is_fav = favorite_ids().contains(&tr.id);
                             let mut fav_fn = toggle_favorite.clone();
-                            let mut alb_fn = add_to_default_album.clone();
+                            let mut alb_fn = open_add_to_album.clone();
                             let tr_c = tr.clone();
                             let tr_a = tr.clone();
                             rsx! {
@@ -3620,6 +4079,237 @@ fn app_root() -> Element {
                                     apply_volume(v / 100.0);
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // AddToAlbumModal
+            if let Some(tr_add) = album_modal_track() {
+                {
+                    let svc_a1 = svc.clone();
+                    let svc_a2 = svc.clone();
+                    let cur_albs = albums();
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| album_modal_track.set(None),
+                            div {
+                                class: "eq-modal modal-card-sm",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;min-width:0;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_FOLDER_PLUS, size: 16 } }
+                                        div {
+                                            class: "track-meta",
+                                            div { style: "font-weight:700;font-size:14px;", {if vi { "Thêm vào Album" } else { "Add to Album" }} }
+                                            div { style: "font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{tr_add.title}" }
+                                        }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| album_modal_track.set(None),
+                                        SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                    }
+                                }
+                                div {
+                                    style: "display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;",
+                                    if cur_albs.is_empty() {
+                                        p { style: "font-size:12px;color:var(--text-muted);", {if vi { "Chưa có Album nào, hãy tạo Album mới bên dưới." } else { "No albums yet. Create one below." }} }
+                                    }
+                                    for alb in cur_albs.iter() {
+                                        {
+                                            let aid = alb.id.clone();
+                                            let already = alb.tracks.iter().any(|t| t.id == tr_add.id);
+                                            let tr_c = tr_add.clone();
+                                            let s_add = svc_a1.clone();
+                                            let alb_title_msg = alb.title.clone();
+                                            rsx! {
+                                                button {
+                                                    key: "pick_{alb.id}",
+                                                    class: "modal-list-row",
+                                                    onclick: move |_| {
+                                                        let mut w = albums.write();
+                                                        if let Some(target) = w.iter_mut().find(|a| a.id == aid) {
+                                                            if !target.tracks.iter().any(|t| t.id == tr_c.id) {
+                                                                target.tracks.push(tr_c.clone());
+                                                            }
+                                                        }
+                                                        persist_albums(&s_add.db, &s_add.user_id, &w);
+                                                        status_note.set(format!("Đã thêm \"{}\" vào Album \"{}\".", tr_c.title, alb_title_msg));
+                                                        album_modal_track.set(None);
+                                                    },
+                                                    div {
+                                                        style: "display:flex;align-items:center;gap:10px;",
+                                                        SvgIcon { path_html: ICON_LAYERS, size: 15 }
+                                                        span { style: "font-weight:600;font-size:12.5px;", "{alb.title}" }
+                                                        span { style: "font-size:11px;color:var(--text-muted);", "({alb.tracks.len()})" }
+                                                    }
+                                                    if already {
+                                                        span { style: "color:var(--emerald);display:flex;", SvgIcon { path_html: ICON_CHECK, size: 14 } }
+                                                    } else {
+                                                        span { style: "color:var(--text-muted);display:flex;", SvgIcon { path_html: ICON_PLUS, size: 14 } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                div {
+                                    style: "display:flex;gap:8px;padding-top:8px;border-top:1px solid var(--border-subtle);",
+                                    input {
+                                        class: "plain-input",
+                                        placeholder: if vi { "Hoặc tạo Album mới & thêm ngay..." } else { "Or create new album..." },
+                                        value: "{album_modal_new_name()}",
+                                        oninput: move |e| album_modal_new_name.set(e.value()),
+                                    }
+                                    button {
+                                        class: "btn-primary-cta",
+                                        style: "padding:7px 13px;font-size:12px;",
+                                        onclick: {
+                                            let tr_new = tr_add.clone();
+                                            move |_| {
+                                                let name = album_modal_new_name().trim().to_string();
+                                                if name.is_empty() { return; }
+                                                album_modal_new_name.set(String::new());
+                                                let new_alb = FerrumAlbum {
+                                                    id: format!("alb_{}", &Uuid::new_v4().simple().to_string()[..8]),
+                                                    title: name.clone(),
+                                                    tracks: vec![tr_new.clone()],
+                                                };
+                                                let mut w = albums.write();
+                                                w.insert(0, new_alb);
+                                                persist_albums(&svc_a2.db, &svc_a2.user_id, &w);
+                                                status_note.set(format!("Đã tạo Album \"{name}\" và thêm bài hát."));
+                                                album_modal_track.set(None);
+                                            }
+                                        },
+                                        SvgIcon { path_html: ICON_PLUS, size: 13 }
+                                        span { {if vi { "Tạo" } else { "Create" }} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ArtistMixModal
+            if let Some((art_name, art_av)) = artist_mix_modal() {
+                {
+                    let mix_list = artist_mix_tracks();
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| artist_mix_modal.set(None),
+                            div {
+                                class: "eq-modal modal-card-lg",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;gap:12px;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:12px;",
+                                        div {
+                                            class: "player-art",
+                                            style: "width:48px;height:48px;border-radius:12px;",
+                                            if !art_av.is_empty() {
+                                                img { src: "{art_av}" }
+                                            } else {
+                                                SvgIcon { path_html: ICON_MIC2, size: 18 }
+                                            }
+                                        }
+                                        div {
+                                            div { style: "font-size:11px;color:var(--accent);font-weight:700;", "ARTIST MIX" }
+                                            h3 { style: "font-size:17px;font-weight:800;", "{art_name}" }
+                                        }
+                                    }
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;",
+                                        if !mix_list.is_empty() {
+                                            button {
+                                                class: "btn-primary-cta",
+                                                style: "padding:7px 14px;font-size:12px;",
+                                                onclick: {
+                                                    let mut p = play_track_now.clone();
+                                                    let ml = mix_list.clone();
+                                                    move |_| {
+                                                        if let Some(tr) = queue.write().set_queue_and_play(ml.clone(), 0) {
+                                                            p(tr);
+                                                        }
+                                                    }
+                                                },
+                                                SvgIcon { path_html: ICON_PLAY, size: 13 }
+                                                span { {if vi { "Phát Mix" } else { "Play Mix" }} }
+                                            }
+                                        }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            onclick: move |_| artist_mix_modal.set(None),
+                                            SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                        }
+                                    }
+                                }
+                                div {
+                                    style: "overflow-y:auto;flex:1;",
+                                    if is_loading_artist_mix() {
+                                        p { style: "color:var(--text-muted);padding:16px;", "Đang tổng hợp Artist Mix..." }
+                                    } else if mix_list.is_empty() {
+                                        p { style: "color:var(--text-muted);padding:16px;", "Không tìm thấy bài hát cho nghệ sĩ này." }
+                                    } else {
+                                        {render_track_table(&mix_list, &cur_track, is_playing(), false, vi, &favorite_ids(), queue, play_track_now.clone(), toggle_favorite.clone(), open_add_to_album.clone())}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // WhatsNewModal
+            if show_whats_new() {
+                div {
+                    class: "eq-modal-backdrop",
+                    onclick: move |_| show_whats_new.set(false),
+                    div {
+                        class: "eq-modal modal-card-lg",
+                        onclick: move |e| e.stop_propagation(),
+                        div {
+                            style: "display:flex;align-items:center;justify-content:space-between;",
+                            div {
+                                style: "display:flex;align-items:center;gap:10px;",
+                                span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_SPARKLES, size: 18 } }
+                                div {
+                                    span { class: "badge-pill badge-crimson", "v0.2-ferrum" }
+                                    h3 { style: "font-size:17px;font-weight:800;margin-top:4px;", {if vi { "Có gì mới trong Spytify Ferrum?" } else { "What's New in Spytify Ferrum" }} }
+                                }
+                            }
+                            button {
+                                class: "ghost-icon-btn",
+                                onclick: move |_| show_whats_new.set(false),
+                                SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                            }
+                        }
+                        div {
+                            class: "whatsnew-item",
+                            div { style: "font-weight:700;font-size:13px;", "Equalizer 5 băng tần, Audio FX & Visualizer" }
+                            p { style: "font-size:12px;color:var(--text-secondary);", "Chỉnh bass/treble bằng BiquadFilterNode, tốc độ Slowed/Nightcore và dải sóng Visualizer ngay trên PlayerBar." }
+                        }
+                        div {
+                            class: "whatsnew-item",
+                            div { style: "font-weight:700;font-size:13px;", "YouTube MV PiP 4 góc & Fullscreen Karaoke Studio" }
+                            p { style: "font-size:12px;color:var(--text-secondary);", "Ghim cửa sổ YouTube MV vào 4 góc màn hình (↖ ↗ ↙ ↘) và hát Karaoke toàn màn hình kèm chỉnh độ trễ lời (-0.5s / +0.5s)." }
+                        }
+                        div {
+                            class: "whatsnew-item",
+                            div { style: "font-weight:700;font-size:13px;", "Album CRUD, Artist Mix & Hàng đợi thông minh" }
+                            p { style: "font-size:12px;color:var(--text-secondary);", "Thêm bài hát vào Album tùy chọn, đổi tên/xóa Album, xem Artist Mix và quản lý xóa/trộn từng bài trong hàng đợi." }
+                        }
+                        div {
+                            class: "whatsnew-item",
+                            div { style: "font-weight:700;font-size:13px;", "Spy Jam Realtime + LiveKit Voice + Dioxus Rust Shell" }
+                            p { style: "font-size:12px;color:var(--text-secondary);", "Kiến trúc Wrapper + State Sync nhẹ RAM, tiến trình Windows hiển thị chuẩn logo & tên Spytify." }
                         }
                     }
                 }

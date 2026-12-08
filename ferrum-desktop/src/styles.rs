@@ -1921,4 +1921,211 @@ input {
   color: var(--text-primary);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
+
+/* ─── 4-Corner MV PiP Positioning ───────────────────────────────── */
+#spytify-media-dock.mv-visible.mv-pos-br { right: 20px; bottom: 96px; left: auto; top: auto; }
+#spytify-media-dock.mv-visible.mv-pos-bl { left: 20px; bottom: 96px; right: auto; top: auto; }
+#spytify-media-dock.mv-visible.mv-pos-tr { right: 20px; top: 96px; left: auto; bottom: auto; }
+#spytify-media-dock.mv-visible.mv-pos-tl { left: 20px; top: 96px; right: auto; bottom: auto; }
+
+.mv-pip-bar.mv-pos-br { right: 20px; bottom: 314px; left: auto; top: auto; }
+.mv-pip-bar.mv-pos-bl { left: 20px; bottom: 314px; right: auto; top: auto; }
+.mv-pip-bar.mv-pos-tr { right: 20px; top: 60px; left: auto; bottom: auto; }
+.mv-pip-bar.mv-pos-tl { left: 20px; top: 60px; right: auto; bottom: auto; }
+
+.mv-snap-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: #a1a1aa;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.mv-snap-btn:hover,
+.mv-snap-btn.active {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: #ffffff;
+}
+
+/* ─── Fullscreen Karaoke Studio Overlay ─────────────────────────── */
+.karaoke-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  background: #06060a;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #ffffff;
+}
+.karaoke-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(42px) saturate(1.3);
+  opacity: 0.28;
+  transform: scale(1.12);
+  pointer-events: none;
+}
+.karaoke-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 35%, rgba(12, 12, 20, 0.45), rgba(4, 4, 8, 0.94));
+  pointer-events: none;
+}
+.karaoke-head {
+  position: relative;
+  z-index: 2;
+  padding: 16px 26px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.karaoke-body {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  overflow-y: auto;
+  padding: 36px 28px 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.karaoke-line {
+  max-width: 820px;
+  width: 100%;
+  font-size: 20px;
+  line-height: 1.45;
+  font-weight: 600;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.42);
+  padding: 9px 18px;
+  border-radius: 14px;
+  transition: all 0.22s ease;
+}
+.karaoke-line:hover {
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.05);
+}
+.karaoke-line.active {
+  font-size: 28px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 0 28px color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.karaoke-footer {
+  position: relative;
+  z-index: 2;
+  padding: 14px 26px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 8, 12, 0.78);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* ─── Album Cards Grid & Detail Banner ──────────────────────────── */
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 14px;
+}
+.album-card {
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.album-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.2);
+  background: var(--bg-hover);
+}
+.album-card-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #14141d;
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.album-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.album-card:hover .card-play-fab {
+  opacity: 1;
+  transform: translateY(0);
+}
+.album-detail-banner {
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--border-subtle);
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+/* ─── Shared Modals (AddToAlbum, ArtistMix, WhatsNew) ────────────── */
+.modal-card-sm {
+  width: 420px;
+  max-width: 95vw;
+  max-height: 82vh;
+  overflow-y: auto;
+}
+.modal-card-lg {
+  width: 600px;
+  max-width: 95vw;
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+.modal-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.modal-list-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--accent);
+}
+.whatsnew-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
 "#;

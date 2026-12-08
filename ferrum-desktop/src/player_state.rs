@@ -348,6 +348,31 @@ impl QueueNavigator {
         self.current_index = Some(prev_idx);
         self.tracks.get(prev_idx).cloned()
     }
+
+    pub fn remove_at(&mut self, index: usize) {
+        if index >= self.tracks.len() {
+            return;
+        }
+        self.tracks.remove(index);
+        if self.tracks.is_empty() {
+            self.current_index = None;
+            return;
+        }
+        if let Some(cur) = self.current_index {
+            if index < cur {
+                self.current_index = Some(cur - 1);
+            } else if index == cur {
+                if cur >= self.tracks.len() {
+                    self.current_index = Some(self.tracks.len() - 1);
+                }
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.tracks.clear();
+        self.current_index = None;
+    }
 }
 
 #[cfg(test)]
@@ -486,5 +511,26 @@ mod tests {
             vec!["b", "c", "a"]
         );
         assert_eq!(TrackSortMode::Default.cycle(), TrackSortMode::TitleAsc);
+    }
+
+    #[test]
+    fn test_queue_remove_and_clear() {
+        let mut nav = QueueNavigator::with_tracks(vec![
+            sample_track("1"),
+            sample_track("2"),
+            sample_track("3"),
+        ]);
+        nav.current_index = Some(2);
+        nav.remove_at(0);
+        assert_eq!(nav.tracks.len(), 2);
+        assert_eq!(nav.current_index, Some(1));
+
+        nav.remove_at(1);
+        assert_eq!(nav.tracks.len(), 1);
+        assert_eq!(nav.current_index, Some(0));
+
+        nav.clear();
+        assert!(nav.tracks.is_empty());
+        assert_eq!(nav.current_index, None);
     }
 }

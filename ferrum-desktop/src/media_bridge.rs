@@ -24,6 +24,7 @@ pub const PLAYER_JS: &str = r#"
   };
 
   var volumePct = 80;
+  var mvCorner = 'br';
   var playbackRate = 1.0;
   var eqGains = [0, 0, 0, 0, 0];
   var eqFreqs = [60, 230, 910, 3600, 14000];
@@ -359,7 +360,8 @@ pub const PLAYER_JS: &str = r#"
     setMvVisible: function (visible) {
       var dock = ensureDock();
       if (visible) {
-        dock.classList.add('mv-visible');
+        dock.classList.remove('mv-pos-tl', 'mv-pos-tr', 'mv-pos-bl', 'mv-pos-br');
+        dock.classList.add('mv-visible', 'mv-pos-' + mvCorner);
         if (ytPlayer && ytReady) {
           try { ytPlayer.setSize(380, 214); } catch (_) {}
         }
@@ -369,6 +371,14 @@ pub const PLAYER_JS: &str = r#"
           try { ytPlayer.setSize(320, 180); } catch (_) {}
         }
       }
+    },
+
+    setMvCorner: function (corner) {
+      var allowed = ['tl', 'tr', 'bl', 'br'];
+      mvCorner = allowed.indexOf(corner) >= 0 ? corner : 'br';
+      var dock = ensureDock();
+      dock.classList.remove('mv-pos-tl', 'mv-pos-tr', 'mv-pos-bl', 'mv-pos-br');
+      dock.classList.add('mv-pos-' + mvCorner);
     },
 
     getState: function () {
