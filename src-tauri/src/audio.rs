@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone)]
 pub enum AudioCommand {
     Play(Track),
+    PlayChecked(Track, Sender<Result<(), String>>),
     Pause,
     Resume,
     Stop,
@@ -84,7 +85,7 @@ impl AudioPlayerManager {
             let client = reqwest::Client::builder()
                 .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
                 .redirect(reqwest::redirect::Policy::limited(10))
-                .timeout(Duration::from_secs(20))
+                .timeout(Duration::from_secs(10))
                 .build()
                 .map_err(|e| e.to_string())?;
 
@@ -99,6 +100,17 @@ impl AudioPlayerManager {
             }
 
             let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+            if bytes.len() < 1024 {
+                return Err("Luồng âm thanh phản hồi quá ngắn hoặc rỗng".to_string());
+            }
+            let first_non_ws = bytes
+                .iter()
+                .find(|&&b| !b.is_ascii_whitespace())
+                .copied();
+            if matches!(first_non_ws, Some(b'<') | Some(b'{')) {
+                return Err("Luồng phản hồi không phải dữ liệu âm thanh hợp lệ".to_string());
+            }
+
             Ok((bytes.to_vec(), resolved_dur))
         })
     }
@@ -133,7 +145,13 @@ impl AudioPlayerManager {
             loop {
                 let loop_step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     match rx.recv_timeout(Duration::from_millis(250)) {
-                        Ok(AudioCommand::Play(mut track)) => {
+                        Ok(cmd @ (AudioCommand::Play(_) | AudioCommand::PlayChecked(_, _))) => {
+                            let (mut track, ack_opt) = match cmd {
+                                AudioCommand::Play(t) => (t, None),
+                                AudioCommand::PlayChecked(t, tx) => (t, Some(tx)),
+                                _ => unreachable!(),
+                            };
+
                             if sink.is_none() {
                                 init_output(&mut sink, &mut _stream, volume);
                             }
@@ -141,26 +159,45 @@ impl AudioPlayerManager {
                                 s.stop();
                             }
 
-                            if track.source == TrackSource::Local {
+                            let play_res: Result<(), String> = if track.source == TrackSource::Local {
                                 let file_path = &track.path_or_url;
-                                if let Ok(file) = File::open(file_path) {
-                                    let reader = BufReader::new(file);
-                                    let decode_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                        Decoder::new(reader)
-                                    }));
-                                    if let Ok(Ok(source)) = decode_res {
-                                        if let Some(s) = &sink {
-                                            let append_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                                s.append(source);
-                                                s.play();
-                                            }));
-                                            if append_res.is_ok() {
-                                                is_paused = false;
-                                                start_time = Some(Instant::now());
-                                                elapsed_before_pause = 0;
-                                                current_track = Some(track);
+                                match File::open(file_path) {
+                                    Ok(file) => {
+                                        let reader = BufReader::new(file);
+                                        let decode_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            Decoder::new(reader)
+                                        }));
+                                        match decode_res {
+                                            Ok(Ok(source)) => {
+                                                if let Some(s) = &sink {
+                                                    let append_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                                        s.append(source);
+                                                        s.play();
+                                                    }));
+                                                    if append_res.is_ok() && !s.empty() {
+                                                        is_paused = false;
+                                                        start_time = Some(Instant::now());
+                                                        elapsed_before_pause = 0;
+                                                        current_track = Some(track);
+                                                        Ok(())
+                                                    } else {
+                                                        current_track = None;
+                                                        Err("Không thể phát tệp âm thanh qua thiết bị đầu ra".to_string())
+                                                    }
+                                                } else {
+                                                    current_track = None;
+                                                    Err("Chưa khởi tạo được thiết bị âm thanh".to_string())
+                                                }
+                                            }
+                                            _ => {
+                                                current_track = None;
+                                                Err("Không thể giải mã tệp âm thanh cục bộ".to_string())
                                             }
                                         }
+                                    }
+                                    Err(e) => {
+                                        current_track = None;
+                                        Err(format!("Không mở được tệp nhạc: {}", e))
                                     }
                                 }
                             } else {
@@ -174,25 +211,44 @@ impl AudioPlayerManager {
                                         let decode_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                             Decoder::new(cursor)
                                         }));
-                                        if let Ok(Ok(source)) = decode_res {
-                                            if let Some(s) = &sink {
-                                                let append_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                                    s.append(source);
-                                                    s.play();
-                                                }));
-                                                if append_res.is_ok() {
-                                                    is_paused = false;
-                                                    start_time = Some(Instant::now());
-                                                    elapsed_before_pause = 0;
-                                                    current_track = Some(track);
+                                        match decode_res {
+                                            Ok(Ok(source)) => {
+                                                if let Some(s) = &sink {
+                                                    let append_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                                        s.append(source);
+                                                        s.play();
+                                                    }));
+                                                    if append_res.is_ok() && !s.empty() {
+                                                        is_paused = false;
+                                                        start_time = Some(Instant::now());
+                                                        elapsed_before_pause = 0;
+                                                        current_track = Some(track);
+                                                        Ok(())
+                                                    } else {
+                                                        current_track = None;
+                                                        Err("Không thể phát luồng âm thanh qua Rodio".to_string())
+                                                    }
+                                                } else {
+                                                    current_track = None;
+                                                    Err("Chưa khởi tạo được thiết bị âm thanh".to_string())
                                                 }
+                                            }
+                                            _ => {
+                                                current_track = None;
+                                                Err("Rodio không thể giải mã dữ liệu âm thanh trực tuyến".to_string())
                                             }
                                         }
                                     }
                                     Err(err) => {
                                         eprintln!("[Spytify Native Stream] Failed to stream online track in Rust: {}", err);
+                                        current_track = None;
+                                        Err(err)
                                     }
                                 }
+                            };
+
+                            if let Some(ack) = ack_opt {
+                                let _ = ack.send(play_res);
                             }
                         }
                         Ok(AudioCommand::Pause) => {
@@ -301,6 +357,14 @@ impl AudioPlayerManager {
 
     pub fn play(&self, track: Track) -> Result<(), String> {
         self.send_command(AudioCommand::Play(track))
+    }
+
+    pub fn play_checked(&self, track: Track) -> Result<(), String> {
+        let (ack_tx, ack_rx) = channel::<Result<(), String>>();
+        self.send_command(AudioCommand::PlayChecked(track, ack_tx))?;
+        ack_rx
+            .recv_timeout(Duration::from_secs(12))
+            .map_err(|_| "Hết thời gian tải luồng audio native.".to_string())?
     }
 
     pub fn pause(&self) -> Result<(), String> {

@@ -4198,7 +4198,7 @@ export default function App() {
   // ─── LOCAL playback polling ───────────────────────────────────────────────
   useEffect(() => {
     const interval = setInterval(async () => {
-      if (currentTrackRef.current?.source !== 'local') return;
+      if (currentTrackRef.current?.source !== 'local' && currentTrackRef.current?.source !== 'audius') return;
       // If native browser HTML5 audio is currently playing, it manages its own timeupdate & isPlaying
       if (onlineAudioRef.current && onlineAudioRef.current.src) {
         return;
@@ -4328,8 +4328,11 @@ export default function App() {
           !rawArtist || artistLower === 'audius' || artistLower === 'unknown' || artistLower === 'unknown artist'
             ? ''
             : rawArtist;
-        const baseQuery = `${cleanTitle} ${cleanArtist}`.trim();
-        if (!baseQuery) return false;
+        const hasCompositeTitle = cleanTitle.includes(' - ');
+        const primaryQuery = hasCompositeTitle
+          ? `${cleanTitle} audio`.trim()
+          : `${cleanTitle} ${cleanArtist}`.trim();
+        if (!primaryQuery) return false;
 
         showNotification(
           language === 'vi'
@@ -4338,18 +4341,19 @@ export default function App() {
         );
 
         let results = await invoke<SearchResult[]>('search_online', {
-          query: `${baseQuery} audio`.trim(),
+          query: hasCompositeTitle ? primaryQuery : `${primaryQuery} audio`.trim(),
           source: 'youtube',
         }).catch(() => [] as SearchResult[]);
 
-        if ((!results || results.length === 0) && cleanTitle) {
+        hit = pickBestYoutubeReplacementForAudius(failedTrack, results || [], blockedYtVideoIdsRef.current);
+
+        if (!hit && cleanTitle) {
           results = await invoke<SearchResult[]>('search_online', {
             query: cleanTitle,
             source: 'youtube',
           }).catch(() => [] as SearchResult[]);
+          hit = pickBestYoutubeReplacementForAudius(failedTrack, results || [], blockedYtVideoIdsRef.current);
         }
-
-        hit = pickBestYoutubeReplacementForAudius(failedTrack, results || [], blockedYtVideoIdsRef.current);
         if (hit) {
           audiusToYoutubeCacheRef.current.set(cacheKey, hit);
         }
@@ -6769,7 +6773,12 @@ export default function App() {
           if (!playedViaBrowser && !isWebShim) {
             try {
               clearAudioElement(onlineAudio1Ref.current);
-              await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
+              await invoke('play_track_verified', { track: { ...track, path_or_url: streamUrl } });
+              if (playSessionIdRef.current !== myPlaySession) {
+                try { invoke('stop_track').catch(() => {}); } catch {}
+                return;
+              }
+              try { await invoke('set_volume', { volume: toPerceptualVolume(volumeRef.current) }); } catch {}
               playStartTimestampRef.current = Date.now();
               isPlayingRef.current = true;
               setIsPlaying(true);
@@ -6975,7 +6984,12 @@ export default function App() {
         if (!started && !isWebShim) {
           try {
             clearAudioElement(inAudio ?? null);
-            await invoke('play_track', { track: { ...track, path_or_url: streamUrl } });
+            await invoke('play_track_verified', { track: { ...track, path_or_url: streamUrl } });
+            if (playSessionIdRef.current !== myPlaySession) {
+              try { invoke('stop_track').catch(() => {}); } catch {}
+              return;
+            }
+            try { await invoke('set_volume', { volume: toPerceptualVolume(volumeRef.current) }); } catch {}
             started = true;
           } catch (rustErr) {
             console.error('Rust native Audius crossfade error:', rustErr);

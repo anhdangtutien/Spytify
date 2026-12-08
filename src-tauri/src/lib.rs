@@ -310,6 +310,17 @@ fn play_track(track: Track, state: State<'_, AudioPlayerManager>) -> Result<(), 
 }
 
 #[tauri::command]
+async fn play_track_verified(
+    track: Track,
+    state: State<'_, AudioPlayerManager>,
+) -> Result<(), String> {
+    let mgr = state.inner().clone();
+    tokio::task::spawn_blocking(move || mgr.play_checked(track))
+        .await
+        .map_err(|e| format!("Audio task error: {}", e))?
+}
+
+#[tauri::command]
 fn pause_track(state: State<'_, AudioPlayerManager>) -> Result<(), String> {
     state.pause()
 }
@@ -2350,6 +2361,7 @@ pub fn run() {
             exit_app,
             scan_music_folder,
             play_track,
+            play_track_verified,
             pause_track,
             resume_track,
             stop_track,
