@@ -91,6 +91,7 @@ pub enum RtCommand {
 
 #[derive(Debug, Clone)]
 pub enum RtEvent {
+    #[allow(dead_code)]
     ConnectionState(bool, String),
     PeerPresence(OnlinePeer),
     IncomingMessage(SpyJamMessage),

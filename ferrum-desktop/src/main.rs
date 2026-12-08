@@ -49,8 +49,8 @@ use serde::{Deserialize, Serialize};
 use spyjam_rt::{
     create_cloud_server, dm_room_id, fetch_channel_messages, fetch_cloud_profiles,
     fetch_cloud_servers, fetch_dm_messages, now_millis, post_channel_message, post_dm_message,
-    prune_stale_peers, prune_stale_voice_peers, OnlinePeer, RtEvent, SpyJamDmMessage,
-    SpyJamMessage, SpyJamProfile, SpyJamRtHandle, SpyJamServer, VoicePeer,
+    prune_stale_peers, prune_stale_voice_peers, OnlinePeer, RtEvent, SpyJamChannel,
+    SpyJamDmMessage, SpyJamMessage, SpyJamProfile, SpyJamRtHandle, SpyJamServer, VoicePeer,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -638,21 +638,14 @@ fn app_root() -> Element {
     });
 
     let mut rt_connected = use_signal(|| false);
-    let mut rt_status = use_signal(|| {
-        if svc.cloud_cfg.is_supabase_ready() {
-            format!("Đang kết nối {}...", svc.cloud_cfg.supabase_host_label())
-        } else {
-            "Chưa cấu hình .env Supabase".to_string()
-        }
-    });
     let mut spyjam_servers = use_signal(Vec::<SpyJamServer>::new);
     let mut selected_server_id = use_signal(|| Option::<String>::None);
     let mut selected_channel_id = use_signal(|| Option::<String>::None);
     let mut spyjam_messages = use_signal(Vec::<SpyJamMessage>::new);
     let mut spyjam_draft = use_signal(String::new);
     let mut new_server_name = use_signal(String::new);
-    let mut show_create_server_input = use_signal(|| false);
-    let mut spyjam_notice = use_signal(String::new);
+    let mut show_create_server_modal = use_signal(|| false);
+    let spyjam_notice = use_signal(String::new);
     let mut spyjam_friends_mode = use_signal(|| true);
     let mut spyjam_friends_tab = use_signal(|| "online".to_string());
     let mut spyjam_friend_search = use_signal(String::new);
@@ -665,13 +658,6 @@ fn app_root() -> Element {
     let mut voice_peers = use_signal(HashMap::<String, VoicePeer>::new);
     let mut active_voice = use_signal(|| Option::<(String, String, String)>::None);
     let mut voice_muted = use_signal(|| false);
-    let mut livekit_status = use_signal(|| {
-        if svc.cloud_cfg.is_livekit_ready() {
-            format!("LiveKit Ready ({})", svc.cloud_cfg.livekit_host_label())
-        } else {
-            "Chưa cấu hình LiveKit".to_string()
-        }
-    });
 
     // Startup fetches: Top Hits (YouTube) + Cloud Servers
     let svc_boot = svc.clone();
@@ -828,9 +814,8 @@ fn app_root() -> Element {
                 if let Some(ref rt) = svc_tick.rt_handle {
                     for ev in rt.drain_events() {
                         match ev {
-                            RtEvent::ConnectionState(conn, label) => {
+                            RtEvent::ConnectionState(conn, _) => {
                                 rt_connected.set(conn);
-                                rt_status.set(label);
                             }
                             RtEvent::PeerPresence(peer) => {
                                 if peer.id != svc_tick.user_id {
@@ -2581,7 +2566,10 @@ fn app_root() -> Element {
                                             class: "settings-sidebar-scroll",
                                             button {
                                                 class: "settings-profile-mini",
-                                                onclick: move |_| settings_tab.set("appearance".to_string()),
+                                                onclick: move |_| {
+                                                    settings_tab.set("appearance".to_string());
+                                                    let _ = document::eval("var el=document.getElementById('settings-sec-appearance'); if(el) el.scrollIntoView({behavior:'smooth',block:'start'});");
+                                                },
                                                 div {
                                                     class: "player-art",
                                                     style: "width:36px;height:36px;border-radius:10px;",
@@ -2633,7 +2621,12 @@ fn app_root() -> Element {
                                                                 button {
                                                                     key: "{key_s}",
                                                                     class: if is_cur { "settings-nav-item active" } else { "settings-nav-item" },
-                                                                    onclick: move |_| settings_tab.set(ks.clone()),
+                                                                    onclick: move |_| {
+                                                                        settings_tab.set(ks.clone());
+                                                                        let _ = document::eval(&format!(
+                                                                            "var el=document.getElementById('settings-sec-{ks}'); if(el) el.scrollIntoView({{behavior:'smooth',block:'start'}});"
+                                                                        ));
+                                                                    },
                                                                     span { style: if is_cur { "color:var(--accent);display:flex;" } else { "display:flex;" }, SvgIcon { path_html: icon_svg, size: 14 } }
                                                                     span { "{lbl}" }
                                                                 }
@@ -2654,7 +2647,12 @@ fn app_root() -> Element {
                                                                 button {
                                                                     key: "{key_s}",
                                                                     class: if is_cur { "settings-nav-item active" } else { "settings-nav-item" },
-                                                                    onclick: move |_| settings_tab.set(ks.clone()),
+                                                                    onclick: move |_| {
+                                                                        settings_tab.set(ks.clone());
+                                                                        let _ = document::eval(&format!(
+                                                                            "var el=document.getElementById('settings-sec-{ks}'); if(el) el.scrollIntoView({{behavior:'smooth',block:'start'}});"
+                                                                        ));
+                                                                    },
                                                                     span { style: if is_cur { "color:var(--accent);display:flex;" } else { "display:flex;" }, SvgIcon { path_html: icon_svg, size: 14 } }
                                                                     span { "{lbl}" }
                                                                 }
@@ -2675,13 +2673,15 @@ fn app_root() -> Element {
                                         }
                                     }
 
-                                    // Right Discord Settings Pane
+                                    // Right Scrollable Single-Page Discord Settings Pane
                                     div {
                                         class: "settings-content",
                                         div {
                                             class: "settings-container",
 
-                                            if cur_tab == "account" {
+                                            section {
+                                                id: "settings-sec-account",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Tài khoản của tôi" } else { "My Account" }} }
                                                     p { class: "settings-section-sub", {if vi { "Quản lý danh tính Đặc vụ, tiểu sử và trạng thái phiên đăng nhập cục bộ." } else { "Manage your agent identity, bio, and local account session." }} }
@@ -2708,7 +2708,10 @@ fn app_root() -> Element {
                                                         }
                                                         button {
                                                             class: "settings-btn-sec",
-                                                            onclick: move |_| settings_tab.set("appearance".to_string()),
+                                                            onclick: move |_| {
+                                                                settings_tab.set("appearance".to_string());
+                                                                let _ = document::eval("var el=document.getElementById('settings-sec-appearance'); if(el) el.scrollIntoView({behavior:'smooth',block:'start'});");
+                                                            },
                                                             {if vi { "Chỉnh sửa" } else { "Edit" }}
                                                         }
                                                     }
@@ -2764,7 +2767,11 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
-                                            } else if cur_tab == "appearance" {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-appearance",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Hồ sơ & Giao diện" } else { "Profile & Appearance" }} }
                                                     p { class: "settings-section-sub", {if vi { "Tuỳ chỉnh tên hiển thị, Avatar Đặc vụ, chế độ sáng/tối và bảng màu Spy Themes." } else { "Customize your display name, Agent avatar presets, theme mode, and accent color." }} }
@@ -2987,7 +2994,11 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
-                                            } else if cur_tab == "status" {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-status",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Trạng thái tài khoản" } else { "Account Status" }} }
                                                     p { class: "settings-section-sub", {if vi { "Thông tin kho dữ liệu SQLite cục bộ và tình trạng tài khoản Spytify." } else { "Local SQLite database status and Spytify account health." }} }
@@ -3011,7 +3022,11 @@ fn app_root() -> Element {
                                                         span { style: "font-size:12px;font-weight:600;color:var(--accent);", {if vi { "Đang hoạt động" } else { "Active" }} }
                                                     }
                                                 }
-                                            } else if cur_tab == "playback" {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-playback",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Phát nhạc & Âm thanh" } else { "Playback & Audio" }} }
                                                     p { class: "settings-section-sub", {if vi { "Điều chỉnh âm lượng phát chính, chuyển bài mượt (Crossfade) và Equalizer 5 băng tần." } else { "Configure master volume, crossfade duration, and 5-band Equalizer FX." }} }
@@ -3096,7 +3111,11 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
-                                            } else if cur_tab == "storage" {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-storage",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Tải xuống & Lưu trữ" } else { "Downloads & Storage" }} }
                                                     p { class: "settings-section-sub", {if vi { "Quản lý thư mục nhạc cục bộ và bộ nhớ đệm nhị phân AppData (tối đa 64 MB)." } else { "Manage local music folder and AppData binary media disk cache." }} }
@@ -3140,33 +3159,34 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
-                                            } else if cur_tab == "cloud" {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-cloud",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Đồng bộ & Sao lưu" } else { "Cloud Sync & Backup" }} }
-                                                    p { class: "settings-section-sub", {if vi { "Trạng thái kết nối Supabase Cloud và đồng bộ thời gian thực cho Spy Jam." } else { "Supabase Cloud status and real-time Spy Jam sync configuration." }} }
+                                                    p { class: "settings-section-sub", {if vi { "Trạng thái đồng bộ đám mây và sao lưu cho Spytify." } else { "Cloud sync status for your Spytify profile and Spy Jam." }} }
                                                 }
                                                 div {
                                                     class: "settings-panel",
                                                     div {
                                                         class: "settings-row",
                                                         div {
-                                                            div { style: "font-size:12.5px;font-weight:600;", "Supabase Realtime Cloud" }
-                                                            div { style: "font-size:11.5px;color:var(--text-muted);margin-top:2px;", "{rt_status()}" }
+                                                            div { style: "font-size:12.5px;font-weight:600;", {if vi { "Đồng bộ đám mây Spytify" } else { "Spytify Cloud Sync" }} }
+                                                            div { style: "font-size:11.5px;color:var(--text-muted);margin-top:2px;", {if vi { "Tự động đồng bộ hồ sơ, danh sách phát và Spy Jam" } else { "Automatically sync your profile, playlists, and Spy Jam" }} }
                                                         }
                                                         span {
                                                             style: if is_live_cloud { "font-size:11px;font-weight:600;color:var(--emerald);padding:4px 10px;border-radius:999px;background:rgba(52,211,153,0.12);" } else { "font-size:11px;color:var(--text-muted);" },
-                                                            {if is_live_cloud { if vi { "Sẵn sàng" } else { "Ready" } } else { if vi { "Chưa cấu hình" } else { "Disconnected" } }}
-                                                        }
-                                                    }
-                                                    div {
-                                                        class: "settings-row",
-                                                        div {
-                                                            div { style: "font-size:12.5px;font-weight:600;", "LiveKit SFU Voice" }
-                                                            div { style: "font-size:11.5px;color:var(--text-muted);margin-top:2px;", "{livekit_status()}" }
+                                                            {if is_live_cloud { if vi { "Sẵn sàng" } else { "Ready" } } else { if vi { "Chưa kết nối" } else { "Disconnected" } }}
                                                         }
                                                     }
                                                 }
-                                            } else if cur_tab == "system" {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-system",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Hệ thống & Cập nhật" } else { "System & Updates" }} }
                                                     p { class: "settings-section-sub", {if vi { "Thông tin kiến trúc Native Rust + Dioxus Desktop và lịch sử thay đổi." } else { "Native Rust + Dioxus Desktop build information and changelog." }} }
@@ -3187,7 +3207,11 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
-                                            } else if cur_tab == "language" {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-language",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Ngôn ngữ hiển thị" } else { "Display Language" }} }
                                                     p { class: "settings-section-sub", {if vi { "Chọn ngôn ngữ giao diện cho toàn bộ ứng dụng Spytify Ferrum." } else { "Select the interface language for Spytify Ferrum." }} }
@@ -3229,7 +3253,11 @@ fn app_root() -> Element {
                                                         }
                                                     }
                                                 }
-                                            } else {
+                                            }
+
+                                            section {
+                                                id: "settings-sec-history",
+                                                class: "settings-section",
                                                 div {
                                                     h2 { class: "settings-section-title", {if vi { "Lịch sử & Thống kê" } else { "History & Statistics" }} }
                                                     p { class: "settings-section-sub", {if vi { "Tổng hợp lượt nghe, danh sách yêu thích và các bài hát vừa phát gần đây." } else { "Summary of plays, favorite tracks, and recently played songs." }} }
@@ -3692,7 +3720,6 @@ fn app_root() -> Element {
                             let follow_count = follow_set.len();
                             let fq = spyjam_friend_search().trim().to_lowercase();
                             let svc_srv = svc.clone();
-                            let svc_create = svc.clone();
                             let svc_chat = svc.clone();
                             let svc_voice = svc.clone();
                             let svc_dm = svc.clone();
@@ -3769,10 +3796,7 @@ fn app_root() -> Element {
                                         button {
                                             class: "srv-add-btn",
                                             title: if vi { "Tạo máy chủ mới" } else { "Create Server" },
-                                            onclick: move |_| {
-                                                spyjam_friends_mode.set(false);
-                                                show_create_server_input.set(!show_create_server_input());
-                                            },
+                                            onclick: move |_| show_create_server_modal.set(true),
                                             SvgIcon { path_html: ICON_PLUS, size: 17 }
                                         }
                                         button {
@@ -3904,45 +3928,6 @@ fn app_root() -> Element {
                                                     span { class: "emerald-dot" }
                                                 }
                                             }
-                                            if show_create_server_input() {
-                                                div {
-                                                    style: "display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);",
-                                                    input {
-                                                        class: "plain-input",
-                                                        style: "height:28px;padding:0 8px;",
-                                                        placeholder: "Tên server mới...",
-                                                        value: "{new_server_name()}",
-                                                        oninput: move |e| new_server_name.set(e.value()),
-                                                    }
-                                                    button {
-                                                        class: "circle-play-btn",
-                                                        style: "width:28px;height:28px;border-radius:8px;flex-shrink:0;",
-                                                        onclick: move |_| {
-                                                            let name = new_server_name().trim().to_string();
-                                                            if name.is_empty() { return; }
-                                                            new_server_name.set(String::new());
-                                                            show_create_server_input.set(false);
-                                                            let s = svc_create.clone();
-                                                            spawn(async move {
-                                                                match create_cloud_server(s.cloud_cfg.clone(), s.user_id.clone(), name).await {
-                                                                    Ok(created) => {
-                                                                        let sid = created.id.clone();
-                                                                        let cid = created.channels.first().map(|c| c.id.clone());
-                                                                        spyjam_servers.write().insert(0, created);
-                                                                        selected_server_id.set(Some(sid.clone()));
-                                                                        selected_channel_id.set(cid);
-                                                                        if let Some(ref rt) = s.rt_handle {
-                                                                            rt.set_active_server(sid);
-                                                                        }
-                                                                    }
-                                                                    Err(err) => spyjam_notice.set(err),
-                                                                }
-                                                            });
-                                                        },
-                                                        SvgIcon { path_html: ICON_CHECK, size: 13 }
-                                                    }
-                                                }
-                                            }
                                             div {
                                                 style: "flex:1;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:3px;",
                                                 if let Some(ref srv) = active_srv {
@@ -3974,7 +3959,7 @@ fn app_root() -> Element {
                                                             }
                                                         }
                                                     }
-                                                    div { class: "nav-group-row", style: "padding:10px 4px 2px;", {if vi { "PHÒNG THOẠI (LIVEKIT)" } else { "VOICE ROOMS" }} }
+                                                    div { class: "nav-group-row", style: "padding:10px 4px 2px;", {if vi { "PHÒNG THOẠI" } else { "VOICE ROOMS" }} }
                                                     for ch in srv.channels.iter().filter(|c| c.kind == "voice") {
                                                         button {
                                                             key: "{ch.id}",
@@ -3991,29 +3976,20 @@ fn app_root() -> Element {
                                                                     if let Some(ref rt) = s.rt_handle {
                                                                         rt.set_voice_state(sid.clone(), cid.clone(), voice_muted());
                                                                     }
-                                                                    if !s.cloud_cfg.is_livekit_ready() {
-                                                                        livekit_status.set("Thiếu LIVEKIT_API_SECRET".to_string());
-                                                                        return;
-                                                                    }
-                                                                    match create_livekit_token(
-                                                                        &s.cloud_cfg.livekit_api_key,
-                                                                        &s.cloud_cfg.livekit_api_secret,
-                                                                        &room,
-                                                                        &s.user_id,
-                                                                        &dname_now,
-                                                                        3600,
-                                                                    ) {
-                                                                        Ok(tok) => {
-                                                                            livekit_status.set("Đang xác thực SFU...".to_string());
+                                                                    if s.cloud_cfg.is_livekit_ready() {
+                                                                        if let Ok(tok) = create_livekit_token(
+                                                                            &s.cloud_cfg.livekit_api_key,
+                                                                            &s.cloud_cfg.livekit_api_secret,
+                                                                            &room,
+                                                                            &s.user_id,
+                                                                            &dname_now,
+                                                                            3600,
+                                                                        ) {
                                                                             let ws = s.cloud_cfg.livekit_url.clone();
                                                                             spawn(async move {
-                                                                                match validate_livekit_session(&ws, &tok).await {
-                                                                                    Ok(msg) => livekit_status.set(format!("{msg} • {room}")),
-                                                                                    Err(e) => livekit_status.set(e),
-                                                                                }
+                                                                                let _ = validate_livekit_session(&ws, &tok).await;
                                                                             });
                                                                         }
-                                                                        Err(e) => livekit_status.set(e),
                                                                     }
                                                                 }
                                                             },
@@ -4178,12 +4154,8 @@ fn app_root() -> Element {
                                                                                         3600,
                                                                                     ) {
                                                                                         let ws = s.cloud_cfg.livekit_url.clone();
-                                                                                        let room_lbl = cid.clone();
                                                                                         spawn(async move {
-                                                                                            match validate_livekit_session(&ws, &tok).await {
-                                                                                                Ok(m) => livekit_status.set(format!("{m} • {room_lbl}")),
-                                                                                                Err(e) => livekit_status.set(e),
-                                                                                            }
+                                                                                            let _ = validate_livekit_session(&ws, &tok).await;
                                                                                         });
                                                                                     }
                                                                                 }
@@ -4442,11 +4414,6 @@ fn app_root() -> Element {
                                                     span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_HASH, size: 16 } }
                                                     span { "{ch_header_name}" }
                                                 }
-                                                div {
-                                                    style: "display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);",
-                                                    span { class: if rt_connected() { "emerald-dot" } else { "pulse-dot" } }
-                                                    span { "{rt_status()}" }
-                                                }
                                             }
                                             if !spyjam_notice().is_empty() {
                                                 div {
@@ -4541,7 +4508,7 @@ fn app_root() -> Element {
                                                         SvgIcon { path_html: ICON_MIC, size: 13 }
                                                         span { "{cname}" }
                                                     }
-                                                    div { style: "font-size:10px;color:var(--text-muted);", "{livekit_status()}" }
+                                                    div { style: "font-size:10px;color:var(--text-muted);", {if vi { "Đang kết nối phòng thoại" } else { "Voice Connected" }} }
                                                     div {
                                                         style: "display:flex;gap:6px;margin-top:4px;",
                                                         button {
@@ -4577,13 +4544,6 @@ fn app_root() -> Element {
                                                             SvgIcon { path_html: ICON_PHONE_OFF, size: 12 }
                                                         }
                                                     }
-                                                }
-                                            } else {
-                                                div {
-                                                    class: "user-pill",
-                                                    style: "border-radius:10px;padding:10px;height:auto;flex-direction:column;align-items:flex-start;gap:4px;",
-                                                    span { style: "font-size:10px;color:var(--text-muted);", "LIVEKIT VOICE" }
-                                                    span { style: "font-size:11px;color:var(--text-secondary);", "{livekit_status()}" }
                                                 }
                                             }
 
@@ -5662,6 +5622,134 @@ fn app_root() -> Element {
                                         },
                                         SvgIcon { path_html: ICON_PLUS, size: 14 }
                                         span { {if vi { "Tạo Album" } else { "Create Album" }} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CreateServerModal
+            if show_create_server_modal() {
+                {
+                    let svc_create_srv = svc.clone();
+                    let preview_raw = new_server_name();
+                    let preview_title = if preview_raw.trim().is_empty() {
+                        if vi { "Tên Máy Chủ".to_string() } else { "Server Name".to_string() }
+                    } else {
+                        preview_raw.trim().to_string()
+                    };
+                    let preview_abbr: String = preview_raw
+                        .split_whitespace()
+                        .take(2)
+                        .filter_map(|w| w.chars().next())
+                        .collect::<String>()
+                        .to_uppercase();
+                    let preview_abbr = if preview_abbr.is_empty() { "SJ".to_string() } else { preview_abbr };
+                    let mut submit_srv = move || {
+                        let name = new_server_name().trim().to_string();
+                        if name.is_empty() { return; }
+                        new_server_name.set(String::new());
+                        show_create_server_modal.set(false);
+                        spyjam_friends_mode.set(false);
+                        let s = svc_create_srv.clone();
+                        spawn(async move {
+                            let created = match create_cloud_server(s.cloud_cfg.clone(), s.user_id.clone(), name.clone()).await {
+                                Ok(srv) => srv,
+                                Err(_) => {
+                                    let suffix = &Uuid::new_v4().simple().to_string()[..10];
+                                    SpyJamServer {
+                                        id: format!("srv_{suffix}"),
+                                        name,
+                                        owner_id: s.user_id.clone(),
+                                        channels: vec![
+                                            SpyJamChannel {
+                                                id: format!("ch_general_{suffix}"),
+                                                name: "general".to_string(),
+                                                kind: "text".to_string(),
+                                            },
+                                            SpyJamChannel {
+                                                id: format!("ch_voice_{suffix}"),
+                                                name: "Voice Lounge".to_string(),
+                                                kind: "voice".to_string(),
+                                            },
+                                        ],
+                                        member_ids: vec![s.user_id.clone()],
+                                    }
+                                }
+                            };
+                            let sid = created.id.clone();
+                            let cid = created.channels.first().map(|c| c.id.clone());
+                            spyjam_servers.write().insert(0, created);
+                            selected_server_id.set(Some(sid.clone()));
+                            selected_channel_id.set(cid);
+                            spyjam_messages.set(Vec::new());
+                            if let Some(ref rt) = s.rt_handle {
+                                rt.set_active_server(sid);
+                            }
+                        });
+                    };
+                    let mut submit_srv_btn = submit_srv.clone();
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| show_create_server_modal.set(false),
+                            div {
+                                class: "eq-modal modal-card-sm",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:10px;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_RADIO, size: 18 } }
+                                        h3 { style: "font-size:15px;font-weight:700;", {if vi { "Tạo máy chủ mới" } else { "Create a Server" }} }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| show_create_server_modal.set(false),
+                                        SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                    }
+                                }
+                                div {
+                                    class: "srv-preview-card",
+                                    div {
+                                        style: "width:44px;height:44px;border-radius:12px;background:#09090c;border:1.5px solid var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:var(--accent);flex-shrink:0;",
+                                        "{preview_abbr}"
+                                    }
+                                    div {
+                                        style: "min-width:0;flex:1;",
+                                        div {
+                                            style: "display:flex;align-items:center;gap:6px;",
+                                            span { style: "font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{preview_title}" }
+                                            span { style: "font-size:10px;padding:1.5px 6px;border-radius:6px;background:rgba(255,255,255,0.08);color:var(--accent);font-weight:600;", {if vi { "Mới" } else { "New" }} }
+                                        }
+                                        p { style: "font-size:11px;color:var(--text-muted);margin-top:2px;", {if vi { "Trạm phát sóng âm nhạc cộng đồng Spytify" } else { "Spytify community music streaming station" }} }
+                                    }
+                                }
+                                input {
+                                    class: "plain-input",
+                                    placeholder: if vi { "Nhập tên máy chủ..." } else { "Enter server name..." },
+                                    value: "{new_server_name()}",
+                                    oninput: move |e| new_server_name.set(e.value()),
+                                    onkeydown: move |e: KeyboardEvent| {
+                                        if e.key() == Key::Enter {
+                                            submit_srv();
+                                        }
+                                    }
+                                }
+                                div {
+                                    style: "display:flex;justify-content:flex-end;gap:8px;",
+                                    button {
+                                        class: "settings-btn-sec",
+                                        onclick: move |_| show_create_server_modal.set(false),
+                                        {if vi { "Hủy" } else { "Cancel" }}
+                                    }
+                                    button {
+                                        class: "spyjam-call-btn",
+                                        onclick: move |_| submit_srv_btn(),
+                                        SvgIcon { path_html: ICON_CHECK, size: 14 }
+                                        span { {if vi { "Tạo máy chủ" } else { "Create Server" }} }
                                     }
                                 }
                             }

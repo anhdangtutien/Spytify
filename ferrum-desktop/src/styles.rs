@@ -2712,6 +2712,7 @@ input {
   min-width: 0;
   height: 100%;
   overflow-y: auto;
+  scroll-behavior: smooth;
   padding: 28px 32px 64px;
 }
 .settings-container {
@@ -2720,7 +2721,22 @@ input {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 32px;
+}
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scroll-margin-top: 20px;
+}
+.srv-preview-card {
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .settings-section-title {
   font-size: 18px;

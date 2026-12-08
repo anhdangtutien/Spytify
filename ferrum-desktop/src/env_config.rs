@@ -160,15 +160,18 @@ impl FerrumCloudConfig {
         ))
     }
 
+    #[allow(dead_code)]
     pub fn supabase_host_label(&self) -> String {
         host_from_url(&self.supabase_url).unwrap_or_else(|| "Chưa cấu hình".to_string())
     }
 
+    #[allow(dead_code)]
     pub fn livekit_host_label(&self) -> String {
         host_from_url(&self.livekit_url).unwrap_or_else(|| "Chưa cấu hình".to_string())
     }
 }
 
+#[allow(dead_code)]
 fn host_from_url(url: &str) -> Option<String> {
     let trimmed = url.trim();
     if trimmed.is_empty() {
