@@ -1,10 +1,10 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
-  Plus, Disc, Play, Trash2, Music, ArrowLeft, Clock3, FolderPlus, 
-  Sparkles, Layers, Check, CheckCircle2, AlertTriangle, X, Pencil, Image as ImageIcon, GripVertical, Download, Loader2, Square
+  Plus, Disc, Play, Pause, Shuffle, Search, Trash2, Music, ArrowLeft, Clock3, FolderPlus, 
+  Layers, Check, CheckCircle2, AlertTriangle, X, Pencil, Image as ImageIcon, GripVertical,
+  Download, ArrowDownCircle, Loader2, Square, ListStart, ListPlus
 } from 'lucide-react';
-import { Track, UserAlbum } from '../types';
-import { TrackTable } from './TrackTable';
+import { Track, User, UserAlbum } from '../types';
 import { deduplicateTracks, getContrastTextColor, optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 
@@ -29,6 +29,9 @@ interface AlbumsViewProps {
   downloadingAlbumId?: string | null;
   onDownloadTrack?: (track: Track) => void;
   downloadingTrackIds?: Set<string>;
+  currentUser?: User | null;
+  onPlayNext?: (track: Track) => void;
+  onAddToQueue?: (track: Track) => void;
 }
 
 export const AlbumsView: React.FC<AlbumsViewProps> = ({
@@ -52,8 +55,12 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
   downloadingAlbumId,
   onDownloadTrack,
   downloadingTrackIds,
+  currentUser,
+  onPlayNext,
+  onAddToQueue,
 }) => {
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+  const [albumFilterQuery, setAlbumFilterQuery] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -116,6 +123,49 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
   const isSelectedAlbumFullyDownloaded =
     cleanAlbumTracks.length > 0 && selectedAlbumDownloadedCount === cleanAlbumTracks.length;
+
+  useEffect(() => {
+    setAlbumFilterQuery('');
+  }, [selectedAlbumId]);
+
+  const displayedAlbumTracks = useMemo(() => {
+    const q = albumFilterQuery.trim().toLowerCase();
+    if (!q) return cleanAlbumTracks;
+    return cleanAlbumTracks.filter(
+      (t) =>
+        (t.title || '').toLowerCase().includes(q) ||
+        (t.artist || '').toLowerCase().includes(q)
+    );
+  }, [cleanAlbumTracks, albumFilterQuery]);
+
+  const isSameTrack = (a: Track, b: Track | null): boolean => {
+    if (!b) return false;
+    return Boolean(
+      b.id === a.id ||
+        (b.path_or_url && b.path_or_url === a.path_or_url) ||
+        (b.title.trim().toLowerCase() === a.title.trim().toLowerCase() &&
+          b.artist.trim().toLowerCase() === a.artist.trim().toLowerCase())
+    );
+  };
+
+  const isAlbumPlaying = Boolean(
+    isPlaying && currentTrack && cleanAlbumTracks.some((t) => isSameTrack(t, currentTrack))
+  );
+
+  const heroCoverUrl = useMemo(() => {
+    if (!selectedAlbum) return null;
+    if (selectedAlbum.cover_art) {
+      return optimizeThumbnailUrl(selectedAlbum.cover_art, selectedAlbum.id);
+    }
+    const firstWithCover = cleanAlbumTracks.find((t) => Boolean(t.cover_art));
+    if (firstWithCover?.cover_art) {
+      return optimizeThumbnailUrl(
+        firstWithCover.cover_art,
+        firstWithCover.path_or_url || firstWithCover.id
+      );
+    }
+    return null;
+  }, [selectedAlbum, cleanAlbumTracks]);
 
   const candidateTracks = useMemo(() => {
     if (!selectedAlbum || !availableTracks) return [];
@@ -283,9 +333,57 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
     setIsEditModalOpen(false);
   };
 
+  const formatTrackDuration = (seconds?: number): string => {
+    if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '--:--';
+    const whole = Math.floor(seconds);
+    const hrs = Math.floor(whole / 3600);
+    const mins = Math.floor((whole % 3600) / 60);
+    const secs = whole % 60;
+    if (hrs > 0) {
+      return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+    return `${mins}:${String(secs).padStart(2, '0')}`;
+  };
+
+  const formatSourceLabel = (source?: string): string => {
+    switch (source) {
+      case 'youtube':
+        return 'YouTube';
+      case 'soundcloud':
+        return 'SoundCloud';
+      case 'audius':
+        return 'Audius';
+      case 'local':
+        return 'Local';
+      default:
+        return source ? source.charAt(0).toUpperCase() + source.slice(1) : '';
+    }
+  };
+
+  const handleShufflePlayAlbum = () => {
+    if (!selectedAlbum || cleanAlbumTracks.length === 0) return;
+    const shuffled = [...cleanAlbumTracks];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    onPlayAlbum({ ...selectedAlbum, tracks: shuffled });
+  };
+
   const formatTotalTime = (tracks: Track[]) => {
     const totalSecs = tracks.reduce((acc, t) => acc + (t.duration_secs || 0), 0);
     const mins = Math.floor(totalSecs / 60);
+    if (mins >= 60) {
+      const hrs = Math.floor(mins / 60);
+      const remMins = mins % 60;
+      return language === 'vi'
+        ? remMins > 0
+          ? `${hrs} giờ ${remMins} phút`
+          : `${hrs} giờ`
+        : remMins > 0
+        ? `${hrs} hr ${remMins} min`
+        : `${hrs} hr`;
+    }
     return getTranslation(language, 'album.minutes', { mins });
   };
 
@@ -749,405 +847,608 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
         </div>
       )}
 
-      {/* ─── CHI TIẾT ALBUM ĐANG CHỌN ────────────────────────────────────── */}
+      {/* ─── CHI TIẾT ALBUM ĐANG CHỌN (SPOTIFY-INSPIRED) ──────────────────── */}
       {selectedAlbum ? (
-        <div className="space-y-6">
-          <button
-            onClick={() => setSelectedAlbumId(null)}
-            className="flex items-center gap-2 text-xs font-semibold text-[#888] hover:text-white transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>{getTranslation(language, 'album.backToAll')}</span>
-          </button>
-
-          {/* Album Banner */}
-          <div className="p-4 sm:p-6 rounded-2xl bg-zinc-900/40 border border-white/10 flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
-            <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl overflow-hidden bg-[#14141c] border border-[#262632] flex-shrink-0 flex items-center justify-center relative shadow-lg">
-              {selectedAlbum.cover_art ? (
+        <div className="rounded-2xl overflow-hidden bg-[#101014] border border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.45)]">
+          {/* Hero Header with Ambient Cover Backdrop */}
+          <div className="relative overflow-hidden px-5 sm:px-7 pt-5 pb-6">
+            {/* Ambient Gradient Layer */}
+            <div className="absolute inset-0 pointer-events-none overflow-hidden">
+              {heroCoverUrl ? (
                 <img
-                  src={optimizeThumbnailUrl(selectedAlbum.cover_art, selectedAlbum.id)}
-                  alt={selectedAlbum.title}
+                  src={heroCoverUrl}
+                  alt=""
                   referrerPolicy="no-referrer"
-                  onError={(e) => handleImageError(e, selectedAlbum.id)}
-                  className="w-full h-full object-cover"
-                />
-              ) : selectedAlbum.tracks.length > 0 && selectedAlbum.tracks[0].cover_art ? (
-                <img
-                  src={optimizeThumbnailUrl(selectedAlbum.tracks[0].cover_art, selectedAlbum.tracks[0].path_or_url || selectedAlbum.tracks[0].id)}
-                  alt={selectedAlbum.title}
-                  referrerPolicy="no-referrer"
-                  onError={(e) => handleImageError(e, selectedAlbum.tracks[0].path_or_url || selectedAlbum.tracks[0].id)}
-                  className="w-full h-full object-cover"
+                  aria-hidden="true"
+                  className="w-full h-full object-cover scale-125 blur-3xl opacity-55 saturate-150"
                 />
               ) : (
-                <Disc className="w-16 h-16" style={{ color: accentColor }} />
+                <div
+                  className="w-full h-full"
+                  style={{
+                    background: `linear-gradient(180deg, ${accentColor}45 0%, #101014 100%)`,
+                  }}
+                />
               )}
+              <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-[#101014]/60 to-[#101014]" />
             </div>
 
-            <div className="flex-1 min-w-0 w-full space-y-2 text-center sm:text-left">
-              <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
-                <span 
-                  className="text-[10px] font-mono uppercase tracking-wider font-bold px-2.5 py-0.5 rounded border"
-                  style={{
-                    color: accentColor,
-                    backgroundColor: `${accentColor}15`,
-                    borderColor: `${accentColor}30`,
-                  }}
-                >
-                  {getTranslation(language, 'album.userBadge')}
-                </span>
-                {isSelectedAlbumFullyDownloaded ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider font-bold px-2.5 py-0.5 rounded border text-emerald-400 bg-emerald-500/15 border-emerald-500/30">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>{language === 'vi' ? `Đã tải xuống (${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length})` : `Downloaded (${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length})`}</span>
+            {/* Top Back Navigation */}
+            <div className="relative z-10 mb-5 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setSelectedAlbumId(null)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-xs font-medium text-zinc-200 hover:text-white border border-white/10 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{getTranslation(language, 'album.backToAll')}</span>
+              </button>
+            </div>
+
+            {/* Main Hero Content: Shadowed Cover Art + Bottom-Aligned Typography */}
+            <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7">
+              <div
+                onClick={() => handleOpenEditModal(selectedAlbum)}
+                title={language === 'vi' ? 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album' : 'Click to edit cover or album details'}
+                className="w-40 h-40 sm:w-48 sm:h-48 lg:w-[216px] lg:h-[216px] rounded-xl overflow-hidden bg-[#181820] shrink-0 relative group/cover shadow-[0_18px_48px_rgba(0,0,0,0.68)] ring-1 ring-white/10 cursor-pointer flex items-center justify-center"
+              >
+                {heroCoverUrl ? (
+                  <img
+                    src={heroCoverUrl}
+                    alt={selectedAlbum.title}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleImageError(e, selectedAlbum.id)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Disc className="w-16 h-16" style={{ color: accentColor }} />
+                )}
+                <div className="absolute inset-0 opacity-0 group-hover/cover:opacity-100 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-white transition-opacity">
+                  <Pencil className="w-5 h-5" />
+                  <span className="text-xs font-medium">
+                    {language === 'vi' ? 'Đổi ảnh bìa' : 'Edit cover'}
                   </span>
-                ) : selectedAlbumDownloadedCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border text-zinc-200 bg-white/[0.07] border-white/[0.1]">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                    <span>{language === 'vi' ? `Đã tải ${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length} bài` : `Downloaded ${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length}`}</span>
-                  </span>
-                ) : null}
-              </div>
-              <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight break-words">{selectedAlbum.title}</h1>
-              {selectedAlbum.description && (
-                <p className="text-xs text-[#8e8e9f] max-w-xl">{selectedAlbum.description}</p>
-              )}
-              <div className="text-[11px] sm:text-xs text-[#666] font-mono flex flex-wrap items-center justify-center sm:justify-start gap-x-2.5 gap-y-1 sm:gap-3 pt-1">
-                <span>{getTranslation(language, 'album.trackCount', { count: cleanAlbumTracks.length })}</span>
-                <span>•</span>
-                <span>{formatTotalTime(cleanAlbumTracks)}</span>
-                <span>•</span>
-                <span>{getTranslation(language, 'album.createdAt')} {new Date(selectedAlbum.created_at).toLocaleDateString()}</span>
+                </div>
               </div>
 
-              <div className="pt-2.5 sm:pt-3 flex items-center justify-center sm:justify-start gap-2 sm:gap-3 flex-wrap">
-                <button
-                  onClick={() => onPlayAlbum({ ...selectedAlbum, tracks: cleanAlbumTracks })}
-                  disabled={cleanAlbumTracks.length === 0}
-                  style={{
-                    backgroundColor: accentColor,
-                    color: getContrastTextColor(accentColor),
-                    boxShadow: `0 0 16px ${accentColor}40`,
-                  }}
-                  className="px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shadow-md disabled:opacity-40 hover:opacity-90"
+              <div className="flex-1 min-w-0 w-full space-y-2 text-center sm:text-left">
+                <p className="text-xs font-semibold text-white/85">
+                  {getTranslation(language, 'album.userBadge')}
+                </p>
+                <h1
+                  className={`${
+                    selectedAlbum.title.length > 28
+                      ? 'text-2xl sm:text-4xl'
+                      : 'text-3xl sm:text-5xl lg:text-[52px]'
+                  } font-black text-white tracking-tight leading-[1.06] break-words drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)]`}
                 >
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                  <span>{getTranslation(language, 'album.playAll')}</span>
-                </button>
+                  {selectedAlbum.title}
+                </h1>
+                {selectedAlbum.description && (
+                  <p className="text-xs sm:text-sm text-white/70 max-w-2xl line-clamp-2 mx-auto sm:mx-0">
+                    {selectedAlbum.description}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-xs text-white/75 pt-1">
+                  {currentUser && (
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        {currentUser.avatar ? (
+                          <img
+                            src={currentUser.avatar}
+                            alt={currentUser.display_name || currentUser.username}
+                            className="w-5 h-5 rounded-full object-cover ring-1 ring-white/20"
+                          />
+                        ) : (
+                          <span
+                            className="w-5 h-5 rounded-full inline-flex items-center justify-center text-[10px] font-bold ring-1 ring-white/20"
+                            style={{
+                              backgroundColor: `${accentColor}40`,
+                              color: '#ffffff',
+                            }}
+                          >
+                            {(currentUser.display_name || currentUser.username || 'U').charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="font-semibold text-white">
+                          {currentUser.display_name || currentUser.username}
+                        </span>
+                      </span>
+                      <span className="text-white/45">•</span>
+                    </>
+                  )}
+                  <span>{getTranslation(language, 'album.trackCount', { count: cleanAlbumTracks.length })}</span>
+                  <span className="text-white/45">•</span>
+                  <span>{formatTotalTime(cleanAlbumTracks)}</span>
+                  {isSelectedAlbumFullyDownloaded ? (
+                    <>
+                      <span className="text-white/45">•</span>
+                      <span
+                        className="w-4 h-4 rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0"
+                        title={
+                          language === 'vi'
+                            ? `Toàn bộ ${cleanAlbumTracks.length} bài hát đã tải về máy`
+                            : `All ${cleanAlbumTracks.length} tracks downloaded`
+                        }
+                      >
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      </span>
+                    </>
+                  ) : selectedAlbumDownloadedCount > 0 ? (
+                    <>
+                      <span className="text-white/45">•</span>
+                      <span
+                        className="inline-flex items-center gap-1 text-emerald-400 font-medium tabular-nums"
+                        title={
+                          language === 'vi'
+                            ? `Đã tải ${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length} bài hát`
+                            : `Downloaded ${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length} tracks`
+                        }
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{selectedAlbumDownloadedCount}/{cleanAlbumTracks.length}</span>
+                      </span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Bar (Play Circle + Clean Icon Controls + Search) */}
+          <div className="px-5 sm:px-7 py-4 flex items-center justify-between gap-3 flex-wrap bg-gradient-to-b from-[#101014]/60 to-[#101014]">
+            <div className="flex items-center gap-2.5 sm:gap-3.5">
+              {/* Primary Circular Play/Pause Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isAlbumPlaying) {
+                    onTogglePlay();
+                  } else {
+                    onPlayAlbum({ ...selectedAlbum, tracks: cleanAlbumTracks });
+                  }
+                }}
+                disabled={cleanAlbumTracks.length === 0}
+                style={{
+                  backgroundColor: accentColor,
+                  color: getContrastTextColor(accentColor),
+                }}
+                title={
+                  isAlbumPlaying
+                    ? language === 'vi'
+                      ? 'Tạm dừng'
+                      : 'Pause'
+                    : getTranslation(language, 'album.playAll')
+                }
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-40 disabled:hover:scale-100"
+              >
+                {isAlbumPlaying ? (
+                  <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+                ) : (
+                  <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5" />
+                )}
+              </button>
+
+              {/* Shuffle Play */}
+              <button
+                type="button"
+                onClick={handleShufflePlayAlbum}
+                disabled={cleanAlbumTracks.length === 0}
+                title={language === 'vi' ? 'Phát ngẫu nhiên' : 'Shuffle play'}
+                className="w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-35"
+              >
+                <Shuffle className="w-5 h-5" />
+              </button>
+
+              {/* Download Album Circular Icon Button */}
+              {onDownloadAlbum && (
+                downloadingAlbumId === selectedAlbum.id ? (
+                  <button
+                    type="button"
+                    onClick={() => onCancelDownloadAlbum?.(selectedAlbum.id)}
+                    className="w-9 h-9 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border border-rose-500/40 flex items-center justify-center animate-pulse cursor-pointer transition-colors"
+                    title={language === 'vi' ? 'Dừng tải album' : 'Stop downloading album'}
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                ) : isSelectedAlbumFullyDownloaded ? (
+                  <div
+                    className="w-9 h-9 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-sm"
+                    title={
+                      language === 'vi'
+                        ? 'Toàn bộ bài hát trong album đã tải về máy'
+                        : 'All tracks in this album are downloaded'
+                    }
+                  >
+                    <Check className="w-4 h-4 stroke-[3]" />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onDownloadAlbum({ ...selectedAlbum, tracks: cleanAlbumTracks })}
+                    disabled={
+                      cleanAlbumTracks.length === 0 ||
+                      Boolean(downloadingTrackIds && cleanAlbumTracks.some((t) => downloadingTrackIds.has(t.id)))
+                    }
+                    className="w-9 h-9 rounded-full border border-white/20 hover:border-white/50 text-zinc-300 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                    title={
+                      downloadingTrackIds && cleanAlbumTracks.some((t) => downloadingTrackIds.has(t.id))
+                        ? language === 'vi'
+                          ? 'Đang tải album...'
+                          : 'Downloading album...'
+                        : selectedAlbumDownloadedCount > 0
+                        ? language === 'vi'
+                          ? `Tải nốt ${cleanAlbumTracks.length - selectedAlbumDownloadedCount} bài về máy`
+                          : `Download remaining ${cleanAlbumTracks.length - selectedAlbumDownloadedCount} tracks`
+                        : language === 'vi'
+                        ? 'Tải xuống album về máy'
+                        : 'Download album to device'
+                    }
+                  >
+                    {downloadingTrackIds && cleanAlbumTracks.some((t) => downloadingTrackIds.has(t.id)) ? (
+                      <Loader2 className="w-4 h-4 animate-spin" style={{ color: accentColor }} />
+                    ) : (
+                      <ArrowDownCircle className="w-5 h-5" />
+                    )}
+                  </button>
+                )
+              )}
+
+              {/* Add Tracks */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTracksToAdd(new Set());
+                  setTrackSearchQuery('');
+                  setIsAddTracksModalOpen(true);
+                }}
+                title={language === 'vi' ? 'Thêm bài hát vào album' : 'Add tracks to album'}
+                className="w-9 h-9 rounded-full border border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-4 h-4" />
+              </button>
+
+              {/* Edit Album */}
+              <button
+                type="button"
+                onClick={() => handleOpenEditModal(selectedAlbum)}
+                title={getTranslation(language, 'album.editAlbum')}
+                className="w-9 h-9 rounded-full border border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+
+              {/* Delete Album */}
+              <button
+                type="button"
+                onClick={() => setAlbumToDelete(selectedAlbum)}
+                title={getTranslation(language, 'album.deleteTitle')}
+                className="w-9 h-9 rounded-full border border-white/15 hover:border-red-500/40 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Right In-Album Search Box */}
+            {cleanAlbumTracks.length > 0 && (
+              <div className="relative w-44 sm:w-56">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={albumFilterQuery}
+                  onChange={(e) => setAlbumFilterQuery(e.target.value)}
+                  placeholder={language === 'vi' ? 'Tìm trong album...' : 'Search in album...'}
+                  className="w-full pl-8 pr-7 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border border-white/[0.08] focus:border-white/25 text-xs text-white placeholder:text-zinc-500 outline-none transition-colors"
+                />
+                {albumFilterQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setAlbumFilterQuery('')}
+                    aria-label={language === 'vi' ? 'Xóa tìm kiếm' : 'Clear search'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-0.5 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Borderless Spotify-style Track Table */}
+          <div className="px-2 sm:px-5 pb-6">
+            {cleanAlbumTracks.length === 0 ? (
+              <div className="text-center py-12 bg-white/[0.02] border border-white/[0.06] rounded-2xl p-6 space-y-3">
+                <Disc className="w-10 h-10 text-zinc-600 mx-auto" />
+                <p className="text-xs font-bold text-white">
+                  {getTranslation(language, 'album.noTracks')}
+                </p>
+                <p className="text-[11px] text-zinc-500 max-w-sm mx-auto">
+                  {getTranslation(language, 'album.noTracksHint')}
+                </p>
                 <button
-                  onClick={() => handleOpenEditModal(selectedAlbum)}
-                  className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-[#14141c] hover:bg-[#1f1f2c] text-white border border-[#22222e] transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
-                  title={getTranslation(language, 'album.editAlbum')}
-                >
-                  <Pencil className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                  <span>{getTranslation(language, 'album.editAlbum')}</span>
-                </button>
-                <button
+                  type="button"
                   onClick={() => {
                     setSelectedTracksToAdd(new Set());
                     setTrackSearchQuery('');
                     setIsAddTracksModalOpen(true);
                   }}
-                  className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-[#14141c] hover:bg-[#1f1f2c] text-white border border-[#22222e] transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
-                  title={language === 'vi' ? 'Thêm bài hát từ máy vào album này' : 'Add downloaded tracks to this album'}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#09090b] hover:bg-zinc-200 text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <FolderPlus className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <FolderPlus className="w-3.5 h-3.5" />
                   <span>{language === 'vi' ? 'Thêm bài hát' : 'Add Tracks'}</span>
                 </button>
-                {onDownloadAlbum && (
-                  downloadingAlbumId === selectedAlbum.id ? (
-                    <button
-                      onClick={() => onCancelDownloadAlbum?.(selectedAlbum.id)}
-                      className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-sm hover:shadow-rose-500/20 active:scale-95"
-                      title={language === 'vi' ? 'Dừng tải album này ngay lập tức' : 'Stop downloading album'}
-                    >
-                      <Square className="w-3.5 h-3.5 fill-current" />
-                      <span>{language === 'vi' ? 'Dừng tải album' : 'Stop Download'}</span>
-                    </button>
-                  ) : isSelectedAlbumFullyDownloaded ? (
-                    <div
-                      className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5 text-xs font-semibold"
-                      title={language === 'vi' ? 'Toàn bộ bài hát trong album đã được tải xuống máy' : 'All tracks in this album are downloaded'}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Đã tải xuống Album' : 'Album Downloaded'}</span>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => onDownloadAlbum({ ...selectedAlbum, tracks: cleanAlbumTracks })}
-                      disabled={cleanAlbumTracks.length === 0 || (downloadingTrackIds && cleanAlbumTracks.some(t => downloadingTrackIds.has(t.id)))}
-                      className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-[#14141c] hover:bg-[#1f1f2c] text-white border border-[#22222e] transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold disabled:opacity-40"
-                      title={language === 'vi' ? 'Tải xuống toàn bộ bài hát trong album về máy' : 'Download all tracks in this album to local disk'}
-                    >
-                      {downloadingTrackIds && cleanAlbumTracks.some(t => downloadingTrackIds.has(t.id)) ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: accentColor }} />
-                      ) : (
-                        <Download className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                      )}
-                      <span>
-                        {downloadingTrackIds && cleanAlbumTracks.some(t => downloadingTrackIds.has(t.id))
-                          ? (language === 'vi' ? 'Đang tải album...' : 'Downloading...')
-                          : selectedAlbumDownloadedCount > 0
-                          ? (language === 'vi' ? `Tải nốt (${cleanAlbumTracks.length - selectedAlbumDownloadedCount} bài)` : `Download Remaining (${cleanAlbumTracks.length - selectedAlbumDownloadedCount})`)
-                          : (language === 'vi' ? 'Tải xuống Album' : 'Download Album')}
-                      </span>
-                    </button>
-                  )
-                )}
-                <button
-                  onClick={() => setAlbumToDelete(selectedAlbum)}
-                  className="p-2.5 rounded-xl bg-[#14141c] hover:bg-red-500/20 text-[#888] hover:text-red-400 border border-[#22222e] transition-colors cursor-pointer"
-                  title={getTranslation(language, 'album.deleteTitle')}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
               </div>
-            </div>
-          </div>
-
-          {/* Track List */}
-          <div>
-            <h2 className="text-xs font-bold text-white uppercase tracking-wider font-mono mb-3 flex items-center gap-2">
-              <Music className="w-3.5 h-3.5" style={{ color: accentColor }} />
-              {getTranslation(language, 'album.trackList', { count: cleanAlbumTracks.length })}
-            </h2>
-
-            {cleanAlbumTracks.length === 0 ? (
-              <div className="text-center py-12 bg-[#08080a] border border-[#161620] rounded-2xl p-6">
-                <Disc className="w-10 h-10 text-[#444] mx-auto mb-2" />
-                <p className="text-xs font-bold text-white">
-                  {getTranslation(language, 'album.noTracks')}
-                </p>
-                <p className="text-[11px] text-[#666] mt-1 max-w-sm mx-auto">
-                  {getTranslation(language, 'album.noTracksHint')}
-                </p>
+            ) : displayedAlbumTracks.length === 0 ? (
+              <div className="text-center py-10 text-xs text-zinc-500">
+                {language === 'vi' ? 'Không tìm thấy bài hát phù hợp' : 'No matching tracks found'}
               </div>
             ) : (
-              <div className="space-y-1">
-                {cleanAlbumTracks.map((track, idx) => {
-                  const isCurrent = Boolean(
-                    currentTrack && (
-                      currentTrack.id === track.id ||
-                      (currentTrack.path_or_url && currentTrack.path_or_url === track.path_or_url) ||
-                      (currentTrack.title.trim().toLowerCase() === track.title.trim().toLowerCase() &&
-                       currentTrack.artist.trim().toLowerCase() === track.artist.trim().toLowerCase())
-                    )
-                  );
-
-                  return (
-                    <div
-                      key={track.id}
-                      data-album-track-idx={idx}
-                      onPointerDown={(e) => {
-                        const target = e.target as HTMLElement;
-                        if (target.closest('button, a, input')) return;
-                        albumDragRef.current = {
-                          startIndex: idx,
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          moved: false,
-                          overIndex: null,
-                          position: null,
-                        };
-                      }}
-                      style={isCurrent ? {
-                        borderColor: accentColor,
-                        backgroundColor: `${accentColor}14`,
-                        boxShadow: `0 0 14px ${accentColor}25`
-                      } : undefined}
-                      className={`p-2 sm:p-2.5 rounded-xl border flex items-center justify-between gap-1.5 sm:gap-2.5 group transition-all select-none relative cursor-grab active:cursor-grabbing overflow-hidden ${
-                        draggedIndex === idx ? 'opacity-30 scale-[0.98] pointer-events-none' : ''
-                      } ${
-                        dragOverIndex === idx && albumDropPosition === 'above'
-                          ? '!border-t-2 !border-t-white bg-white/10'
-                          : ''
-                      } ${
-                        dragOverIndex === idx && albumDropPosition === 'below'
-                          ? '!border-b-2 !border-b-white bg-white/10'
-                          : ''
-                      } ${
-                        dragOverIndex === idx && albumDropPosition === 'swap'
-                          ? '!border-2 !border-white bg-white/10 scale-[1.01]'
-                          : ''
-                      } ${
-                        isCurrent
-                          ? 'bg-[#12121c]'
-                          : 'bg-[#09090c] hover:bg-[#121218] border-[#161620]'
-                      }`}
-                    >
-                      {/* Liền trước indicator */}
-                      {dragOverIndex === idx && albumDropPosition === 'above' && (
-                        <div className="absolute top-0 left-0 right-0 h-[2px] bg-white rounded-t-xl z-20 pointer-events-none" />
-                      )}
-                      {/* Liền sau indicator */}
-                      {dragOverIndex === idx && albumDropPosition === 'below' && (
-                        <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white rounded-b-xl z-20 pointer-events-none" />
-                      )}
-                      {/* Swap vị trí indicator */}
-                      {dragOverIndex === idx && albumDropPosition === 'swap' && (
-                        <div className="absolute top-2 right-2.5 px-2 py-0.5 rounded-md bg-white/[0.12] border border-white/20 text-zinc-100 text-[10px] font-medium flex items-center gap-1 z-20 pointer-events-none shadow-md">
-                          <span>⇄ Đổi vị trí (Swap)</span>
-                        </div>
-                      )}
-                      {/* Drag Handle */}
-                      <div 
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          albumDragRef.current = {
-                            startIndex: idx,
-                            startX: e.clientX,
-                            startY: e.clientY,
-                            moved: false,
-                            overIndex: null,
-                            position: null,
-                          };
-                        }}
-                        className="cursor-grab active:cursor-grabbing text-slate-500 hover:text-white px-0.5 transition-colors flex-shrink-0 touch-none"
-                        title={language === 'vi' ? 'Kéo thả để đổi vị trí bài hát' : 'Drag to reorder'}
-                      >
-                        <GripVertical className="w-3.5 h-3.5 pointer-events-none" />
-                      </div>
-
-                      <div
-                        onClick={() => {
-                          if (suppressAlbumClickIdxRef.current === idx) return;
-                          if (isCurrent) {
-                            onTogglePlay();
-                          } else {
-                            onPlayTrack(track, cleanAlbumTracks);
-                          }
-                        }}
-                        className="flex items-center gap-2 sm:gap-3 overflow-hidden min-w-0 flex-1 cursor-pointer"
-                      >
-                        {/* Col 1: Play state / Number / Equalizer Wave Animation */}
-                        <div className="w-4 sm:w-5 flex items-center justify-center flex-shrink-0">
-                          {isCurrent && isPlaying ? (
-                            <div className="flex items-end justify-center gap-[2.5px] h-3.5">
-                              <span 
-                                className="w-[3px] rounded-full animate-[pulse_0.8s_ease-in-out_infinite] h-3.5"
-                                style={{ backgroundColor: accentColor }} 
-                              />
-                              <span 
-                                className="w-[3px] rounded-full animate-[pulse_1.2s_ease-in-out_infinite_200ms] h-2" 
-                                style={{ backgroundColor: accentColor }} 
-                              />
-                              <span 
-                                className="w-[3px] rounded-full animate-[pulse_0.9s_ease-in-out_infinite_400ms] h-3" 
-                                style={{ backgroundColor: accentColor }} 
-                              />
-                            </div>
-                          ) : (
-                            <span 
-                              className={`text-xs font-mono ${isCurrent ? 'font-bold' : 'text-[#555] group-hover:text-white'}`}
-                              style={{ color: isCurrent ? accentColor : undefined }}
-                            >
-                              {idx + 1}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Thumbnail */}
-                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg overflow-hidden bg-[#161620] flex-shrink-0 relative">
-                          {track.cover_art ? (
-                            <img
-                              src={optimizeThumbnailUrl(track.cover_art, track.path_or_url || track.id)}
-                              alt={track.title}
-                              referrerPolicy="no-referrer"
-                              onError={(e) => handleImageError(e, track.path_or_url || track.id)}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-[#555]">
-                              <Music className="w-4 h-4" />
-                            </div>
-                          )}
-                          <div className={`absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity ${
-                            isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                          }`}>
-                            {isCurrent && isPlaying ? (
-                              <div className="flex items-center gap-0.5">
-                                <span className="w-1 h-3 bg-white rounded-xs" />
-                                <span className="w-1 h-3 bg-white rounded-xs" />
-                              </div>
-                            ) : (
-                              <Play className="w-3.5 h-3.5 fill-current text-white" />
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Title & Artist */}
-                        <div className="overflow-hidden min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <p 
-                              className="text-xs font-semibold truncate transition-colors min-w-0 flex-1"
-                              style={{ color: isCurrent ? accentColor : 'white' }}
-                            >
-                              {track.title}
-                            </p>
-                            {isTrackDownloaded(track) && (
-                              <span
-                                className="inline-flex items-center gap-0.5 text-[9px] font-mono font-bold text-emerald-400 px-1 py-0.5 sm:px-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 shrink-0"
-                                title={language === 'vi' ? 'Bài hát này đã được tải xuống máy' : 'Downloaded to device'}
-                              >
-                                <CheckCircle2 className="w-2.5 h-2.5" />
-                                <span className="hidden sm:inline">{language === 'vi' ? 'Đã tải' : 'Downloaded'}</span>
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <p className="text-[11px] text-[#8e8e9f] truncate min-w-0">{track.artist}</p>
-                            <span className="sm:hidden text-[9px] text-[#666] font-mono uppercase shrink-0">
-                              • {track.source}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
-                        {!isTrackDownloaded(track) && onDownloadTrack && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDownloadTrack(track);
-                            }}
-                            disabled={downloadingTrackIds?.has(track.id)}
-                            title={language === 'vi' ? 'Tải bài hát này về máy' : 'Download track'}
-                            className="p-1.5 text-[#777] hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-40"
-                          >
-                            {downloadingTrackIds?.has(track.id) ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: accentColor }} />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        )}
-                        {isTrackDownloaded(track) && (
-                          <span
-                            className="hidden md:flex items-center gap-1 text-[9px] font-mono font-bold text-emerald-400 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25"
-                            title={language === 'vi' ? 'Đã tải xuống máy (Offline Lossless)' : 'Downloaded Offline'}
-                          >
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>{language === 'vi' ? 'ĐÃ TẢI • LOSSLESS' : 'DOWNLOADED'}</span>
-                          </span>
-                        )}
-                        <span className="hidden sm:inline-block text-[10px] text-[#666] font-mono uppercase px-2 py-0.5 rounded bg-[#14141c]">
-                          {track.source}
-                        </span>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onRemoveTrackFromAlbum(selectedAlbum.id, track.id);
-                          }}
-                          className="p-1.5 text-[#555] hover:text-red-400 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer"
-                          title={getTranslation(language, 'album.removeTrack')}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+              (() => {
+                const isDragEnabled = !albumFilterQuery.trim();
+                return (
+                  <div>
+                    {/* Sticky-feel Column Header Row */}
+                    <div className="grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_32px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 pb-2 mb-1.5 border-b border-white/[0.08] text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+                      <span aria-hidden="true" />
+                      <span className="text-center">#</span>
+                      <span>{language === 'vi' ? 'Tiêu đề' : 'Title'}</span>
+                      <span className="hidden md:block">{language === 'vi' ? 'Nguồn' : 'Source'}</span>
+                      <span aria-hidden="true" />
+                      <span className="flex justify-end" title={language === 'vi' ? 'Thời lượng' : 'Duration'}>
+                        <Clock3 className="w-3.5 h-3.5" />
+                      </span>
+                      <span aria-hidden="true" />
                     </div>
-                  );
-                })}
-              </div>
+
+                    {/* Track Rows */}
+                    <div className="space-y-0.5">
+                      {displayedAlbumTracks.map((track, idx) => {
+                        const isCurrent = isSameTrack(track, currentTrack);
+                        const downloaded = isTrackDownloaded(track);
+                        const isDownloadingThis = Boolean(downloadingTrackIds?.has(track.id));
+
+                        return (
+                          <div
+                            key={track.id}
+                            data-album-track-idx={isDragEnabled ? idx : undefined}
+                            onPointerDown={(e) => {
+                              if (!isDragEnabled) return;
+                              const target = e.target as HTMLElement;
+                              if (target.closest('button, a, input')) return;
+                              albumDragRef.current = {
+                                startIndex: idx,
+                                startX: e.clientX,
+                                startY: e.clientY,
+                                moved: false,
+                                overIndex: null,
+                                position: null,
+                              };
+                            }}
+                            className={`grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_32px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-2 rounded-lg group transition-colors relative select-none ${
+                              isDragEnabled ? 'cursor-grab active:cursor-grabbing' : ''
+                            } ${
+                              draggedIndex === idx ? 'opacity-30 scale-[0.98] pointer-events-none' : ''
+                            } ${
+                              dragOverIndex === idx && albumDropPosition === 'swap'
+                                ? 'bg-white/15 ring-1 ring-white/50'
+                                : isCurrent
+                                ? 'bg-white/[0.08]'
+                                : 'hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            {/* Drag indicators */}
+                            {dragOverIndex === idx && albumDropPosition === 'above' && (
+                              <div className="absolute top-0 left-0 right-0 h-[2px] bg-white rounded-t-lg z-20 pointer-events-none" />
+                            )}
+                            {dragOverIndex === idx && albumDropPosition === 'below' && (
+                              <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white rounded-b-lg z-20 pointer-events-none" />
+                            )}
+                            {dragOverIndex === idx && albumDropPosition === 'swap' && (
+                              <div className="absolute top-1.5 right-2.5 px-2 py-0.5 rounded-md bg-white/[0.14] border border-white/25 text-zinc-100 text-[10px] font-medium flex items-center gap-1 z-20 pointer-events-none shadow-md">
+                                <span>⇄ Đổi vị trí</span>
+                              </div>
+                            )}
+
+                            {/* Cell 1: Drag Handle */}
+                            <div
+                              onPointerDown={(e) => {
+                                if (!isDragEnabled) return;
+                                e.stopPropagation();
+                                albumDragRef.current = {
+                                  startIndex: idx,
+                                  startX: e.clientX,
+                                  startY: e.clientY,
+                                  moved: false,
+                                  overIndex: null,
+                                  position: null,
+                                };
+                              }}
+                              className={`flex items-center justify-center touch-none transition-opacity ${
+                                isDragEnabled
+                                  ? 'cursor-grab active:cursor-grabbing text-zinc-500 hover:text-white opacity-25 group-hover:opacity-100'
+                                  : 'opacity-0 pointer-events-none'
+                              }`}
+                              title={
+                                isDragEnabled
+                                  ? language === 'vi'
+                                    ? 'Kéo thả để đổi vị trí bài hát'
+                                    : 'Drag to reorder'
+                                  : undefined
+                              }
+                            >
+                              <GripVertical className="w-3.5 h-3.5 pointer-events-none" />
+                            </div>
+
+                            {/* Cell 2: # / Equalizer / Play-Pause on Hover */}
+                            <div
+                              onClick={() => {
+                                if (suppressAlbumClickIdxRef.current === idx) return;
+                                if (isCurrent) {
+                                  onTogglePlay();
+                                } else {
+                                  onPlayTrack(track, cleanAlbumTracks);
+                                }
+                              }}
+                              className="flex items-center justify-center cursor-pointer"
+                            >
+                              {isCurrent && isPlaying ? (
+                                <>
+                                  <div className="flex items-end justify-center gap-[2px] h-3.5 group-hover:hidden">
+                                    <span
+                                      className="w-[2.5px] rounded-full animate-[pulse_0.8s_ease-in-out_infinite] h-3.5"
+                                      style={{ backgroundColor: accentColor }}
+                                    />
+                                    <span
+                                      className="w-[2.5px] rounded-full animate-[pulse_1.2s_ease-in-out_infinite_200ms] h-2"
+                                      style={{ backgroundColor: accentColor }}
+                                    />
+                                    <span
+                                      className="w-[2.5px] rounded-full animate-[pulse_0.9s_ease-in-out_infinite_400ms] h-3"
+                                      style={{ backgroundColor: accentColor }}
+                                    />
+                                  </div>
+                                  <Pause className="w-3.5 h-3.5 fill-current text-white hidden group-hover:block" />
+                                </>
+                              ) : (
+                                <>
+                                  <span
+                                    className={`text-xs tabular-nums group-hover:hidden ${
+                                      isCurrent ? 'font-bold' : 'text-zinc-400'
+                                    }`}
+                                    style={{ color: isCurrent ? accentColor : undefined }}
+                                  >
+                                    {idx + 1}
+                                  </span>
+                                  <Play className="w-3.5 h-3.5 fill-current text-white hidden group-hover:block ml-0.5" />
+                                </>
+                              )}
+                            </div>
+
+                            {/* Cell 3: Thumbnail + Title & Artist */}
+                            <div
+                              onClick={() => {
+                                if (suppressAlbumClickIdxRef.current === idx) return;
+                                if (isCurrent) {
+                                  onTogglePlay();
+                                } else {
+                                  onPlayTrack(track, cleanAlbumTracks);
+                                }
+                              }}
+                              className="flex items-center gap-3 min-w-0 cursor-pointer"
+                            >
+                              <div className="w-10 h-10 rounded-md overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
+                                {track.cover_art ? (
+                                  <img
+                                    src={optimizeThumbnailUrl(track.cover_art, track.path_or_url || track.id)}
+                                    alt={track.title}
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => handleImageError(e, track.path_or_url || track.id)}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Music className="w-4 h-4 text-zinc-600" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className="text-[13.5px] font-medium truncate leading-snug"
+                                  style={{ color: isCurrent ? accentColor : '#ffffff' }}
+                                >
+                                  {track.title}
+                                </p>
+                                <p className="text-xs text-zinc-400 group-hover:text-zinc-300 truncate leading-snug">
+                                  {track.artist}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* Cell 4: Source (desktop+) */}
+                            <span className="hidden md:block text-xs text-zinc-400 truncate">
+                              {formatSourceLabel(track.source)}
+                            </span>
+
+                            {/* Cell 5: Single Centered Download Status Icon */}
+                            <div className="flex items-center justify-center">
+                              {downloaded ? (
+                                <span
+                                  className="w-[18px] h-[18px] rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0"
+                                  title={
+                                    language === 'vi'
+                                      ? 'Đã tải về máy (Offline Lossless)'
+                                      : 'Downloaded (Offline Lossless)'
+                                  }
+                                >
+                                  <Check className="w-3 h-3 stroke-[3]" />
+                                </span>
+                              ) : isDownloadingThis ? (
+                                <Loader2 className="w-4 h-4 animate-spin shrink-0" style={{ color: accentColor }} />
+                              ) : onDownloadTrack ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDownloadTrack(track);
+                                  }}
+                                  title={language === 'vi' ? 'Tải về máy' : 'Download track'}
+                                  className="w-7 h-7 rounded-full inline-flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/10 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all cursor-pointer"
+                                >
+                                  <ArrowDownCircle className="w-4 h-4" />
+                                </button>
+                              ) : null}
+                            </div>
+
+                            {/* Cell 6: Duration */}
+                            <span className="text-right text-xs text-zinc-400 tabular-nums">
+                              {formatTrackDuration(track.duration_secs)}
+                            </span>
+
+                            {/* Cell 7: Row Actions */}
+                            <div className="flex items-center justify-end gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                              {onPlayNext && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onPlayNext(track);
+                                  }}
+                                  title={language === 'vi' ? 'Phát tiếp theo (đầu hàng chờ)' : 'Play next'}
+                                  className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                >
+                                  <ListStart className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {onAddToQueue && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onAddToQueue(track);
+                                  }}
+                                  title={language === 'vi' ? 'Thêm vào hàng chờ' : 'Add to queue'}
+                                  className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                >
+                                  <ListPlus className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onRemoveTrackFromAlbum(selectedAlbum.id, track.id);
+                                }}
+                                className="p-1.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                title={getTranslation(language, 'album.removeTrack')}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()
             )}
           </div>
         </div>
@@ -1237,24 +1538,16 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         </div>
                       )}
 
-                      {/* Top-left Downloaded Status Badge */}
-                      {isAlbumFullyDownloaded ? (
+                      {/* Top-left Partial Downloaded Ratio Pill (only when partially downloaded) */}
+                      {!isAlbumFullyDownloaded && albumDownloadedCount > 0 && (
                         <div
-                          className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-500/90 text-black text-[10px] font-mono font-bold flex items-center gap-1 shadow-md z-10"
-                          title={language === 'vi' ? 'Toàn bộ bài hát trong album đã được tải xuống' : 'All tracks downloaded'}
-                        >
-                          <CheckCircle2 className="w-3 h-3 stroke-[2.5]" />
-                          <span>{language === 'vi' ? 'Đã tải' : 'Downloaded'}</span>
-                        </div>
-                      ) : albumDownloadedCount > 0 ? (
-                        <div
-                          className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/80 text-emerald-400 border border-emerald-500/40 text-[9.5px] font-mono font-bold flex items-center gap-1 shadow-md z-10"
+                          className="absolute top-2 left-2 px-1.5 py-0.5 rounded-full bg-black/80 text-emerald-400 border border-emerald-500/35 text-[9.5px] font-mono font-bold flex items-center gap-1 shadow-md z-10"
                           title={language === 'vi' ? `Đã tải ${albumDownloadedCount}/${albumCleanTracks.length} bài hát` : `Downloaded ${albumDownloadedCount}/${albumCleanTracks.length}`}
                         >
                           <CheckCircle2 className="w-2.5 h-2.5" />
                           <span>{albumDownloadedCount}/{albumCleanTracks.length}</span>
                         </div>
-                      ) : null}
+                      )}
 
                       {/* Top-right Delete Album Button (opens confirmation pop-up) */}
                       <button
@@ -1298,15 +1591,10 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         >
                           <Square className="w-3.5 h-3.5 fill-current" />
                         </div>
-                      ) : isAlbumFullyDownloaded ? (
-                        <div
-                          className="absolute left-2 bottom-2 w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shadow-lg"
-                          title={language === 'vi' ? 'Album đã được tải xuống máy' : 'Album downloaded'}
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                        </div>
                       ) : (
-                        onDownloadAlbum && albumCleanTracks.some(t => !isTrackDownloaded(t)) && (
+                        !isAlbumFullyDownloaded &&
+                        onDownloadAlbum &&
+                        albumCleanTracks.some(t => !isTrackDownloaded(t)) && (
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1330,10 +1618,10 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       </p>
                       {isAlbumFullyDownloaded && (
                         <span
-                          className="text-emerald-400 flex items-center gap-0.5 text-[10px] font-mono font-bold"
+                          className="w-4 h-4 rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0"
                           title={language === 'vi' ? 'Đã tải xuống toàn bộ album' : 'Album downloaded'}
                         >
-                          <CheckCircle2 className="w-3 h-3" />
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </span>
                       )}
                     </div>

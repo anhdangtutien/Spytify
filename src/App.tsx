@@ -9651,6 +9651,9 @@ export default function App() {
                   downloadingAlbumId={downloadingAlbumId}
                   onDownloadTrack={handleDownloadTrack}
                   downloadingTrackIds={downloadingTrackIds}
+                  currentUser={currentUser}
+                  onPlayNext={handlePlayNextInQueue}
+                  onAddToQueue={handleAddTrackToQueue}
                 />
               </Suspense>
             ) : currentView === 'library' ? (
