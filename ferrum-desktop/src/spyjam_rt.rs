@@ -55,12 +55,97 @@ pub struct SpyJamMessage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListeningInfo {
+    pub label: String,
+    pub track: Option<Value>,
+    pub progress_secs: f64,
+    pub updated_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CallInvite {
+    #[serde(default)]
+    pub call_id: String,
+    #[serde(default)]
+    pub is_dm_call: bool,
+    #[serde(default)]
+    pub room_id: String,
+    #[serde(default)]
+    pub from_user_id: String,
+    #[serde(default)]
+    pub from_user_name: String,
+    #[serde(default)]
+    pub target_user_id: String,
+    #[serde(default)]
+    pub server_id: String,
+    #[serde(default)]
+    pub server_name: String,
+    #[serde(default)]
+    pub channel_id: String,
+    #[serde(default)]
+    pub channel_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchPartyState {
+    #[serde(default)]
+    pub room_id: String,
+    #[serde(default)]
+    pub video_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub host_name: String,
+    #[serde(default)]
+    pub is_playing: bool,
+    #[serde(default)]
+    pub position_secs: f64,
+    #[serde(default)]
+    pub updated_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudFollowEdge {
+    pub follower_id: String,
+    pub target_id: String,
+    pub follower_username: String,
+    pub follower_display_name: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudServerInvite {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub server_id: String,
+    #[serde(default)]
+    pub server_name: String,
+    #[serde(default)]
+    pub inviter_id: String,
+    #[serde(default)]
+    pub inviter_username: String,
+    #[serde(default)]
+    pub inviter_display_name: String,
+    #[serde(default)]
+    pub target_user_id: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OnlinePeer {
     pub id: String,
     pub username: String,
     pub display_name: String,
     pub status: String,
     pub listening: Option<String>,
+    pub listening_track: Option<Value>,
+    pub listening_progress_secs: Option<f64>,
+    pub listening_updated_ms: Option<u64>,
     pub last_seen_ms: u64,
 }
 
@@ -77,7 +162,7 @@ pub struct VoicePeer {
 pub enum RtCommand {
     SetActiveServer(String),
     SendChatBroadcast(SpyJamMessage),
-    SetListening(Option<String>),
+    SetListening(Option<ListeningInfo>),
     SetVoiceState {
         server_id: String,
         channel_id: String,
@@ -85,6 +170,36 @@ pub enum RtCommand {
     },
     LeaveVoice {
         server_id: String,
+    },
+    SendDmNotify {
+        room_id: String,
+        receiver_id: String,
+        msg: SpyJamDmMessage,
+    },
+    SendCallInvite(CallInvite),
+    SendCallAccepted {
+        from_user_id: String,
+        channel_id: String,
+        is_dm_call: bool,
+    },
+    SendCallDeclined {
+        from_user_id: String,
+        channel_id: String,
+        is_dm_call: bool,
+        declined_by_name: String,
+    },
+    SendCallCancel {
+        target_user_id: String,
+        channel_id: String,
+        from_user_name: String,
+    },
+    SendServerInviteUpdate {
+        action: String,
+        invite: CloudServerInvite,
+    },
+    SendWatchPartySync {
+        server_id: String,
+        state: WatchPartyState,
     },
     Shutdown,
 }
@@ -95,6 +210,7 @@ pub enum RtEvent {
     ConnectionState(bool, String),
     PeerPresence(OnlinePeer),
     IncomingMessage(SpyJamMessage),
+    IncomingDm(SpyJamDmMessage),
     MemberLeft {
         server_id: String,
         member_id: String,
@@ -103,6 +219,25 @@ pub enum RtEvent {
     VoicePeerLeft {
         user_id: String,
     },
+    IncomingCallInvite(CallInvite),
+    CallAccepted {
+        from_user_id: String,
+        channel_id: String,
+        is_dm_call: bool,
+    },
+    CallDeclined {
+        from_user_id: String,
+        channel_id: String,
+        is_dm_call: bool,
+        declined_by_name: String,
+    },
+    CallCancelled {
+        target_user_id: String,
+        channel_id: String,
+        from_user_name: String,
+    },
+    ServerInviteUpdate(CloudServerInvite),
+    WatchPartySync(WatchPartyState),
 }
 
 pub fn build_phoenix_join(topic: &str, ref_id: u64) -> String {
@@ -179,18 +314,223 @@ pub fn parse_phoenix_frame(raw: &str) -> Option<RtEvent> {
                 .map(|s| s.to_string())
                 .filter(|s| !s.trim().is_empty());
 
+            let listening_track = payload
+                .get("listeningTrack")
+                .or_else(|| payload.get("listening_track"))
+                .filter(|v| !v.is_null())
+                .cloned();
+            let listening_progress_secs = payload
+                .get("listeningProgress")
+                .or_else(|| payload.get("listening_progress_secs"))
+                .and_then(|v| v.as_f64());
+            let listening_updated_ms = payload
+                .get("listeningUpdatedAt")
+                .or_else(|| payload.get("listening_updated_ms"))
+                .and_then(|v| v.as_u64());
+
             Some(RtEvent::PeerPresence(OnlinePeer {
                 id,
                 username,
                 display_name,
                 status,
                 listening,
+                listening_track,
+                listening_progress_secs,
+                listening_updated_ms,
                 last_seen_ms: now,
             }))
         }
         "new_message" => {
             let msg: SpyJamMessage = serde_json::from_value(payload.clone()).ok()?;
             Some(RtEvent::IncomingMessage(msg))
+        }
+        "dm_message_notify" => {
+            let inner = payload.get("message").unwrap_or(payload);
+            let sender_id = payload
+                .get("senderId")
+                .or_else(|| inner.get("sender_id"))
+                .or_else(|| inner.get("user_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let receiver_id = payload
+                .get("receiverId")
+                .or_else(|| inner.get("receiver_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let room_id = payload
+                .get("roomId")
+                .or_else(|| inner.get("room_id"))
+                .or_else(|| inner.get("channel_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let id = inner
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let content = inner
+                .get("content")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if sender_id.is_empty() || content.is_empty() {
+                return None;
+            }
+            let sender_username = inner
+                .get("sender_username")
+                .or_else(|| inner.get("username"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("operative")
+                .to_string();
+            let sender_display_name = inner
+                .get("sender_display_name")
+                .or_else(|| inner.get("display_name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or(&sender_username)
+                .to_string();
+            let created_at = inner
+                .get("created_at")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            Some(RtEvent::IncomingDm(SpyJamDmMessage {
+                id: if id.is_empty() {
+                    format!("dm_{}", &Uuid::new_v4().simple().to_string()[..10])
+                } else {
+                    id
+                },
+                room_id,
+                sender_id,
+                receiver_id,
+                sender_username,
+                sender_display_name,
+                content,
+                created_at,
+            }))
+        }
+        "voice_call_invite" => {
+            let inv: CallInvite = serde_json::from_value(payload.clone()).ok()?;
+            if inv.target_user_id.is_empty() || inv.from_user_id.is_empty() {
+                None
+            } else {
+                Some(RtEvent::IncomingCallInvite(inv))
+            }
+        }
+        "voice_call_accepted" => {
+            let from_user_id = payload
+                .get("fromUserId")
+                .or_else(|| payload.get("from_user_id"))
+                .and_then(|v| v.as_str())?
+                .to_string();
+            let channel_id = payload
+                .get("channelId")
+                .or_else(|| payload.get("channel_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let is_dm_call = payload
+                .get("isDmCall")
+                .or_else(|| payload.get("is_dm_call"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            Some(RtEvent::CallAccepted {
+                from_user_id,
+                channel_id,
+                is_dm_call,
+            })
+        }
+        "voice_call_declined" => {
+            let from_user_id = payload
+                .get("fromUserId")
+                .or_else(|| payload.get("from_user_id"))
+                .and_then(|v| v.as_str())?
+                .to_string();
+            let channel_id = payload
+                .get("channelId")
+                .or_else(|| payload.get("channel_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let is_dm_call = payload
+                .get("isDmCall")
+                .or_else(|| payload.get("is_dm_call"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let declined_by_name = payload
+                .get("declinedByName")
+                .or_else(|| payload.get("declined_by_name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Người dùng")
+                .to_string();
+            Some(RtEvent::CallDeclined {
+                from_user_id,
+                channel_id,
+                is_dm_call,
+                declined_by_name,
+            })
+        }
+        "voice_call_cancel" => {
+            let target_user_id = payload
+                .get("targetUserId")
+                .or_else(|| payload.get("target_user_id"))
+                .and_then(|v| v.as_str())?
+                .to_string();
+            let channel_id = payload
+                .get("channelId")
+                .or_else(|| payload.get("channel_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let from_user_name = payload
+                .get("fromUserName")
+                .or_else(|| payload.get("from_user_name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Người gọi")
+                .to_string();
+            Some(RtEvent::CallCancelled {
+                target_user_id,
+                channel_id,
+                from_user_name,
+            })
+        }
+        "server_invite_update" => {
+            let inv_val = payload.get("invite").unwrap_or(payload);
+            let inv: CloudServerInvite = serde_json::from_value(inv_val.clone()).ok()?;
+            if inv.server_id.is_empty() || inv.target_user_id.is_empty() {
+                None
+            } else {
+                Some(RtEvent::ServerInviteUpdate(inv))
+            }
+        }
+        "watch_party_sync" => {
+            if let Ok(mut wp) = serde_json::from_value::<WatchPartyState>(payload.clone()) {
+                if !wp.video_id.is_empty() {
+                    return Some(RtEvent::WatchPartySync(wp));
+                }
+                if let Some(cv) = payload.get("currentVideo") {
+                    if let Some(vid) = cv.get("videoId").and_then(|v| v.as_str()) {
+                        wp.video_id = vid.to_string();
+                        wp.title = cv
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Watch Party")
+                            .to_string();
+                        wp.position_secs = payload
+                            .get("playbackTime")
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(0.0);
+                        wp.updated_ms = payload
+                            .get("updatedAt")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(now);
+                        return Some(RtEvent::WatchPartySync(wp));
+                    }
+                }
+            }
+            None
         }
         "member_left" => {
             let server_id = payload
@@ -599,6 +939,277 @@ pub async fn fetch_dm_messages(
     Ok(rows)
 }
 
+pub fn extract_server_invite_from_dm(content: &str) -> Option<(String, String)> {
+    let idx = content.find("spytify://station/join/")?;
+    let rest = &content[idx + "spytify://station/join/".len()..];
+    let server_id: String = rest
+        .chars()
+        .take_while(|c| !c.is_whitespace() && *c != '"' && *c != '\'' && *c != ')')
+        .collect();
+    if server_id.is_empty() {
+        return None;
+    }
+    let server_name = if let (Some(q1), Some(q2)) = (content.find('"'), content[..idx].rfind('"')) {
+        if q2 > q1 {
+            content[q1 + 1..q2].trim().to_string()
+        } else {
+            "Spy Jam Server".to_string()
+        }
+    } else {
+        "Spy Jam Server".to_string()
+    };
+    Some((
+        server_id,
+        if server_name.is_empty() {
+            "Spy Jam Server".to_string()
+        } else {
+            server_name
+        },
+    ))
+}
+
+pub async fn update_cloud_server(cfg: FerrumCloudConfig, srv: &SpyJamServer) -> Result<(), String> {
+    if !cfg.is_supabase_ready() {
+        return Err("Chưa cấu hình Supabase".to_string());
+    }
+    let client = build_supabase_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_community_servers?id=eq.{}",
+        cfg.supabase_url, srv.id
+    );
+    let body = json!({
+        "server_data": srv,
+    });
+    let resp = client
+        .patch(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .header("Prefer", "return=minimal")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Cập nhật server thất bại: {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("Cập nhật server ({code}): {text}"));
+    }
+    Ok(())
+}
+
+pub async fn fetch_cloud_follow_graph(
+    cfg: FerrumCloudConfig,
+    user_id: String,
+) -> Result<(Vec<String>, Vec<CloudFollowEdge>), String> {
+    if !cfg.is_supabase_ready() || user_id.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let client = build_supabase_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_direct_messages?select=sender_id,receiver_id,sender_username,sender_display_name,created_at&room_id=eq.spytify_follow_graph&or=(sender_id.eq.{user_id},receiver_id.eq.{user_id})",
+        cfg.supabase_url
+    );
+    let resp = client
+        .get(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi tải danh sách theo dõi: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let rows: Vec<Value> = resp.json().await.unwrap_or_default();
+    let mut my_following = Vec::new();
+    let mut followers_of_me = Vec::new();
+    for r in rows {
+        let sid = r.get("sender_id").and_then(|v| v.as_str()).unwrap_or("");
+        let rid = r.get("receiver_id").and_then(|v| v.as_str()).unwrap_or("");
+        if sid == user_id && !rid.is_empty() {
+            my_following.push(rid.to_string());
+        } else if rid == user_id && !sid.is_empty() {
+            let uname = r
+                .get("sender_username")
+                .and_then(|v| v.as_str())
+                .unwrap_or("operative")
+                .to_string();
+            let dname = r
+                .get("sender_display_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&uname)
+                .to_string();
+            let cat = r
+                .get("created_at")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            followers_of_me.push(CloudFollowEdge {
+                follower_id: sid.to_string(),
+                target_id: rid.to_string(),
+                follower_username: uname,
+                follower_display_name: dname,
+                created_at: cat,
+            });
+        }
+    }
+    Ok((my_following, followers_of_me))
+}
+
+pub async fn push_cloud_follow(
+    cfg: FerrumCloudConfig,
+    follower_id: String,
+    follower_username: String,
+    follower_display_name: String,
+    target_id: String,
+) -> Result<(), String> {
+    if !cfg.is_supabase_ready() || follower_id.is_empty() || target_id.is_empty() {
+        return Ok(());
+    }
+    let client = build_supabase_client()?;
+    let url = format!("{}/rest/v1/spytify_direct_messages", cfg.supabase_url);
+    let body = json!({
+        "id": format!("follow_{follower_id}_{target_id}"),
+        "room_id": "spytify_follow_graph",
+        "sender_id": follower_id,
+        "receiver_id": target_id,
+        "sender_username": follower_username,
+        "sender_display_name": follower_display_name,
+        "content": "FOLLOW",
+        "created_at": "",
+        "sent_at": now_millis() as i64,
+    });
+    let _ = client
+        .post(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .header("Prefer", "resolution=merge-duplicates,return=minimal")
+        .json(&body)
+        .send()
+        .await;
+    Ok(())
+}
+
+pub async fn remove_cloud_follow(
+    cfg: FerrumCloudConfig,
+    follower_id: String,
+    target_id: String,
+) -> Result<(), String> {
+    if !cfg.is_supabase_ready() || follower_id.is_empty() || target_id.is_empty() {
+        return Ok(());
+    }
+    let client = build_supabase_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_direct_messages?id=eq.follow_{follower_id}_{target_id}",
+        cfg.supabase_url
+    );
+    let _ = client
+        .delete(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await;
+    Ok(())
+}
+
+pub async fn push_cloud_server_invite(
+    cfg: FerrumCloudConfig,
+    invite: &CloudServerInvite,
+) -> Result<(), String> {
+    if !cfg.is_supabase_ready() || invite.server_id.is_empty() || invite.target_user_id.is_empty() {
+        return Ok(());
+    }
+    let client = build_supabase_client()?;
+    let row_id = format!("srv_inv_{}_{}", invite.server_id, invite.target_user_id);
+    let mut inv_with_id = invite.clone();
+    inv_with_id.id = row_id.clone();
+    let url = format!("{}/rest/v1/spytify_community_invites", cfg.supabase_url);
+    let body = json!({
+        "id": row_id,
+        "server_id": invite.server_id,
+        "sender_id": invite.inviter_id,
+        "receiver_id": invite.target_user_id,
+        "invite_data": inv_with_id,
+        "created_at": invite.created_at,
+    });
+    let _ = client
+        .post(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .header("Prefer", "resolution=merge-duplicates,return=minimal")
+        .json(&body)
+        .send()
+        .await;
+    Ok(())
+}
+
+pub async fn fetch_cloud_server_invites(
+    cfg: FerrumCloudConfig,
+    user_id: String,
+) -> Result<Vec<CloudServerInvite>, String> {
+    if !cfg.is_supabase_ready() || user_id.is_empty() {
+        return Ok(Vec::new());
+    }
+    let client = build_supabase_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_community_invites?select=id,sender_id,receiver_id,invite_data&receiver_id=eq.{user_id}",
+        cfg.supabase_url
+    );
+    let resp = client
+        .get(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi tải lời mời server: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<Value> = resp.json().await.unwrap_or_default();
+    let mut out = Vec::new();
+    for r in rows {
+        if let Some(data) = r.get("invite_data") {
+            if let Ok(mut inv) = serde_json::from_value::<CloudServerInvite>(data.clone()) {
+                if inv.id.is_empty() {
+                    inv.id = r
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                }
+                if !inv.server_id.is_empty() {
+                    out.push(inv);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn remove_cloud_server_invite(
+    cfg: FerrumCloudConfig,
+    server_id: String,
+    target_user_id: String,
+) -> Result<(), String> {
+    if !cfg.is_supabase_ready() || server_id.is_empty() || target_user_id.is_empty() {
+        return Ok(());
+    }
+    let client = build_supabase_client()?;
+    let url = format!(
+        "{}/rest/v1/spytify_community_invites?id=eq.srv_inv_{server_id}_{target_user_id}",
+        cfg.supabase_url
+    );
+    let _ = client
+        .delete(&url)
+        .header("apikey", &cfg.supabase_anon_key)
+        .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+        .send()
+        .await;
+    Ok(())
+}
+
 pub async fn post_dm_message(
     cfg: FerrumCloudConfig,
     msg: &SpyJamDmMessage,
@@ -691,7 +1302,7 @@ impl SpyJamRtHandle {
         let _ = self.cmd_tx.send(RtCommand::SendChatBroadcast(msg));
     }
 
-    pub fn set_listening(&self, listening: Option<String>) {
+    pub fn set_listening(&self, listening: Option<ListeningInfo>) {
         let _ = self.cmd_tx.send(RtCommand::SetListening(listening));
     }
 
@@ -705,6 +1316,66 @@ impl SpyJamRtHandle {
 
     pub fn leave_voice(&self, server_id: String) {
         let _ = self.cmd_tx.send(RtCommand::LeaveVoice { server_id });
+    }
+
+    pub fn send_dm_notify(&self, room_id: String, receiver_id: String, msg: SpyJamDmMessage) {
+        let _ = self.cmd_tx.send(RtCommand::SendDmNotify {
+            room_id,
+            receiver_id,
+            msg,
+        });
+    }
+
+    pub fn send_call_invite(&self, invite: CallInvite) {
+        let _ = self.cmd_tx.send(RtCommand::SendCallInvite(invite));
+    }
+
+    pub fn send_call_accepted(&self, from_user_id: String, channel_id: String, is_dm_call: bool) {
+        let _ = self.cmd_tx.send(RtCommand::SendCallAccepted {
+            from_user_id,
+            channel_id,
+            is_dm_call,
+        });
+    }
+
+    pub fn send_call_declined(
+        &self,
+        from_user_id: String,
+        channel_id: String,
+        is_dm_call: bool,
+        declined_by_name: String,
+    ) {
+        let _ = self.cmd_tx.send(RtCommand::SendCallDeclined {
+            from_user_id,
+            channel_id,
+            is_dm_call,
+            declined_by_name,
+        });
+    }
+
+    pub fn send_call_cancel(
+        &self,
+        target_user_id: String,
+        channel_id: String,
+        from_user_name: String,
+    ) {
+        let _ = self.cmd_tx.send(RtCommand::SendCallCancel {
+            target_user_id,
+            channel_id,
+            from_user_name,
+        });
+    }
+
+    pub fn send_server_invite_update(&self, action: String, invite: CloudServerInvite) {
+        let _ = self
+            .cmd_tx
+            .send(RtCommand::SendServerInviteUpdate { action, invite });
+    }
+
+    pub fn send_watch_party_sync(&self, server_id: String, state: WatchPartyState) {
+        let _ = self
+            .cmd_tx
+            .send(RtCommand::SendWatchPartySync { server_id, state });
     }
 
     pub fn shutdown(&self) {
@@ -735,7 +1406,7 @@ async fn run_realtime_loop(
     };
 
     let mut active_server_id: Option<String> = None;
-    let mut current_listening: Option<String> = None;
+    let mut current_listening: Option<ListeningInfo> = None;
     let mut voice_state: Option<(String, String, bool)> = None;
     let mut ref_counter: u64 = 1;
 
@@ -764,7 +1435,7 @@ async fn run_realtime_loop(
                             voice_state = Some((server_id, channel_id, muted));
                         }
                         Some(RtCommand::LeaveVoice { .. }) => voice_state = None,
-                        Some(RtCommand::SendChatBroadcast(_)) => {}
+                        Some(_) => {}
                     }
                 }
             }
@@ -806,7 +1477,7 @@ async fn run_realtime_loop(
             &username,
             &display_name,
             "online",
-            current_listening.as_deref(),
+            current_listening.as_ref(),
         );
         let _ = write
             .send(WsMessage::Text(build_phoenix_broadcast(
@@ -850,7 +1521,7 @@ async fn run_realtime_loop(
                         &username,
                         &display_name,
                         "online",
-                        current_listening.as_deref(),
+                        current_listening.as_ref(),
                     );
                     let frame = build_phoenix_broadcast(
                         "realtime:spytify_global_social",
@@ -942,7 +1613,7 @@ async fn run_realtime_loop(
                                 &username,
                                 &display_name,
                                 "online",
-                                current_listening.as_deref(),
+                                current_listening.as_ref(),
                             );
                             let frame = build_phoenix_broadcast(
                                 "realtime:spytify_global_social",
@@ -989,6 +1660,124 @@ async fn run_realtime_loop(
                             );
                             let _ = write.send(WsMessage::Text(frame)).await;
                         }
+                        Some(RtCommand::SendDmNotify { room_id, receiver_id, msg }) => {
+                            let payload = json!({
+                                "roomId": room_id,
+                                "senderId": user_id,
+                                "receiverId": receiver_id,
+                                "message": {
+                                    "id": msg.id,
+                                    "server_id": "dm_private",
+                                    "channel_id": room_id,
+                                    "user_id": user_id,
+                                    "sender_id": user_id,
+                                    "receiver_id": receiver_id,
+                                    "username": msg.sender_username,
+                                    "sender_username": msg.sender_username,
+                                    "display_name": msg.sender_display_name,
+                                    "sender_display_name": msg.sender_display_name,
+                                    "content": msg.content,
+                                    "created_at": msg.created_at,
+                                },
+                            });
+                            let frame = build_phoenix_broadcast(
+                                "realtime:spytify_global_social",
+                                "dm_message_notify",
+                                payload,
+                                next_ref(&mut ref_counter),
+                            );
+                            if write.send(WsMessage::Text(frame)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(RtCommand::SendCallInvite(invite)) => {
+                            if let Ok(payload) = serde_json::to_value(&invite) {
+                                let frame = build_phoenix_broadcast(
+                                    "realtime:spytify_global_social",
+                                    "voice_call_invite",
+                                    payload,
+                                    next_ref(&mut ref_counter),
+                                );
+                                if write.send(WsMessage::Text(frame)).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        Some(RtCommand::SendCallAccepted { from_user_id, channel_id, is_dm_call }) => {
+                            let payload = json!({
+                                "isDmCall": is_dm_call,
+                                "fromUserId": from_user_id,
+                                "acceptedByUserId": user_id,
+                                "channelId": channel_id,
+                            });
+                            let frame = build_phoenix_broadcast(
+                                "realtime:spytify_global_social",
+                                "voice_call_accepted",
+                                payload,
+                                next_ref(&mut ref_counter),
+                            );
+                            let _ = write.send(WsMessage::Text(frame)).await;
+                        }
+                        Some(RtCommand::SendCallDeclined { from_user_id, channel_id, is_dm_call, declined_by_name }) => {
+                            let payload = json!({
+                                "isDmCall": is_dm_call,
+                                "fromUserId": from_user_id,
+                                "declinedByUserId": user_id,
+                                "declinedByName": declined_by_name,
+                                "channelId": channel_id,
+                            });
+                            let frame = build_phoenix_broadcast(
+                                "realtime:spytify_global_social",
+                                "voice_call_declined",
+                                payload,
+                                next_ref(&mut ref_counter),
+                            );
+                            let _ = write.send(WsMessage::Text(frame)).await;
+                        }
+                        Some(RtCommand::SendCallCancel { target_user_id, channel_id, from_user_name }) => {
+                            let payload = json!({
+                                "targetUserId": target_user_id,
+                                "channelId": channel_id,
+                                "fromUserId": user_id,
+                                "fromUserName": from_user_name,
+                            });
+                            let frame = build_phoenix_broadcast(
+                                "realtime:spytify_global_social",
+                                "voice_call_cancel",
+                                payload,
+                                next_ref(&mut ref_counter),
+                            );
+                            let _ = write.send(WsMessage::Text(frame)).await;
+                        }
+                        Some(RtCommand::SendServerInviteUpdate { action, invite }) => {
+                            let payload = json!({
+                                "action": action,
+                                "invite": invite,
+                            });
+                            let frame = build_phoenix_broadcast(
+                                "realtime:spytify_global_social",
+                                "server_invite_update",
+                                payload,
+                                next_ref(&mut ref_counter),
+                            );
+                            let _ = write.send(WsMessage::Text(frame)).await;
+                        }
+                        Some(RtCommand::SendWatchPartySync { server_id, state }) => {
+                            let topic = if server_id == "dm_private" || server_id.is_empty() {
+                                "realtime:spytify_global_social".to_string()
+                            } else {
+                                format!("realtime:spytify_server_{server_id}")
+                            };
+                            if let Ok(payload) = serde_json::to_value(&state) {
+                                let frame = build_phoenix_broadcast(
+                                    &topic,
+                                    "watch_party_sync",
+                                    payload,
+                                    next_ref(&mut ref_counter),
+                                );
+                                let _ = write.send(WsMessage::Text(frame)).await;
+                            }
+                        }
                     }
                 }
             }
@@ -1010,14 +1799,17 @@ fn build_presence_payload(
     username: &str,
     display_name: &str,
     status: &str,
-    listening: Option<&str>,
+    listening: Option<&ListeningInfo>,
 ) -> Value {
     json!({
         "id": user_id,
         "username": username,
         "display_name": display_name,
         "status": status,
-        "listening": listening,
+        "listening": listening.map(|l| l.label.as_str()),
+        "listeningTrack": listening.and_then(|l| l.track.as_ref()),
+        "listeningProgress": listening.map(|l| l.progress_secs),
+        "listeningUpdatedAt": listening.map(|l| l.updated_ms),
     })
 }
 
@@ -1038,7 +1830,10 @@ mod tests {
                     "username":"minhtriet",
                     "display_name":"Triết",
                     "status":"online",
-                    "listening":"Nightcall — Kavinsky"
+                    "listening":"Nightcall — Kavinsky",
+                    "listeningTrack":{"id":"yt_123","title":"Nightcall","artist":"Kavinsky","source":"YouTube"},
+                    "listeningProgress":42.5,
+                    "listeningUpdatedAt":1700000000000
                 }
             },
             "ref":null
@@ -1048,6 +1843,8 @@ mod tests {
                 assert_eq!(p.id, "usr_abc");
                 assert_eq!(p.username, "minhtriet");
                 assert_eq!(p.listening.as_deref(), Some("Nightcall — Kavinsky"));
+                assert!(p.listening_track.is_some());
+                assert_eq!(p.listening_progress_secs, Some(42.5));
             }
             _ => panic!("expected PeerPresence"),
         }
@@ -1081,6 +1878,109 @@ mod tests {
     }
 
     #[test]
+    fn parses_phase5_dm_call_and_watch_party_events() {
+        let dm_raw = r#"{
+            "topic":"realtime:spytify_global_social",
+            "event":"broadcast",
+            "payload":{
+                "type":"broadcast",
+                "event":"dm_message_notify",
+                "payload":{
+                    "roomId":"dm_u1_u2",
+                    "senderId":"u1",
+                    "receiverId":"u2",
+                    "message":{
+                        "id":"dm_42",
+                        "user_id":"u1",
+                        "username":"alice",
+                        "display_name":"Alice",
+                        "content":"Hey!",
+                        "created_at":"20:00"
+                    }
+                }
+            },
+            "ref":null
+        }"#;
+        match parse_phoenix_frame(dm_raw).expect("should parse dm notify") {
+            RtEvent::IncomingDm(dm) => {
+                assert_eq!(dm.id, "dm_42");
+                assert_eq!(dm.room_id, "dm_u1_u2");
+                assert_eq!(dm.sender_id, "u1");
+                assert_eq!(dm.receiver_id, "u2");
+                assert_eq!(dm.content, "Hey!");
+            }
+            _ => panic!("expected IncomingDm"),
+        }
+
+        let invite_raw = r#"{
+            "topic":"realtime:spytify_global_social",
+            "event":"broadcast",
+            "payload":{
+                "type":"broadcast",
+                "event":"voice_call_invite",
+                "payload":{
+                    "callId":"call_1",
+                    "isDmCall":true,
+                    "roomId":"dm_u1_u2",
+                    "fromUserId":"u1",
+                    "fromUserName":"Alice",
+                    "targetUserId":"u2",
+                    "serverId":"dm_private",
+                    "serverName":"DM",
+                    "channelId":"dm_voice_dm_u1_u2",
+                    "channelName":"Voice"
+                }
+            },
+            "ref":null
+        }"#;
+        match parse_phoenix_frame(invite_raw).expect("should parse call invite") {
+            RtEvent::IncomingCallInvite(inv) => {
+                assert_eq!(inv.call_id, "call_1");
+                assert!(inv.is_dm_call);
+                assert_eq!(inv.from_user_id, "u1");
+                assert_eq!(inv.target_user_id, "u2");
+            }
+            _ => panic!("expected IncomingCallInvite"),
+        }
+
+        let wp_raw = r#"{
+            "topic":"realtime:spytify_server_srv1",
+            "event":"broadcast",
+            "payload":{
+                "type":"broadcast",
+                "event":"watch_party_sync",
+                "payload":{
+                    "roomId":"srv1",
+                    "videoId":"sVx1mJDeUj8",
+                    "title":"After Dark",
+                    "hostName":"Alice",
+                    "isPlaying":true,
+                    "positionSecs":18.5,
+                    "updatedMs":1700000000000
+                }
+            },
+            "ref":null
+        }"#;
+        match parse_phoenix_frame(wp_raw).expect("should parse watch party") {
+            RtEvent::WatchPartySync(wp) => {
+                assert_eq!(wp.video_id, "sVx1mJDeUj8");
+                assert!(wp.is_playing);
+                assert_eq!(wp.position_secs, 18.5);
+            }
+            _ => panic!("expected WatchPartySync"),
+        }
+    }
+
+    #[test]
+    fn extracts_server_invite_from_dm_text() {
+        assert!(extract_server_invite_from_dm("Hello friend!").is_none());
+        let sample = r#"📩 Mời bạn tham gia máy chủ "Night City Radio": spytify://station/join/srv_abc123"#;
+        let parsed = extract_server_invite_from_dm(sample).expect("should parse invite");
+        assert_eq!(parsed.0, "srv_abc123");
+        assert_eq!(parsed.1, "Night City Radio");
+    }
+
+    #[test]
     fn prunes_stale_and_offline_peers() {
         let mut peers = HashMap::new();
         peers.insert(
@@ -1091,6 +1991,9 @@ mod tests {
                 display_name: "A".to_string(),
                 status: "online".to_string(),
                 listening: None,
+                listening_track: None,
+                listening_progress_secs: None,
+                listening_updated_ms: None,
                 last_seen_ms: 95_000,
             },
         );
@@ -1102,6 +2005,9 @@ mod tests {
                 display_name: "B".to_string(),
                 status: "online".to_string(),
                 listening: None,
+                listening_track: None,
+                listening_progress_secs: None,
+                listening_updated_ms: None,
                 last_seen_ms: 10_000,
             },
         );
@@ -1113,6 +2019,9 @@ mod tests {
                 display_name: "C".to_string(),
                 status: "offline".to_string(),
                 listening: None,
+                listening_track: None,
+                listening_progress_secs: None,
+                listening_updated_ms: None,
                 last_seen_ms: 99_000,
             },
         );

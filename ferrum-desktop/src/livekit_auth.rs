@@ -97,6 +97,7 @@ pub fn create_livekit_token(
     Ok(format!("{signing_input}.{sig_b64}"))
 }
 
+#[allow(dead_code)]
 pub async fn validate_livekit_session(ws_url: &str, token: &str) -> Result<String, String> {
     let base = ws_url.trim().trim_end_matches('/');
     let http_base = if let Some(rest) = base.strip_prefix("wss://") {

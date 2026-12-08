@@ -83,6 +83,19 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
     - **Quản lý Album đầy đủ CRUD, Artist Mix & Hàng đợi thông minh**: lưới thẻ **Album của tôi**, banner chi tiết cho phép **Đổi tên / Xóa Album / Xóa từng bài**, **AddToAlbumModal** chọn hoặc tạo Album mới ở mọi nút `+`, **ArtistMixModal** nghe tuyển tập nghệ sĩ, **WhatsNewModal** xem nhật ký bản cập nhật `v0.2-ferrum`, và ngăn **Hàng đợi** hỗ trợ Trộn / Lặp / Xóa từng bài / Xóa sạch.
     - **Spy Jam 4 cột kiểu Discord**: dải icon Server tròn bên trái (`+` tạo server), cột kênh Chat & Phòng thoại LiveKit kèm thanh User Footer, khung chat hỗ trợ `/play`, và danh sách thành viên online.
     - **Hồ sơ & Cài đặt đầy đủ**: sửa Tên & Tiểu sử (lưu SQLite), chọn **6 Avatar Đặc vụ SVG**, bảng **8 màu Spy Accent**, Dark/Light mode, **Karaoke Lời đồng bộ** (`lrclib.net`), **Hàng đợi phát** và **Dọn cache nhị phân AppData**.
+### Chặng 5 — Spy Jam Thực Chiến (Thoại WebRTC, Gọi 1-1, Nghe cùng, Watch Party & Bạn bè)
+- **Bộ máy Thoại WebRTC thực (`ferrum-desktop/src/voice_bridge.rs`):**
+  - Tải SDK `livekit-client@2` theo nhu cầu, kết nối trực tiếp vào phòng thoại Server (`spytify_<srv>_<ch>`) và cuộc gọi DM 1-1 (`spytify_dm_voice_<room>`).
+  - Hỗ trợ **Tắt/Bật Mic**, **Tắt/Bật Loa (Deafen)**, danh sách người đang trong phòng thoại kèm hiệu ứng phát sáng xanh khi nói (`ActiveSpeakersChanged`) và **nhạc chuông gọi đến/đi bằng Web Audio API**.
+- **Realtime DM, Tín hiệu Cuộc gọi & Nghe cùng (`ferrum-desktop/src/spyjam_rt.rs` + `src/main.rs`):**
+  - Nhận tin nhắn DM theo thời gian thực (`dm_message_notify`), lưu cache cục bộ vào SQLite (`dm_messages`) và hiển thị chấm thông báo tin chưa đọc.
+  - Chuông gọi đến nổi (`incoming-call-toast`) với nút **Nghe máy / Từ chối / Hủy gọi** đồng bộ giữa bản Ferrum và bản Spytify gốc.
+  - Tính năng **Nghe cùng (Listen Along)** phát kèm `listeningTrack` + tiến độ bài hát thời gian thực (`listeningProgress`) và tự động chuyển bài theo bạn bè khi bật đồng bộ.
+  - **Watch Party (`Xem MV cùng`)**: chia sẻ MV YouTube kèm mốc thời gian đồng bộ ngay trong DM hoặc kênh Server.
+- **Bạn bè, Mời Server & Quản trị Kênh:**
+  - Tab **Thêm bạn mới** tìm theo `@username`, đồng ý lời mời kết bạn (`spytify_follow_graph`) và chấp nhận lời mời vào Server (`spytify_community_invites`).
+  - Thiệp mời tham gia máy chủ hiển thị trực tiếp trong DM kèm nút **Tham gia**, plus Modal **Mời bạn bè vào máy chủ** và **Tạo / Xóa kênh Chat & Phòng thoại**.
+
 - Chạy thử bản Dioxus Desktop (`Spytify.exe`):
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

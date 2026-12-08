@@ -25,6 +25,7 @@ mod player_state;
 mod spyjam_rt;
 mod styles;
 mod ui_icons;
+mod voice_bridge;
 
 use audio::AudioPlayerManager;
 use db::DatabaseManager;
@@ -33,7 +34,7 @@ use dioxus::desktop::wry::http::Response as HttpResponse;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use env_config::FerrumCloudConfig;
-use livekit_auth::{create_livekit_token, validate_livekit_session};
+use livekit_auth::create_livekit_token;
 use media_bridge::{
     default_featured_tracks, fetch_lyrics_native, interleave_search_tracks, scan_local_audio_dir,
     LyricLine, EQ_BAND_LABELS, EQ_PRESETS, GENRE_CATEGORIES, PLAYER_JS, POPULAR_SEARCHES,
@@ -47,10 +48,14 @@ use player_state::{
 };
 use serde::{Deserialize, Serialize};
 use spyjam_rt::{
-    create_cloud_server, dm_room_id, fetch_channel_messages, fetch_cloud_profiles,
+    create_cloud_server, dm_room_id, extract_server_invite_from_dm, fetch_channel_messages,
+    fetch_cloud_follow_graph, fetch_cloud_profiles, fetch_cloud_server_invites,
     fetch_cloud_servers, fetch_dm_messages, now_millis, post_channel_message, post_dm_message,
-    prune_stale_peers, prune_stale_voice_peers, OnlinePeer, RtEvent, SpyJamChannel,
+    prune_stale_peers, prune_stale_voice_peers, push_cloud_follow, push_cloud_server_invite,
+    remove_cloud_follow, remove_cloud_server_invite, update_cloud_server, CallInvite,
+    CloudFollowEdge, CloudServerInvite, ListeningInfo, OnlinePeer, RtEvent, SpyJamChannel,
     SpyJamDmMessage, SpyJamMessage, SpyJamProfile, SpyJamRtHandle, SpyJamServer, VoicePeer,
+    WatchPartyState,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -79,6 +84,106 @@ fn persist_albums(db_opt: &Option<Arc<DatabaseManager>>, user_id: &str, albs: &[
             let _ = db.kv_set("ferrum_albums", user_id, &json);
         }
     }
+}
+
+fn save_dm_local(db_opt: &Option<Arc<DatabaseManager>>, dm: &SpyJamDmMessage) {
+    if let Some(ref db) = db_opt {
+        if let Ok(j) = serde_json::to_string(dm) {
+            let _ = db.save_dm_message(&dm.id, &dm.room_id, now_millis() as i64, &j, 500);
+        }
+    }
+}
+
+fn load_dm_local(db_opt: &Option<Arc<DatabaseManager>>, room_id: &str) -> Vec<SpyJamDmMessage> {
+    let Some(ref db) = db_opt else {
+        return Vec::new();
+    };
+    db.get_dm_messages(room_id, 60)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|s| serde_json::from_str::<SpyJamDmMessage>(&s).ok())
+        .collect()
+}
+
+fn join_livekit_voice_js(ws_url: &str, token: &str, room: &str, mic_enabled: bool) {
+    let ws_j = serde_json::to_string(ws_url).unwrap_or_else(|_| "\"\"".to_string());
+    let tok_j = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string());
+    let rm_j = serde_json::to_string(room).unwrap_or_else(|_| "\"\"".to_string());
+    let mic_b = if mic_enabled { "true" } else { "false" };
+    let js = format!(
+        "window.__spytifyVoice && window.__spytifyVoice.join({ws_j}, {tok_j}, {rm_j}, {mic_b});"
+    );
+    let _ = document::eval(&js);
+}
+
+fn parse_track_from_peer_value(val: &serde_json::Value) -> Option<Track> {
+    if let Ok(tr) = serde_json::from_value::<Track>(val.clone()) {
+        if !tr.path_or_url.trim().is_empty() {
+            return Some(tr);
+        }
+    }
+    let path_or_url = val.get("path_or_url").and_then(|v| v.as_str())?.to_string();
+    if path_or_url.trim().is_empty() {
+        return None;
+    }
+    let src_raw = val
+        .get("source")
+        .and_then(|v| v.as_str())
+        .unwrap_or("youtube")
+        .to_lowercase();
+    let source = match src_raw.as_str() {
+        "audius" => TrackSource::Audius,
+        "soundcloud" => TrackSource::SoundCloud,
+        "local" => TrackSource::Local,
+        _ => TrackSource::YouTube,
+    };
+    Some(Track {
+        id: val
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&path_or_url)
+            .to_string(),
+        title: val
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Track")
+            .to_string(),
+        artist: val
+            .get("artist")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown")
+            .to_string(),
+        album: val
+            .get("album")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Nghe cùng")
+            .to_string(),
+        duration_secs: val
+            .get("duration_secs")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0),
+        path_or_url,
+        cover_art: val
+            .get("cover_art")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+        source,
+        file_size_bytes: None,
+    })
+}
+
+fn compute_live_seek_secs(progress_opt: Option<f64>, updated_ms_opt: Option<u64>) -> f64 {
+    let base = progress_opt.unwrap_or(0.0).max(0.0);
+    if let Some(updated) = updated_ms_opt {
+        let now = now_millis();
+        if now > updated {
+            let delta = ((now - updated) as f64) / 1000.0;
+            if delta < 600.0 {
+                return base + delta;
+            }
+        }
+    }
+    base
 }
 
 #[derive(Debug, Clone)]
@@ -447,9 +552,10 @@ fn main() {
     let avatar_arc = Arc::new(avatar_bytes);
 
     let head = format!(
-        "<title>Spytify</title><style>{}</style><script>{}</script>",
+        "<title>Spytify</title><style>{}</style><script>{}</script><script>{}</script>",
         styles::APP_CSS,
-        PLAYER_JS
+        PLAYER_JS,
+        voice_bridge::VOICE_JS
     );
 
     let mut wb = WindowBuilder::new()
@@ -645,7 +751,7 @@ fn app_root() -> Element {
     let mut spyjam_draft = use_signal(String::new);
     let mut new_server_name = use_signal(String::new);
     let mut show_create_server_modal = use_signal(|| false);
-    let spyjam_notice = use_signal(String::new);
+    let mut spyjam_notice = use_signal(String::new);
     let mut spyjam_friends_mode = use_signal(|| true);
     let mut spyjam_friends_tab = use_signal(|| "online".to_string());
     let mut spyjam_friend_search = use_signal(String::new);
@@ -654,10 +760,29 @@ fn app_root() -> Element {
     let mut dm_messages = use_signal(Vec::<SpyJamDmMessage>::new);
     let mut dm_draft = use_signal(String::new);
     let mut following_ids = use_signal(HashSet::<String>::new);
+    let mut incoming_followers = use_signal(Vec::<CloudFollowEdge>::new);
+    let mut add_friend_input = use_signal(String::new);
+    let mut add_friend_feedback = use_signal(|| Option::<(bool, String)>::None);
+    let mut incoming_server_invites = use_signal(Vec::<CloudServerInvite>::new);
+    let mut unread_dm_senders = use_signal(HashSet::<String>::new);
+    let mut show_invite_server_modal = use_signal(|| false);
+    let mut show_create_channel_modal = use_signal(|| false);
+    let mut new_channel_name = use_signal(String::new);
+    let mut new_channel_kind = use_signal(|| "text".to_string());
     let mut online_peers = use_signal(HashMap::<String, OnlinePeer>::new);
     let mut voice_peers = use_signal(HashMap::<String, VoicePeer>::new);
     let mut active_voice = use_signal(|| Option::<(String, String, String)>::None);
     let mut voice_muted = use_signal(|| false);
+    let mut voice_deafened = use_signal(|| false);
+    let mut voice_lk_connected = use_signal(|| false);
+    let mut voice_lk_connecting = use_signal(|| false);
+    let mut voice_speaking_ids = use_signal(Vec::<String>::new);
+    let mut voice_lk_participants = use_signal(Vec::<(String, String)>::new);
+    let mut dm_call_connected = use_signal(|| false);
+    let mut incoming_call = use_signal(|| Option::<CallInvite>::None);
+    let mut outgoing_call_target = use_signal(|| Option::<(String, String)>::None);
+    let mut listening_along_peer_id = use_signal(|| Option::<String>::None);
+    let mut active_watch_party = use_signal(|| Option::<WatchPartyState>::None);
 
     // Startup fetches: Top Hits (YouTube) + Cloud Servers
     let svc_boot = svc.clone();
@@ -681,6 +806,21 @@ fn app_root() -> Element {
             if svc_t.cloud_cfg.is_supabase_ready() {
                 if let Ok(profiles) = fetch_cloud_profiles(svc_t.cloud_cfg.clone()).await {
                     spyjam_profiles.set(profiles);
+                }
+                if let Ok((f_ids, f_edges)) =
+                    fetch_cloud_follow_graph(svc_t.cloud_cfg.clone(), svc_t.user_id.clone()).await
+                {
+                    let mut set = HashSet::new();
+                    for id in f_ids {
+                        set.insert(id);
+                    }
+                    following_ids.set(set);
+                    incoming_followers.set(f_edges);
+                }
+                if let Ok(invs) =
+                    fetch_cloud_server_invites(svc_t.cloud_cfg.clone(), svc_t.user_id.clone()).await
+                {
+                    incoming_server_invites.set(invs);
                 }
                 if let Ok(servers) = fetch_cloud_servers(svc_t.cloud_cfg.clone()).await {
                     let first_id = servers.first().map(|s| s.id.clone());
@@ -722,7 +862,12 @@ fn app_root() -> Element {
         }
         stats_plays.set(stats_plays() + 1);
         if let Some(ref rt) = svc_p.rt_handle {
-            rt.set_listening(Some(format!("{} — {}", track.title, track.artist)));
+            rt.set_listening(Some(ListeningInfo {
+                label: format!("{} — {}", track.title, track.artist),
+                track: serde_json::to_value(&track).ok(),
+                progress_secs: 0.0,
+                updated_ms: now_millis(),
+            }));
         }
 
         let src_kind = source_str(&track.source);
@@ -784,6 +929,7 @@ fn app_root() -> Element {
         let mut play_auto = play_for_auto.clone();
         async move {
             let mut hero_tick_counter: u32 = 0;
+            let mut presence_sync_ticks: u32 = 0;
             loop {
                 tokio::time::sleep(Duration::from_millis(250)).await;
 
@@ -794,6 +940,85 @@ fn app_root() -> Element {
                     if !is_hero_paused() {
                         hero_index.set(hero_index().wrapping_add(1));
                     }
+                }
+
+                // Refresh live playback progress into Spy Jam presence every 10s
+                presence_sync_ticks += 1;
+                if presence_sync_ticks >= 40 {
+                    presence_sync_ticks = 0;
+                    if is_playing() {
+                        if let (Some(ref rt), Some(ref tr)) = (&svc_tick.rt_handle, current_track()) {
+                            rt.set_listening(Some(ListeningInfo {
+                                label: format!("{} — {}", tr.title, tr.artist),
+                                track: serde_json::to_value(tr).ok(),
+                                progress_secs: current_time(),
+                                updated_ms: now_millis(),
+                            }));
+                        }
+                    }
+                }
+
+                // Poll WebRTC Voice Bridge state while connected/connecting to a voice room or call
+                if active_voice().is_some() {
+                    if let Ok(vval) = document::eval(
+                        "return window.__spytifyVoice ? window.__spytifyVoice.getState() : null;",
+                    )
+                    .join::<serde_json::Value>()
+                    .await
+                    {
+                        if let Some(vobj) = vval.as_object() {
+                            let v_conn = vobj
+                                .get("connected")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let v_ing = vobj
+                                .get("connecting")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            voice_lk_connected.set(v_conn);
+                            voice_lk_connecting.set(v_ing);
+                            if let Some(sp_arr) = vobj.get("speakers").and_then(|v| v.as_array()) {
+                                let sp_ids: Vec<String> = sp_arr
+                                    .iter()
+                                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                                    .collect();
+                                voice_speaking_ids.set(sp_ids);
+                            }
+                            if let Some(p_arr) = vobj.get("participants").and_then(|v| v.as_array())
+                            {
+                                let parts: Vec<(String, String)> = p_arr
+                                    .iter()
+                                    .filter_map(|v| {
+                                        let id = v.get("id")?.as_str()?.to_string();
+                                        let nm = v
+                                            .get("name")
+                                            .and_then(|n| n.as_str())
+                                            .unwrap_or(&id)
+                                            .to_string();
+                                        Some((id, nm))
+                                    })
+                                    .collect();
+                                let has_remote = !parts.is_empty();
+                                voice_lk_participants.set(parts);
+                                if has_remote && outgoing_call_target().is_some() && !dm_call_connected() {
+                                    dm_call_connected.set(true);
+                                    let _ = document::eval(
+                                        "window.__spytifyVoice && window.__spytifyVoice.stopRingtone();",
+                                    );
+                                }
+                            }
+                            if let Some(err) = vobj.get("error").and_then(|v| v.as_str()) {
+                                if !err.is_empty() {
+                                    spyjam_notice.set(err.to_string());
+                                }
+                            }
+                        }
+                    }
+                } else if voice_lk_connected() || voice_lk_connecting() || !voice_lk_participants().is_empty() {
+                    voice_lk_connected.set(false);
+                    voice_lk_connecting.set(false);
+                    voice_speaking_ids.set(Vec::new());
+                    voice_lk_participants.set(Vec::new());
                 }
 
                 // Sleep timer check
@@ -819,6 +1044,32 @@ fn app_root() -> Element {
                             }
                             RtEvent::PeerPresence(peer) => {
                                 if peer.id != svc_tick.user_id {
+                                    let is_followed_peer =
+                                        listening_along_peer_id().as_deref() == Some(peer.id.as_str());
+                                    if is_followed_peer {
+                                        if let Some(ref lt_val) = peer.listening_track {
+                                            if let Some(tr) = parse_track_from_peer_value(lt_val) {
+                                                let changed = current_track()
+                                                    .map(|c| c.path_or_url != tr.path_or_url)
+                                                    .unwrap_or(true);
+                                                if changed {
+                                                    let seek_to = compute_live_seek_secs(
+                                                        peer.listening_progress_secs,
+                                                        peer.listening_updated_ms,
+                                                    );
+                                                    play_auto(tr);
+                                                    if seek_to > 2.0 {
+                                                        spawn(async move {
+                                                            tokio::time::sleep(Duration::from_millis(900)).await;
+                                                            let _ = document::eval(&format!(
+                                                                "window.__spytifyPlayer && window.__spytifyPlayer.seek({seek_to});"
+                                                            ));
+                                                        });
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     let mut map = online_peers.write();
                                     if peer.status == "offline" {
                                         map.remove(&peer.id);
@@ -851,6 +1102,27 @@ fn app_root() -> Element {
                                     }
                                 }
                             }
+                            RtEvent::IncomingDm(dm) => {
+                                if dm.receiver_id == svc_tick.user_id || dm.sender_id == svc_tick.user_id {
+                                    save_dm_local(&svc_tick.db, &dm);
+                                    let viewing_this_dm = spyjam_friends_mode()
+                                        && active_dm_user().as_ref().map(|u| {
+                                            u.id == dm.sender_id || u.id == dm.receiver_id
+                                        }) == Some(true);
+                                    if viewing_this_dm {
+                                        let mut rows = dm_messages.write();
+                                        if !rows.iter().any(|m| m.id == dm.id) {
+                                            rows.push(dm);
+                                        }
+                                    } else if dm.sender_id != svc_tick.user_id {
+                                        unread_dm_senders.write().insert(dm.sender_id.clone());
+                                        status_note.set(format!(
+                                            "Tin nhắn mới từ {}",
+                                            dm.sender_display_name
+                                        ));
+                                    }
+                                }
+                            }
                             RtEvent::MemberLeft {
                                 server_id,
                                 member_id,
@@ -868,6 +1140,131 @@ fn app_root() -> Element {
                             }
                             RtEvent::VoicePeerLeft { user_id } => {
                                 voice_peers.write().remove(&user_id);
+                            }
+                            RtEvent::IncomingCallInvite(inv) => {
+                                if inv.target_user_id == svc_tick.user_id {
+                                    let already_in_same_dm = inv.is_dm_call
+                                        && active_voice().as_ref().map(|v| &v.1) == Some(&inv.channel_id);
+                                    if already_in_same_dm {
+                                        dm_call_connected.set(true);
+                                        let _ = document::eval(
+                                            "window.__spytifyVoice && window.__spytifyVoice.stopRingtone();",
+                                        );
+                                    } else {
+                                        incoming_call.set(Some(inv));
+                                        let _ = document::eval(
+                                            "window.__spytifyVoice && window.__spytifyVoice.startRingtone('incoming');",
+                                        );
+                                    }
+                                }
+                            }
+                            RtEvent::CallAccepted {
+                                from_user_id,
+                                channel_id,
+                                is_dm_call,
+                            } => {
+                                if is_dm_call
+                                    && from_user_id == svc_tick.user_id
+                                    && active_voice().as_ref().map(|v| &v.1) == Some(&channel_id)
+                                {
+                                    dm_call_connected.set(true);
+                                    let _ = document::eval(
+                                        "window.__spytifyVoice && window.__spytifyVoice.stopRingtone();",
+                                    );
+                                }
+                            }
+                            RtEvent::CallDeclined {
+                                from_user_id,
+                                channel_id,
+                                is_dm_call,
+                                declined_by_name,
+                            } => {
+                                if from_user_id == svc_tick.user_id {
+                                    if is_dm_call
+                                        && active_voice().as_ref().map(|v| &v.1) == Some(&channel_id)
+                                    {
+                                        active_voice.set(None);
+                                        dm_call_connected.set(false);
+                                        outgoing_call_target.set(None);
+                                        let _ = document::eval(
+                                            "window.__spytifyVoice && (window.__spytifyVoice.stopRingtone(), window.__spytifyVoice.leave());",
+                                        );
+                                    }
+                                    status_note.set(format!(
+                                        "{declined_by_name} đã từ chối cuộc gọi."
+                                    ));
+                                }
+                            }
+                            RtEvent::CallCancelled {
+                                target_user_id,
+                                channel_id,
+                                from_user_name,
+                            } => {
+                                if target_user_id == svc_tick.user_id {
+                                    let matches_cur = incoming_call()
+                                        .as_ref()
+                                        .map(|c| channel_id.is_empty() || c.channel_id == channel_id)
+                                        .unwrap_or(false);
+                                    if matches_cur {
+                                        incoming_call.set(None);
+                                        let _ = document::eval(
+                                            "window.__spytifyVoice && window.__spytifyVoice.stopRingtone();",
+                                        );
+                                        status_note.set(format!(
+                                            "{from_user_name} đã hủy cuộc gọi."
+                                        ));
+                                    }
+                                }
+                            }
+                            RtEvent::ServerInviteUpdate(inv) => {
+                                if inv.target_user_id == svc_tick.user_id {
+                                    let mut invs = incoming_server_invites.write();
+                                    if !invs.iter().any(|x| x.server_id == inv.server_id) {
+                                        invs.push(inv);
+                                    }
+                                }
+                            }
+                            RtEvent::WatchPartySync(wp) => {
+                                let in_same_room = active_voice()
+                                    .as_ref()
+                                    .map(|v| v.0 == wp.room_id || v.1 == wp.room_id)
+                                    .unwrap_or(false)
+                                    || selected_server_id().as_deref() == Some(wp.room_id.as_str());
+                                active_watch_party.set(Some(wp.clone()));
+                                if in_same_room && !wp.video_id.is_empty() {
+                                    let changed = current_track()
+                                        .map(|c| c.path_or_url != wp.video_id)
+                                        .unwrap_or(true);
+                                    if changed {
+                                        let seek_pos = wp.position_secs.max(0.0);
+                                        play_auto(Track {
+                                            id: format!("yt_{}", wp.video_id),
+                                            title: wp.title.clone(),
+                                            artist: format!("Watch Party • {}", wp.host_name),
+                                            album: "Watch Party".to_string(),
+                                            duration_secs: 0,
+                                            path_or_url: wp.video_id.clone(),
+                                            cover_art: Some(format!(
+                                                "https://i.ytimg.com/vi/{}/hqdefault.jpg",
+                                                wp.video_id
+                                            )),
+                                            source: TrackSource::YouTube,
+                                            file_size_bytes: None,
+                                        });
+                                        show_mv_pip.set(true);
+                                        let _ = document::eval(
+                                            "window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);",
+                                        );
+                                        if seek_pos > 2.0 {
+                                            spawn(async move {
+                                                tokio::time::sleep(Duration::from_millis(900)).await;
+                                                let _ = document::eval(&format!(
+                                                    "window.__spytifyPlayer && window.__spytifyPlayer.seek({seek_pos});"
+                                                ));
+                                            });
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -3718,6 +4115,11 @@ fn app_root() -> Element {
                             let all_count = merged_peers.len();
                             let follow_set = following_ids();
                             let follow_count = follow_set.len();
+                            let pending_req_count = incoming_followers()
+                                .iter()
+                                .filter(|e| !follow_set.contains(&e.follower_id))
+                                .count()
+                                + incoming_server_invites().len();
                             let fq = spyjam_friend_search().trim().to_lowercase();
                             let svc_srv = svc.clone();
                             let svc_chat = svc.clone();
@@ -3735,6 +4137,11 @@ fn app_root() -> Element {
                                 .map(|c| c.name.clone())
                                 .unwrap_or_else(|| "general".to_string());
                             let mic_btn_lbl = if voice_muted() { "Bật Mic" } else { "Tắt Mic" };
+                            let deaf_btn_lbl = if voice_deafened() { "Bật loa" } else { "Tắt loa" };
+                            let speakers_now = voice_speaking_ids();
+                            let lk_parts_now = voice_lk_participants();
+                            let vpeers_now = voice_peers();
+                            let unread_dms = unread_dm_senders();
 
                             rsx! {
                                 div {
@@ -3804,14 +4211,23 @@ fn app_root() -> Element {
                                             title: if vi { "Làm mới danh sách" } else { "Refresh Spy Jam" },
                                             onclick: {
                                                 let cfg = svc.cloud_cfg.clone();
+                                                let uid_r = svc.user_id.clone();
                                                 move |_| {
                                                     let c = cfg.clone();
+                                                    let u = uid_r.clone();
                                                     spawn(async move {
                                                         if let Ok(list) = fetch_cloud_servers(c.clone()).await {
                                                             spyjam_servers.set(list);
                                                         }
-                                                        if let Ok(profs) = fetch_cloud_profiles(c).await {
+                                                        if let Ok(profs) = fetch_cloud_profiles(c.clone()).await {
                                                             spyjam_profiles.set(profs);
+                                                        }
+                                                        if let Ok((f_ids, f_edges)) = fetch_cloud_follow_graph(c.clone(), u.clone()).await {
+                                                            following_ids.set(f_ids.into_iter().collect());
+                                                            incoming_followers.set(f_edges);
+                                                        }
+                                                        if let Ok(invs) = fetch_cloud_server_invites(c, u).await {
+                                                            incoming_server_invites.set(invs);
                                                         }
                                                     });
                                                 }
@@ -3837,11 +4253,12 @@ fn app_root() -> Element {
                                                     ("online", if vi { "Trực tuyến" } else { "Online" }, Some(online_count), ICON_RADIO),
                                                     ("all", if vi { "Tất cả bạn bè" } else { "All Friends" }, Some(all_count), ICON_USERS),
                                                     ("following", if vi { "Đang theo dõi" } else { "Following" }, Some(follow_count), ICON_USER_CHECK),
-                                                    ("add", if vi { "Thêm bạn mới" } else { "Add Friend" }, None, ICON_USER_PLUS),
+                                                    ("add", if vi { "Thêm bạn mới" } else { "Add Friend" }, if pending_req_count > 0 { Some(pending_req_count) } else { None }, ICON_USER_PLUS),
                                                 ] {
                                                     {
                                                         let is_sel = active_dm_user().is_none() && spyjam_friends_tab() == t_key;
                                                         let tk = t_key.to_string();
+                                                        let is_add_badge = t_key == "add" && pending_req_count > 0;
                                                         rsx! {
                                                             button {
                                                                 key: "ftab_{t_key}",
@@ -3856,7 +4273,11 @@ fn app_root() -> Element {
                                                                     span { "{t_lbl}" }
                                                                 }
                                                                 if let Some(cnt) = t_cnt {
-                                                                    span { style: "font-size:11px;color:var(--text-muted);", "{cnt}" }
+                                                                    if is_add_badge {
+                                                                        span { class: "badge-pill badge-emerald", "{cnt}" }
+                                                                    } else {
+                                                                        span { style: "font-size:11px;color:var(--text-muted);", "{cnt}" }
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -3871,6 +4292,7 @@ fn app_root() -> Element {
                                                 for (prof, is_on, listening_opt) in merged_peers.iter() {
                                                     {
                                                         let is_dm_sel = active_dm_user().as_ref().map(|u| &u.id) == Some(&prof.id);
+                                                        let has_unread = unread_dms.contains(&prof.id);
                                                         let p_clone = prof.clone();
                                                         let sub_txt = if let Some(ref tr_name) = listening_opt {
                                                             format!("♪ {tr_name}")
@@ -3882,6 +4304,7 @@ fn app_root() -> Element {
                                                         let initial = prof.display_name.chars().next().unwrap_or('S').to_uppercase().to_string();
                                                         let disp = if prof.display_name.is_empty() { prof.username.clone() } else { prof.display_name.clone() };
                                                         let cfg = svc.cloud_cfg.clone();
+                                                        let db_dm = svc.db.clone();
                                                         let my_id = svc.user_id.clone();
                                                         rsx! {
                                                             div {
@@ -3889,12 +4312,15 @@ fn app_root() -> Element {
                                                                 class: if is_dm_sel { "spyjam-dm-item active" } else { "spyjam-dm-item" },
                                                                 onclick: move |_| {
                                                                     let room = dm_room_id(&my_id, &p_clone.id);
+                                                                    unread_dm_senders.write().remove(&p_clone.id);
                                                                     active_dm_user.set(Some(p_clone.clone()));
-                                                                    dm_messages.set(Vec::new());
+                                                                    dm_messages.set(load_dm_local(&db_dm, &room));
                                                                     let c = cfg.clone();
                                                                     spawn(async move {
                                                                         if let Ok(rows) = fetch_dm_messages(c, room, 60).await {
-                                                                            dm_messages.set(rows);
+                                                                            if !rows.is_empty() {
+                                                                                dm_messages.set(rows);
+                                                                            }
                                                                         }
                                                                     });
                                                                 },
@@ -3914,6 +4340,9 @@ fn app_root() -> Element {
                                                                         div { style: "font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{disp}" }
                                                                         div { style: "font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{sub_txt}" }
                                                                     }
+                                                                    if has_unread {
+                                                                        span { class: "dm-unread-dot" }
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -3923,80 +4352,212 @@ fn app_root() -> Element {
                                         } else {
                                             div {
                                                 class: "spyjam-srv-header",
-                                                span { class: "nav-item-label", "{srv_header_name}" }
-                                                if rt_connected() {
-                                                    span { class: "emerald-dot" }
+                                                div {
+                                                    style: "display:flex;align-items:center;gap:6px;min-width:0;",
+                                                    if rt_connected() {
+                                                        span { class: "emerald-dot" }
+                                                    }
+                                                    span { class: "nav-item-label", "{srv_header_name}" }
+                                                }
+                                                if active_srv.is_some() {
+                                                    div {
+                                                        class: "srv-header-actions",
+                                                        button {
+                                                            class: "ghost-icon-btn",
+                                                            style: "width:24px;height:24px;",
+                                                            title: if vi { "Mời bạn bè vào máy chủ" } else { "Invite friends" },
+                                                            onclick: move |_| show_invite_server_modal.set(true),
+                                                            SvgIcon { path_html: ICON_USER_PLUS, size: 13 }
+                                                        }
+                                                        button {
+                                                            class: "ghost-icon-btn",
+                                                            style: "width:24px;height:24px;",
+                                                            title: if vi { "Tạo kênh mới" } else { "Create channel" },
+                                                            onclick: move |_| {
+                                                                new_channel_name.set(String::new());
+                                                                show_create_channel_modal.set(true);
+                                                            },
+                                                            SvgIcon { path_html: ICON_PLUS, size: 13 }
+                                                        }
+                                                    }
                                                 }
                                             }
                                             div {
                                                 style: "flex:1;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:3px;",
                                                 if let Some(ref srv) = active_srv {
-                                                    div { class: "nav-group-row", style: "padding:6px 4px 2px;", {if vi { "KÊNH CHAT" } else { "TEXT CHANNELS" }} }
-                                                    for ch in srv.channels.iter().filter(|c| c.kind != "voice") {
-                                                        button {
-                                                            key: "{ch.id}",
-                                                            class: if active_ch.as_ref().map(|a| &a.id) == Some(&ch.id) { "nav-item active" } else { "nav-item" },
-                                                            onclick: {
-                                                                let sid = srv.id.clone();
-                                                                let cid = ch.id.clone();
-                                                                let cfg = svc.cloud_cfg.clone();
-                                                                move |_| {
-                                                                    selected_channel_id.set(Some(cid.clone()));
-                                                                    let c = cfg.clone();
-                                                                    let sid_c = sid.clone();
-                                                                    let cid_c = cid.clone();
-                                                                    spawn(async move {
-                                                                        if let Ok((_, _, msgs)) = fetch_channel_messages(c, sid_c, cid_c, 50).await {
-                                                                            spyjam_messages.set(msgs);
+                                                    {
+                                                        let text_ch_count = srv.channels.iter().filter(|c| c.kind != "voice").count();
+                                                        let voice_ch_count = srv.channels.iter().filter(|c| c.kind == "voice").count();
+                                                        let srv_del_cfg = svc.cloud_cfg.clone();
+                                                        let srv_del_v_cfg = svc.cloud_cfg.clone();
+                                                        rsx! {
+                                                            div { class: "nav-group-row", style: "padding:6px 4px 2px;", {if vi { "KÊNH CHAT" } else { "TEXT CHANNELS" }} }
+                                                            for ch in srv.channels.iter().filter(|c| c.kind != "voice") {
+                                                                {
+                                                                    let sid_del = srv.id.clone();
+                                                                    let cid_del = ch.id.clone();
+                                                                    let cfg_del = srv_del_cfg.clone();
+                                                                    rsx! {
+                                                                        button {
+                                                                            key: "{ch.id}",
+                                                                            class: if active_ch.as_ref().map(|a| &a.id) == Some(&ch.id) { "nav-item active" } else { "nav-item" },
+                                                                            onclick: {
+                                                                                let sid = srv.id.clone();
+                                                                                let cid = ch.id.clone();
+                                                                                let cfg = svc.cloud_cfg.clone();
+                                                                                move |_| {
+                                                                                    selected_channel_id.set(Some(cid.clone()));
+                                                                                    let c = cfg.clone();
+                                                                                    let sid_c = sid.clone();
+                                                                                    let cid_c = cid.clone();
+                                                                                    spawn(async move {
+                                                                                        if let Ok((_, _, msgs)) = fetch_channel_messages(c, sid_c, cid_c, 50).await {
+                                                                                            spyjam_messages.set(msgs);
+                                                                                        }
+                                                                                    });
+                                                                                }
+                                                                            },
+                                                                            div {
+                                                                                class: "nav-item-left",
+                                                                                SvgIcon { path_html: ICON_HASH, size: 13 }
+                                                                                span { class: "nav-item-label", "{ch.name}" }
+                                                                            }
+                                                                            if text_ch_count > 1 {
+                                                                                span {
+                                                                                    class: "ch-del-btn",
+                                                                                    title: if vi { "Xóa kênh" } else { "Delete channel" },
+                                                                                    onclick: move |e| {
+                                                                                        e.stop_propagation();
+                                                                                        let mut updated_srv = None;
+                                                                                        {
+                                                                                            let mut list = spyjam_servers.write();
+                                                                                            if let Some(s) = list.iter_mut().find(|s| s.id == sid_del) {
+                                                                                                s.channels.retain(|c| c.id != cid_del);
+                                                                                                if selected_channel_id().as_deref() == Some(cid_del.as_str()) {
+                                                                                                    selected_channel_id.set(s.channels.first().map(|c| c.id.clone()));
+                                                                                                }
+                                                                                                updated_srv = Some(s.clone());
+                                                                                            }
+                                                                                        }
+                                                                                        if let Some(us) = updated_srv {
+                                                                                            let c = cfg_del.clone();
+                                                                                            spawn(async move { let _ = update_cloud_server(c, &us).await; });
+                                                                                        }
+                                                                                    },
+                                                                                    SvgIcon { path_html: ICON_TRASH, size: 11 }
+                                                                                }
+                                                                            }
                                                                         }
-                                                                    });
+                                                                    }
                                                                 }
-                                                            },
-                                                            div {
-                                                                class: "nav-item-left",
-                                                                SvgIcon { path_html: ICON_HASH, size: 13 }
-                                                                span { class: "nav-item-label", "{ch.name}" }
                                                             }
-                                                        }
-                                                    }
-                                                    div { class: "nav-group-row", style: "padding:10px 4px 2px;", {if vi { "PHÒNG THOẠI" } else { "VOICE ROOMS" }} }
-                                                    for ch in srv.channels.iter().filter(|c| c.kind == "voice") {
-                                                        button {
-                                                            key: "{ch.id}",
-                                                            class: if active_voice().as_ref().map(|v| &v.1) == Some(&ch.id) { "nav-item active" } else { "nav-item" },
-                                                            onclick: {
-                                                                let sid = srv.id.clone();
-                                                                let cid = ch.id.clone();
-                                                                let cname = ch.name.clone();
-                                                                let s = svc_voice.clone();
-                                                                let dname_now = profile_name();
-                                                                move |_| {
-                                                                    let room = format!("spytify_{sid}_{cid}");
-                                                                    active_voice.set(Some((sid.clone(), cid.clone(), cname.clone())));
-                                                                    if let Some(ref rt) = s.rt_handle {
-                                                                        rt.set_voice_state(sid.clone(), cid.clone(), voice_muted());
-                                                                    }
-                                                                    if s.cloud_cfg.is_livekit_ready() {
-                                                                        if let Ok(tok) = create_livekit_token(
-                                                                            &s.cloud_cfg.livekit_api_key,
-                                                                            &s.cloud_cfg.livekit_api_secret,
-                                                                            &room,
-                                                                            &s.user_id,
-                                                                            &dname_now,
-                                                                            3600,
-                                                                        ) {
-                                                                            let ws = s.cloud_cfg.livekit_url.clone();
-                                                                            spawn(async move {
-                                                                                let _ = validate_livekit_session(&ws, &tok).await;
-                                                                            });
+                                                            div { class: "nav-group-row", style: "padding:10px 4px 2px;", {if vi { "PHÒNG THOẠI" } else { "VOICE ROOMS" }} }
+                                                            for ch in srv.channels.iter().filter(|c| c.kind == "voice") {
+                                                                {
+                                                                    let is_in_this_v = active_voice().as_ref().map(|v| v.0 == srv.id && v.1 == ch.id).unwrap_or(false);
+                                                                    let sid_del = srv.id.clone();
+                                                                    let cid_del = ch.id.clone();
+                                                                    let cfg_del = srv_del_v_cfg.clone();
+                                                                    let ch_vpeers: Vec<&VoicePeer> = vpeers_now.values().filter(|vp| vp.channel_id == ch.id).collect();
+                                                                    let self_speaking = speakers_now.contains(&svc.user_id);
+                                                                    rsx! {
+                                                                        div {
+                                                                            key: "vwrap_{ch.id}",
+                                                                            style: "display:flex;flex-direction:column;gap:2px;",
+                                                                            button {
+                                                                                key: "{ch.id}",
+                                                                                class: if is_in_this_v { "nav-item active" } else { "nav-item" },
+                                                                                onclick: {
+                                                                                    let sid = srv.id.clone();
+                                                                                    let cid = ch.id.clone();
+                                                                                    let cname = ch.name.clone();
+                                                                                    let s = svc_voice.clone();
+                                                                                    let dname_now = profile_name();
+                                                                                    move |_| {
+                                                                                        let room = format!("spytify_{sid}_{cid}");
+                                                                                        active_voice.set(Some((sid.clone(), cid.clone(), cname.clone())));
+                                                                                        dm_call_connected.set(false);
+                                                                                        outgoing_call_target.set(None);
+                                                                                        let _ = document::eval("window.__spytifyVoice && window.__spytifyVoice.stopRingtone();");
+                                                                                        if let Some(ref rt) = s.rt_handle {
+                                                                                            rt.set_voice_state(sid.clone(), cid.clone(), voice_muted());
+                                                                                        }
+                                                                                        if s.cloud_cfg.is_livekit_ready() {
+                                                                                            if let Ok(tok) = create_livekit_token(
+                                                                                                &s.cloud_cfg.livekit_api_key,
+                                                                                                &s.cloud_cfg.livekit_api_secret,
+                                                                                                &room,
+                                                                                                &s.user_id,
+                                                                                                &dname_now,
+                                                                                                3600,
+                                                                                            ) {
+                                                                                                join_livekit_voice_js(&s.cloud_cfg.livekit_url, &tok, &room, !voice_muted() && !voice_deafened());
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                },
+                                                                                div {
+                                                                                    class: "nav-item-left",
+                                                                                    span { style: "color:var(--emerald);display:flex;", SvgIcon { path_html: ICON_MIC, size: 13 } }
+                                                                                    span { class: "nav-item-label", "{ch.name}" }
+                                                                                }
+                                                                                if voice_ch_count > 1 {
+                                                                                    span {
+                                                                                        class: "ch-del-btn",
+                                                                                        title: if vi { "Xóa phòng thoại" } else { "Delete voice room" },
+                                                                                        onclick: move |e| {
+                                                                                            e.stop_propagation();
+                                                                                            let mut updated_srv = None;
+                                                                                            {
+                                                                                                let mut list = spyjam_servers.write();
+                                                                                                if let Some(s) = list.iter_mut().find(|s| s.id == sid_del) {
+                                                                                                    s.channels.retain(|c| c.id != cid_del);
+                                                                                                    updated_srv = Some(s.clone());
+                                                                                                }
+                                                                                            }
+                                                                                            if let Some(us) = updated_srv {
+                                                                                                let c = cfg_del.clone();
+                                                                                                spawn(async move { let _ = update_cloud_server(c, &us).await; });
+                                                                                            }
+                                                                                        },
+                                                                                        SvgIcon { path_html: ICON_TRASH, size: 11 }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            if is_in_this_v {
+                                                                                div {
+                                                                                    class: if self_speaking { "voice-peer-row voice-speaking" } else { "voice-peer-row" },
+                                                                                    span { class: "voice-peer-dot" }
+                                                                                    span { style: "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;", "{profile_name()}" }
+                                                                                    if voice_muted() {
+                                                                                        SvgIcon { path_html: ICON_MIC_OFF, size: 11 }
+                                                                                    }
+                                                                                }
+                                                                                for (lk_id, lk_name) in lk_parts_now.iter() {
+                                                                                    if !ch_vpeers.iter().any(|vp| &vp.id == lk_id) {
+                                                                                        div {
+                                                                                            key: "lkvp_{lk_id}",
+                                                                                            class: if speakers_now.contains(lk_id) { "voice-peer-row voice-speaking" } else { "voice-peer-row" },
+                                                                                            span { class: "voice-peer-dot" }
+                                                                                            span { "{lk_name}" }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            for vp in ch_vpeers.iter() {
+                                                                                div {
+                                                                                    key: "vp_{vp.id}",
+                                                                                    class: if speakers_now.contains(&vp.id) { "voice-peer-row voice-speaking" } else { "voice-peer-row" },
+                                                                                    span { class: "voice-peer-dot" }
+                                                                                    span { style: "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;", "{vp.display_name}" }
+                                                                                    if vp.muted {
+                                                                                        SvgIcon { path_html: ICON_MIC_OFF, size: 11 }
+                                                                                    }
+                                                                                }
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
-                                                            },
-                                                            div {
-                                                                class: "nav-item-left",
-                                                                span { style: "color:var(--emerald);display:flex;", SvgIcon { path_html: ICON_MIC, size: 13 } }
-                                                                span { class: "nav-item-label", "{ch.name}" }
                                                             }
                                                         }
                                                     }
@@ -4018,21 +4579,45 @@ fn app_root() -> Element {
                                                     div { style: "font-size:10px;color:var(--text-muted);", "{svc.user_label}" }
                                                 }
                                             }
-                                            button {
-                                                class: if voice_muted() { "ghost-icon-btn active" } else { "ghost-icon-btn" },
-                                                style: "width:26px;height:26px;",
-                                                title: "{mic_btn_lbl}",
-                                                onclick: {
-                                                    let rt = svc.rt_handle.clone();
-                                                    move |_| {
-                                                        let next = !voice_muted();
-                                                        voice_muted.set(next);
-                                                        if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
-                                                            r.set_voice_state(sid, cid, next);
+                                            div {
+                                                style: "display:flex;align-items:center;gap:2px;flex-shrink:0;",
+                                                button {
+                                                    class: if voice_muted() { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                                    style: "width:26px;height:26px;",
+                                                    title: "{mic_btn_lbl}",
+                                                    onclick: {
+                                                        let rt = svc.rt_handle.clone();
+                                                        move |_| {
+                                                            let next = !voice_muted();
+                                                            voice_muted.set(next);
+                                                            let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setMuted({next});"));
+                                                            if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
+                                                                r.set_voice_state(sid, cid, next);
+                                                            }
                                                         }
-                                                    }
-                                                },
-                                                SvgIcon { path_html: if voice_muted() { ICON_MIC_OFF } else { ICON_MIC }, size: 13 }
+                                                    },
+                                                    SvgIcon { path_html: if voice_muted() { ICON_MIC_OFF } else { ICON_MIC }, size: 13 }
+                                                }
+                                                button {
+                                                    class: if voice_deafened() { "ghost-icon-btn active" } else { "ghost-icon-btn" },
+                                                    style: "width:26px;height:26px;",
+                                                    title: "{deaf_btn_lbl}",
+                                                    onclick: {
+                                                        let rt = svc.rt_handle.clone();
+                                                        move |_| {
+                                                            let next = !voice_deafened();
+                                                            voice_deafened.set(next);
+                                                            if next {
+                                                                voice_muted.set(true);
+                                                            }
+                                                            let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setDeafened({next});"));
+                                                            if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
+                                                                r.set_voice_state(sid, cid, voice_muted());
+                                                            }
+                                                        }
+                                                    },
+                                                    SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 13 }
+                                                }
                                             }
                                         }
                                     }
@@ -4040,19 +4625,99 @@ fn app_root() -> Element {
                                     // Column 3: DM Chat / Friends Directory OR Server Channel Chat
                                     div {
                                         class: "spyjam-center",
+                                        if let Some(ref follow_pid) = listening_along_peer_id() {
+                                            {
+                                                let follow_name = peers_map
+                                                    .get(follow_pid)
+                                                    .map(|p| p.display_name.clone())
+                                                    .unwrap_or_else(|| "bạn bè".to_string());
+                                                rsx! {
+                                                    div {
+                                                        class: "listen-along-bar",
+                                                        span { {if vi { format!("🎧 Đang nghe đồng bộ cùng {follow_name}") } else { format!("🎧 Listening along with {follow_name}") }} }
+                                                        button {
+                                                            class: "settings-btn-sec",
+                                                            style: "padding:3px 10px;font-size:11px;",
+                                                            onclick: move |_| listening_along_peer_id.set(None),
+                                                            {if vi { "Dừng" } else { "Stop" }}
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if let Some(ref wp) = active_watch_party() {
+                                            {
+                                                let wp_c = wp.clone();
+                                                let mut play_wp = play_listen_cb.clone();
+                                                rsx! {
+                                                    div {
+                                                        class: "watch-party-bar",
+                                                        div {
+                                                            style: "display:flex;align-items:center;gap:8px;min-width:0;",
+                                                            SvgIcon { path_html: ICON_TV, size: 14 }
+                                                            span { style: "font-weight:700;color:#fff;", "Watch Party:" }
+                                                            span { style: "color:#d4d4d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{wp.title} ({wp.host_name})" }
+                                                        }
+                                                        div {
+                                                            style: "display:flex;align-items:center;gap:6px;flex-shrink:0;",
+                                                            button {
+                                                                class: "spyjam-listen-btn",
+                                                                style: "padding:4px 10px;font-size:11px;",
+                                                                onclick: move |_| {
+                                                                    let seek_s = wp_c.position_secs.max(0.0);
+                                                                    play_wp(Track {
+                                                                        id: format!("yt_{}", wp_c.video_id),
+                                                                        title: wp_c.title.clone(),
+                                                                        artist: format!("Watch Party • {}", wp_c.host_name),
+                                                                        album: "Watch Party".to_string(),
+                                                                        duration_secs: 0,
+                                                                        path_or_url: wp_c.video_id.clone(),
+                                                                        cover_art: Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", wp_c.video_id)),
+                                                                        source: TrackSource::YouTube,
+                                                                        file_size_bytes: None,
+                                                                    });
+                                                                    show_mv_pip.set(true);
+                                                                    let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
+                                                                    if seek_s > 2.0 {
+                                                                        spawn(async move {
+                                                                            tokio::time::sleep(Duration::from_millis(900)).await;
+                                                                            let _ = document::eval(&format!("window.__spytifyPlayer && window.__spytifyPlayer.seek({seek_s});"));
+                                                                        });
+                                                                    }
+                                                                },
+                                                                {if vi { "Đồng bộ MV" } else { "Sync MV" }}
+                                                            }
+                                                            button {
+                                                                class: "ghost-icon-btn",
+                                                                style: "width:22px;height:22px;",
+                                                                onclick: move |_| active_watch_party.set(None),
+                                                                SvgIcon { path_html: ICON_CLOSE, size: 12 }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
                                         if spyjam_friends_mode() {
                                             if let Some(ref partner) = active_dm_user() {
                                                 {
                                                     let room_id = dm_room_id(&svc.user_id, &partner.id);
                                                     let dm_voice_id = format!("dm_voice_{room_id}");
-                                                    let is_on = peers_map.contains_key(&partner.id);
-                                                    let listening_opt = peers_map.get(&partner.id).and_then(|p| p.listening.clone());
+                                                    let peer_live = peers_map.get(&partner.id).cloned();
+                                                    let is_on = peer_live.is_some();
+                                                    let listening_opt = peer_live.as_ref().and_then(|p| p.listening.clone());
                                                     let partner_disp = if partner.display_name.is_empty() { partner.username.clone() } else { partner.display_name.clone() };
                                                     let partner_init = partner_disp.chars().next().unwrap_or('S').to_uppercase().to_string();
                                                     let is_in_dm_call = active_voice().as_ref().map(|v| &v.1) == Some(&dm_voice_id);
                                                     let cfg_refresh = svc.cloud_cfg.clone();
                                                     let room_refresh = room_id.clone();
                                                     let play_along = play_listen_cb.clone();
+                                                    let cur_yt_wp = current_track().filter(|t| t.source == TrackSource::YouTube);
+                                                    let svc_wp = svc.clone();
+                                                    let dname_wp = profile_name();
+                                                    let room_wp = room_id.clone();
+                                                    let svc_inv_join = svc.clone();
                                                     rsx! {
                                                         div {
                                                             class: "spyjam-dm-header",
@@ -4082,7 +4747,13 @@ fn app_root() -> Element {
                                                                     }
                                                                     div {
                                                                         style: "font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
-                                                                        {if let Some(ref tr) = listening_opt {
+                                                                        {if is_in_dm_call {
+                                                                            if dm_call_connected() {
+                                                                                if vi { "🔊 Đang trong cuộc gọi thoại".to_string() } else { "🔊 Voice call connected".to_string() }
+                                                                            } else {
+                                                                                if vi { "📞 Đang gọi • Đang đổ chuông...".to_string() } else { "📞 Calling • Ringing...".to_string() }
+                                                                            }
+                                                                        } else if let Some(ref tr) = listening_opt {
                                                                             format!("Đang nghe • {tr}")
                                                                         } else if is_on {
                                                                             if vi { "Đang trực tuyến".to_string() } else { "Online".to_string() }
@@ -4097,12 +4768,30 @@ fn app_root() -> Element {
                                                                 if let Some(ref tr_q) = listening_opt {
                                                                     {
                                                                         let q_str = tr_q.clone();
+                                                                        let pid_follow = partner.id.clone();
+                                                                        let peer_snap = peer_live.clone();
                                                                         rsx! {
                                                                             button {
                                                                                 class: "spyjam-listen-btn",
                                                                                 onclick: move |_| {
-                                                                                    let query = q_str.clone();
+                                                                                    listening_along_peer_id.set(Some(pid_follow.clone()));
                                                                                     let mut pl = play_along.clone();
+                                                                                    if let Some(ref po) = peer_snap {
+                                                                                        if let Some(ref lt) = po.listening_track {
+                                                                                            if let Some(tr) = parse_track_from_peer_value(lt) {
+                                                                                                let seek_s = compute_live_seek_secs(po.listening_progress_secs, po.listening_updated_ms);
+                                                                                                pl(tr);
+                                                                                                if seek_s > 2.0 {
+                                                                                                    spawn(async move {
+                                                                                                        tokio::time::sleep(Duration::from_millis(900)).await;
+                                                                                                        let _ = document::eval(&format!("window.__spytifyPlayer && window.__spytifyPlayer.seek({seek_s});"));
+                                                                                                    });
+                                                                                                }
+                                                                                                return;
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                    let query = q_str.clone();
                                                                                     spawn(async move {
                                                                                         if let Ok(resolved) = ferrum::bot_engine::resolve_play_query(&query).await {
                                                                                             pl(Track {
@@ -4124,12 +4813,60 @@ fn app_root() -> Element {
                                                                         }
                                                                     }
                                                                 }
+                                                                if let Some(ref yt_tr) = cur_yt_wp {
+                                                                    {
+                                                                        let ytr = yt_tr.clone();
+                                                                        let swp = svc_wp.clone();
+                                                                        let dn = dname_wp.clone();
+                                                                        let rw = room_wp.clone();
+                                                                        rsx! {
+                                                                            button {
+                                                                                class: "spyjam-listen-btn",
+                                                                                title: if vi { "Xem MV cùng trong cuộc trò chuyện" } else { "Start MV Watch Party" },
+                                                                                onclick: move |_| {
+                                                                                    let wp = WatchPartyState {
+                                                                                        room_id: rw.clone(),
+                                                                                        video_id: ytr.path_or_url.clone(),
+                                                                                        title: ytr.title.clone(),
+                                                                                        host_name: dn.clone(),
+                                                                                        is_playing: is_playing(),
+                                                                                        position_secs: current_time(),
+                                                                                        updated_ms: now_millis(),
+                                                                                    };
+                                                                                    active_watch_party.set(Some(wp.clone()));
+                                                                                    show_mv_pip.set(true);
+                                                                                    let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
+                                                                                    if let Some(ref rt) = swp.rt_handle {
+                                                                                        rt.send_watch_party_sync("dm_private".to_string(), wp);
+                                                                                    }
+                                                                                },
+                                                                                SvgIcon { path_html: ICON_TV, size: 13 }
+                                                                                span { style: "margin-left:5px;", {if vi { "Xem MV cùng" } else { "Watch Party" }} }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
                                                                 if is_in_dm_call {
                                                                     button {
                                                                         class: "spyjam-call-btn danger",
-                                                                        onclick: move |_| {
-                                                                            active_voice.set(None);
-                                                                            voice_muted.set(false);
+                                                                        onclick: {
+                                                                            let rt_end = svc.rt_handle.clone();
+                                                                            let pid_end = partner.id.clone();
+                                                                            let cid_end = dm_voice_id.clone();
+                                                                            let dn_end = profile_name();
+                                                                            move |_| {
+                                                                                let _ = document::eval("window.__spytifyVoice && (window.__spytifyVoice.stopRingtone(), window.__spytifyVoice.leave());");
+                                                                                if let Some(ref rt) = rt_end {
+                                                                                    if !dm_call_connected() {
+                                                                                        rt.send_call_cancel(pid_end.clone(), cid_end.clone(), dn_end.clone());
+                                                                                    }
+                                                                                    rt.leave_voice("dm_private".to_string());
+                                                                                }
+                                                                                active_voice.set(None);
+                                                                                dm_call_connected.set(false);
+                                                                                outgoing_call_target.set(None);
+                                                                                voice_muted.set(false);
+                                                                            }
                                                                         },
                                                                         SvgIcon { path_html: ICON_PHONE_OFF, size: 13 }
                                                                         span { {if vi { "Kết thúc gọi" } else { "End Call" }} }
@@ -4140,23 +4877,40 @@ fn app_root() -> Element {
                                                                         onclick: {
                                                                             let s = svc_dm_call.clone();
                                                                             let cid = dm_voice_id.clone();
+                                                                            let rid = room_id.clone();
+                                                                            let pid = partner.id.clone();
                                                                             let pd = partner_disp.clone();
                                                                             let dname_now = profile_name();
                                                                             move |_| {
+                                                                                let lk_room = format!("spytify_{cid}");
                                                                                 active_voice.set(Some(("dm_private".to_string(), cid.clone(), pd.clone())));
+                                                                                dm_call_connected.set(false);
+                                                                                outgoing_call_target.set(Some((pid.clone(), cid.clone())));
+                                                                                let _ = document::eval("window.__spytifyVoice && window.__spytifyVoice.startRingtone('outgoing');");
+                                                                                if let Some(ref rt) = s.rt_handle {
+                                                                                    rt.send_call_invite(CallInvite {
+                                                                                        call_id: format!("dm_call_{}_{}", rid, now_millis()),
+                                                                                        is_dm_call: true,
+                                                                                        room_id: rid.clone(),
+                                                                                        from_user_id: s.user_id.clone(),
+                                                                                        from_user_name: dname_now.clone(),
+                                                                                        target_user_id: pid.clone(),
+                                                                                        server_id: "dm_private".to_string(),
+                                                                                        server_name: "Cuộc gọi riêng 1-1".to_string(),
+                                                                                        channel_id: cid.clone(),
+                                                                                        channel_name: "Cuộc gọi thoại riêng".to_string(),
+                                                                                    });
+                                                                                }
                                                                                 if s.cloud_cfg.is_livekit_ready() {
                                                                                     if let Ok(tok) = create_livekit_token(
                                                                                         &s.cloud_cfg.livekit_api_key,
                                                                                         &s.cloud_cfg.livekit_api_secret,
-                                                                                        &cid,
+                                                                                        &lk_room,
                                                                                         &s.user_id,
                                                                                         &dname_now,
                                                                                         3600,
                                                                                     ) {
-                                                                                        let ws = s.cloud_cfg.livekit_url.clone();
-                                                                                        spawn(async move {
-                                                                                            let _ = validate_livekit_session(&ws, &tok).await;
-                                                                                        });
+                                                                                        join_livekit_voice_js(&s.cloud_cfg.livekit_url, &tok, &lk_room, !voice_muted() && !voice_deafened());
                                                                                     }
                                                                                 }
                                                                             }
@@ -4198,6 +4952,10 @@ fn app_root() -> Element {
                                                                         dm.sender_display_name.clone()
                                                                     };
                                                                     let init_c = s_name.chars().next().unwrap_or('S').to_uppercase().to_string();
+                                                                    let invite_card = extract_server_invite_from_dm(&dm.content);
+                                                                    let sj_cfg = svc_inv_join.cloud_cfg.clone();
+                                                                    let sj_uid = svc_inv_join.user_id.clone();
+                                                                    let sj_rt = svc_inv_join.rt_handle.clone();
                                                                     rsx! {
                                                                         div {
                                                                             key: "{dm.id}",
@@ -4215,6 +4973,54 @@ fn app_root() -> Element {
                                                                                     span { style: "font-size:10px;color:var(--text-muted);", "@{dm.sender_username}" }
                                                                                 }
                                                                                 p { style: "color:#d4d4d8;font-size:12.5px;margin-top:2px;", "{dm.content}" }
+                                                                                if let Some((inv_sid, inv_sname)) = invite_card {
+                                                                                    div {
+                                                                                        class: "spyjam-invite-card",
+                                                                                        div {
+                                                                                            style: "min-width:0;",
+                                                                                            div { style: "font-size:10px;font-weight:700;color:#10b981;letter-spacing:0.05em;", {if vi { "LỜI MỜI THAM GIA MÁY CHỦ" } else { "SERVER INVITATION" }} }
+                                                                                            div { style: "font-size:13px;font-weight:700;color:#fff;margin-top:2px;", "{inv_sname}" }
+                                                                                        }
+                                                                                        button {
+                                                                                            class: "spyjam-join-btn",
+                                                                                            onclick: move |_| {
+                                                                                                let mut found_srv = None;
+                                                                                                {
+                                                                                                    let mut list = spyjam_servers.write();
+                                                                                                    if let Some(s) = list.iter_mut().find(|s| s.id == inv_sid) {
+                                                                                                        if !s.member_ids.contains(&sj_uid) {
+                                                                                                            s.member_ids.push(sj_uid.clone());
+                                                                                                        }
+                                                                                                        found_srv = Some(s.clone());
+                                                                                                    }
+                                                                                                }
+                                                                                                let cid = found_srv.as_ref().and_then(|s| s.channels.first().map(|c| c.id.clone()));
+                                                                                                spyjam_friends_mode.set(false);
+                                                                                                selected_server_id.set(Some(inv_sid.clone()));
+                                                                                                selected_channel_id.set(cid.clone());
+                                                                                                incoming_server_invites.write().retain(|x| x.server_id != inv_sid);
+                                                                                                if let Some(ref rt) = sj_rt {
+                                                                                                    rt.set_active_server(inv_sid.clone());
+                                                                                                }
+                                                                                                let c = sj_cfg.clone();
+                                                                                                let sid_c = inv_sid.clone();
+                                                                                                let uid_c = sj_uid.clone();
+                                                                                                spawn(async move {
+                                                                                                    if let Some(fs) = found_srv {
+                                                                                                        let _ = update_cloud_server(c.clone(), &fs).await;
+                                                                                                    }
+                                                                                                    let _ = remove_cloud_server_invite(c.clone(), sid_c.clone(), uid_c).await;
+                                                                                                    if let Some(ch_id) = cid {
+                                                                                                        if let Ok((_, _, msgs)) = fetch_channel_messages(c, sid_c, ch_id, 50).await {
+                                                                                                            spyjam_messages.set(msgs);
+                                                                                                        }
+                                                                                                    }
+                                                                                                });
+                                                                                            },
+                                                                                            {if vi { "Tham gia" } else { "Join" }}
+                                                                                        }
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
@@ -4239,9 +5045,10 @@ fn app_root() -> Element {
                                                                                 let txt = dm_draft().trim().to_string();
                                                                                 if txt.is_empty() { return; }
                                                                                 dm_draft.set(String::new());
+                                                                                let r_id = dm_room_id(&s.user_id, &pid);
                                                                                 let msg = SpyJamDmMessage {
                                                                                     id: format!("dm_{}", &Uuid::new_v4().simple().to_string()[..12]),
-                                                                                    room_id: dm_room_id(&s.user_id, &pid),
+                                                                                    room_id: r_id.clone(),
                                                                                     sender_id: s.user_id.clone(),
                                                                                     receiver_id: pid.clone(),
                                                                                     sender_username: s.username.clone(),
@@ -4249,7 +5056,11 @@ fn app_root() -> Element {
                                                                                     content: txt,
                                                                                     created_at: String::new(),
                                                                                 };
+                                                                                save_dm_local(&s.db, &msg);
                                                                                 dm_messages.write().push(msg.clone());
+                                                                                if let Some(ref rt) = s.rt_handle {
+                                                                                    rt.send_dm_notify(r_id, pid.clone(), msg.clone());
+                                                                                }
                                                                                 let cfg = s.cloud_cfg.clone();
                                                                                 spawn(async move {
                                                                                     let _ = post_dm_message(cfg, &msg).await;
@@ -4268,9 +5079,10 @@ fn app_root() -> Element {
                                                                             let txt = dm_draft().trim().to_string();
                                                                             if txt.is_empty() { return; }
                                                                             dm_draft.set(String::new());
+                                                                            let r_id = dm_room_id(&s.user_id, &pid);
                                                                             let msg = SpyJamDmMessage {
                                                                                 id: format!("dm_{}", &Uuid::new_v4().simple().to_string()[..12]),
-                                                                                room_id: dm_room_id(&s.user_id, &pid),
+                                                                                room_id: r_id.clone(),
                                                                                 sender_id: s.user_id.clone(),
                                                                                 receiver_id: pid.clone(),
                                                                                 sender_username: s.username.clone(),
@@ -4278,7 +5090,11 @@ fn app_root() -> Element {
                                                                                 content: txt,
                                                                                 created_at: String::new(),
                                                                             };
+                                                                            save_dm_local(&s.db, &msg);
                                                                             dm_messages.write().push(msg.clone());
+                                                                            if let Some(ref rt) = s.rt_handle {
+                                                                                rt.send_dm_notify(r_id, pid.clone(), msg.clone());
+                                                                            }
                                                                             let cfg = s.cloud_cfg.clone();
                                                                             spawn(async move {
                                                                                 let _ = post_dm_message(cfg, &msg).await;
@@ -4307,97 +5123,355 @@ fn app_root() -> Element {
                                                             }}
                                                         }
                                                     }
-                                                    div {
-                                                        class: "settings-search-box",
-                                                        style: "width:230px;",
-                                                        span { style: "position:absolute;left:10px;color:#71717a;display:flex;pointer-events:none;", SvgIcon { path_html: ICON_SEARCH, size: 13 } }
-                                                        input {
-                                                            class: "settings-search-input",
-                                                            placeholder: if vi { "Tìm tên hoặc @username..." } else { "Search name or @username..." },
-                                                            value: "{spyjam_friend_search()}",
-                                                            oninput: move |e| spyjam_friend_search.set(e.value()),
+                                                    if spyjam_friends_tab() != "add" {
+                                                        div {
+                                                            class: "settings-search-box",
+                                                            style: "width:230px;",
+                                                            span { style: "position:absolute;left:10px;color:#71717a;display:flex;pointer-events:none;", SvgIcon { path_html: ICON_SEARCH, size: 13 } }
+                                                            input {
+                                                                class: "settings-search-input",
+                                                                placeholder: if vi { "Tìm tên hoặc @username..." } else { "Search name or @username..." },
+                                                                value: "{spyjam_friend_search()}",
+                                                                oninput: move |e| spyjam_friend_search.set(e.value()),
+                                                            }
                                                         }
                                                     }
                                                 }
                                                 div {
-                                                    style: "flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:10px;",
-                                                    for (prof, is_on, listening_opt) in merged_peers.iter().filter(|(p, is_on, _)| {
-                                                        let tab_ok = match spyjam_friends_tab().as_str() {
-                                                            "online" => *is_on,
-                                                            "following" => follow_set.contains(&p.id),
-                                                            _ => true,
-                                                        };
-                                                        let q_ok = fq.is_empty()
-                                                            || p.display_name.to_lowercase().contains(&fq)
-                                                            || p.username.to_lowercase().contains(&fq);
-                                                        tab_ok && q_ok
-                                                    }) {
+                                                    style: "flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:12px;",
+                                                    if spyjam_friends_tab() == "add" {
                                                         {
-                                                            let p_msg = prof.clone();
-                                                            let disp = if prof.display_name.is_empty() { prof.username.clone() } else { prof.display_name.clone() };
-                                                            let init_c = disp.chars().next().unwrap_or('S').to_uppercase().to_string();
-                                                            let sub_lbl = if let Some(ref tr) = listening_opt {
-                                                                format!("♪ {tr}")
-                                                            } else if *is_on {
-                                                                if vi { "Đang trực tuyến".to_string() } else { "Online".to_string() }
-                                                            } else {
-                                                                format!("@{}", prof.username)
+                                                            let svc_add = svc.clone();
+                                                            let dname_add = profile_name();
+                                                            let candidates = merged_peers.clone();
+                                                            let mut send_req = move || {
+                                                                let raw = add_friend_input().trim().trim_start_matches('@').to_lowercase();
+                                                                if raw.is_empty() { return; }
+                                                                if raw == svc_add.username.to_lowercase() {
+                                                                    add_friend_feedback.set(Some((false, if vi { "Bạn không thể tự kết bạn với chính mình!".to_string() } else { "You cannot add yourself!".to_string() })));
+                                                                    return;
+                                                                }
+                                                                if let Some((target, _, _)) = candidates.iter().find(|(p, _, _)| p.username.to_lowercase() == raw) {
+                                                                    let tid = target.id.clone();
+                                                                    let tdisp = if target.display_name.is_empty() { target.username.clone() } else { target.display_name.clone() };
+                                                                    following_ids.write().insert(tid.clone());
+                                                                    add_friend_input.set(String::new());
+                                                                    let is_mutual = incoming_followers().iter().any(|e| e.follower_id == tid);
+                                                                    add_friend_feedback.set(Some((true, if is_mutual {
+                                                                        format!("Hai bạn đã theo dõi lẫn nhau và trở thành bạn bè với {tdisp}!")
+                                                                    } else {
+                                                                        format!("Đã gửi lời mời kết bạn tới @{}!", target.username)
+                                                                    })));
+                                                                    let cfg = svc_add.cloud_cfg.clone();
+                                                                    let my_id = svc_add.user_id.clone();
+                                                                    let my_u = svc_add.username.clone();
+                                                                    let my_d = dname_add.clone();
+                                                                    spawn(async move {
+                                                                        let _ = push_cloud_follow(cfg, my_id, my_u, my_d, tid).await;
+                                                                    });
+                                                                } else {
+                                                                    add_friend_feedback.set(Some((false, format!("Không tìm thấy người dùng @{raw} trên hệ thống Spytify!"))));
+                                                                }
                                                             };
-                                                            let is_fol = follow_set.contains(&prof.id);
-                                                            let fid = prof.id.clone();
-                                                            let cfg = svc.cloud_cfg.clone();
-                                                            let my_id = svc.user_id.clone();
+                                                            let mut send_req_btn = send_req.clone();
+                                                            let pending_fols: Vec<CloudFollowEdge> = incoming_followers()
+                                                                .into_iter()
+                                                                .filter(|e| !follow_set.contains(&e.follower_id))
+                                                                .collect();
                                                             rsx! {
                                                                 div {
-                                                                    key: "fcard_{prof.id}",
-                                                                    class: "spyjam-friend-card",
+                                                                    class: "add-friend-box",
+                                                                    h4 { style: "font-size:14px;font-weight:700;", {if vi { "THÊM BẠN BÈ" } else { "ADD FRIEND" }} }
+                                                                    p { style: "font-size:12px;color:var(--text-muted);", {if vi { "Bạn có thể thêm bạn bè bằng @username Spytify của họ." } else { "You can add friends with their Spytify @username." }} }
                                                                     div {
-                                                                        style: "display:flex;align-items:center;gap:12px;min-width:0;flex:1;",
-                                                                        div {
-                                                                            class: "spyjam-avatar-wrap",
-                                                                            style: "width:38px;height:38px;",
-                                                                            if let Some(ref av) = prof.avatar.as_ref().filter(|s| !s.is_empty()) {
-                                                                                img { src: "{av}" }
-                                                                            } else {
-                                                                                span { "{init_c}" }
+                                                                        style: "display:flex;gap:8px;",
+                                                                        input {
+                                                                            class: "plain-input",
+                                                                            placeholder: if vi { "Nhập @username (ví dụ: minhtriet)..." } else { "Enter @username..." },
+                                                                            value: "{add_friend_input()}",
+                                                                            oninput: move |e| add_friend_input.set(e.value()),
+                                                                            onkeydown: move |e: KeyboardEvent| {
+                                                                                if e.key() == Key::Enter { send_req(); }
                                                                             }
-                                                                            span { class: if *is_on { "spyjam-status-dot online" } else { "spyjam-status-dot" } }
-                                                                        }
-                                                                        div {
-                                                                            style: "min-width:0;",
-                                                                            div { style: "font-size:13px;font-weight:600;", "{disp}" }
-                                                                            div { style: "font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{sub_lbl}" }
-                                                                        }
-                                                                    }
-                                                                    div {
-                                                                        style: "display:flex;align-items:center;gap:8px;flex-shrink:0;",
-                                                                        button {
-                                                                            class: "settings-btn-sec",
-                                                                            onclick: move |_| {
-                                                                                let mut set = following_ids.write();
-                                                                                if set.contains(&fid) {
-                                                                                    set.remove(&fid);
-                                                                                } else {
-                                                                                    set.insert(fid.clone());
-                                                                                }
-                                                                            },
-                                                                            {if is_fol { if vi { "Đang theo dõi" } else { "Following" } } else { if vi { "Theo dõi" } else { "Follow" } }}
                                                                         }
                                                                         button {
                                                                             class: "spyjam-call-btn",
-                                                                            onclick: move |_| {
-                                                                                let room = dm_room_id(&my_id, &p_msg.id);
-                                                                                active_dm_user.set(Some(p_msg.clone()));
-                                                                                dm_messages.set(Vec::new());
-                                                                                let c = cfg.clone();
-                                                                                spawn(async move {
-                                                                                    if let Ok(rows) = fetch_dm_messages(c, room, 60).await {
-                                                                                        dm_messages.set(rows);
+                                                                            onclick: move |_| send_req_btn(),
+                                                                            SvgIcon { path_html: ICON_USER_PLUS, size: 13 }
+                                                                            span { {if vi { "Gửi lời mời" } else { "Send Request" }} }
+                                                                        }
+                                                                    }
+                                                                    if let Some((ok, msg)) = add_friend_feedback() {
+                                                                        div {
+                                                                            style: if ok { "font-size:12px;color:var(--emerald);" } else { "font-size:12px;color:#fb7185;" },
+                                                                            "{msg}"
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                if !pending_fols.is_empty() {
+                                                                    div { class: "nav-group-row", style: "padding-top:6px;", {if vi { "LỜI MỜI KẾT BẠN ĐANG CHỜ" } else { "INCOMING FRIEND REQUESTS" }} }
+                                                                    for req in pending_fols.iter() {
+                                                                        {
+                                                                            let fid = req.follower_id.clone();
+                                                                            let cfg_acc = svc.cloud_cfg.clone();
+                                                                            let my_id = svc.user_id.clone();
+                                                                            let my_u = svc.username.clone();
+                                                                            let my_d = profile_name();
+                                                                            rsx! {
+                                                                                div {
+                                                                                    key: "freq_{req.follower_id}",
+                                                                                    class: "spyjam-friend-card",
+                                                                                    div {
+                                                                                        div { style: "font-size:13px;font-weight:700;", "{req.follower_display_name}" }
+                                                                                        div { style: "font-size:11px;color:var(--text-muted);", "@{req.follower_username}" }
                                                                                     }
-                                                                                });
-                                                                            },
-                                                                            SvgIcon { path_html: ICON_MESSAGE_SQUARE, size: 13 }
-                                                                            span { {if vi { "Nhắn tin" } else { "Message" }} }
+                                                                                    button {
+                                                                                        class: "spyjam-join-btn",
+                                                                                        onclick: move |_| {
+                                                                                            following_ids.write().insert(fid.clone());
+                                                                                            let c = cfg_acc.clone();
+                                                                                            let mid = my_id.clone();
+                                                                                            let mu = my_u.clone();
+                                                                                            let md = my_d.clone();
+                                                                                            let f_c = fid.clone();
+                                                                                            spawn(async move {
+                                                                                                let _ = push_cloud_follow(c, mid, mu, md, f_c).await;
+                                                                                            });
+                                                                                        },
+                                                                                        {if vi { "Đồng ý" } else { "Accept" }}
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                if !incoming_server_invites().is_empty() {
+                                                                    div { class: "nav-group-row", style: "padding-top:6px;", {if vi { "LỜI MỜI VÀO MÁY CHỦ" } else { "SERVER INVITES" }} }
+                                                                    for inv in incoming_server_invites().iter() {
+                                                                        {
+                                                                            let sid_j = inv.server_id.clone();
+                                                                            let sid_d = inv.server_id.clone();
+                                                                            let cfg_j = svc.cloud_cfg.clone();
+                                                                            let cfg_d = svc.cloud_cfg.clone();
+                                                                            let uid_j = svc.user_id.clone();
+                                                                            let uid_d = svc.user_id.clone();
+                                                                            let rt_j = svc.rt_handle.clone();
+                                                                            rsx! {
+                                                                                div {
+                                                                                    key: "sinv_{inv.server_id}",
+                                                                                    class: "spyjam-friend-card",
+                                                                                    div {
+                                                                                        div { style: "font-size:13px;font-weight:700;", "{inv.server_name}" }
+                                                                                        div { style: "font-size:11px;color:var(--text-muted);", {format!("Từ {} (@{})", inv.inviter_display_name, inv.inviter_username)} }
+                                                                                    }
+                                                                                    div {
+                                                                                        style: "display:flex;gap:8px;",
+                                                                                        button {
+                                                                                            class: "settings-btn-sec",
+                                                                                            onclick: move |_| {
+                                                                                                incoming_server_invites.write().retain(|x| x.server_id != sid_d);
+                                                                                                let c = cfg_d.clone();
+                                                                                                let s = sid_d.clone();
+                                                                                                let u = uid_d.clone();
+                                                                                                spawn(async move { let _ = remove_cloud_server_invite(c, s, u).await; });
+                                                                                            },
+                                                                                            {if vi { "Bỏ qua" } else { "Ignore" }}
+                                                                                        }
+                                                                                        button {
+                                                                                            class: "spyjam-join-btn",
+                                                                                            onclick: move |_| {
+                                                                                                let mut found = None;
+                                                                                                {
+                                                                                                    let mut list = spyjam_servers.write();
+                                                                                                    if let Some(s) = list.iter_mut().find(|s| s.id == sid_j) {
+                                                                                                        if !s.member_ids.contains(&uid_j) {
+                                                                                                            s.member_ids.push(uid_j.clone());
+                                                                                                        }
+                                                                                                        found = Some(s.clone());
+                                                                                                    }
+                                                                                                }
+                                                                                                let cid = found.as_ref().and_then(|s| s.channels.first().map(|c| c.id.clone()));
+                                                                                                spyjam_friends_mode.set(false);
+                                                                                                selected_server_id.set(Some(sid_j.clone()));
+                                                                                                selected_channel_id.set(cid);
+                                                                                                incoming_server_invites.write().retain(|x| x.server_id != sid_j);
+                                                                                                if let Some(ref rt) = rt_j {
+                                                                                                    rt.set_active_server(sid_j.clone());
+                                                                                                }
+                                                                                                let c = cfg_j.clone();
+                                                                                                let s = sid_j.clone();
+                                                                                                let u = uid_j.clone();
+                                                                                                spawn(async move {
+                                                                                                    if let Some(fs) = found { let _ = update_cloud_server(c.clone(), &fs).await; }
+                                                                                                    let _ = remove_cloud_server_invite(c, s, u).await;
+                                                                                                });
+                                                                                            },
+                                                                                            {if vi { "Tham gia" } else { "Join" }}
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        for (prof, is_on, listening_opt) in merged_peers.iter().filter(|(p, is_on, _)| {
+                                                            let tab_ok = match spyjam_friends_tab().as_str() {
+                                                                "online" => *is_on,
+                                                                "following" => follow_set.contains(&p.id),
+                                                                _ => true,
+                                                            };
+                                                            let q_ok = fq.is_empty()
+                                                                || p.display_name.to_lowercase().contains(&fq)
+                                                                || p.username.to_lowercase().contains(&fq);
+                                                            tab_ok && q_ok
+                                                        }) {
+                                                            {
+                                                                let p_msg = prof.clone();
+                                                                let disp = if prof.display_name.is_empty() { prof.username.clone() } else { prof.display_name.clone() };
+                                                                let init_c = disp.chars().next().unwrap_or('S').to_uppercase().to_string();
+                                                                let sub_lbl = if let Some(ref tr) = listening_opt {
+                                                                    format!("♪ {tr}")
+                                                                } else if *is_on {
+                                                                    if vi { "Đang trực tuyến".to_string() } else { "Online".to_string() }
+                                                                } else {
+                                                                    format!("@{}", prof.username)
+                                                                };
+                                                                let is_fol = follow_set.contains(&prof.id);
+                                                                let fid = prof.id.clone();
+                                                                let cfg = svc.cloud_cfg.clone();
+                                                                let cfg_fol = svc.cloud_cfg.clone();
+                                                                let my_id = svc.user_id.clone();
+                                                                let my_id_fol = svc.user_id.clone();
+                                                                let my_u_fol = svc.username.clone();
+                                                                let my_d_fol = profile_name();
+                                                                let db_card = svc.db.clone();
+                                                                let peer_snap = peers_map.get(&prof.id).cloned();
+                                                                let mut play_f_along = play_listen_cb.clone();
+                                                                rsx! {
+                                                                    div {
+                                                                        key: "fcard_{prof.id}",
+                                                                        class: "spyjam-friend-card",
+                                                                        div {
+                                                                            style: "display:flex;align-items:center;gap:12px;min-width:0;flex:1;",
+                                                                            div {
+                                                                                class: "spyjam-avatar-wrap",
+                                                                                style: "width:38px;height:38px;",
+                                                                                if let Some(ref av) = prof.avatar.as_ref().filter(|s| !s.is_empty()) {
+                                                                                    img { src: "{av}" }
+                                                                                } else {
+                                                                                    span { "{init_c}" }
+                                                                                }
+                                                                                span { class: if *is_on { "spyjam-status-dot online" } else { "spyjam-status-dot" } }
+                                                                            }
+                                                                            div {
+                                                                                style: "min-width:0;",
+                                                                                div { style: "font-size:13px;font-weight:600;", "{disp}" }
+                                                                                div { style: "font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{sub_lbl}" }
+                                                                            }
+                                                                        }
+                                                                        div {
+                                                                            style: "display:flex;align-items:center;gap:8px;flex-shrink:0;",
+                                                                            if let Some(ref tr_q) = listening_opt {
+                                                                                {
+                                                                                    let qs = tr_q.clone();
+                                                                                    let ps = peer_snap.clone();
+                                                                                    let pid_a = prof.id.clone();
+                                                                                    rsx! {
+                                                                                        button {
+                                                                                            class: "spyjam-listen-btn",
+                                                                                            onclick: move |_| {
+                                                                                                listening_along_peer_id.set(Some(pid_a.clone()));
+                                                                                                if let Some(ref po) = ps {
+                                                                                                    if let Some(ref lt) = po.listening_track {
+                                                                                                        if let Some(tr) = parse_track_from_peer_value(lt) {
+                                                                                                            let seek_s = compute_live_seek_secs(po.listening_progress_secs, po.listening_updated_ms);
+                                                                                                            play_f_along(tr);
+                                                                                                            if seek_s > 2.0 {
+                                                                                                                spawn(async move {
+                                                                                                                    tokio::time::sleep(Duration::from_millis(900)).await;
+                                                                                                                    let _ = document::eval(&format!("window.__spytifyPlayer && window.__spytifyPlayer.seek({seek_s});"));
+                                                                                                                });
+                                                                                                            }
+                                                                                                            return;
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                                let q = qs.clone();
+                                                                                                let mut pl = play_f_along.clone();
+                                                                                                spawn(async move {
+                                                                                                    if let Ok(resolved) = ferrum::bot_engine::resolve_play_query(&q).await {
+                                                                                                        pl(Track {
+                                                                                                            id: format!("yt_{}", resolved.video_id),
+                                                                                                            title: resolved.title,
+                                                                                                            artist: resolved.artist,
+                                                                                                            album: "Nghe cùng".to_string(),
+                                                                                                            duration_secs: resolved.duration_secs.unwrap_or(0),
+                                                                                                            path_or_url: resolved.video_id,
+                                                                                                            cover_art: resolved.thumbnail,
+                                                                                                            source: TrackSource::YouTube,
+                                                                                                            file_size_bytes: None,
+                                                                                                        });
+                                                                                                    }
+                                                                                                });
+                                                                                            },
+                                                                                            {if vi { "Nghe cùng" } else { "Listen" }}
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            button {
+                                                                                class: "settings-btn-sec",
+                                                                                onclick: move |_| {
+                                                                                    let now_fol;
+                                                                                    {
+                                                                                        let mut set = following_ids.write();
+                                                                                        if set.contains(&fid) {
+                                                                                            set.remove(&fid);
+                                                                                            now_fol = false;
+                                                                                        } else {
+                                                                                            set.insert(fid.clone());
+                                                                                            now_fol = true;
+                                                                                        }
+                                                                                    }
+                                                                                    let c = cfg_fol.clone();
+                                                                                    let m = my_id_fol.clone();
+                                                                                    let f_c = fid.clone();
+                                                                                    let u_c = my_u_fol.clone();
+                                                                                    let d_c = my_d_fol.clone();
+                                                                                    spawn(async move {
+                                                                                        if now_fol {
+                                                                                            let _ = push_cloud_follow(c, m, u_c, d_c, f_c).await;
+                                                                                        } else {
+                                                                                            let _ = remove_cloud_follow(c, m, f_c).await;
+                                                                                        }
+                                                                                    });
+                                                                                },
+                                                                                {if is_fol { if vi { "Đang theo dõi" } else { "Following" } } else { if vi { "Theo dõi" } else { "Follow" } }}
+                                                                            }
+                                                                            button {
+                                                                                class: "spyjam-call-btn",
+                                                                                onclick: move |_| {
+                                                                                    let room = dm_room_id(&my_id, &p_msg.id);
+                                                                                    unread_dm_senders.write().remove(&p_msg.id);
+                                                                                    active_dm_user.set(Some(p_msg.clone()));
+                                                                                    dm_messages.set(load_dm_local(&db_card, &room));
+                                                                                    let c = cfg.clone();
+                                                                                    spawn(async move {
+                                                                                        if let Ok(rows) = fetch_dm_messages(c, room, 60).await {
+                                                                                            if !rows.is_empty() {
+                                                                                                dm_messages.set(rows);
+                                                                                            }
+                                                                                        }
+                                                                                    });
+                                                                                },
+                                                                                SvgIcon { path_html: ICON_MESSAGE_SQUARE, size: 13 }
+                                                                                span { {if vi { "Nhắn tin" } else { "Message" }} }
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
@@ -4407,12 +5481,52 @@ fn app_root() -> Element {
                                                 }
                                             }
                                         } else {
-                                            div {
-                                                class: "spyjam-chat-header",
-                                                div {
-                                                    style: "display:flex;align-items:center;gap:8px;font-weight:700;",
-                                                    span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_HASH, size: 16 } }
-                                                    span { "{ch_header_name}" }
+                                            {
+                                                let cur_yt_srv = current_track().filter(|t| t.source == TrackSource::YouTube);
+                                                let srv_id_wp = active_srv.as_ref().map(|s| s.id.clone()).unwrap_or_default();
+                                                let swp_rt = svc.rt_handle.clone();
+                                                let dn_srv_wp = profile_name();
+                                                rsx! {
+                                                    div {
+                                                        class: "spyjam-chat-header",
+                                                        div {
+                                                            style: "display:flex;align-items:center;gap:8px;font-weight:700;",
+                                                            span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_HASH, size: 16 } }
+                                                            span { "{ch_header_name}" }
+                                                        }
+                                                        if let Some(ref yt_tr) = cur_yt_srv {
+                                                            {
+                                                                let ytr = yt_tr.clone();
+                                                                let sid_w = srv_id_wp.clone();
+                                                                let rt_w = swp_rt.clone();
+                                                                let dn_w = dn_srv_wp.clone();
+                                                                rsx! {
+                                                                    button {
+                                                                        class: "spyjam-listen-btn",
+                                                                        onclick: move |_| {
+                                                                            let wp = WatchPartyState {
+                                                                                room_id: sid_w.clone(),
+                                                                                video_id: ytr.path_or_url.clone(),
+                                                                                title: ytr.title.clone(),
+                                                                                host_name: dn_w.clone(),
+                                                                                is_playing: is_playing(),
+                                                                                position_secs: current_time(),
+                                                                                updated_ms: now_millis(),
+                                                                            };
+                                                                            active_watch_party.set(Some(wp.clone()));
+                                                                            show_mv_pip.set(true);
+                                                                            let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
+                                                                            if let Some(ref rt) = rt_w {
+                                                                                rt.send_watch_party_sync(sid_w.clone(), wp);
+                                                                            }
+                                                                        },
+                                                                        SvgIcon { path_html: ICON_TV, size: 13 }
+                                                                        span { style: "margin-left:5px;", {if vi { "Xem MV cùng" } else { "Watch Party" }} }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                             if !spyjam_notice().is_empty() {
@@ -4508,17 +5622,26 @@ fn app_root() -> Element {
                                                         SvgIcon { path_html: ICON_MIC, size: 13 }
                                                         span { "{cname}" }
                                                     }
-                                                    div { style: "font-size:10px;color:var(--text-muted);", {if vi { "Đang kết nối phòng thoại" } else { "Voice Connected" }} }
+                                                    div { style: "font-size:10px;color:var(--text-muted);",
+                                                        {if voice_lk_connecting() {
+                                                            if vi { "Đang kết nối âm thanh..." } else { "Connecting audio..." }
+                                                        } else if voice_lk_connected() {
+                                                            if vi { "Đã kết nối thoại" } else { "Voice Connected" }
+                                                        } else {
+                                                            if vi { "Đang trong phòng thoại" } else { "In Voice Room" }
+                                                        }}
+                                                    }
                                                     div {
-                                                        style: "display:flex;gap:6px;margin-top:4px;",
+                                                        style: "display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;",
                                                         button {
                                                             class: "btn-secondary-pill",
-                                                            style: "padding:5px 10px;font-size:11px;",
+                                                            style: "padding:5px 9px;font-size:11px;",
                                                             onclick: {
                                                                 let rt = svc.rt_handle.clone();
                                                                 move |_| {
                                                                     let next = !voice_muted();
                                                                     voice_muted.set(next);
+                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setMuted({next});"));
                                                                     if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
                                                                         r.set_voice_state(sid, cid, next);
                                                                     }
@@ -4528,16 +5651,37 @@ fn app_root() -> Element {
                                                             span { "{mic_btn_lbl}" }
                                                         }
                                                         button {
+                                                            class: if voice_deafened() { "btn-secondary-pill active" } else { "btn-secondary-pill" },
+                                                            style: "padding:5px 9px;font-size:11px;",
+                                                            title: "{deaf_btn_lbl}",
+                                                            onclick: {
+                                                                let rt = svc.rt_handle.clone();
+                                                                move |_| {
+                                                                    let next = !voice_deafened();
+                                                                    voice_deafened.set(next);
+                                                                    if next { voice_muted.set(true); }
+                                                                    let _ = document::eval(&format!("window.__spytifyVoice && window.__spytifyVoice.setDeafened({next});"));
+                                                                    if let (Some((sid, cid, _)), Some(ref r)) = (active_voice(), &rt) {
+                                                                        r.set_voice_state(sid, cid, voice_muted());
+                                                                    }
+                                                                }
+                                                            },
+                                                            SvgIcon { path_html: if voice_deafened() { ICON_HEADPHONES_OFF } else { ICON_HEADPHONES }, size: 12 }
+                                                        }
+                                                        button {
                                                             class: "btn-secondary-pill",
                                                             style: "padding:5px 9px;color:#ef4444;",
                                                             onclick: {
                                                                 let rt = svc.rt_handle.clone();
                                                                 let sid_leave = vsid.clone();
                                                                 move |_| {
+                                                                    let _ = document::eval("window.__spytifyVoice && (window.__spytifyVoice.stopRingtone(), window.__spytifyVoice.leave());");
                                                                     if let Some(ref r) = rt {
                                                                         r.leave_voice(sid_leave.clone());
                                                                     }
                                                                     active_voice.set(None);
+                                                                    dm_call_connected.set(false);
+                                                                    outgoing_call_target.set(None);
                                                                     voice_muted.set(false);
                                                                 }
                                                             },
@@ -4558,18 +5702,73 @@ fn app_root() -> Element {
                                                     p { style: "font-size:11px;color:var(--text-muted);", "Chưa có thành viên khác online." }
                                                 }
                                                 for p in online_peers().values() {
-                                                    div {
-                                                        key: "{p.id}",
-                                                        style: "display:flex;flex-direction:column;gap:2px;",
-                                                        div {
-                                                            style: "display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;",
-                                                            span { class: "emerald-dot" }
-                                                            span { "{p.display_name}" }
-                                                        }
-                                                        if let Some(ref tr_name) = p.listening {
-                                                            span { style: "font-size:10px;color:var(--accent);", "♪ {tr_name}" }
-                                                        } else {
-                                                            span { style: "font-size:10px;color:var(--text-muted);", "@{p.username}" }
+                                                    {
+                                                        let pid_r = p.id.clone();
+                                                        let p_lt = p.listening_track.clone();
+                                                        let p_prog = p.listening_progress_secs;
+                                                        let p_upd = p.listening_updated_ms;
+                                                        let mut play_r = play_listen_cb.clone();
+                                                        rsx! {
+                                                            div {
+                                                                key: "{p.id}",
+                                                                style: "display:flex;flex-direction:column;gap:3px;",
+                                                                div {
+                                                                    style: "display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;",
+                                                                    span { class: "emerald-dot" }
+                                                                    span { "{p.display_name}" }
+                                                                }
+                                                                if let Some(ref tr_name) = p.listening {
+                                                                    {
+                                                                        let tr_q = tr_name.clone();
+                                                                        rsx! {
+                                                                            div {
+                                                                                style: "display:flex;align-items:center;justify-content:space-between;gap:6px;",
+                                                                                span { style: "font-size:10px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "♪ {tr_name}" }
+                                                                                button {
+                                                                                    class: "settings-btn-sec",
+                                                                                    style: "padding:2px 6px;font-size:10px;flex-shrink:0;",
+                                                                                    onclick: move |_| {
+                                                                                        listening_along_peer_id.set(Some(pid_r.clone()));
+                                                                                        if let Some(ref lt) = p_lt {
+                                                                                            if let Some(tr) = parse_track_from_peer_value(lt) {
+                                                                                                let seek_s = compute_live_seek_secs(p_prog, p_upd);
+                                                                                                play_r(tr);
+                                                                                                if seek_s > 2.0 {
+                                                                                                    spawn(async move {
+                                                                                                        tokio::time::sleep(Duration::from_millis(900)).await;
+                                                                                                        let _ = document::eval(&format!("window.__spytifyPlayer && window.__spytifyPlayer.seek({seek_s});"));
+                                                                                                    });
+                                                                                                }
+                                                                                                return;
+                                                                                            }
+                                                                                        }
+                                                                                        let q = tr_q.clone();
+                                                                                        let mut pl = play_r.clone();
+                                                                                        spawn(async move {
+                                                                                            if let Ok(resolved) = ferrum::bot_engine::resolve_play_query(&q).await {
+                                                                                                pl(Track {
+                                                                                                    id: format!("yt_{}", resolved.video_id),
+                                                                                                    title: resolved.title,
+                                                                                                    artist: resolved.artist,
+                                                                                                    album: "Nghe cùng".to_string(),
+                                                                                                    duration_secs: resolved.duration_secs.unwrap_or(0),
+                                                                                                    path_or_url: resolved.video_id,
+                                                                                                    cover_art: resolved.thumbnail,
+                                                                                                    source: TrackSource::YouTube,
+                                                                                                    file_size_bytes: None,
+                                                                                                });
+                                                                                            }
+                                                                                        });
+                                                                                    },
+                                                                                    {if vi { "Nghe cùng" } else { "Listen" }}
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    span { style: "font-size:10px;color:var(--text-muted);", "@{p.username}" }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -5557,7 +6756,7 @@ fn app_root() -> Element {
                         }
                         div {
                             class: "whatsnew-item",
-                            div { style: "font-weight:700;font-size:13px;", "Spy Jam Realtime + LiveKit Voice + Dioxus Rust Shell" }
+                            div { style: "font-weight:700;font-size:13px;", "Spy Jam Realtime + Thoại WebRTC + Dioxus Rust Shell" }
                             p { style: "font-size:12px;color:var(--text-secondary);", "Kiến trúc Wrapper + State Sync nhẹ RAM, tiến trình Windows hiển thị chuẩn logo & tên Spytify." }
                         }
                     }
@@ -5751,6 +6950,318 @@ fn app_root() -> Element {
                                         SvgIcon { path_html: ICON_CHECK, size: 14 }
                                         span { {if vi { "Tạo máy chủ" } else { "Create Server" }} }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // InviteToServerModal
+            if show_invite_server_modal() {
+                {
+                    let target_srv = selected_server_id()
+                        .as_deref()
+                        .and_then(|sid| spyjam_servers().into_iter().find(|s| s.id == sid));
+                    let peers_snapshot = spyjam_profiles();
+                    let svc_inv = svc.clone();
+                    let my_dname_inv = profile_name();
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| show_invite_server_modal.set(false),
+                            div {
+                                class: "eq-modal modal-card-sm",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:10px;",
+                                        span { style: "color:var(--emerald);display:flex;", SvgIcon { path_html: ICON_USER_PLUS, size: 18 } }
+                                        h3 { style: "font-size:15px;font-weight:700;", {if vi { "Mời bạn bè vào máy chủ" } else { "Invite Friends to Server" }} }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| show_invite_server_modal.set(false),
+                                        SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                    }
+                                }
+                                if let Some(ref srv) = target_srv {
+                                    div { style: "font-size:12px;color:var(--text-muted);",
+                                        {if vi { format!("Chọn bạn bè để gửi thiệp mời vào \"{}\":", srv.name) } else { format!("Select a friend to invite to \"{}\":", srv.name) }}
+                                    }
+                                    div {
+                                        style: "max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;",
+                                        for prof in peers_snapshot.iter().filter(|p| p.id != svc_inv.user_id && !p.id.starts_with("usr_custom_")) {
+                                            {
+                                                let disp = if prof.display_name.is_empty() { prof.username.clone() } else { prof.display_name.clone() };
+                                                let srv_id_i = srv.id.clone();
+                                                let srv_name_i = srv.name.clone();
+                                                let tid_i = prof.id.clone();
+                                                let disp_i = disp.clone();
+                                                let s_i = svc_inv.clone();
+                                                let dn_i = my_dname_inv.clone();
+                                                rsx! {
+                                                    div {
+                                                        key: "invp_{prof.id}",
+                                                        class: "spyjam-friend-card",
+                                                        div {
+                                                            div { style: "font-size:13px;font-weight:600;", "{disp}" }
+                                                            div { style: "font-size:11px;color:var(--text-muted);", "@{prof.username}" }
+                                                        }
+                                                        button {
+                                                            class: "spyjam-join-btn",
+                                                            onclick: move |_| {
+                                                                let r_id = dm_room_id(&s_i.user_id, &tid_i);
+                                                                let inv_obj = CloudServerInvite {
+                                                                    id: format!("srv_inv_{srv_id_i}_{tid_i}"),
+                                                                    server_id: srv_id_i.clone(),
+                                                                    server_name: srv_name_i.clone(),
+                                                                    inviter_id: s_i.user_id.clone(),
+                                                                    inviter_username: s_i.username.clone(),
+                                                                    inviter_display_name: dn_i.clone(),
+                                                                    target_user_id: tid_i.clone(),
+                                                                    created_at: String::new(),
+                                                                };
+                                                                let dm_msg = SpyJamDmMessage {
+                                                                    id: format!("dm_inv_{}", &Uuid::new_v4().simple().to_string()[..10]),
+                                                                    room_id: r_id.clone(),
+                                                                    sender_id: s_i.user_id.clone(),
+                                                                    receiver_id: tid_i.clone(),
+                                                                    sender_username: s_i.username.clone(),
+                                                                    sender_display_name: dn_i.clone(),
+                                                                    content: format!("📩 Mời bạn tham gia máy chủ \"{srv_name_i}\": spytify://station/join/{srv_id_i}"),
+                                                                    created_at: String::new(),
+                                                                };
+                                                                save_dm_local(&s_i.db, &dm_msg);
+                                                                if active_dm_user().as_ref().map(|u| &u.id) == Some(&tid_i) {
+                                                                    dm_messages.write().push(dm_msg.clone());
+                                                                }
+                                                                if let Some(ref rt) = s_i.rt_handle {
+                                                                    rt.send_server_invite_update("invite".to_string(), inv_obj.clone());
+                                                                    rt.send_dm_notify(r_id, tid_i.clone(), dm_msg.clone());
+                                                                }
+                                                                let cfg = s_i.cloud_cfg.clone();
+                                                                spawn(async move {
+                                                                    let _ = push_cloud_server_invite(cfg.clone(), &inv_obj).await;
+                                                                    let _ = post_dm_message(cfg, &dm_msg).await;
+                                                                });
+                                                                status_note.set(format!("Đã gửi lời mời vào \"{srv_name_i}\" tới {disp_i}!"));
+                                                                show_invite_server_modal.set(false);
+                                                            },
+                                                            {if vi { "Mời" } else { "Invite" }}
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CreateChannelModal
+            if show_create_channel_modal() {
+                {
+                    let svc_ch = svc.clone();
+                    let mut submit_ch = move || {
+                        let cname = new_channel_name().trim().to_string();
+                        if cname.is_empty() { return; }
+                        let Some(sid) = selected_server_id() else { return; };
+                        let kind = new_channel_kind();
+                        let ch_id = format!(
+                            "ch_{}_{}",
+                            if kind == "voice" { "v" } else { "t" },
+                            &Uuid::new_v4().simple().to_string()[..8]
+                        );
+                        let new_ch = SpyJamChannel {
+                            id: ch_id.clone(),
+                            name: cname,
+                            kind: kind.clone(),
+                        };
+                        let mut updated_srv = None;
+                        {
+                            let mut srvs = spyjam_servers.write();
+                            if let Some(s) = srvs.iter_mut().find(|s| s.id == sid) {
+                                s.channels.push(new_ch);
+                                updated_srv = Some(s.clone());
+                            }
+                        }
+                        if kind != "voice" {
+                            selected_channel_id.set(Some(ch_id));
+                            spyjam_messages.set(Vec::new());
+                        }
+                        new_channel_name.set(String::new());
+                        show_create_channel_modal.set(false);
+                        if let Some(us) = updated_srv {
+                            let c = svc_ch.cloud_cfg.clone();
+                            spawn(async move { let _ = update_cloud_server(c, &us).await; });
+                        }
+                    };
+                    let mut submit_ch_btn = submit_ch.clone();
+                    rsx! {
+                        div {
+                            class: "eq-modal-backdrop",
+                            onclick: move |_| show_create_channel_modal.set(false),
+                            div {
+                                class: "eq-modal modal-card-sm",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:10px;",
+                                        span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_HASH, size: 18 } }
+                                        h3 { style: "font-size:15px;font-weight:700;", {if vi { "Tạo kênh mới" } else { "Create Channel" }} }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| show_create_channel_modal.set(false),
+                                        SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                    }
+                                }
+                                div {
+                                    style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;",
+                                    button {
+                                        class: if new_channel_kind() != "voice" { "eq-preset-chip active" } else { "eq-preset-chip" },
+                                        onclick: move |_| new_channel_kind.set("text".to_string()),
+                                        {if vi { "# Kênh Chat" } else { "# Text Channel" }}
+                                    }
+                                    button {
+                                        class: if new_channel_kind() == "voice" { "eq-preset-chip active" } else { "eq-preset-chip" },
+                                        onclick: move |_| new_channel_kind.set("voice".to_string()),
+                                        {if vi { "🔊 Phòng Thoại" } else { "🔊 Voice Room" }}
+                                    }
+                                }
+                                input {
+                                    class: "plain-input",
+                                    placeholder: if vi { "Nhập tên kênh..." } else { "Enter channel name..." },
+                                    value: "{new_channel_name()}",
+                                    oninput: move |e| new_channel_name.set(e.value()),
+                                    onkeydown: move |e: KeyboardEvent| {
+                                        if e.key() == Key::Enter { submit_ch(); }
+                                    }
+                                }
+                                div {
+                                    style: "display:flex;justify-content:flex-end;gap:8px;",
+                                    button {
+                                        class: "settings-btn-sec",
+                                        onclick: move |_| show_create_channel_modal.set(false),
+                                        {if vi { "Hủy" } else { "Cancel" }}
+                                    }
+                                    button {
+                                        class: "spyjam-call-btn",
+                                        onclick: move |_| submit_ch_btn(),
+                                        SvgIcon { path_html: ICON_CHECK, size: 14 }
+                                        span { {if vi { "Tạo kênh" } else { "Create" }} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Floating Incoming Voice Call Toast
+            if let Some(ref cinv) = incoming_call() {
+                {
+                    let cinv_acc = cinv.clone();
+                    let cinv_dec = cinv.clone();
+                    let svc_inc = svc.clone();
+                    let svc_dec = svc.clone();
+                    let dname_inc = profile_name();
+                    let dname_dec = dname_inc.clone();
+                    rsx! {
+                        div {
+                            class: "incoming-call-toast",
+                            div {
+                                style: "display:flex;align-items:center;gap:12px;",
+                                div {
+                                    class: "spyjam-avatar-wrap",
+                                    style: "width:42px;height:42px;font-size:14px;border:1.5px solid #10b981;",
+                                    span { {cinv.from_user_name.chars().next().unwrap_or('S').to_uppercase().to_string()} }
+                                }
+                                div {
+                                    style: "min-width:0;flex:1;",
+                                    div { style: "font-size:11px;font-weight:700;color:#10b981;",
+                                        {if cinv.is_dm_call {
+                                            if vi { "CUỘC GỌI THOẠI ĐẾN" } else { "INCOMING VOICE CALL" }
+                                        } else {
+                                            if vi { "MỜI VÀO PHÒNG THOẠI" } else { "VOICE ROOM INVITE" }
+                                        }}
+                                    }
+                                    div { style: "font-size:14px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{cinv.from_user_name}" }
+                                    div { style: "font-size:11px;color:var(--text-muted);", "{cinv.server_name} · {cinv.channel_name}" }
+                                }
+                            }
+                            div {
+                                style: "display:flex;gap:8px;justify-content:flex-end;",
+                                button {
+                                    class: "spyjam-call-btn danger",
+                                    onclick: move |_| {
+                                        let _ = document::eval("window.__spytifyVoice && window.__spytifyVoice.stopRingtone();");
+                                        if let Some(ref rt) = svc_dec.rt_handle {
+                                            rt.send_call_declined(
+                                                cinv_dec.from_user_id.clone(),
+                                                cinv_dec.channel_id.clone(),
+                                                cinv_dec.is_dm_call,
+                                                dname_dec.clone(),
+                                            );
+                                        }
+                                        incoming_call.set(None);
+                                    },
+                                    SvgIcon { path_html: ICON_PHONE_OFF, size: 13 }
+                                    span { {if vi { "Từ chối" } else { "Decline" }} }
+                                }
+                                button {
+                                    class: "spyjam-join-btn",
+                                    onclick: move |_| {
+                                        let _ = document::eval("window.__spytifyVoice && window.__spytifyVoice.stopRingtone();");
+                                        let lk_room = if cinv_acc.is_dm_call {
+                                            format!("spytify_{}", cinv_acc.channel_id)
+                                        } else {
+                                            format!("spytify_{}_{}", cinv_acc.server_id, cinv_acc.channel_id)
+                                        };
+                                        active_voice.set(Some((cinv_acc.server_id.clone(), cinv_acc.channel_id.clone(), cinv_acc.from_user_name.clone())));
+                                        dm_call_connected.set(cinv_acc.is_dm_call);
+                                        outgoing_call_target.set(None);
+                                        if let Some(ref rt) = svc_inc.rt_handle {
+                                            rt.send_call_accepted(
+                                                cinv_acc.from_user_id.clone(),
+                                                cinv_acc.channel_id.clone(),
+                                                cinv_acc.is_dm_call,
+                                            );
+                                            if !cinv_acc.is_dm_call {
+                                                rt.set_voice_state(cinv_acc.server_id.clone(), cinv_acc.channel_id.clone(), voice_muted());
+                                            }
+                                        }
+                                        if svc_inc.cloud_cfg.is_livekit_ready() {
+                                            if let Ok(tok) = create_livekit_token(
+                                                &svc_inc.cloud_cfg.livekit_api_key,
+                                                &svc_inc.cloud_cfg.livekit_api_secret,
+                                                &lk_room,
+                                                &svc_inc.user_id,
+                                                &dname_inc,
+                                                3600,
+                                            ) {
+                                                join_livekit_voice_js(&svc_inc.cloud_cfg.livekit_url, &tok, &lk_room, !voice_muted() && !voice_deafened());
+                                            }
+                                        }
+                                        nav.write().navigate(AppView::SpyJam);
+                                        if cinv_acc.is_dm_call {
+                                            spyjam_friends_mode.set(true);
+                                            if let Some(p) = spyjam_profiles().into_iter().find(|p| p.id == cinv_acc.from_user_id) {
+                                                active_dm_user.set(Some(p));
+                                            }
+                                        } else {
+                                            spyjam_friends_mode.set(false);
+                                            selected_server_id.set(Some(cinv_acc.server_id.clone()));
+                                        }
+                                        incoming_call.set(None);
+                                    },
+                                    {if vi { "Nghe máy" } else { "Answer" }}
                                 }
                             }
                         }
