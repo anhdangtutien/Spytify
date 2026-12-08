@@ -152,20 +152,38 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
     isPlaying && currentTrack && cleanAlbumTracks.some((t) => isSameTrack(t, currentTrack))
   );
 
-  const heroCoverUrl = useMemo(() => {
-    if (!selectedAlbum) return null;
-    if (selectedAlbum.cover_art) {
-      return optimizeThumbnailUrl(selectedAlbum.cover_art, selectedAlbum.id);
+  const getStackedCoverLayers = (album: UserAlbum, cleanTracks: Track[]) => {
+    const rawEntries: Array<{ url: string; fallbackId: string }> = [];
+    if (album.cover_art) {
+      rawEntries.push({ url: album.cover_art, fallbackId: album.id });
     }
-    const firstWithCover = cleanAlbumTracks.find((t) => Boolean(t.cover_art));
-    if (firstWithCover?.cover_art) {
-      return optimizeThumbnailUrl(
-        firstWithCover.cover_art,
-        firstWithCover.path_or_url || firstWithCover.id
-      );
+    for (const t of cleanTracks) {
+      if (t.cover_art) {
+        rawEntries.push({ url: t.cover_art, fallbackId: t.path_or_url || t.id });
+      }
     }
-    return null;
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const entry of rawEntries) {
+      const optimized = optimizeThumbnailUrl(entry.url, entry.fallbackId);
+      if (optimized && !seen.has(optimized)) {
+        seen.add(optimized);
+        unique.push(optimized);
+        if (unique.length >= 3) break;
+      }
+    }
+    const primaryCover = unique[0] || null;
+    const layer2Cover = unique[1] || primaryCover;
+    const layer3Cover = unique[2] || layer2Cover;
+    return { primaryCover, layer2Cover, layer3Cover };
+  };
+
+  const selectedAlbumLayers = useMemo(() => {
+    if (!selectedAlbum) return { primaryCover: null, layer2Cover: null, layer3Cover: null };
+    return getStackedCoverLayers(selectedAlbum, cleanAlbumTracks);
   }, [selectedAlbum, cleanAlbumTracks]);
+
+  const heroCoverUrl = selectedAlbumLayers.primaryCover;
 
   const candidateTracks = useMemo(() => {
     if (!selectedAlbum || !availableTracks) return [];
@@ -885,29 +903,95 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </button>
             </div>
 
-            {/* Main Hero Content: Shadowed Cover Art + Bottom-Aligned Typography */}
+            {/* Main Hero Content: 3-Layer Vinyl Sleeve Cover + Bottom-Aligned Typography */}
             <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7">
               <div
                 onClick={() => handleOpenEditModal(selectedAlbum)}
                 title={language === 'vi' ? 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album' : 'Click to edit cover or album details'}
-                className="w-40 h-40 sm:w-48 sm:h-48 lg:w-[216px] lg:h-[216px] rounded-xl overflow-hidden bg-[#181820] shrink-0 relative group/cover shadow-[0_18px_48px_rgba(0,0,0,0.68)] ring-1 ring-white/10 cursor-pointer flex items-center justify-center"
+                className="relative pt-4 shrink-0 group/cover cursor-pointer"
               >
-                {heroCoverUrl ? (
-                  <img
-                    src={heroCoverUrl}
-                    alt={selectedAlbum.title}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => handleImageError(e, selectedAlbum.id)}
-                    className="w-full h-full object-cover"
+                {/* Layer 3 (Back-most sleeve) */}
+                <div className="absolute top-0 inset-x-4 h-8 rounded-t-xl overflow-hidden bg-[#22222e] border border-white/[0.1] shadow-sm transition-transform duration-300 ease-out group-hover/cover:-translate-y-1 pointer-events-none">
+                  {selectedAlbumLayers.layer3Cover && (
+                    <img
+                      src={selectedAlbumLayers.layer3Cover}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover opacity-40 brightness-75 scale-105"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-b from-black/20 to-black/70" />
+                </div>
+
+                {/* Layer 2 (Middle sleeve) */}
+                <div className="absolute top-2 inset-x-2 h-9 rounded-t-xl overflow-hidden bg-[#1a1a24] border border-white/[0.14] shadow-md transition-transform duration-300 ease-out group-hover/cover:-translate-y-0.5 pointer-events-none">
+                  {selectedAlbumLayers.layer2Cover && (
+                    <img
+                      src={selectedAlbumLayers.layer2Cover}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover opacity-65 brightness-90 scale-105"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
+                </div>
+
+                {/* Peeking Vinyl Record Disc */}
+                <div
+                  className="absolute top-3 left-1/2 -translate-x-1/2 w-[80%] aspect-square rounded-full pointer-events-none transition-transform duration-500 ease-out group-hover/cover:-translate-y-5 group-hover/cover:rotate-[36deg] shadow-[0_8px_24px_rgba(0,0,0,0.85)] ring-1 ring-white/15 flex items-center justify-center"
+                  style={{
+                    background:
+                      'repeating-radial-gradient(circle at center, #0b0b0f 0px, #0b0b0f 2px, #1d1d26 3px, #101016 4px)',
+                  }}
+                >
+                  <div
+                    className="absolute inset-0 rounded-full opacity-35"
+                    style={{
+                      background:
+                        'conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.22) 35deg, transparent 70deg, transparent 200deg, rgba(255,255,255,0.14) 235deg, transparent 275deg)',
+                    }}
                   />
-                ) : (
-                  <Disc className="w-16 h-16" style={{ color: accentColor }} />
-                )}
-                <div className="absolute inset-0 opacity-0 group-hover/cover:opacity-100 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-white transition-opacity">
-                  <Pencil className="w-5 h-5" />
-                  <span className="text-xs font-medium">
-                    {language === 'vi' ? 'Đổi ảnh bìa' : 'Edit cover'}
-                  </span>
+                  <div
+                    className="w-[34%] h-[34%] rounded-full overflow-hidden ring-1 ring-black/70 flex items-center justify-center relative"
+                    style={{ backgroundColor: accentColor }}
+                  >
+                    {heroCoverUrl && (
+                      <img
+                        src={heroCoverUrl}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover opacity-90"
+                      />
+                    )}
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#09090c] ring-1 ring-white/25 z-10" />
+                  </div>
+                </div>
+
+                {/* Layer 1 (Front Vinyl Outer Sleeve) */}
+                <div className="w-40 h-40 sm:w-48 sm:h-48 lg:w-[216px] lg:h-[216px] rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.14] relative z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] flex items-center justify-center">
+                  {heroCoverUrl ? (
+                    <img
+                      src={heroCoverUrl}
+                      alt={selectedAlbum.title}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleImageError(e, selectedAlbum.id)}
+                      className="w-full h-full object-cover group-hover/cover:scale-[1.03] transition-transform duration-300"
+                    />
+                  ) : (
+                    <Disc className="w-16 h-16" style={{ color: accentColor }} />
+                  )}
+                  <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-white/[0.14] via-black/35 to-transparent pointer-events-none" />
+                  <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none" />
+                  <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none" />
+                  <div className="absolute inset-0 opacity-0 group-hover/cover:opacity-100 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-white transition-opacity">
+                    <Pencil className="w-5 h-5" />
+                    <span className="text-xs font-medium">
+                      {language === 'vi' ? 'Đổi ảnh bìa' : 'Edit cover'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -1512,10 +1596,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-4 sm:gap-5">
               {albums.map((album) => {
                 const albumCleanTracks = deduplicateTracks(album.tracks || []);
-                const coverArt = album.cover_art || (albumCleanTracks.length > 0 ? albumCleanTracks[0].cover_art : null);
+                const { primaryCover, layer2Cover, layer3Cover } = getStackedCoverLayers(
+                  album,
+                  albumCleanTracks
+                );
                 const albumDownloadedCount = albumCleanTracks.filter(t => isTrackDownloaded(t)).length;
                 const isAlbumFullyDownloaded =
                   albumCleanTracks.length > 0 && albumDownloadedCount === albumCleanTracks.length;
@@ -1524,92 +1611,161 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <div
                     key={album.id}
                     onClick={() => setSelectedAlbumId(album.id)}
-                    className="p-3 rounded-2xl bg-zinc-900/40 hover:bg-zinc-900/80 border border-white/5 hover:border-white/15 transition-all flex flex-col group cursor-pointer"
+                    className="p-3 pt-4 rounded-2xl bg-zinc-900/35 hover:bg-zinc-900/75 border border-white/[0.06] hover:border-white/[0.14] transition-all duration-300 flex flex-col group cursor-pointer"
                   >
-                    <div className="relative aspect-square w-full rounded-xl overflow-hidden mb-2.5 bg-[#14141c] border border-[#1e1e28]">
-                      {coverArt ? (
-                        <img
-                          src={optimizeThumbnailUrl(coverArt, album.id)}
-                          alt={album.title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => handleImageError(e, album.id)}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[#444] bg-zinc-900">
-                          <Disc className="w-10 h-10" style={{ color: accentColor }} />
-                        </div>
-                      )}
-
-                      {/* Top-left Partial Downloaded Ratio Pill (only when partially downloaded) */}
-                      {!isAlbumFullyDownloaded && albumDownloadedCount > 0 && (
-                        <div
-                          className="absolute top-2 left-2 px-1.5 py-0.5 rounded-full bg-black/80 text-emerald-400 border border-emerald-500/35 text-[9.5px] font-mono font-bold flex items-center gap-1 shadow-md z-10"
-                          title={language === 'vi' ? `Đã tải ${albumDownloadedCount}/${albumCleanTracks.length} bài hát` : `Downloaded ${albumDownloadedCount}/${albumCleanTracks.length}`}
-                        >
-                          <CheckCircle2 className="w-2.5 h-2.5" />
-                          <span>{albumDownloadedCount}/{albumCleanTracks.length}</span>
-                        </div>
-                      )}
-
-                      {/* Top-right Delete Album Button (opens confirmation pop-up) */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setAlbumToDelete(album);
-                        }}
-                        className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 hover:bg-red-500 text-slate-300 hover:text-white border border-white/10 hover:border-red-400 flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition-all cursor-pointer z-10"
-                        title={language === 'vi' ? 'Xóa album này' : 'Delete this album'}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-
-                      <div 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (albumCleanTracks.length > 0) {
-                            onPlayAlbum({ ...album, tracks: albumCleanTracks });
-                          } else {
-                            setSelectedAlbumId(album.id);
-                          }
-                        }}
-                        className="absolute right-2 bottom-2 w-9 h-9 rounded-full flex items-center justify-center shadow-lg opacity-100 sm:opacity-0 sm:translate-y-2 sm:group-hover:opacity-100 sm:group-hover:translate-y-0 transition-all cursor-pointer"
-                        style={{
-                          backgroundColor: accentColor,
-                          color: getContrastTextColor(accentColor),
-                        }}
-                      >
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                    {/* 3-Layer Stacked Vinyl Sleeve + Peeking Vinyl Record */}
+                    <div className="relative w-full pt-3.5 mb-3">
+                      {/* Layer 3 (Back-most sleeve) */}
+                      <div className="absolute top-0 inset-x-4 h-7 rounded-t-xl overflow-hidden bg-[#22222e] border border-white/[0.08] shadow-sm transition-transform duration-300 ease-out group-hover:-translate-y-1 pointer-events-none">
+                        {layer3Cover && (
+                          <img
+                            src={layer3Cover}
+                            alt=""
+                            aria-hidden="true"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover opacity-40 brightness-75 scale-105"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-b from-black/20 to-black/70" />
                       </div>
 
-                      {downloadingAlbumId === album.id ? (
+                      {/* Layer 2 (Middle sleeve) */}
+                      <div className="absolute top-1.5 inset-x-2 h-8 rounded-t-xl overflow-hidden bg-[#1a1a24] border border-white/[0.12] shadow-md transition-transform duration-300 ease-out group-hover:-translate-y-0.5 pointer-events-none">
+                        {layer2Cover && (
+                          <img
+                            src={layer2Cover}
+                            alt=""
+                            aria-hidden="true"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover opacity-65 brightness-90 scale-105"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/60" />
+                      </div>
+
+                      {/* Peeking Vinyl Disc (slides up & rotates gently on hover) */}
+                      <div
+                        className="absolute top-2.5 left-1/2 -translate-x-1/2 w-[80%] aspect-square rounded-full pointer-events-none transition-transform duration-500 ease-out group-hover:-translate-y-5 group-hover:rotate-[36deg] shadow-[0_8px_22px_rgba(0,0,0,0.85)] ring-1 ring-white/15 flex items-center justify-center"
+                        style={{
+                          background:
+                            'repeating-radial-gradient(circle at center, #0b0b0f 0px, #0b0b0f 2px, #1d1d26 3px, #101016 4px)',
+                        }}
+                      >
                         <div
+                          className="absolute inset-0 rounded-full opacity-35"
+                          style={{
+                            background:
+                              'conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.22) 35deg, transparent 70deg, transparent 200deg, rgba(255,255,255,0.14) 235deg, transparent 275deg)',
+                          }}
+                        />
+                        <div
+                          className="w-[34%] h-[34%] rounded-full overflow-hidden ring-1 ring-black/70 flex items-center justify-center relative"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          {primaryCover && (
+                            <img
+                              src={primaryCover}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              className="absolute inset-0 w-full h-full object-cover opacity-90"
+                            />
+                          )}
+                          <span className="w-2 h-2 rounded-full bg-[#09090c] ring-1 ring-white/25 z-10" />
+                        </div>
+                      </div>
+
+                      {/* Layer 1 (Front Vinyl Outer Sleeve) */}
+                      <div className="relative z-10 aspect-square w-full rounded-xl overflow-hidden bg-[#12121a] border border-white/[0.12] shadow-[0_12px_28px_rgba(0,0,0,0.68)]">
+                        {primaryCover ? (
+                          <img
+                            src={primaryCover}
+                            alt={album.title}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleImageError(e, album.id)}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[#444] bg-zinc-900">
+                            <Disc className="w-10 h-10" style={{ color: accentColor }} />
+                          </div>
+                        )}
+
+                        {/* Tactile LP sleeve overlays */}
+                        <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-white/[0.14] via-black/35 to-transparent pointer-events-none" />
+                        <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none" />
+                        <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none" />
+
+                        {/* Top-left Partial Downloaded Ratio Pill (only when partially downloaded) */}
+                        {!isAlbumFullyDownloaded && albumDownloadedCount > 0 && (
+                          <div
+                            className="absolute top-2 left-2 px-1.5 py-0.5 rounded-full bg-black/80 text-emerald-400 border border-emerald-500/35 text-[9.5px] font-mono font-bold flex items-center gap-1 shadow-md z-10"
+                            title={language === 'vi' ? `Đã tải ${albumDownloadedCount}/${albumCleanTracks.length} bài hát` : `Downloaded ${albumDownloadedCount}/${albumCleanTracks.length}`}
+                          >
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            <span>{albumDownloadedCount}/{albumCleanTracks.length}</span>
+                          </div>
+                        )}
+
+                        {/* Top-right Delete Album Button (opens confirmation pop-up) */}
+                        <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onCancelDownloadAlbum?.(album.id);
+                            setAlbumToDelete(album);
                           }}
-                          className="absolute left-2 bottom-2 w-8 h-8 rounded-full bg-rose-600 hover:bg-rose-500 text-white border border-rose-400 flex items-center justify-center shadow-lg transition-all cursor-pointer animate-pulse z-10"
-                          title={language === 'vi' ? 'Dừng tải album này' : 'Stop downloading this album'}
+                          className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 hover:bg-red-500 text-slate-300 hover:text-white border border-white/10 hover:border-red-400 flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition-all cursor-pointer z-10"
+                          title={language === 'vi' ? 'Xóa album này' : 'Delete this album'}
                         >
-                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        <div 
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (albumCleanTracks.length > 0) {
+                              onPlayAlbum({ ...album, tracks: albumCleanTracks });
+                            } else {
+                              setSelectedAlbumId(album.id);
+                            }
+                          }}
+                          className="absolute right-2 bottom-2 w-9 h-9 rounded-full flex items-center justify-center shadow-lg opacity-100 sm:opacity-0 sm:translate-y-2 sm:group-hover:opacity-100 sm:group-hover:translate-y-0 transition-all cursor-pointer z-10"
+                          style={{
+                            backgroundColor: accentColor,
+                            color: getContrastTextColor(accentColor),
+                          }}
+                        >
+                          <Play className="w-4 h-4 fill-current ml-0.5" />
                         </div>
-                      ) : (
-                        !isAlbumFullyDownloaded &&
-                        onDownloadAlbum &&
-                        albumCleanTracks.some(t => !isTrackDownloaded(t)) && (
+
+                        {downloadingAlbumId === album.id ? (
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
-                              onDownloadAlbum({ ...album, tracks: albumCleanTracks });
+                              onCancelDownloadAlbum?.(album.id);
                             }}
-                            className="absolute left-2 bottom-2 w-8 h-8 rounded-full bg-[#101018]/90 hover:bg-[#1a1a24] text-white border border-[#2a2a38] flex items-center justify-center shadow-lg opacity-100 sm:opacity-0 sm:translate-y-2 sm:group-hover:opacity-100 sm:group-hover:translate-y-0 transition-all cursor-pointer"
-                            title={language === 'vi' ? 'Tải xuống album này' : 'Download this album'}
+                            className="absolute left-2 bottom-2 w-8 h-8 rounded-full bg-rose-600 hover:bg-rose-500 text-white border border-rose-400 flex items-center justify-center shadow-lg transition-all cursor-pointer animate-pulse z-10"
+                            title={language === 'vi' ? 'Dừng tải album này' : 'Stop downloading this album'}
                           >
-                            <Download className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                            <Square className="w-3.5 h-3.5 fill-current" />
                           </div>
-                        )
-                      )}
+                        ) : (
+                          !isAlbumFullyDownloaded &&
+                          onDownloadAlbum &&
+                          albumCleanTracks.some(t => !isTrackDownloaded(t)) && (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDownloadAlbum({ ...album, tracks: albumCleanTracks });
+                              }}
+                              className="absolute left-2 bottom-2 w-8 h-8 rounded-full bg-[#101018]/90 hover:bg-[#1a1a24] text-white border border-[#2a2a38] flex items-center justify-center shadow-lg opacity-100 sm:opacity-0 sm:translate-y-2 sm:group-hover:opacity-100 sm:group-hover:translate-y-0 transition-all cursor-pointer z-10"
+                              title={language === 'vi' ? 'Tải xuống album này' : 'Download this album'}
+                            >
+                              <Download className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                            </div>
+                          )
+                        )}
+                      </div>
                     </div>
 
                     <p className="text-xs font-bold text-white truncate transition-colors">
