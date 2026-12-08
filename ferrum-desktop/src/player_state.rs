@@ -63,6 +63,7 @@ pub fn search_result_to_track(res: SearchResult) -> Track {
 pub enum AppView {
     Home,
     Search,
+    SpyJam,
     YouTube,
     SoundCloud,
     Audius,

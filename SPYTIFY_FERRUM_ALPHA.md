@@ -48,6 +48,16 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
   - **Sidebar thu gọn/mở rộng (`222px / 64px`)**: Trang chủ & Smart DJ, Tìm kiếm, Hàng đợi phát, và mục Thư viện (YouTube, SoundCloud, Audius 320k, Yêu thích có số lượng live, Lịch sử nghe).
   - **Trang chính & Tải ảnh bìa bất đồng bộ**: Hero Banner (`Phát Mix`), cụm **Nghe nhanh & Yêu thích** 2 cột, lưới **Audius 320K Thịnh hành** 4 cột kèm cache ảnh bìa bất đồng bộ (`cover_cache` giới hạn LRU 120 mục).
   - **PlayerBar (`84px`) & Mini Player (`360×136`) chuẩn Spytify**: Shuffle / Prev / nút Play tròn `#ff2a55` / Next / Repeat (`All / One / Off`), toggle Tim (lưu thẳng SQLite `spytify.db`), thanh tua thời gian thực 250ms, điều chỉnh âm lượng & Mute, chuyển đổi mượt giữa cửa sổ đầy đủ và Mini Player Always-on-Top không ngắt nhạc.
+
+### Chặng 2 — Spy Jam Realtime Presence, Server Chat & LiveKit SFU Engine (`ferrum-desktop/`)
+- **Quản lý cấu hình `.env` bảo mật (`src/env_config.rs` + `.env.example`)**:
+  - Đọc thông số Supabase và LiveKit từ file cục bộ `ferrum-desktop/.env` (được `.gitignore`, **không đẩy secret lên Git**), chuẩn hóa tự động URL Supabase (cắt `/rest/v1/`) và tạo URL WebSocket Realtime.
+- **Realtime Presence & Server Chat thuần Rust (`src/spyjam_rt.rs`)**:
+  - Background worker chạy trên `tokio` + `tokio-tungstenite` (TLS `rustls`) kết nối thẳng vào **Supabase Realtime Phoenix WebSocket** (`spytify_global_social` và `spytify_server_<id>`).
+  - Gửi heartbeat mỗi 25s, phát `user_presence` kèm tên bài hát đang nghe mỗi 15s, nhận chat realtime, tự dọn user offline sau TTL, và đồng bộ hai chiều với **Supabase REST** + **SQLite** (`server_chat_messages`).
+  - Hỗ trợ lệnh `/play <tên bài>` ngay trong phòng chat qua lõi `ferrum::bot_engine::resolve_play_query`.
+- **LiveKit HS256 JWT Auth (`src/livekit_auth.rs`)**:
+  - Tạo token `HS256` thuần Rust (`hmac` + `sha2` + `base64`) và xác thực phòng thoại trực tiếp với LiveKit Cloud SFU (`/rtc/validate`).
 - Chạy thử bản Pure Rust Native:
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

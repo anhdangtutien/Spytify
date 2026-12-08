@@ -17,26 +17,37 @@ pub mod proxy {
     }
 }
 
+mod env_config;
 mod icons;
+mod livekit_auth;
 mod player_state;
+mod spyjam_rt;
 mod theme;
 
 use audio::AudioPlayerManager;
 use db::DatabaseManager;
+use env_config::FerrumCloudConfig;
 use icons::{brand_logo_handle, icon, IconKind};
 use iced::widget::{
     button, column, container, image, mouse_area, row, scrollable, slider, text, text_input,
     Space,
 };
 use iced::{window, Alignment, Color, ContentFit, Element, Length, Size, Subscription, Task, Theme};
+use livekit_auth::{create_livekit_token, validate_livekit_session};
 use models::{PlaybackStatus, SearchResult, Track, TrackSource};
 use player_state::{
     format_duration, search_result_to_track, source_badge_label, truncate_chars, AppView,
     NavHistory, QueueNavigator, RepeatMode, SearchSourceFilter, WindowMode,
 };
+use spyjam_rt::{
+    create_cloud_server, fetch_channel_messages, fetch_cloud_servers, now_millis,
+    post_channel_message, prune_stale_peers, prune_stale_voice_peers, OnlinePeer, RtEvent,
+    SpyJamChannel, SpyJamMessage, SpyJamRtHandle, SpyJamServer, VoicePeer,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 const FULL_WIDTH: f32 = 1200.0;
 const FULL_HEIGHT: f32 = 760.0;
@@ -90,6 +101,26 @@ enum Message {
     SeekReleased,
     VolumeChanged(f32),
     ToggleMute,
+    SpyJamServersLoaded(Result<Vec<SpyJamServer>, String>),
+    SelectSpyJamServer(String),
+    SelectSpyJamChannel(String, String),
+    SpyJamNewServerInputChanged(String),
+    SubmitCreateSpyJamServer,
+    SpyJamServerCreated(Result<SpyJamServer, String>),
+    SpyJamMessagesLoaded(Result<(String, String, Vec<SpyJamMessage>), String>),
+    SpyJamDraftChanged(String),
+    SubmitSpyJamMessage,
+    SpyJamMessagePosted(Result<SpyJamMessage, String>),
+    SpyJamBotPlayResolved(
+        String,
+        String,
+        Result<ferrum::bot_engine::ResolvedBotTrack, String>,
+    ),
+    JoinVoiceChannel(String, String, String),
+    VoiceSessionValidated(String, String, String, Result<String, String>),
+    ToggleVoiceMute,
+    LeaveVoiceChannel,
+    RefreshSpyJam,
     Tick,
 }
 
@@ -125,6 +156,25 @@ struct FerrumApp {
     status_note: String,
     cover_cache: HashMap<String, image::Handle>,
     cover_inflight: HashSet<String>,
+    cloud_cfg: FerrumCloudConfig,
+    rt_handle: Option<SpyJamRtHandle>,
+    rt_connected: bool,
+    rt_status: String,
+    active_username: String,
+    active_display_name: String,
+    spyjam_servers: Vec<SpyJamServer>,
+    selected_server_id: Option<String>,
+    selected_channel_id: Option<String>,
+    spyjam_messages: Vec<SpyJamMessage>,
+    spyjam_draft: String,
+    new_server_name: String,
+    is_loading_spyjam: bool,
+    spyjam_notice: String,
+    online_peers: HashMap<String, OnlinePeer>,
+    voice_peers: HashMap<String, VoicePeer>,
+    active_voice: Option<(String, String, String)>,
+    voice_muted: bool,
+    livekit_status: String,
 }
 
 impl FerrumApp {
@@ -132,8 +182,16 @@ impl FerrumApp {
         let audio = AudioPlayerManager::new();
         let playback = audio.get_status();
 
-        let (db, active_user_id, active_user_label, favorites, history_tracks, stats_plays) =
-            load_sqlite_library();
+        let (
+            db,
+            active_user_id,
+            active_username,
+            active_display_name,
+            active_user_label,
+            favorites,
+            history_tracks,
+            stats_plays,
+        ) = load_sqlite_library();
         let favorite_ids: HashSet<String> = favorites.iter().map(|t| t.id.clone()).collect();
 
         let mut initial_queue = Vec::new();
@@ -154,6 +212,29 @@ impl FerrumApp {
                 favorites.len(),
                 history_tracks.len()
             )
+        };
+
+        let cloud_cfg = FerrumCloudConfig::load();
+        let supabase_ready = cloud_cfg.is_supabase_ready();
+        let rt_handle = if supabase_ready {
+            Some(SpyJamRtHandle::start(
+                cloud_cfg.clone(),
+                active_user_id.clone(),
+                active_username.clone(),
+                active_display_name.clone(),
+            ))
+        } else {
+            None
+        };
+        let rt_status = if supabase_ready {
+            format!("Đang kết nối {}...", cloud_cfg.supabase_host_label())
+        } else {
+            "Chưa cấu hình .env Supabase".to_string()
+        };
+        let livekit_status = if cloud_cfg.is_livekit_ready() {
+            format!("LiveKit Ready ({})", cloud_cfg.livekit_host_label())
+        } else {
+            "Chưa cấu hình LiveKit Secret".to_string()
         };
 
         let mut app = Self {
@@ -188,6 +269,25 @@ impl FerrumApp {
             status_note: initial_note,
             cover_cache: HashMap::new(),
             cover_inflight: HashSet::new(),
+            cloud_cfg: cloud_cfg.clone(),
+            rt_handle,
+            rt_connected: false,
+            rt_status,
+            active_username,
+            active_display_name,
+            spyjam_servers: Vec::new(),
+            selected_server_id: None,
+            selected_channel_id: None,
+            spyjam_messages: Vec::new(),
+            spyjam_draft: String::new(),
+            new_server_name: String::new(),
+            is_loading_spyjam: supabase_ready,
+            spyjam_notice: String::new(),
+            online_peers: HashMap::new(),
+            voice_peers: HashMap::new(),
+            active_voice: None,
+            voice_muted: false,
+            livekit_status,
         };
 
         let cover_urls: Vec<String> = app
@@ -200,8 +300,13 @@ impl FerrumApp {
         let cover_task = app.enqueue_covers(cover_urls);
         let trending_task =
             Task::perform(fetch_trending_audius_native(16), Message::TrendingLoaded);
+        let spyjam_task = if supabase_ready {
+            Task::perform(fetch_cloud_servers(cloud_cfg), Message::SpyJamServersLoaded)
+        } else {
+            Task::none()
+        };
 
-        (app, Task::batch([cover_task, trending_task]))
+        (app, Task::batch([cover_task, trending_task, spyjam_task]))
     }
 
     fn title(&self) -> String {
@@ -317,10 +422,78 @@ impl FerrumApp {
         if let Err(err) = self.audio.play(track.clone()) {
             self.status_note = format!("Lỗi phát: {err}");
         } else {
+            if let Some(ref rt) = self.rt_handle {
+                rt.set_listening(Some(format!("{} — {}", track.title, track.artist)));
+            }
             self.playback.current_track = Some(track);
             self.playback.is_playing = true;
         }
         cover_task
+    }
+
+    fn cache_spyjam_message_sqlite(&self, msg: &SpyJamMessage) {
+        if let Some(ref db) = self.db {
+            if let Ok(json_str) = serde_json::to_string(msg) {
+                let _ = db.save_server_chat_message(
+                    &msg.id,
+                    &msg.server_id,
+                    &msg.channel_id,
+                    now_millis() as i64,
+                    &json_str,
+                    500,
+                );
+            }
+        }
+    }
+
+    fn load_cached_channel_messages(&self, server_id: &str, channel_id: &str) -> Vec<SpyJamMessage> {
+        let Some(ref db) = self.db else {
+            return Vec::new();
+        };
+        let Ok(rows) = db.get_server_chat_messages(server_id, 120) else {
+            return Vec::new();
+        };
+        let mut parsed: Vec<SpyJamMessage> = rows
+            .into_iter()
+            .filter_map(|raw| serde_json::from_str::<SpyJamMessage>(&raw).ok())
+            .filter(|m| m.channel_id == channel_id)
+            .collect();
+        parsed.reverse();
+        parsed
+    }
+
+    fn activate_spyjam_server(&mut self, server_id: String) -> Task<Message> {
+        let text_ch_id = self
+            .spyjam_servers
+            .iter()
+            .find(|s| s.id == server_id)
+            .and_then(|s| {
+                s.channels
+                    .iter()
+                    .find(|c| c.kind != "voice")
+                    .or_else(|| s.channels.first())
+            })
+            .map(|c| c.id.clone());
+
+        self.selected_server_id = Some(server_id.clone());
+        self.selected_channel_id = text_ch_id.clone();
+
+        if let Some(ref rt) = self.rt_handle {
+            rt.set_active_server(server_id.clone());
+        }
+
+        if let Some(ch_id) = text_ch_id {
+            self.spyjam_messages = self.load_cached_channel_messages(&server_id, &ch_id);
+            if self.cloud_cfg.is_supabase_ready() {
+                return Task::perform(
+                    fetch_channel_messages(self.cloud_cfg.clone(), server_id, ch_id, 50),
+                    Message::SpyJamMessagesLoaded,
+                );
+            }
+        } else {
+            self.spyjam_messages.clear();
+        }
+        Task::none()
     }
 
     fn navigate_to(&mut self, view: AppView) -> Task<Message> {
@@ -344,6 +517,17 @@ impl FerrumApp {
                 self.is_loading_trending = true;
                 Task::perform(fetch_trending_audius_native(20), Message::TrendingLoaded)
             }
+            AppView::SpyJam
+                if self.spyjam_servers.is_empty()
+                    && !self.is_loading_spyjam
+                    && self.cloud_cfg.is_supabase_ready() =>
+            {
+                self.is_loading_spyjam = true;
+                Task::perform(
+                    fetch_cloud_servers(self.cloud_cfg.clone()),
+                    Message::SpyJamServersLoaded,
+                )
+            }
             _ => Task::none(),
         }
     }
@@ -358,6 +542,9 @@ impl FerrumApp {
                 window::get_latest().and_then(window::toggle_maximize)
             }
             Message::CloseWindow => {
+                if let Some(ref rt) = self.rt_handle {
+                    rt.shutdown();
+                }
                 let _ = self.audio.stop();
                 window::get_latest().and_then(window::close)
             }
@@ -616,7 +803,331 @@ impl FerrumApp {
                 }
                 Task::none()
             }
+            Message::SpyJamServersLoaded(res) => {
+                self.is_loading_spyjam = false;
+                match res {
+                    Ok(servers) => {
+                        self.spyjam_servers = servers;
+                        let first_id = self
+                            .selected_server_id
+                            .clone()
+                            .filter(|id| self.spyjam_servers.iter().any(|s| &s.id == id))
+                            .or_else(|| self.spyjam_servers.first().map(|s| s.id.clone()));
+                        if let Some(sid) = first_id {
+                            self.spyjam_notice.clear();
+                            return self.activate_spyjam_server(sid);
+                        }
+                        self.spyjam_notice =
+                            "Chưa có server nào trên cloud — tạo server đầu tiên bên trái.".to_string();
+                    }
+                    Err(err) => {
+                        self.spyjam_notice = err;
+                    }
+                }
+                Task::none()
+            }
+            Message::SelectSpyJamServer(server_id) => self.activate_spyjam_server(server_id),
+            Message::SelectSpyJamChannel(server_id, channel_id) => {
+                self.selected_server_id = Some(server_id.clone());
+                self.selected_channel_id = Some(channel_id.clone());
+                self.spyjam_messages = self.load_cached_channel_messages(&server_id, &channel_id);
+                if self.cloud_cfg.is_supabase_ready() {
+                    Task::perform(
+                        fetch_channel_messages(self.cloud_cfg.clone(), server_id, channel_id, 50),
+                        Message::SpyJamMessagesLoaded,
+                    )
+                } else {
+                    Task::none()
+                }
+            }
+            Message::SpyJamNewServerInputChanged(val) => {
+                self.new_server_name = val;
+                Task::none()
+            }
+            Message::SubmitCreateSpyJamServer => {
+                let name = self.new_server_name.trim().to_string();
+                if name.is_empty() || !self.cloud_cfg.is_supabase_ready() {
+                    return Task::none();
+                }
+                self.new_server_name.clear();
+                self.spyjam_notice = format!("Đang tạo server \"{name}\"...");
+                Task::perform(
+                    create_cloud_server(self.cloud_cfg.clone(), self.active_user_id.clone(), name),
+                    Message::SpyJamServerCreated,
+                )
+            }
+            Message::SpyJamServerCreated(res) => match res {
+                Ok(srv) => {
+                    let sid = srv.id.clone();
+                    self.spyjam_servers.insert(0, srv);
+                    self.spyjam_notice = "Đã tạo server mới trên Supabase!".to_string();
+                    self.activate_spyjam_server(sid)
+                }
+                Err(err) => {
+                    self.spyjam_notice = err;
+                    Task::none()
+                }
+            },
+            Message::SpyJamMessagesLoaded(res) => {
+                match res {
+                    Ok((srv_id, ch_id, msgs)) => {
+                        if self.selected_server_id.as_deref() == Some(srv_id.as_str())
+                            && self.selected_channel_id.as_deref() == Some(ch_id.as_str())
+                        {
+                            for m in &msgs {
+                                self.cache_spyjam_message_sqlite(m);
+                            }
+                            self.spyjam_messages = msgs;
+                        }
+                    }
+                    Err(err) => {
+                        self.spyjam_notice = err;
+                    }
+                }
+                Task::none()
+            }
+            Message::SpyJamDraftChanged(val) => {
+                self.spyjam_draft = val;
+                Task::none()
+            }
+            Message::SubmitSpyJamMessage => {
+                let text_body = self.spyjam_draft.trim().to_string();
+                let (Some(srv_id), Some(ch_id)) = (
+                    self.selected_server_id.clone(),
+                    self.selected_channel_id.clone(),
+                ) else {
+                    return Task::none();
+                };
+                if text_body.is_empty() {
+                    return Task::none();
+                }
+                self.spyjam_draft.clear();
+
+                let bot_query = text_body
+                    .strip_prefix("/play ")
+                    .or_else(|| text_body.strip_prefix("!play "))
+                    .map(|q| q.trim().to_string())
+                    .filter(|q| !q.is_empty());
+
+                let msg = SpyJamMessage {
+                    id: format!("msg_{}", &Uuid::new_v4().simple().to_string()[..12]),
+                    server_id: srv_id.clone(),
+                    channel_id: ch_id.clone(),
+                    sender_id: self.active_user_id.clone(),
+                    sender_username: self.active_username.clone(),
+                    sender_display_name: self.active_display_name.clone(),
+                    content: text_body,
+                    created_at: String::new(),
+                };
+                self.spyjam_messages.push(msg.clone());
+                self.cache_spyjam_message_sqlite(&msg);
+                if let Some(ref rt) = self.rt_handle {
+                    rt.send_chat_broadcast(msg.clone());
+                }
+
+                let post_task = if self.cloud_cfg.is_supabase_ready() {
+                    Task::perform(
+                        post_channel_message(self.cloud_cfg.clone(), msg),
+                        Message::SpyJamMessagePosted,
+                    )
+                } else {
+                    Task::none()
+                };
+
+                if let Some(q) = bot_query {
+                    self.spyjam_notice = format!("Rust Bot đang tìm \"{q}\"...");
+                    let bot_task = Task::perform(
+                        resolve_bot_query_owned(srv_id, ch_id, q),
+                        |(sid, cid, res)| Message::SpyJamBotPlayResolved(sid, cid, res),
+                    );
+                    Task::batch([post_task, bot_task])
+                } else {
+                    post_task
+                }
+            }
+            Message::SpyJamMessagePosted(res) => {
+                if let Err(err) = res {
+                    self.spyjam_notice = err;
+                }
+                Task::none()
+            }
+            Message::SpyJamBotPlayResolved(srv_id, ch_id, res) => match res {
+                Ok(resolved) => {
+                    let track = Track {
+                        id: format!("yt_{}", resolved.video_id),
+                        title: resolved.title.clone(),
+                        artist: resolved.artist.clone(),
+                        album: "Spy Jam Bot".to_string(),
+                        duration_secs: resolved.duration_secs.unwrap_or(0),
+                        path_or_url: resolved.video_id,
+                        cover_art: resolved.thumbnail,
+                        source: TrackSource::YouTube,
+                        file_size_bytes: None,
+                    };
+                    let note = if resolved.replaced_blocked {
+                        format!("🎵 Music Bot (auto-fallback): {} — {}", track.title, track.artist)
+                    } else {
+                        format!("🎵 Music Bot đang phát: {} — {}", track.title, track.artist)
+                    };
+                    self.spyjam_notice = note.clone();
+                    let bot_msg = SpyJamMessage {
+                        id: format!("bot_{}", &Uuid::new_v4().simple().to_string()[..10]),
+                        server_id: srv_id,
+                        channel_id: ch_id,
+                        sender_id: "usr_music_bot".to_string(),
+                        sender_username: "ferrum_bot".to_string(),
+                        sender_display_name: "Ferrum Music Bot".to_string(),
+                        content: note,
+                        created_at: String::new(),
+                    };
+                    self.spyjam_messages.push(bot_msg.clone());
+                    self.cache_spyjam_message_sqlite(&bot_msg);
+                    if let Some(ref rt) = self.rt_handle {
+                        rt.send_chat_broadcast(bot_msg);
+                    }
+                    self.start_track(track)
+                }
+                Err(err) => {
+                    self.spyjam_notice = format!("Bot /play lỗi: {err}");
+                    Task::none()
+                }
+            },
+            Message::JoinVoiceChannel(srv_id, ch_id, ch_name) => {
+                let room_name = format!("spytify_{srv_id}_{ch_id}");
+                self.active_voice = Some((srv_id.clone(), ch_id.clone(), ch_name.clone()));
+                if let Some(ref rt) = self.rt_handle {
+                    rt.set_voice_state(srv_id.clone(), ch_id.clone(), self.voice_muted);
+                }
+                if !self.cloud_cfg.is_livekit_ready() {
+                    self.livekit_status = "Thiếu LIVEKIT_API_SECRET trong .env".to_string();
+                    return Task::none();
+                }
+                match create_livekit_token(
+                    &self.cloud_cfg.livekit_api_key,
+                    &self.cloud_cfg.livekit_api_secret,
+                    &room_name,
+                    &self.active_user_id,
+                    &self.active_display_name,
+                    3600,
+                ) {
+                    Ok(token) => {
+                        self.livekit_status = format!("Đang xác thực phòng \"{ch_name}\"...");
+                        Task::perform(
+                            validate_livekit_owned(
+                                self.cloud_cfg.livekit_url.clone(),
+                                token,
+                                srv_id,
+                                ch_id,
+                                room_name,
+                            ),
+                            |(s, c, r, res)| Message::VoiceSessionValidated(s, c, r, res),
+                        )
+                    }
+                    Err(err) => {
+                        self.livekit_status = err;
+                        Task::none()
+                    }
+                }
+            }
+            Message::VoiceSessionValidated(_srv_id, _ch_id, room_name, res) => {
+                match res {
+                    Ok(ok_label) => {
+                        self.livekit_status = format!("{ok_label} • {room_name}");
+                    }
+                    Err(err) => {
+                        self.livekit_status = err;
+                    }
+                }
+                Task::none()
+            }
+            Message::ToggleVoiceMute => {
+                self.voice_muted = !self.voice_muted;
+                if let (Some((srv_id, ch_id, _)), Some(ref rt)) =
+                    (&self.active_voice, &self.rt_handle)
+                {
+                    rt.set_voice_state(srv_id.clone(), ch_id.clone(), self.voice_muted);
+                }
+                Task::none()
+            }
+            Message::LeaveVoiceChannel => {
+                if let (Some((srv_id, _, _)), Some(ref rt)) =
+                    (self.active_voice.take(), &self.rt_handle)
+                {
+                    rt.leave_voice(srv_id);
+                }
+                self.voice_muted = false;
+                self.livekit_status = if self.cloud_cfg.is_livekit_ready() {
+                    format!("LiveKit Ready ({})", self.cloud_cfg.livekit_host_label())
+                } else {
+                    "Chưa cấu hình LiveKit".to_string()
+                };
+                Task::none()
+            }
+            Message::RefreshSpyJam => {
+                if !self.cloud_cfg.is_supabase_ready() {
+                    return Task::none();
+                }
+                self.is_loading_spyjam = true;
+                Task::perform(
+                    fetch_cloud_servers(self.cloud_cfg.clone()),
+                    Message::SpyJamServersLoaded,
+                )
+            }
             Message::Tick => {
+                if let Some(ref rt) = self.rt_handle {
+                    for ev in rt.drain_events() {
+                        match ev {
+                            RtEvent::ConnectionState(connected, status) => {
+                                self.rt_connected = connected;
+                                self.rt_status = status;
+                            }
+                            RtEvent::PeerPresence(peer) => {
+                                if peer.id != self.active_user_id {
+                                    if peer.status == "offline" {
+                                        self.online_peers.remove(&peer.id);
+                                    } else {
+                                        self.online_peers.insert(peer.id.clone(), peer);
+                                    }
+                                }
+                            }
+                            RtEvent::IncomingMessage(msg) => {
+                                self.cache_spyjam_message_sqlite(&msg);
+                                let matches_current =
+                                    self.selected_server_id.as_deref() == Some(msg.server_id.as_str())
+                                        && self.selected_channel_id.as_deref()
+                                            == Some(msg.channel_id.as_str());
+                                if matches_current
+                                    && !self.spyjam_messages.iter().any(|m| m.id == msg.id)
+                                {
+                                    self.spyjam_messages.push(msg);
+                                }
+                            }
+                            RtEvent::MemberLeft {
+                                server_id,
+                                member_id,
+                            } => {
+                                if let Some(srv) =
+                                    self.spyjam_servers.iter_mut().find(|s| s.id == server_id)
+                                {
+                                    srv.member_ids.retain(|id| id != &member_id);
+                                }
+                                self.voice_peers.remove(&member_id);
+                            }
+                            RtEvent::VoicePeerUpdate(vp) => {
+                                if vp.id != self.active_user_id {
+                                    self.voice_peers.insert(vp.id.clone(), vp);
+                                }
+                            }
+                            RtEvent::VoicePeerLeft { user_id } => {
+                                self.voice_peers.remove(&user_id);
+                            }
+                        }
+                    }
+                    let now = now_millis();
+                    prune_stale_peers(&mut self.online_peers, now, 45_000);
+                    prune_stale_voice_peers(&mut self.voice_peers, now, 30_000);
+                }
+
                 let live = self.audio.get_status();
                 if live.is_playing {
                     self.had_active_play = true;
@@ -953,6 +1464,20 @@ impl FerrumApp {
             ),
             self.sidebar_item(AppView::Search, "Tìm kiếm", IconKind::Search, None, None),
             self.sidebar_item(
+                AppView::SpyJam,
+                "Spy Jam",
+                IconKind::Radio,
+                Some(if self.rt_connected {
+                    theme::ACCENT_EMERALD
+                } else {
+                    theme::TEXT_MUTED
+                }),
+                (!self.online_peers.is_empty()).then_some((
+                    self.online_peers.len().to_string(),
+                    theme::ACCENT_EMERALD,
+                )),
+            ),
+            self.sidebar_item(
                 AppView::Queue,
                 "Hàng đợi phát",
                 IconKind::ListMusic,
@@ -1055,9 +1580,18 @@ impl FerrumApp {
     }
 
     fn view_main_content(&self) -> Element<'_, Message> {
+        if self.nav.current() == AppView::SpyJam {
+            return container(self.view_spyjam())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(theme::main_canvas)
+                .into();
+        }
+
         let body: Element<'_, Message> = match self.nav.current() {
             AppView::Home => self.view_home(),
             AppView::Search => self.view_search(),
+            AppView::SpyJam => unreachable!(),
             AppView::YouTube => self.view_source_discovery(
                 TrackSource::YouTube,
                 "YouTube Music Core",
@@ -1107,6 +1641,472 @@ impl FerrumApp {
             .height(Length::Fill)
             .style(theme::main_canvas)
             .into()
+    }
+
+    fn view_spyjam(&self) -> Element<'_, Message> {
+        let active_server = self
+            .selected_server_id
+            .as_deref()
+            .and_then(|id| self.spyjam_servers.iter().find(|s| s.id == id))
+            .or_else(|| self.spyjam_servers.first());
+
+        let active_channel: Option<&SpyJamChannel> = active_server.and_then(|srv| {
+            self.selected_channel_id
+                .as_deref()
+                .and_then(|cid| srv.channels.iter().find(|c| c.id == cid))
+                .or_else(|| srv.channels.first())
+        });
+
+        let mut servers_col = column![].spacing(4);
+        if self.spyjam_servers.is_empty() {
+            servers_col = servers_col.push(
+                text(if self.is_loading_spyjam {
+                    "Đang tải máy chủ..."
+                } else {
+                    "Chưa có máy chủ"
+                })
+                .size(11)
+                .color(theme::TEXT_MUTED),
+            );
+        } else {
+            for srv in &self.spyjam_servers {
+                let is_sel = active_server.map(|s| s.id == srv.id).unwrap_or(false);
+                servers_col = servers_col.push(
+                    button(
+                        row![
+                            text(truncate_chars(&srv.name, 20))
+                                .size(12)
+                                .color(if is_sel {
+                                    theme::TEXT_PRIMARY
+                                } else {
+                                    theme::TEXT_SECONDARY
+                                })
+                                .width(Length::Fill),
+                        ]
+                        .align_y(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding([7, 10])
+                    .style(theme::sidebar_nav_button(is_sel))
+                    .on_press(Message::SelectSpyJamServer(srv.id.clone())),
+                );
+            }
+        }
+
+        let mut channels_col = column![].spacing(4);
+        if let Some(srv) = active_server {
+            let text_channels: Vec<&SpyJamChannel> =
+                srv.channels.iter().filter(|c| c.kind != "voice").collect();
+            let voice_channels: Vec<&SpyJamChannel> =
+                srv.channels.iter().filter(|c| c.kind == "voice").collect();
+
+            if !text_channels.is_empty() {
+                channels_col = channels_col.push(
+                    container(text("KÊNH CHAT").size(10).color(theme::TEXT_MUTED))
+                        .padding([6, 4]),
+                );
+                for ch in text_channels {
+                    let is_ch_sel = active_channel.map(|c| c.id == ch.id).unwrap_or(false);
+                    channels_col = channels_col.push(
+                        button(
+                            row![
+                                icon(
+                                    IconKind::Hash,
+                                    13.0,
+                                    if is_ch_sel {
+                                        theme::ACCENT_BRAND
+                                    } else {
+                                        theme::TEXT_MUTED
+                                    },
+                                ),
+                                text(truncate_chars(&ch.name, 18)).size(12).color(if is_ch_sel {
+                                    theme::TEXT_PRIMARY
+                                } else {
+                                    theme::TEXT_SECONDARY
+                                }),
+                            ]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
+                        )
+                        .width(Length::Fill)
+                        .padding([6, 8])
+                        .style(theme::sidebar_nav_button(is_ch_sel))
+                        .on_press(Message::SelectSpyJamChannel(srv.id.clone(), ch.id.clone())),
+                    );
+                }
+            }
+
+            if !voice_channels.is_empty() {
+                channels_col = channels_col.push(
+                    container(text("PHÒNG THOẠI (LIVEKIT)").size(10).color(theme::TEXT_MUTED))
+                        .padding([10, 4]),
+                );
+                for ch in voice_channels {
+                    let in_voice = self
+                        .active_voice
+                        .as_ref()
+                        .map(|(s, c, _)| s == &srv.id && c == &ch.id)
+                        .unwrap_or(false);
+                    channels_col = channels_col.push(
+                        button(
+                            row![
+                                icon(
+                                    IconKind::Mic,
+                                    13.0,
+                                    if in_voice {
+                                        theme::ACCENT_EMERALD
+                                    } else {
+                                        theme::TEXT_MUTED
+                                    },
+                                ),
+                                text(truncate_chars(&ch.name, 18)).size(12).color(if in_voice {
+                                    theme::ACCENT_EMERALD
+                                } else {
+                                    theme::TEXT_SECONDARY
+                                }),
+                            ]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
+                        )
+                        .width(Length::Fill)
+                        .padding([6, 8])
+                        .style(theme::sidebar_nav_button(in_voice))
+                        .on_press(Message::JoinVoiceChannel(
+                            srv.id.clone(),
+                            ch.id.clone(),
+                            ch.name.clone(),
+                        )),
+                    );
+                }
+            }
+        }
+
+        let create_srv_row = row![
+            text_input("Tạo server mới...", &self.new_server_name)
+                .on_input(Message::SpyJamNewServerInputChanged)
+                .on_submit(Message::SubmitCreateSpyJamServer)
+                .padding([6, 10])
+                .size(11)
+                .style(theme::search_pill_input),
+            button(icon(IconKind::Plus, 14.0, Color::WHITE))
+                .padding([7, 9])
+                .style(theme::circle_play_button(8.0))
+                .on_press(Message::SubmitCreateSpyJamServer),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        let left_rail = container(
+            column![
+                row![
+                    text("MÁY CHỦ").size(10).color(theme::TEXT_MUTED),
+                    Space::with_width(Length::Fill),
+                    button(icon(IconKind::Refresh, 12.0, theme::TEXT_MUTED))
+                        .padding(4)
+                        .style(theme::ghost_icon_button(false))
+                        .on_press(Message::RefreshSpyJam),
+                ]
+                .align_y(Alignment::Center),
+                create_srv_row,
+                scrollable(column![servers_col, channels_col].spacing(10))
+                    .height(Length::Fill)
+                    .style(theme::subtle_scrollable),
+            ]
+            .spacing(10)
+            .height(Length::Fill),
+        )
+        .padding(12)
+        .width(214)
+        .height(Length::Fill)
+        .style(theme::sidebar_container);
+
+        let ch_title = active_channel
+            .map(|c| c.name.as_str())
+            .unwrap_or("general");
+        let rt_color = if self.rt_connected {
+            theme::ACCENT_EMERALD
+        } else {
+            theme::SOURCE_SC
+        };
+        let chat_header = container(
+            row![
+                icon(IconKind::Hash, 16.0, theme::ACCENT_BRAND),
+                text(ch_title.to_string())
+                    .size(14)
+                    .color(theme::TEXT_PRIMARY),
+                Space::with_width(Length::Fill),
+                container(text(truncate_chars(&self.rt_status, 34)).size(10).color(rt_color))
+                    .padding([3, 8])
+                    .style(theme::source_pill(rt_color)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .padding([12, 16]);
+
+        let mut msg_list = column![].spacing(10);
+        if self.spyjam_messages.is_empty() {
+            msg_list = msg_list.push(
+                container(
+                    text("Chưa có tin nhắn nào. Gửi lời chào hoặc gõ `/play tên bài hát` để gọi Rust Music Bot!")
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
+                )
+                .padding(16),
+            );
+        } else {
+            for msg in &self.spyjam_messages {
+                let is_bot = msg.sender_id == "usr_music_bot";
+                let sender_name = if msg.sender_display_name.trim().is_empty() {
+                    msg.sender_username.as_str()
+                } else {
+                    msg.sender_display_name.as_str()
+                };
+                let name_color = if is_bot {
+                    theme::ACCENT_EMERALD
+                } else if msg.sender_id == self.active_user_id {
+                    theme::ACCENT_BRAND
+                } else {
+                    theme::TEXT_PRIMARY
+                };
+                msg_list = msg_list.push(
+                    column![
+                        row![
+                            text(sender_name.to_string()).size(12).color(name_color),
+                            text(format!("@{}", msg.sender_username))
+                                .size(10)
+                                .color(theme::TEXT_MUTED),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                        text(msg.content.as_str())
+                            .size(13)
+                            .color(theme::TEXT_SECONDARY),
+                    ]
+                    .spacing(3),
+                );
+            }
+        }
+
+        let notice_banner: Element<'_, Message> = if self.spyjam_notice.trim().is_empty() {
+            Space::with_height(0).into()
+        } else {
+            container(
+                text(self.spyjam_notice.as_str())
+                    .size(11)
+                    .color(theme::TEXT_SECONDARY),
+            )
+            .padding([6, 16])
+            .into()
+        };
+
+        let chat_input = container(
+            row![
+                text_input(
+                    "Nhắn vào kênh hoặc gõ `/play tên bài hát`...",
+                    &self.spyjam_draft,
+                )
+                .on_input(Message::SpyJamDraftChanged)
+                .on_submit(Message::SubmitSpyJamMessage)
+                .padding([9, 14])
+                .size(12)
+                .style(theme::search_pill_input),
+                button(icon(IconKind::Send, 14.0, Color::WHITE))
+                    .padding([9, 13])
+                    .style(theme::circle_play_button(18.0))
+                    .on_press(Message::SubmitSpyJamMessage),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .padding([10, 14]);
+
+        let center_chat = column![
+            chat_header,
+            self.h_divider(),
+            notice_banner,
+            scrollable(msg_list.padding(16))
+                .height(Length::Fill)
+                .style(theme::subtle_scrollable),
+            self.h_divider(),
+            chat_input,
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        let voice_box: Element<'_, Message> = if let Some((_, _, ref ch_name)) = self.active_voice {
+            let mut v_peers_col = column![].spacing(4);
+            v_peers_col = v_peers_col.push(
+                row![
+                    container(Space::new(6, 6))
+                        .width(6)
+                        .height(6)
+                        .style(theme::playing_dot),
+                    text(format!("{} (Bạn)", self.active_display_name))
+                        .size(11)
+                        .color(theme::TEXT_PRIMARY),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+            for vp in self.voice_peers.values() {
+                v_peers_col = v_peers_col.push(
+                    row![
+                        icon(
+                            if vp.muted {
+                                IconKind::MicOff
+                            } else {
+                                IconKind::Mic
+                            },
+                            11.0,
+                            theme::TEXT_MUTED,
+                        ),
+                        text(truncate_chars(&vp.display_name, 18))
+                            .size(11)
+                            .color(theme::TEXT_SECONDARY),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                );
+            }
+
+            container(
+                column![
+                    row![
+                        icon(IconKind::Mic, 13.0, theme::ACCENT_EMERALD),
+                        text(truncate_chars(ch_name, 18))
+                            .size(12)
+                            .color(theme::ACCENT_EMERALD)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                    text(truncate_chars(&self.livekit_status, 28))
+                        .size(10)
+                        .color(theme::TEXT_MUTED),
+                    v_peers_col,
+                    row![
+                        button(
+                            row![
+                                icon(
+                                    if self.voice_muted {
+                                        IconKind::MicOff
+                                    } else {
+                                        IconKind::Mic
+                                    },
+                                    12.0,
+                                    theme::TEXT_PRIMARY,
+                                ),
+                                text(if self.voice_muted { "Bật Mic" } else { "Tắt Mic" })
+                                    .size(11)
+                                    .color(theme::TEXT_PRIMARY),
+                            ]
+                            .spacing(5)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([6, 10])
+                        .style(theme::pill_chip_button(false))
+                        .on_press(Message::ToggleVoiceMute),
+                        button(icon(IconKind::PhoneOff, 13.0, theme::SOURCE_YT))
+                            .padding([6, 10])
+                            .style(theme::pill_chip_button(false))
+                            .on_press(Message::LeaveVoiceChannel),
+                    ]
+                    .spacing(6),
+                ]
+                .spacing(8),
+            )
+            .padding(10)
+            .width(Length::Fill)
+            .style(theme::hero_banner_card)
+            .into()
+        } else {
+            container(
+                column![
+                    text("LIVEKIT VOICE").size(10).color(theme::TEXT_MUTED),
+                    text(truncate_chars(&self.livekit_status, 28))
+                        .size(11)
+                        .color(theme::TEXT_SECONDARY),
+                ]
+                .spacing(4),
+            )
+            .padding(10)
+            .width(Length::Fill)
+            .style(theme::user_pill)
+            .into()
+        };
+
+        let mut peers_col = column![].spacing(8);
+        if self.online_peers.is_empty() {
+            peers_col = peers_col.push(
+                text("Chưa thấy thành viên khác online.")
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+            );
+        } else {
+            for peer in self.online_peers.values() {
+                peers_col = peers_col.push(
+                    column![
+                        row![
+                            container(Space::new(6, 6))
+                                .width(6)
+                                .height(6)
+                                .style(theme::playing_dot),
+                            text(truncate_chars(&peer.display_name, 18))
+                                .size(12)
+                                .color(theme::TEXT_PRIMARY),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                        if let Some(ref tr) = peer.listening {
+                            text(format!("♪ {}", truncate_chars(tr, 24)))
+                                .size(10)
+                                .color(theme::ACCENT_BRAND)
+                        } else {
+                            text(format!("@{}", peer.username))
+                                .size(10)
+                                .color(theme::TEXT_MUTED)
+                        },
+                    ]
+                    .spacing(2),
+                );
+            }
+        }
+
+        let right_panel = container(
+            column![
+                voice_box,
+                self.h_divider(),
+                row![
+                    icon(IconKind::Users, 13.0, theme::TEXT_MUTED),
+                    text(format!("TRỰC TUYẾN ({})", self.online_peers.len()))
+                        .size(10)
+                        .color(theme::TEXT_MUTED),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                scrollable(peers_col)
+                    .height(Length::Fill)
+                    .style(theme::subtle_scrollable),
+            ]
+            .spacing(10)
+            .height(Length::Fill),
+        )
+        .padding(12)
+        .width(220)
+        .height(Length::Fill)
+        .style(theme::sidebar_container);
+
+        row![
+            left_rail,
+            self.v_divider(),
+            center_chat,
+            self.v_divider(),
+            right_panel,
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 
     fn view_home(&self) -> Element<'_, Message> {
@@ -1875,6 +2875,8 @@ fn load_sqlite_library() -> (
     Option<Arc<DatabaseManager>>,
     String,
     String,
+    String,
+    String,
     Vec<Track>,
     Vec<Track>,
     u64,
@@ -1883,6 +2885,8 @@ fn load_sqlite_library() -> (
         return (
             None,
             "guest".to_string(),
+            "guest".to_string(),
+            "Spytify Listener".to_string(),
             "@guest".to_string(),
             Vec::new(),
             Vec::new(),
@@ -1891,10 +2895,29 @@ fn load_sqlite_library() -> (
     };
     let db_arc = Arc::new(db);
     let users = db_arc.get_all_local_users().unwrap_or_default();
-    let (user_id, label) = users
+    let (user_id, username, display_name, label) = users
         .first()
-        .map(|u| (u.id.clone(), format!("@{}", u.username)))
-        .unwrap_or_else(|| ("guest".to_string(), "@guest".to_string()));
+        .map(|u| {
+            let disp = if u.display_name.trim().is_empty() {
+                u.username.clone()
+            } else {
+                u.display_name.clone()
+            };
+            (
+                u.id.clone(),
+                u.username.clone(),
+                disp,
+                format!("@{}", u.username),
+            )
+        })
+        .unwrap_or_else(|| {
+            (
+                "guest".to_string(),
+                "guest".to_string(),
+                "Spytify Listener".to_string(),
+                "@guest".to_string(),
+            )
+        });
 
     let favorites = db_arc.get_favorites(&user_id).unwrap_or_default();
     let stats_plays = db_arc
@@ -1941,11 +2964,37 @@ fn load_sqlite_library() -> (
     (
         Some(db_arc),
         user_id,
+        username,
+        display_name,
         label,
         favorites,
         history_tracks,
         stats_plays,
     )
+}
+
+async fn resolve_bot_query_owned(
+    server_id: String,
+    channel_id: String,
+    query: String,
+) -> (
+    String,
+    String,
+    Result<ferrum::bot_engine::ResolvedBotTrack, String>,
+) {
+    let res = ferrum::bot_engine::resolve_play_query(&query).await;
+    (server_id, channel_id, res)
+}
+
+async fn validate_livekit_owned(
+    ws_url: String,
+    token: String,
+    server_id: String,
+    channel_id: String,
+    room_name: String,
+) -> (String, String, String, Result<String, String>) {
+    let res = validate_livekit_session(&ws_url, &token).await;
+    (server_id, channel_id, room_name, res)
 }
 
 async fn search_all_native(query: String) -> Result<Vec<Track>, String> {
