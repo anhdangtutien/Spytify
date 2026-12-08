@@ -1,5 +1,10 @@
 ﻿@import "tailwindcss";
 
+@theme {
+  --font-sans: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
 :root {
   color-scheme: dark;
   --accent-color: #ff2a55;
@@ -27,12 +32,22 @@
   textarea {
     font-family: inherit;
   }
+
+  pre,
+  code,
+  kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  }
 }
 
 .spyjam-font {
   font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   letter-spacing: -0.015em;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Minimalist Scrollbar — Ẩn hoàn toàn, chỉ khi lăn chuột / cuộn trang mới hiện slider */
