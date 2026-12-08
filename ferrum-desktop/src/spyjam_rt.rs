@@ -51,6 +51,8 @@ pub struct SpyJamMessage {
     pub sender_display_name: String,
     pub content: String,
     #[serde(default)]
+    pub image_url: Option<String>,
+    #[serde(default)]
     pub created_at: String,
 }
 
@@ -134,6 +136,7 @@ pub fn build_official_welcome_message() -> SpyJamMessage {
         sender_username: "spytify_official".to_string(),
         sender_display_name: "Spytify Official Team".to_string(),
         content,
+        image_url: None,
         created_at: String::new(),
     }
 }
@@ -294,6 +297,52 @@ pub fn filter_slash_commands(input: &str) -> Vec<&'static SlashCommandItem> {
                     .unwrap_or(false)
         })
         .collect()
+}
+
+pub fn extract_watch_party_video_id(raw: &str) -> Option<String> {
+    let input = raw.trim();
+    if input.is_empty() {
+        return None;
+    }
+    let valid_11 = |s: &str| {
+        s.len() == 11
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    if valid_11(input) {
+        return Some(input.to_string());
+    }
+    for key in ["?v=", "&v="] {
+        if let Some(pos) = input.find(key) {
+            let rest = &input[pos + key.len()..];
+            let cand: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .collect();
+            if valid_11(&cand) {
+                return Some(cand);
+            }
+        }
+    }
+    for prefix in [
+        "youtu.be/",
+        "/shorts/",
+        "/live/",
+        "/embed/",
+        "/v/",
+    ] {
+        if let Some(pos) = input.find(prefix) {
+            let rest = &input[pos + prefix.len()..];
+            let cand: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .collect();
+            if valid_11(&cand) {
+                return Some(cand);
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -634,7 +683,12 @@ pub fn parse_phoenix_frame(raw: &str) -> Option<RtEvent> {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            if sender_id.is_empty() || content.is_empty() {
+            let image_url = inner
+                .get("image_url")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if sender_id.is_empty() || (content.is_empty() && image_url.is_none()) {
                 return None;
             }
             let sender_username = inner
@@ -666,6 +720,7 @@ pub fn parse_phoenix_frame(raw: &str) -> Option<RtEvent> {
                 sender_username,
                 sender_display_name,
                 content,
+                image_url,
                 created_at,
             }))
         }
@@ -1090,7 +1145,7 @@ pub async fn post_channel_message(
     }
     let client = build_supabase_client()?;
     let url = format!("{}/rest/v1/spytify_community_messages", cfg.supabase_url);
-    let body = json!({
+    let mut body = json!({
         "id": msg.id,
         "server_id": msg.server_id,
         "channel_id": msg.channel_id,
@@ -1099,7 +1154,10 @@ pub async fn post_channel_message(
         "sender_display_name": msg.sender_display_name,
         "content": msg.content,
     });
-    let resp = client
+    if let Some(ref img) = msg.image_url {
+        body["image_url"] = json!(img);
+    }
+    let mut resp = client
         .post(&url)
         .header("apikey", &cfg.supabase_anon_key)
         .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
@@ -1108,6 +1166,29 @@ pub async fn post_channel_message(
         .send()
         .await
         .map_err(|e| format!("Gửi tin nhắn thất bại: {e}"))?;
+
+    if !resp.status().is_success() && msg.image_url.is_some() {
+        let fallback_body = json!({
+            "id": msg.id,
+            "server_id": msg.server_id,
+            "channel_id": msg.channel_id,
+            "sender_id": msg.sender_id,
+            "sender_username": msg.sender_username,
+            "sender_display_name": msg.sender_display_name,
+            "content": msg.content,
+        });
+        if let Ok(r2) = client
+            .post(&url)
+            .header("apikey", &cfg.supabase_anon_key)
+            .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+            .header("Prefer", "return=minimal")
+            .json(&fallback_body)
+            .send()
+            .await
+        {
+            resp = r2;
+        }
+    }
 
     if !resp.status().is_success() {
         let code = resp.status().as_u16();
@@ -1145,6 +1226,8 @@ pub struct SpyJamDmMessage {
     pub sender_display_name: String,
     #[serde(default)]
     pub content: String,
+    #[serde(default)]
+    pub image_url: Option<String>,
     #[serde(default)]
     pub created_at: String,
 }
@@ -1195,17 +1278,34 @@ pub async fn fetch_dm_messages(
     }
     let client = build_supabase_client()?;
     let url = format!(
-        "{}/rest/v1/spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,created_at&room_id=eq.{room_id}&order=sent_at.desc&limit={}",
+        "{}/rest/v1/spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,image_url,created_at&room_id=eq.{room_id}&order=sent_at.desc&limit={}",
         cfg.supabase_url,
         limit.clamp(1, 100)
     );
-    let resp = client
+    let mut resp = client
         .get(&url)
         .header("apikey", &cfg.supabase_anon_key)
         .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
         .send()
         .await
         .map_err(|e| format!("Lỗi tải DM: {e}"))?;
+
+    if !resp.status().is_success() {
+        let legacy_url = format!(
+            "{}/rest/v1/spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,created_at&room_id=eq.{room_id}&order=sent_at.desc&limit={}",
+            cfg.supabase_url,
+            limit.clamp(1, 100)
+        );
+        if let Ok(r2) = client
+            .get(&legacy_url)
+            .header("apikey", &cfg.supabase_anon_key)
+            .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+            .send()
+            .await
+        {
+            resp = r2;
+        }
+    }
 
     if !resp.status().is_success() {
         let code = resp.status().as_u16();
@@ -1501,7 +1601,7 @@ pub async fn post_dm_message(
     }
     let client = build_supabase_client()?;
     let url = format!("{}/rest/v1/spytify_direct_messages", cfg.supabase_url);
-    let body = json!({
+    let mut body = json!({
         "id": msg.id,
         "room_id": msg.room_id,
         "sender_id": msg.sender_id,
@@ -1512,7 +1612,10 @@ pub async fn post_dm_message(
         "created_at": msg.created_at,
         "sent_at": now_millis() as i64,
     });
-    let resp = client
+    if let Some(ref img) = msg.image_url {
+        body["image_url"] = json!(img);
+    }
+    let mut resp = client
         .post(&url)
         .header("apikey", &cfg.supabase_anon_key)
         .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
@@ -1521,6 +1624,31 @@ pub async fn post_dm_message(
         .send()
         .await
         .map_err(|e| format!("Gửi DM thất bại: {e}"))?;
+
+    if !resp.status().is_success() && msg.image_url.is_some() {
+        let fallback_body = json!({
+            "id": msg.id,
+            "room_id": msg.room_id,
+            "sender_id": msg.sender_id,
+            "receiver_id": msg.receiver_id,
+            "sender_username": msg.sender_username,
+            "sender_display_name": msg.sender_display_name,
+            "content": msg.content,
+            "created_at": msg.created_at,
+            "sent_at": now_millis() as i64,
+        });
+        if let Ok(r2) = client
+            .post(&url)
+            .header("apikey", &cfg.supabase_anon_key)
+            .header("Authorization", format!("Bearer {}", cfg.supabase_anon_key))
+            .header("Prefer", "return=minimal")
+            .json(&fallback_body)
+            .send()
+            .await
+        {
+            resp = r2;
+        }
+    }
 
     if !resp.status().is_success() {
         let code = resp.status().as_u16();
@@ -2012,6 +2140,7 @@ async fn run_realtime_loop(
                                     "display_name": msg.sender_display_name,
                                     "sender_display_name": msg.sender_display_name,
                                     "content": msg.content,
+                                    "image_url": msg.image_url,
                                     "created_at": msg.created_at,
                                 },
                             });
@@ -2538,5 +2667,30 @@ mod tests {
 
         assert!(filter_slash_commands("/play skyfall").is_empty());
         assert!(filter_slash_commands("hello").is_empty());
+    }
+
+    #[test]
+    fn extracts_watch_party_video_ids_from_all_url_forms() {
+        assert_eq!(
+            extract_watch_party_video_id("dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+        assert_eq!(
+            extract_watch_party_video_id("https://www.youtube.com/watch?v=4xDzrJKXOOY&t=12s"),
+            Some("4xDzrJKXOOY".to_string())
+        );
+        assert_eq!(
+            extract_watch_party_video_id("https://youtu.be/jfKfPfyJRdk?si=abc"),
+            Some("jfKfPfyJRdk".to_string())
+        );
+        assert_eq!(
+            extract_watch_party_video_id("https://youtube.com/shorts/MV_3Dpw-BRY"),
+            Some("MV_3Dpw-BRY".to_string())
+        );
+        assert_eq!(
+            extract_watch_party_video_id("https://www.youtube.com/live/5yx6BWlEVcY?feature=share"),
+            Some("5yx6BWlEVcY".to_string())
+        );
+        assert_eq!(extract_watch_party_video_id("lofi hip hop"), None);
     }
 }

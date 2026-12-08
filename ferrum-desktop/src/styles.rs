@@ -5120,4 +5120,163 @@ input {
   background: #e5e1d8;
   border-color: #d8d3c8;
 }
+
+/* ─── Chặng 15: Chat Images, Lightbox & Embedded Watch Party Stage ─ */
+.chat-pending-img-bar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% + 6px);
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #14141c;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 64;
+}
+.chat-pending-img-bar img {
+  height: 64px;
+  max-width: 120px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.chat-msg-img {
+  margin-top: 6px;
+  max-width: 300px;
+  max-height: 240px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  object-fit: cover;
+  cursor: zoom-in;
+  display: block;
+  transition: transform 0.14s ease;
+}
+.chat-msg-img:hover {
+  transform: scale(1.01);
+}
+.chat-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  background: rgba(0, 0, 0, 0.88);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.chat-lightbox-img {
+  max-width: 90vw;
+  max-height: 86vh;
+  border-radius: 14px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.9);
+  object-fit: contain;
+}
+.wp-stage-shell {
+  width: 100%;
+  max-width: 1060px;
+  flex: 1;
+  min-height: 290px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: #101016;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65);
+  margin-bottom: 10px;
+}
+.wp-stage-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.wp-stage-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.wp-video-pane {
+  flex: 1;
+  min-width: 0;
+  background: #040407;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.wp-video-pane iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}
+.wp-side-panel {
+  width: 268px;
+  flex-shrink: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0c0c12;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  gap: 8px;
+  overflow-y: auto;
+}
+.wp-q-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.voice-compact-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 0 6px;
+  flex-shrink: 0;
+}
+.voice-compact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e4e4e7;
+}
+.voice-compact-chip.speaking {
+  border-color: var(--accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.app-shell.light-mode .chat-pending-img-bar,
+.app-shell.light-mode .wp-stage-shell,
+.app-shell.light-mode .wp-side-panel {
+  background: #f4f2ec;
+  border-color: #d8d3c8;
+  color: #1f242d;
+}
+.app-shell.light-mode .voice-compact-chip {
+  background: #e5e1d8;
+  border-color: #d8d3c8;
+  color: #1f242d;
+}
 "#;

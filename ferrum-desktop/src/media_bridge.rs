@@ -166,6 +166,61 @@ pub const PLAYER_JS: &str = r##"
 
   var volumePct = 80;
   var keyQueue = [];
+  var pastedImages = [];
+
+  function compressChatImageFile(file, target) {
+    if (!file || typeof FileReader === 'undefined') return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var rawUrl = String(reader.result || '');
+      if (!rawUrl) return;
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var maxDim = 960;
+          var w = img.naturalWidth || img.width || 640;
+          var h = img.naturalHeight || img.height || 480;
+          if (w > maxDim || h > maxDim) {
+            var scale = maxDim / Math.max(w, h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+          }
+          var cvs = document.createElement('canvas');
+          cvs.width = w;
+          cvs.height = h;
+          var ctx = cvs.getContext('2d');
+          if (!ctx) return;
+          ctx.drawImage(img, 0, 0, w, h);
+          var outUrl = cvs.toDataURL('image/jpeg', 0.82);
+          pastedImages.push({ target: target || 'server', dataUrl: outUrl });
+          if (pastedImages.length > 4) pastedImages.shift();
+        } catch (_) {}
+      };
+      img.src = rawUrl;
+    };
+    try { reader.readAsDataURL(file); } catch (_) {}
+  }
+
+  window.addEventListener('paste', function (e) {
+    var active = document.activeElement;
+    var target = active && active.getAttribute ? active.getAttribute('data-chat-paste') : null;
+    if (!target) return;
+    var cb = e.clipboardData;
+    if (!cb || !cb.items) return;
+    for (var i = 0; i < cb.items.length; i++) {
+      var item = cb.items[i];
+      if (item && item.type && item.type.indexOf('image/') === 0) {
+        var file = item.getAsFile ? item.getAsFile() : null;
+        if (file) {
+          var txt = '';
+          try { txt = cb.getData('text/plain') || ''; } catch (_) {}
+          if (!txt.trim()) e.preventDefault();
+          compressChatImageFile(file, target);
+          return;
+        }
+      }
+    }
+  });
   var playbackRate = 1.0;
   var eqEnabled = true;
   var eqGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -546,6 +601,23 @@ pub const PLAYER_JS: &str = r##"
     popKeys: function () {
       var out = keyQueue.slice();
       keyQueue.length = 0;
+      return out;
+    },
+
+    pickChatImage: function (target) {
+      var inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = 'image/*';
+      inp.onchange = function () {
+        var file = inp.files && inp.files[0];
+        if (file) compressChatImageFile(file, target || 'server');
+      };
+      inp.click();
+    },
+
+    popPastedImages: function () {
+      var out = pastedImages.slice();
+      pastedImages.length = 0;
       return out;
     },
 

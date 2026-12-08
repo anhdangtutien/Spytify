@@ -80,7 +80,8 @@ use updater::{check_github_update, open_external_url, UpdateInfo, CURRENT_FERRUM
 use serde::{Deserialize, Serialize};
 use spyjam_rt::{
     build_official_welcome_message, create_cloud_server, dm_room_id,
-    ensure_official_server_in_list, extract_server_invite_from_dm, fetch_channel_messages,
+    ensure_official_server_in_list, extract_server_invite_from_dm, extract_watch_party_video_id,
+    fetch_channel_messages,
     fetch_cloud_follow_graph, fetch_cloud_profiles, fetch_cloud_server_invites,
     fetch_cloud_servers, fetch_dm_messages, filter_slash_commands, now_millis,
     post_channel_message, post_dm_message, prune_stale_peers, prune_stale_voice_peers,
@@ -1184,6 +1185,15 @@ fn app_root() -> Element {
     let mut outgoing_call_target = use_signal(|| Option::<(String, String)>::None);
     let mut listening_along_peer_id = use_signal(|| Option::<String>::None);
     let mut active_watch_party = use_signal(|| Option::<WatchPartyState>::None);
+    let mut pending_chat_image = use_signal(|| Option::<String>::None);
+    let mut pending_dm_image = use_signal(|| Option::<String>::None);
+    let mut lightbox_image_url = use_signal(|| Option::<String>::None);
+    let mut wp_expanded = use_signal(|| true);
+    let mut wp_search_input = use_signal(String::new);
+    let mut wp_search_results = use_signal(Vec::<Track>::new);
+    let mut wp_searching = use_signal(|| false);
+    let mut wp_queue = use_signal(Vec::<(String, String, String)>::new);
+    let mut wp_panel_open = use_signal(|| true);
     let mut voice_screen_sharing = use_signal(|| false);
     let mut voice_screen_fps = use_signal(|| 60u32);
     let mut voice_remote_screen = use_signal(String::new);
@@ -1707,6 +1717,7 @@ fn app_root() -> Element {
                                     show_auth_modal.set(false);
                                     show_remote_modal.set(false);
                                     show_update_modal.set(false);
+                                    lightbox_image_url.set(None);
                                     if show_tour() {
                                         show_tour.set(false);
                                         let _ = document::eval("window.__spytifyTourOpen = false;");
@@ -1753,6 +1764,31 @@ fn app_root() -> Element {
                                     }
                                 }
                                 _ => {}
+                            }
+                        }
+                    }
+                }
+
+                if let Ok(pval) = document::eval(
+                    "return window.__spytifyPlayer ? window.__spytifyPlayer.popPastedImages() : [];",
+                )
+                .join::<serde_json::Value>()
+                .await
+                {
+                    if let Some(arr) = pval.as_array() {
+                        for item in arr {
+                            let target = item
+                                .get("target")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("server");
+                            if let Some(data_url) = item.get("dataUrl").and_then(|v| v.as_str()) {
+                                if !data_url.is_empty() {
+                                    if target == "dm" {
+                                        pending_dm_image.set(Some(data_url.to_string()));
+                                    } else {
+                                        pending_chat_image.set(Some(data_url.to_string()));
+                                    }
+                                }
                             }
                         }
                     }
@@ -7445,7 +7481,21 @@ fn app_root() -> Element {
                                                                                     span { style: if is_me { "font-weight:700;color:var(--accent);" } else { "font-weight:700;color:#fff;" }, "{s_name}" }
                                                                                     span { style: "font-size:10px;color:var(--text-muted);", "@{dm.sender_username}" }
                                                                                 }
-                                                                                p { style: "color:#d4d4d8;font-size:12.5px;margin-top:2px;", "{dm.content}" }
+                                                                                if !dm.content.is_empty() {
+                                                                                    p { style: "color:#d4d4d8;font-size:12.5px;margin-top:2px;", "{dm.content}" }
+                                                                                }
+                                                                                if let Some(ref img_u) = dm.image_url.as_ref().filter(|s| !s.is_empty()) {
+                                                                                    {
+                                                                                        let lb_u = (*img_u).clone();
+                                                                                        rsx! {
+                                                                                            img {
+                                                                                                class: "chat-msg-img",
+                                                                                                src: "{lb_u}",
+                                                                                                onclick: move |_| lightbox_image_url.set(Some(lb_u.clone())),
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
                                                                                 if let Some((inv_sid, inv_sname)) = invite_card {
                                                                                     div {
                                                                                         class: "spyjam-invite-card",
@@ -7503,10 +7553,35 @@ fn app_root() -> Element {
 
                                                         div {
                                                             class: "spyjam-chat-input-bar",
+                                                            if let Some(ref dm_img_prev) = pending_dm_image() {
+                                                                div {
+                                                                    class: "chat-pending-img-bar",
+                                                                    img { src: "{dm_img_prev}" }
+                                                                    div {
+                                                                        style: "min-width:0;flex:1;font-size:12px;color:var(--text-secondary);",
+                                                                        {if vi { "Ảnh đính kèm sẵn sàng gửi (Ctrl+V)" } else { "Image ready to send" }}
+                                                                    }
+                                                                    button {
+                                                                        class: "ghost-icon-btn",
+                                                                        onclick: move |_| pending_dm_image.set(None),
+                                                                        SvgIcon { path_html: ICON_CLOSE, size: 14 }
+                                                                    }
+                                                                }
+                                                            }
                                                             div {
                                                                 class: "spyjam-input-pill",
+                                                                button {
+                                                                    class: "ghost-icon-btn",
+                                                                    style: "width:28px;height:28px;flex-shrink:0;",
+                                                                    title: if vi { "Gửi ảnh (hoặc Ctrl+V để dán)" } else { "Attach image (or Ctrl+V)" },
+                                                                    onclick: move |_| {
+                                                                        let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.pickChatImage('dm');");
+                                                                    },
+                                                                    SvgIcon { path_html: ICON_IMAGE, size: 15 }
+                                                                }
                                                                 input {
-                                                                    placeholder: format!("Nhắn tin riêng cho @{}...", partner.username),
+                                                                    "data-chat-paste": "dm",
+                                                                    placeholder: format!("Nhắn riêng hoặc Ctrl+V dán ảnh cho @{}...", partner.username),
                                                                     value: "{dm_draft()}",
                                                                     oninput: move |e| dm_draft.set(e.value()),
                                                                     onkeydown: {
@@ -7516,8 +7591,10 @@ fn app_root() -> Element {
                                                                         move |e: KeyboardEvent| {
                                                                             if e.key() == Key::Enter {
                                                                                 let txt = dm_draft().trim().to_string();
-                                                                                if txt.is_empty() { return; }
+                                                                                let img_opt = pending_dm_image();
+                                                                                if txt.is_empty() && img_opt.is_none() { return; }
                                                                                 dm_draft.set(String::new());
+                                                                                pending_dm_image.set(None);
                                                                                 let r_id = dm_room_id(&s.user_id, &pid);
                                                                                 let msg = SpyJamDmMessage {
                                                                                     id: format!("dm_{}", &Uuid::new_v4().simple().to_string()[..12]),
@@ -7527,6 +7604,7 @@ fn app_root() -> Element {
                                                                                     sender_username: s.username.clone(),
                                                                                     sender_display_name: dname.clone(),
                                                                                     content: txt,
+                                                                                    image_url: img_opt,
                                                                                     created_at: String::new(),
                                                                                 };
                                                                                 save_dm_local(&s.db, &msg);
@@ -7550,8 +7628,10 @@ fn app_root() -> Element {
                                                                         let dname = profile_name();
                                                                         move |_| {
                                                                             let txt = dm_draft().trim().to_string();
-                                                                            if txt.is_empty() { return; }
+                                                                            let img_opt = pending_dm_image();
+                                                                            if txt.is_empty() && img_opt.is_none() { return; }
                                                                             dm_draft.set(String::new());
+                                                                            pending_dm_image.set(None);
                                                                             let r_id = dm_room_id(&s.user_id, &pid);
                                                                             let msg = SpyJamDmMessage {
                                                                                 id: format!("dm_{}", &Uuid::new_v4().simple().to_string()[..12]),
@@ -7561,6 +7641,7 @@ fn app_root() -> Element {
                                                                                 sender_username: s.username.clone(),
                                                                                 sender_display_name: dname.clone(),
                                                                                 content: txt,
+                                                                                image_url: img_opt,
                                                                                 created_at: String::new(),
                                                                             };
                                                                             save_dm_local(&s.db, &msg);
@@ -8027,8 +8108,337 @@ fn app_root() -> Element {
                                                         }
                                                         div {
                                                             class: "voice-room-stage",
-                                                            div {
-                                                                class: "voice-stage-grid",
+                                                            if is_connected_this_room && active_watch_party().is_some() && wp_expanded() {
+                                                                {
+                                                                    let wp_cur = active_watch_party().unwrap();
+                                                                    let has_vid = !wp_cur.video_id.trim().is_empty();
+                                                                    let embed_url = format!(
+                                                                        "https://www.youtube.com/embed/{}?autoplay=1&rel=0&modestbranding=1",
+                                                                        wp_cur.video_id.trim()
+                                                                    );
+                                                                    let rt_wp_search = svc_voice_btn.rt_handle.clone();
+                                                                    let sid_wp_s = srv_id_wp.clone();
+                                                                    let dn_wp_s = profile_name();
+                                                                    let rt_wp_btn = svc_voice_btn.rt_handle.clone();
+                                                                    let sid_wp_b = srv_id_wp.clone();
+                                                                    let dn_wp_b = profile_name();
+                                                                    let rt_wp_play = svc_voice_btn.rt_handle.clone();
+                                                                    let sid_wp_p = srv_id_wp.clone();
+                                                                    let dn_wp_p = profile_name();
+                                                                    let rt_wp_q = svc_voice_btn.rt_handle.clone();
+                                                                    let sid_wp_q = srv_id_wp.clone();
+                                                                    let dn_wp_q = profile_name();
+                                                                    let wp_header_title = if has_vid { wp_cur.title.clone() } else if vi { "Chọn video YouTube để xem chung".to_string() } else { "Pick a YouTube video to watch".to_string() };
+                                                                    let panel_btn_cls = if wp_panel_open() { "voice-hdr-btn active" } else { "voice-hdr-btn" };
+                                                                    let self_chip_cls = if self_speaking { "voice-compact-chip speaking" } else { "voice-compact-chip" };
+                                                                    rsx! {
+                                                                        div {
+                                                                            class: "wp-stage-shell",
+                                                                            div {
+                                                                                class: "wp-stage-top",
+                                                                                div {
+                                                                                    style: "display:flex;align-items:center;gap:8px;min-width:0;flex:1;",
+                                                                                    span { style: "color:var(--accent);display:flex;flex-shrink:0;", SvgIcon { path_html: ICON_TV, size: 15 } }
+                                                                                    span { style: "font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{wp_header_title}" }
+                                                                                    span { class: "badge-pill badge-crimson", style: "font-size:9px;", "WATCH PARTY" }
+                                                                                }
+                                                                                div {
+                                                                                    style: "display:flex;align-items:center;gap:6px;flex-shrink:0;",
+                                                                                    button {
+                                                                                        class: "{panel_btn_cls}",
+                                                                                        style: "width:28px;height:28px;",
+                                                                                        title: if vi { "Ẩn/hiện tìm kiếm & hàng đợi" } else { "Toggle search & queue" },
+                                                                                        onclick: move |_| wp_panel_open.set(!wp_panel_open()),
+                                                                                        SvgIcon { path_html: ICON_QUEUE, size: 13 }
+                                                                                    }
+                                                                                    button {
+                                                                                        class: "voice-hdr-btn",
+                                                                                        style: "width:28px;height:28px;",
+                                                                                        title: if vi { "Thu gọn về lưới phòng thoại" } else { "Minimize stage" },
+                                                                                        onclick: move |_| wp_expanded.set(false),
+                                                                                        SvgIcon { path_html: ICON_CHEVRON_DOWN, size: 13 }
+                                                                                    }
+                                                                                    button {
+                                                                                        class: "voice-hdr-btn",
+                                                                                        style: "width:28px;height:28px;color:#f87171;",
+                                                                                        title: if vi { "Đóng Watch Party" } else { "Close Watch Party" },
+                                                                                        onclick: move |_| active_watch_party.set(None),
+                                                                                        SvgIcon { path_html: ICON_CLOSE, size: 13 }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            div {
+                                                                                class: "wp-stage-body",
+                                                                                div {
+                                                                                    class: "wp-video-pane",
+                                                                                    if has_vid {
+                                                                                        iframe {
+                                                                                            key: "wp_if_{wp_cur.video_id}",
+                                                                                            src: "{embed_url}",
+                                                                                            allow: "autoplay; encrypted-media; picture-in-picture",
+                                                                                            allowfullscreen: "true",
+                                                                                        }
+                                                                                    } else {
+                                                                                        div {
+                                                                                            style: "text-align:center;padding:24px;color:var(--text-muted);max-width:340px;",
+                                                                                            SvgIcon { path_html: ICON_TV, size: 32 }
+                                                                                            p { style: "font-size:12.5px;margin-top:8px;",
+                                                                                                {if vi { "Dán link YouTube hoặc gõ tên video ở bảng bên phải để phát cùng mọi người." } else { "Paste a YouTube link or search in the panel on the right to watch together." }}
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                if wp_panel_open() {
+                                                                                    div {
+                                                                                        class: "wp-side-panel",
+                                                                                        div {
+                                                                                            style: "display:flex;gap:6px;",
+                                                                                            input {
+                                                                                                class: "plain-input",
+                                                                                                style: "flex:1;min-width:0;padding:6px 9px;font-size:11.5px;",
+                                                                                                placeholder: if vi { "Dán link YouTube hoặc tìm..." } else { "YouTube URL or search..." },
+                                                                                                value: "{wp_search_input()}",
+                                                                                                oninput: move |e| wp_search_input.set(e.value()),
+                                                                                                onkeydown: {
+                                                                                                    let rt_k = rt_wp_search.clone();
+                                                                                                    let sid_k = sid_wp_s.clone();
+                                                                                                    let dn_k = dn_wp_s.clone();
+                                                                                                    move |e: KeyboardEvent| {
+                                                                                                        if e.key() == Key::Enter {
+                                                                                                            let q = wp_search_input().trim().to_string();
+                                                                                                            if q.is_empty() { return; }
+                                                                                                            if let Some(vid) = extract_watch_party_video_id(&q) {
+                                                                                                                let wp_new = WatchPartyState {
+                                                                                                                    room_id: sid_k.clone(),
+                                                                                                                    video_id: vid.clone(),
+                                                                                                                    title: format!("YouTube ({vid})"),
+                                                                                                                    host_name: dn_k.clone(),
+                                                                                                                    is_playing: true,
+                                                                                                                    position_secs: 0.0,
+                                                                                                                    updated_ms: now_millis(),
+                                                                                                                };
+                                                                                                                active_watch_party.set(Some(wp_new.clone()));
+                                                                                                                if let Some(ref rt) = rt_k {
+                                                                                                                    rt.send_watch_party_sync(sid_k.clone(), wp_new);
+                                                                                                                }
+                                                                                                                wp_search_input.set(String::new());
+                                                                                                            } else {
+                                                                                                                wp_searching.set(true);
+                                                                                                                spawn(async move {
+                                                                                                                    if let Ok(items) = sources::youtube::search_youtube(&q).await {
+                                                                                                                        wp_search_results.set(items.into_iter().take(8).map(search_result_to_track).collect());
+                                                                                                                    }
+                                                                                                                    wp_searching.set(false);
+                                                                                                                });
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                            button {
+                                                                                                class: "btn-primary-cta",
+                                                                                                style: "padding:6px 10px;font-size:11px;flex-shrink:0;",
+                                                                                                onclick: {
+                                                                                                    let rt_b = rt_wp_btn.clone();
+                                                                                                    let sid_b = sid_wp_b.clone();
+                                                                                                    let dn_b = dn_wp_b.clone();
+                                                                                                    move |_| {
+                                                                                                        let q = wp_search_input().trim().to_string();
+                                                                                                        if q.is_empty() { return; }
+                                                                                                        if let Some(vid) = extract_watch_party_video_id(&q) {
+                                                                                                            let wp_new = WatchPartyState {
+                                                                                                                room_id: sid_b.clone(),
+                                                                                                                video_id: vid.clone(),
+                                                                                                                title: format!("YouTube ({vid})"),
+                                                                                                                host_name: dn_b.clone(),
+                                                                                                                is_playing: true,
+                                                                                                                position_secs: 0.0,
+                                                                                                                updated_ms: now_millis(),
+                                                                                                            };
+                                                                                                            active_watch_party.set(Some(wp_new.clone()));
+                                                                                                            if let Some(ref rt) = rt_b {
+                                                                                                                rt.send_watch_party_sync(sid_b.clone(), wp_new);
+                                                                                                            }
+                                                                                                            wp_search_input.set(String::new());
+                                                                                                        } else {
+                                                                                                            wp_searching.set(true);
+                                                                                                            spawn(async move {
+                                                                                                                if let Ok(items) = sources::youtube::search_youtube(&q).await {
+                                                                                                                    wp_search_results.set(items.into_iter().take(8).map(search_result_to_track).collect());
+                                                                                                                }
+                                                                                                                wp_searching.set(false);
+                                                                                                            });
+                                                                                                        }
+                                                                                                    }
+                                                                                                },
+                                                                                                SvgIcon { path_html: ICON_SEARCH, size: 13 }
+                                                                                            }
+                                                                                        }
+                                                                                        if wp_searching() {
+                                                                                            div { style: "font-size:11px;color:var(--text-muted);", {if vi { "Đang tìm video YouTube..." } else { "Searching YouTube..." }} }
+                                                                                        }
+                                                                                        if !wp_search_results().is_empty() {
+                                                                                            div { style: "font-size:10px;font-weight:700;color:var(--text-muted);letter-spacing:0.05em;", {if vi { "KẾT QUẢ TÌM KIẾM" } else { "SEARCH RESULTS" }} }
+                                                                                            for sr in wp_search_results().iter() {
+                                                                                                {
+                                                                                                    let vid_p = sr.path_or_url.clone();
+                                                                                                    let tit_p = sr.title.clone();
+                                                                                                    let art_p = sr.artist.clone();
+                                                                                                    let rt_p = rt_wp_play.clone();
+                                                                                                    let sid_p = sid_wp_p.clone();
+                                                                                                    let dn_p = dn_wp_p.clone();
+                                                                                                    let vid_q = sr.path_or_url.clone();
+                                                                                                    let tit_q = sr.title.clone();
+                                                                                                    let art_q = sr.artist.clone();
+                                                                                                    rsx! {
+                                                                                                        div {
+                                                                                                            key: "wpsr_{sr.id}",
+                                                                                                            class: "wp-q-row",
+                                                                                                            div {
+                                                                                                                style: "min-width:0;flex:1;",
+                                                                                                                div { style: "font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{sr.title}" }
+                                                                                                                div { style: "font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{sr.artist}" }
+                                                                                                            }
+                                                                                                            button {
+                                                                                                                class: "ghost-icon-btn",
+                                                                                                                style: "width:24px;height:24px;",
+                                                                                                                title: if vi { "Phát ngay" } else { "Play now" },
+                                                                                                                onclick: move |_| {
+                                                                                                                    let wp_new = WatchPartyState {
+                                                                                                                        room_id: sid_p.clone(),
+                                                                                                                        video_id: vid_p.clone(),
+                                                                                                                        title: format!("{tit_p} — {art_p}"),
+                                                                                                                        host_name: dn_p.clone(),
+                                                                                                                        is_playing: true,
+                                                                                                                        position_secs: 0.0,
+                                                                                                                        updated_ms: now_millis(),
+                                                                                                                    };
+                                                                                                                    active_watch_party.set(Some(wp_new.clone()));
+                                                                                                                    if let Some(ref rt) = rt_p {
+                                                                                                                        rt.send_watch_party_sync(sid_p.clone(), wp_new);
+                                                                                                                    }
+                                                                                                                },
+                                                                                                                SvgIcon { path_html: ICON_PLAY, size: 12 }
+                                                                                                            }
+                                                                                                            button {
+                                                                                                                class: "ghost-icon-btn",
+                                                                                                                style: "width:24px;height:24px;",
+                                                                                                                title: if vi { "Thêm vào hàng đợi Watch Party" } else { "Add to queue" },
+                                                                                                                onclick: move |_| {
+                                                                                                                    wp_queue.write().push((vid_q.clone(), tit_q.clone(), art_q.clone()));
+                                                                                                                },
+                                                                                                                SvgIcon { path_html: ICON_PLUS, size: 12 }
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                        div { style: "font-size:10px;font-weight:700;color:var(--text-muted);letter-spacing:0.05em;margin-top:4px;",
+                                                                                            {if vi { format!("HÀNG ĐỢI CHUNG ({})", wp_queue().len()) } else { format!("SHARED QUEUE ({})", wp_queue().len()) }}
+                                                                                        }
+                                                                                        if wp_queue().is_empty() {
+                                                                                            div { style: "font-size:11px;color:var(--text-muted);",
+                                                                                                {if vi { "Chưa có video nào trong hàng đợi." } else { "Queue is empty." }}
+                                                                                            }
+                                                                                        } else {
+                                                                                            for (qi, (q_vid, q_tit, q_art)) in wp_queue().iter().enumerate() {
+                                                                                                {
+                                                                                                    let qv = q_vid.clone();
+                                                                                                    let qt = q_tit.clone();
+                                                                                                    let qa = q_art.clone();
+                                                                                                    let rt_q1 = rt_wp_q.clone();
+                                                                                                    let sid_q1 = sid_wp_q.clone();
+                                                                                                    let dn_q1 = dn_wp_q.clone();
+                                                                                                    rsx! {
+                                                                                                        div {
+                                                                                                            key: "wpq_{qi}_{q_vid}",
+                                                                                                            class: "wp-q-row",
+                                                                                                            div {
+                                                                                                                style: "min-width:0;flex:1;",
+                                                                                                                div { style: "font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{q_tit}" }
+                                                                                                                div { style: "font-size:10px;color:var(--text-muted);", "{q_art}" }
+                                                                                                            }
+                                                                                                            button {
+                                                                                                                class: "ghost-icon-btn",
+                                                                                                                style: "width:22px;height:22px;",
+                                                                                                                onclick: move |_| {
+                                                                                                                    let wp_new = WatchPartyState {
+                                                                                                                        room_id: sid_q1.clone(),
+                                                                                                                        video_id: qv.clone(),
+                                                                                                                        title: format!("{qt} — {qa}"),
+                                                                                                                        host_name: dn_q1.clone(),
+                                                                                                                        is_playing: true,
+                                                                                                                        position_secs: 0.0,
+                                                                                                                        updated_ms: now_millis(),
+                                                                                                                    };
+                                                                                                                    active_watch_party.set(Some(wp_new.clone()));
+                                                                                                                    let mut wq = wp_queue.write();
+                                                                                                                    if qi < wq.len() { wq.remove(qi); }
+                                                                                                                    if let Some(ref rt) = rt_q1 {
+                                                                                                                        rt.send_watch_party_sync(sid_q1.clone(), wp_new);
+                                                                                                                    }
+                                                                                                                },
+                                                                                                                SvgIcon { path_html: ICON_PLAY, size: 11 }
+                                                                                                            }
+                                                                                                            button {
+                                                                                                                class: "ghost-icon-btn",
+                                                                                                                style: "width:22px;height:22px;color:#f87171;",
+                                                                                                                onclick: move |_| {
+                                                                                                                    let mut wq = wp_queue.write();
+                                                                                                                    if qi < wq.len() { wq.remove(qi); }
+                                                                                                                },
+                                                                                                                SvgIcon { path_html: ICON_CLOSE, size: 11 }
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        div {
+                                                                            class: "voice-compact-strip",
+                                                                            div {
+                                                                                class: "{self_chip_cls}",
+                                                                                if self_speaking { span { class: "voice-speaking-dot" } }
+                                                                                span { {if vi { format!("{my_disp} (Bạn)") } else { format!("{my_disp} (You)") }} }
+                                                                                if voice_muted() { SvgIcon { path_html: ICON_MIC_OFF, size: 11 } }
+                                                                            }
+                                                                            for vp in room_vpeers.iter() {
+                                                                                {
+                                                                                    let is_sp = speakers_now.contains(&vp.id);
+                                                                                    let c_cls = if is_sp { "voice-compact-chip speaking" } else { "voice-compact-chip" };
+                                                                                    rsx! {
+                                                                                        div {
+                                                                                            key: "vchip_{vp.id}",
+                                                                                            class: "{c_cls}",
+                                                                                            if is_sp { span { class: "voice-speaking-dot" } }
+                                                                                            span { "{vp.display_name}" }
+                                                                                            if vp.muted { SvgIcon { path_html: ICON_MIC_OFF, size: 11 } }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                if is_connected_this_room {
+                                                                    if let Some(ref wp_min) = active_watch_party() {
+                                                                        button {
+                                                                            class: "voice-collapsed-pill",
+                                                                            style: "margin-bottom:8px;",
+                                                                            onclick: move |_| wp_expanded.set(true),
+                                                                            SvgIcon { path_html: ICON_TV, size: 14 }
+                                                                            span { {format!("Watch Party • {}", wp_min.title)} }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                div {
+                                                                    class: "voice-stage-grid",
                                                                 if !is_connected_this_room && room_vpeers.is_empty() {
                                                                     div {
                                                                         class: "voice-stage-empty",
@@ -8134,6 +8544,7 @@ fn app_root() -> Element {
                                                                             }
                                                                         }
                                                                     }
+                                                                }
                                                                 }
                                                             }
                                                             div {
@@ -8258,8 +8669,6 @@ fn app_root() -> Element {
                                                                             onclick: move |_| {
                                                                                 if active_watch_party().is_some() {
                                                                                     active_watch_party.set(None);
-                                                                                    show_mv_pip.set(false);
-                                                                                    let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(false);");
                                                                                 } else if let Some(ref yt_tr) = cur_yt_dock {
                                                                                     let wp = WatchPartyState {
                                                                                         room_id: sid_dock_wp.clone(),
@@ -8270,18 +8679,25 @@ fn app_root() -> Element {
                                                                                         position_secs: current_time(),
                                                                                         updated_ms: now_millis(),
                                                                                     };
+                                                                                    wp_expanded.set(true);
+                                                                                    wp_panel_open.set(true);
                                                                                     active_watch_party.set(Some(wp.clone()));
-                                                                                    show_mv_pip.set(true);
-                                                                                    let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.setMvVisible(true);");
                                                                                     if let Some(ref rt) = rt_dock_wp {
                                                                                         rt.send_watch_party_sync(sid_dock_wp.clone(), wp);
                                                                                     }
                                                                                 } else {
-                                                                                    spyjam_notice.set(if vi {
-                                                                                        "Vui lòng phát một bài YouTube trước để mở Watch Party.".to_string()
-                                                                                    } else {
-                                                                                        "Play a YouTube track first to start Watch Party.".to_string()
-                                                                                    });
+                                                                                    let wp = WatchPartyState {
+                                                                                        room_id: sid_dock_wp.clone(),
+                                                                                        video_id: String::new(),
+                                                                                        title: if vi { "Watch Party YouTube".to_string() } else { "YouTube Watch Party".to_string() },
+                                                                                        host_name: dn_dock_wp.clone(),
+                                                                                        is_playing: false,
+                                                                                        position_secs: 0.0,
+                                                                                        updated_ms: now_millis(),
+                                                                                    };
+                                                                                    wp_expanded.set(true);
+                                                                                    wp_panel_open.set(true);
+                                                                                    active_watch_party.set(Some(wp));
                                                                                 }
                                                                             },
                                                                             SvgIcon { path_html: ICON_TV, size: 18 }
@@ -8434,7 +8850,21 @@ fn app_root() -> Element {
                                                                         span { style: "{sender_style}", "{sender_name}" }
                                                                         span { style: "font-size:10px;color:var(--text-muted);", "@{m.sender_username}" }
                                                                     }
-                                                                    p { style: "color:#d4d4d8;font-size:12.5px;margin-top:2px;", "{m.content}" }
+                                                                    if !m.content.is_empty() {
+                                                                        p { style: "color:#d4d4d8;font-size:12.5px;margin-top:2px;", "{m.content}" }
+                                                                    }
+                                                                    if let Some(ref img_u) = m.image_url.as_ref().filter(|s| !s.is_empty()) {
+                                                                        {
+                                                                            let lb_u = (*img_u).clone();
+                                                                            rsx! {
+                                                                                img {
+                                                                                    class: "chat-msg-img",
+                                                                                    src: "{lb_u}",
+                                                                                    onclick: move |_| lightbox_image_url.set(Some(lb_u.clone())),
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -8443,6 +8873,21 @@ fn app_root() -> Element {
                                             }
                                             div {
                                                 class: "spyjam-chat-input-bar",
+                                                if let Some(ref ch_img_prev) = pending_chat_image() {
+                                                    div {
+                                                        class: "chat-pending-img-bar",
+                                                        img { src: "{ch_img_prev}" }
+                                                        div {
+                                                            style: "min-width:0;flex:1;font-size:12px;color:var(--text-secondary);",
+                                                            {if vi { "Ảnh đính kèm sẵn sàng gửi (Ctrl+V)" } else { "Image ready to send" }}
+                                                        }
+                                                        button {
+                                                            class: "ghost-icon-btn",
+                                                            onclick: move |_| pending_chat_image.set(None),
+                                                            SvgIcon { path_html: ICON_CLOSE, size: 14 }
+                                                        }
+                                                    }
+                                                }
                                                 {
                                                     let slash_matches = filter_slash_commands(&spyjam_draft());
                                                     if !slash_matches.is_empty() {
@@ -8483,8 +8928,18 @@ fn app_root() -> Element {
                                                 }
                                                 div {
                                                     class: "spyjam-input-pill",
+                                                    button {
+                                                        class: "ghost-icon-btn",
+                                                        style: "width:28px;height:28px;flex-shrink:0;",
+                                                        title: if vi { "Gửi ảnh (hoặc Ctrl+V để dán)" } else { "Attach image (or Ctrl+V)" },
+                                                        onclick: move |_| {
+                                                            let _ = document::eval("window.__spytifyPlayer && window.__spytifyPlayer.pickChatImage('server');");
+                                                        },
+                                                        SvgIcon { path_html: ICON_IMAGE, size: 15 }
+                                                    }
                                                     input {
-                                                        placeholder: "Nhắn vào #{ch_header_name} hoặc gõ `/` xem lệnh Bot nhạc...",
+                                                        "data-chat-paste": "server",
+                                                        placeholder: "Nhắn vào #{ch_header_name}, Ctrl+V dán ảnh hoặc gõ `/`...",
                                                         value: "{spyjam_draft()}",
                                                         oninput: move |e| spyjam_draft.set(e.value()),
                                                         onkeydown: {
@@ -8492,7 +8947,7 @@ fn app_root() -> Element {
                                                             let mut pb = play_bot_cb.clone();
                                                             move |e: KeyboardEvent| {
                                                                 if e.key() == Key::Enter {
-                                                                    send_spyjam_msg(&s, selected_server_id(), selected_channel_id(), spyjam_draft, spyjam_messages, spyjam_notice, queue, is_playing, &mut pb);
+                                                                    send_spyjam_msg(&s, selected_server_id(), selected_channel_id(), spyjam_draft, pending_chat_image, spyjam_messages, spyjam_notice, queue, is_playing, &mut pb);
                                                                 }
                                                             }
                                                         }
@@ -8500,7 +8955,7 @@ fn app_root() -> Element {
                                                     button {
                                                         class: "spyjam-send-btn",
                                                         onclick: move |_| {
-                                                            send_spyjam_msg(&svc_chat, selected_server_id(), selected_channel_id(), spyjam_draft, spyjam_messages, spyjam_notice, queue, is_playing, &mut play_bot_cb);
+                                                            send_spyjam_msg(&svc_chat, selected_server_id(), selected_channel_id(), spyjam_draft, pending_chat_image, spyjam_messages, spyjam_notice, queue, is_playing, &mut play_bot_cb);
                                                         },
                                                         SvgIcon { path_html: ICON_SEND, size: 14 }
                                                     }
@@ -10704,6 +11159,25 @@ fn app_root() -> Element {
                 }
             }
 
+            // Fullscreen Chat Image Lightbox
+            if let Some(ref lb_img) = lightbox_image_url() {
+                div {
+                    class: "chat-lightbox-backdrop",
+                    onclick: move |_| lightbox_image_url.set(None),
+                    button {
+                        class: "ghost-icon-btn",
+                        style: "position:fixed;top:20px;right:20px;width:36px;height:36px;background:rgba(255,255,255,0.1);color:#fff;",
+                        onclick: move |_| lightbox_image_url.set(None),
+                        SvgIcon { path_html: ICON_CLOSE, size: 18 }
+                    }
+                    img {
+                        class: "chat-lightbox-img",
+                        src: "{lb_img}",
+                        onclick: move |e| e.stop_propagation(),
+                    }
+                }
+            }
+
             // CreateServerModal
             if show_create_server_modal() {
                 {
@@ -10906,6 +11380,7 @@ fn app_root() -> Element {
                                                                     sender_username: s_i.username.clone(),
                                                                     sender_display_name: dn_i.clone(),
                                                                     content: format!("📩 Mời bạn tham gia máy chủ \"{srv_name_i}\": spytify://station/join/{srv_id_i}"),
+                                                                    image_url: None,
                                                                     created_at: String::new(),
                                                                 };
                                                                 save_dm_local(&s_i.db, &dm_msg);
@@ -12574,6 +13049,7 @@ fn send_spyjam_msg(
     server_opt: Option<String>,
     channel_opt: Option<String>,
     mut draft: Signal<String>,
+    mut pending_img: Signal<Option<String>>,
     mut messages: Signal<Vec<SpyJamMessage>>,
     mut notice: Signal<String>,
     mut queue: Signal<QueueNavigator>,
@@ -12581,13 +13057,15 @@ fn send_spyjam_msg(
     on_bot_play: &mut (impl FnMut(Track) + Clone + 'static),
 ) {
     let text_body = draft().trim().to_string();
+    let img_opt = pending_img();
     let (Some(srv_id), Some(ch_id)) = (server_opt, channel_opt) else {
         return;
     };
-    if text_body.is_empty() {
+    if text_body.is_empty() && img_opt.is_none() {
         return;
     }
     draft.set(String::new());
+    pending_img.set(None);
 
     let bot_query = text_body
         .strip_prefix("/play ")
@@ -12604,6 +13082,7 @@ fn send_spyjam_msg(
         sender_username: svc.username.clone(),
         sender_display_name: svc.display_name.clone(),
         content: text_body.clone(),
+        image_url: img_opt,
         created_at: String::new(),
     };
     messages.write().push(msg.clone());
@@ -12640,6 +13119,7 @@ fn send_spyjam_msg(
             sender_username: "ferrum_bot".to_string(),
             sender_display_name: "Ferrum Music Bot".to_string(),
             content: note,
+            image_url: None,
             created_at: String::new(),
         };
         messages.write().push(bot_msg.clone());
@@ -12757,6 +13237,7 @@ fn send_spyjam_msg(
                         sender_username: "ferrum_bot".to_string(),
                         sender_display_name: "Ferrum Music Bot".to_string(),
                         content: note,
+                        image_url: None,
                         created_at: String::new(),
                     };
                     messages.write().push(bot_msg.clone());
