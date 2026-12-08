@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Spytify — Trình phát nhạc Hi-Fi lõi Rust & Trạm sóng cộng đồng Spy Jam</title>
-  <meta name="description" id="meta-description" content="Spytify là trình phát nhạc siêu nhẹ viết bằng Rust và React, tích hợp trạm thoại Spy Jam, chia sẻ màn hình 1080p 60 FPS miễn phí, YouTube Watch Party đồng bộ, Crossfade 12s chống khựng, Spytify Remote và phát nhạc đa nguồn YouTube, SoundCloud, Audius &amp; nhạc nội bộ.">
+  <title>Spytify — Trình phát nhạc đa nguồn lõi Tauri/Rust & Trạm sóng cộng đồng Spy Jam</title>
+  <meta name="description" id="meta-description" content="Spytify là trình phát nhạc đa nguồn không quảng cáo &amp; cộng đồng Spy Jam trên nền Tauri + Rust và Local-First SQLite, tích hợp Web Audio EQ 10 băng tần, Crossfade 12s, thoại &amp; chia sẻ màn hình LiveKit 1080p 60 FPS miễn phí, Watch Party và Spytify Remote qua Supabase Realtime.">
   <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -129,7 +129,8 @@
         </div>
       </a>
 
-      <nav class="hidden lg:flex items-center gap-6 xl:gap-7 text-xs font-semibold text-zinc-400">
+      <nav class="hidden lg:flex items-center gap-5 xl:gap-6 text-xs font-semibold text-zinc-400">
+        <a href="#problems" data-i18n="nav.problems" class="hover:text-white transition-colors">Giải quyết gì?</a>
         <a href="#home-preview" data-i18n="nav.home" class="hover:text-white transition-colors">Trang chủ App</a>
         <a href="#jam-preview" data-i18n="nav.jam" class="hover:text-white transition-colors">Spy Jam &amp; Remote</a>
         <a href="#features" data-i18n="nav.features" class="hover:text-white transition-colors">Tính năng</a>
@@ -159,6 +160,7 @@
 
     <!-- Quick-Nav Strip optimized for iPad Portrait & Mobile -->
     <div class="lg:hidden border-t border-white/[0.06] px-4 py-2 flex items-center justify-start md:justify-center gap-2 overflow-x-auto no-scrollbar text-xs text-zinc-400">
+      <a href="#problems" data-i18n="nav.problemsShort" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Vấn đề</a>
       <a href="#home-preview" data-i18n="nav.home" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Trang chủ App</a>
       <a href="#jam-preview" data-i18n="nav.jam" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Spy Jam &amp; Remote</a>
       <a href="#features" data-i18n="nav.features" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:text-white whitespace-nowrap transition-colors">Tính năng</a>
@@ -178,7 +180,7 @@
         <span class="w-2 h-2 rounded-full bg-brand animate-pulse"></span>
         <span id="hero-tag-text" class="text-white">Phiên bản mới: v1.2.9</span>
         <span class="text-zinc-600">•</span>
-        <span data-i18n="hero.badgeSub" class="text-zinc-400">Rust Core • 1080p 60 FPS Miễn Phí • Watch Party</span>
+        <span data-i18n="hero.badgeSub" class="text-zinc-400">Tauri + Rust • 1080p 60 FPS Miễn Phí • Watch Party</span>
       </div>
 
       <h1 data-i18n-html="hero.title" class="text-4xl sm:text-6xl lg:text-[68px] font-extrabold text-white tracking-tight leading-[1.06] max-w-4xl mx-auto">
@@ -186,7 +188,7 @@
       </h1>
 
       <p data-i18n-html="hero.desc" class="mt-6 text-base sm:text-lg text-zinc-400 max-w-2xl mx-auto font-normal leading-relaxed">
-        Siêu nhẹ trên nền Rust Native &amp; Local-First SQLite. Nghe nhạc đa nguồn không quảng cáo với <span class="text-zinc-200 font-semibold">Crossfade 12s chống khựng</span>, gọi thoại LiveKit, <span class="text-zinc-200 font-semibold">chia sẻ màn hình 1080p 60 FPS miễn phí</span>, <span class="text-zinc-200 font-semibold">YouTube Watch Party</span> và điều khiển từ xa qua <span class="text-zinc-200 font-semibold">Spytify Remote</span>.
+        Trình phát nhạc đa nguồn không quảng cáo &amp; cộng đồng Spy Jam trên nền <span class="text-zinc-200 font-semibold">Tauri + Rust &amp; Local-First SQLite</span>. Tích hợp Web Audio <span class="text-zinc-200 font-semibold">EQ 10 băng &amp; Crossfade 12s</span>, thoại &amp; chia sẻ màn hình <span class="text-zinc-200 font-semibold">LiveKit 1080p 60 FPS miễn phí</span>, Watch Party và <span class="text-zinc-200 font-semibold">Spytify Remote</span>.
       </p>
 
       <div id="download" class="mt-9 flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3.5 max-w-3xl mx-auto">
@@ -239,6 +241,120 @@
           <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Watch &amp; Remote</div>
           <div class="text-base sm:text-lg font-extrabold text-white font-mono mt-0.5">Watch <span class="text-xs text-cyan-400">Party</span></div>
           <div class="text-[11px] text-zinc-500 mt-0.5">+ Spytify Remote</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ SPYTIFY GIẢI QUYẾT VẤN ĐỀ GÌ? ═══════════ -->
+  <section id="problems" class="py-20 md:py-24 relative border-t border-white/[0.07] bg-[#08080c]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <span class="text-[11px] font-mono font-bold text-brand uppercase tracking-widest">Problem → Solution</span>
+        <h2 data-i18n-html="problems.title" class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mt-2">
+          Spytify <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">giải quyết vấn đề gì?</span>
+        </h2>
+        <p data-i18n="problems.subtitle" class="mt-4 text-zinc-400 text-base sm:text-lg">
+          Spytify là trình phát nhạc + phòng nghe cộng đồng (không phải công cụ ghi âm Spotify), được thiết kế để xóa bỏ cảnh mở nhiều tab rời rạc, quảng cáo chen ngang, khóa paywall và phần mềm Electron ngốn RAM.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- Card 1 -->
+        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-brand/15 text-brand border border-brand/30 font-mono font-bold text-[11px]">01 · MULTI-SOURCE AUDIO</span>
+            <span data-i18n="problems.p1Badge" class="text-[11px] font-mono text-zinc-400">Không quảng cáo · Auto Fallback</span>
+          </div>
+          <h3 data-i18n="problems.p1Title" class="text-lg sm:text-xl font-bold text-white">Nghe nhạc phân mảnh nhiều nền tảng &amp; bị cắt ngang quảng cáo</h3>
+          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
+            <p data-i18n="problems.p1Problem">Nhạc trên máy, YouTube, SoundCloud và Audius nằm rải rác nhiều tab/app; khi nghe hay bị quảng cáo làm gián đoạn, chuyển bài khựng nhịp hoặc link Audius chết giữa chừng.</p>
+          </div>
+          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
+            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
+            <p data-i18n="problems.p1Solution">Gom MP3/FLAC/WAV nội bộ + YouTube + SoundCloud + Audius vào một hàng đợi thống nhất không quảng cáo, kèm bộ lọc tick nguồn, tự động tìm bản YouTube thay thế khi Audius lỗi, EQ 10 băng tần &amp; Crossfade 12s.</p>
+          </div>
+        </div>
+
+        <!-- Card 2 -->
+        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono font-bold text-[11px]">02 · SPY JAM VOICE &amp; STREAM</span>
+            <span data-i18n="problems.p2Badge" class="text-[11px] font-mono text-zinc-400">1080p 60 FPS Miễn phí</span>
+          </div>
+          <h3 data-i18n="problems.p2Title" class="text-lg sm:text-xl font-bold text-white">Nghe chung &amp; chia sẻ màn hình nét cao bị khóa sau gói trả phí</h3>
+          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
+            <p data-i18n="problems.p2Problem">Discord giới hạn chia sẻ màn hình miễn phí ở 720p 30 FPS (đòi Nitro cho 1080p 60 FPS), còn tính năng Jam trên nền tảng khác bắt mọi người phải có gói Premium riêng.</p>
+          </div>
+          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
+            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
+            <p data-i18n="problems.p2Solution">Tích hợp sẵn trạm Spy Jam chạy LiveKit SFU: gọi thoại, chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống miễn phí 100%, YouTube Watch Party đồng bộ thời gian thực và Bot nhạc /play trong cùng một cửa sổ.</p>
+          </div>
+        </div>
+
+        <!-- Card 3 -->
+        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-bold text-[11px]">03 · LIGHTWEIGHT CORE</span>
+            <span data-i18n="problems.p3Badge" class="text-[11px] font-mono text-zinc-400">Bộ cài ~15 MB · Tự xả RAM</span>
+          </div>
+          <h3 data-i18n="problems.p3Title" class="text-lg sm:text-xl font-bold text-white">App Electron nặng máy &amp; ngốn 400–600 MB RAM khi chạy nền</h3>
+          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
+            <p data-i18n="problems.p3Problem">Mở song song vừa app nghe nhạc vừa app chat cộng đồng chạy Chromium Electron tốn hàng trăm MB RAM, bộ cài hàng trăm MB và giữ nặng máy khi chơi game hay làm việc.</p>
+          </div>
+          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
+            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
+            <p data-i18n="problems.p3Solution">Dùng Tauri + Rust + SQLite cục bộ giúp bộ cài chỉ ~15 MB, tiêu thụ ~60–100 MB RAM, hỗ trợ thu gọn khay hệ thống và tự động xả bộ nhớ tab Spy Jam sau 30s rời phòng.</p>
+          </div>
+        </div>
+
+        <!-- Card 4 -->
+        <div class="studio-panel studio-panel-hover rounded-2xl p-6 flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono font-bold text-[11px]">04 · REMOTE &amp; CROSS-DEVICE</span>
+            <span data-i18n="problems.p4Badge" class="text-[11px] font-mono text-zinc-400">Web PWA + Cloud Sync</span>
+          </div>
+          <h3 data-i18n="problems.p4Title" class="text-lg sm:text-xl font-bold text-white">Nghe nhạc trên PC nhưng không điều khiển được từ điện thoại</h3>
+          <div class="rounded-xl bg-rose-500/[0.06] border border-rose-500/20 p-3.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            <span data-i18n="problems.problemLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-400 block mb-1">Vấn đề thực tế</span>
+            <p data-i18n="problems.p4Problem">Khi rời bàn làm việc hoặc nằm thư giãn, muốn đổi bài, chỉnh âm lượng trên loa PC hay mang album &amp; hồ sơ sang thiết bị mới đều bất tiện.</p>
+          </div>
+          <div class="rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 p-3.5 text-xs sm:text-sm text-zinc-200 leading-relaxed">
+            <span data-i18n="problems.solutionLabel" class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block mb-1">Spytify giải quyết</span>
+            <p data-i18n="problems.p4Solution">Spytify Remote trên Web PWA (www.spytify.stream/app/) đồng bộ lệnh điều khiển qua Supabase Realtime, tách biệt với luồng thoại LiveKit và đồng bộ album, banner, hồ sơ qua mọi thiết bị.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Transparent Architecture Strip -->
+      <div class="mt-8 studio-panel rounded-2xl p-5 sm:p-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-5">
+          <div>
+            <h3 data-i18n="problems.archTitle" class="text-base sm:text-lg font-bold text-white">Kiến trúc minh bạch — đúng engine cho từng tác vụ</h3>
+            <p data-i18n="problems.archSub" class="text-xs sm:text-sm text-zinc-400 mt-0.5">Không thổi phồng công nghệ: từng lớp âm thanh, dữ liệu cục bộ, thoại video và điều khiển từ xa được phân tách rõ ràng.</p>
+          </div>
+          <span class="text-[10px] font-mono px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 text-zinc-300 self-start md:self-center shrink-0">Open Architecture · Tauri v2 + React</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
+            <div class="font-mono font-bold text-brand text-[11px] uppercase mb-1">1. Tauri + Rust Core</div>
+            <p data-i18n="problems.arch1Desc" class="text-zinc-300 leading-relaxed">Vỏ app ~15 MB, SQLite cục bộ, quét kho nhạc offline, phân giải luồng nguồn &amp; Rodio giải mã dự phòng.</p>
+          </div>
+          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
+            <div class="font-mono font-bold text-purple-400 text-[11px] uppercase mb-1">2. Web Audio Engine</div>
+            <p data-i18n="problems.arch2Desc" class="text-zinc-300 leading-relaxed">App.tsx điều phối HTML5 Audio + iframe YouTube/SoundCloud, xử lý Equalizer 10 băng tần, Spatial 3D &amp; Crossfade 12s.</p>
+          </div>
+          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
+            <div class="font-mono font-bold text-emerald-400 text-[11px] uppercase mb-1">3. LiveKit SFU</div>
+            <p data-i18n="problems.arch3Desc" class="text-zinc-300 leading-relaxed">Gọi thoại nhóm, DM 1-1, YouTube Watch Party và chia sẻ màn hình 1080p 60 FPS độ trễ thấp tách biệt hoàn toàn.</p>
+          </div>
+          <div class="rounded-xl bg-[#09090f] border border-white/[0.06] p-4">
+            <div class="font-mono font-bold text-cyan-400 text-[11px] uppercase mb-1">4. Supabase Realtime</div>
+            <p data-i18n="problems.arch4Desc" class="text-zinc-300 leading-relaxed">Đồng bộ chat cộng đồng, hồ sơ/banner, album Cloud và truyền lệnh điều khiển từ xa Spytify Remote.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -1027,9 +1143,11 @@
 
   var LANDING_I18N = {
     vi: {
-      metaTitle: 'Spytify — Trình phát nhạc Hi-Fi lõi Rust & Trạm sóng cộng đồng Spy Jam',
-      metaDescription: 'Spytify là trình phát nhạc siêu nhẹ viết bằng Rust và React, tích hợp trạm thoại Spy Jam, chia sẻ màn hình 1080p 60 FPS miễn phí, YouTube Watch Party đồng bộ, Crossfade 12s chống khựng, Spytify Remote và phát nhạc đa nguồn YouTube, SoundCloud, Audius & nhạc nội bộ.',
+      metaTitle: 'Spytify — Trình phát nhạc đa nguồn lõi Tauri/Rust & Trạm sóng cộng đồng Spy Jam',
+      metaDescription: 'Spytify là trình phát nhạc đa nguồn không quảng cáo & cộng đồng Spy Jam trên nền Tauri + Rust và Local-First SQLite, tích hợp Web Audio EQ 10 băng tần, Crossfade 12s, thoại & chia sẻ màn hình LiveKit 1080p 60 FPS miễn phí, Watch Party và Spytify Remote qua Supabase Realtime.',
       releasePrefix: 'Phiên bản mới: ',
+      'nav.problems': 'Giải quyết gì?',
+      'nav.problemsShort': 'Vấn đề',
       'nav.home': 'Trang chủ App',
       'nav.jam': 'Spy Jam & Remote',
       'nav.features': 'Tính năng',
@@ -1040,9 +1158,35 @@
       'nav.addHome': 'Thêm vào Màn hình chính',
       'nav.compareShort': 'Hiệu năng',
       'nav.faqShort': 'FAQ',
-      'hero.badgeSub': 'Rust Core • 1080p 60 FPS Miễn Phí • Watch Party',
+      'hero.badgeSub': 'Tauri + Rust • 1080p 60 FPS Miễn Phí • Watch Party',
       'hero.title': 'Âm thanh <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand via-rose-400 to-white neon-text-glow">Hi-Fi siêu nhẹ</span> &amp; Trạm sóng <span class="text-white">Spy Jam</span>',
-      'hero.desc': 'Siêu nhẹ trên nền Rust Native &amp; Local-First SQLite. Nghe nhạc đa nguồn không quảng cáo với <span class="text-zinc-200 font-semibold">Crossfade 12s chống khựng</span>, gọi thoại LiveKit, <span class="text-zinc-200 font-semibold">chia sẻ màn hình 1080p 60 FPS miễn phí</span>, <span class="text-zinc-200 font-semibold">YouTube Watch Party</span> và điều khiển từ xa qua <span class="text-zinc-200 font-semibold">Spytify Remote</span>.',
+      'hero.desc': 'Trình phát nhạc đa nguồn không quảng cáo &amp; cộng đồng Spy Jam trên nền <span class="text-zinc-200 font-semibold">Tauri + Rust &amp; Local-First SQLite</span>. Tích hợp Web Audio <span class="text-zinc-200 font-semibold">EQ 10 băng &amp; Crossfade 12s</span>, thoại &amp; chia sẻ màn hình <span class="text-zinc-200 font-semibold">LiveKit 1080p 60 FPS miễn phí</span>, Watch Party và <span class="text-zinc-200 font-semibold">Spytify Remote</span>.',
+      'problems.title': 'Spytify <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">giải quyết vấn đề gì?</span>',
+      'problems.subtitle': 'Spytify là trình phát nhạc + phòng nghe cộng đồng (không phải công cụ ghi âm Spotify), được thiết kế để xóa bỏ cảnh mở nhiều tab rời rạc, quảng cáo chen ngang, khóa paywall và phần mềm Electron ngốn RAM.',
+      'problems.problemLabel': 'Vấn đề thực tế',
+      'problems.solutionLabel': 'Spytify giải quyết',
+      'problems.p1Badge': 'Không quảng cáo · Auto Fallback',
+      'problems.p1Title': 'Nghe nhạc phân mảnh nhiều nền tảng & bị cắt ngang quảng cáo',
+      'problems.p1Problem': 'Nhạc trên máy, YouTube, SoundCloud và Audius nằm rải rác nhiều tab/app; khi nghe hay bị quảng cáo làm gián đoạn, chuyển bài khựng nhịp hoặc link Audius chết giữa chừng.',
+      'problems.p1Solution': 'Gom MP3/FLAC/WAV nội bộ + YouTube + SoundCloud + Audius vào một hàng đợi thống nhất không quảng cáo, kèm bộ lọc tick nguồn, tự động tìm bản YouTube thay thế khi Audius lỗi, EQ 10 băng tần & Crossfade 12s.',
+      'problems.p2Badge': '1080p 60 FPS Miễn phí',
+      'problems.p2Title': 'Nghe chung & chia sẻ màn hình nét cao bị khóa sau gói trả phí',
+      'problems.p2Problem': 'Discord giới hạn chia sẻ màn hình miễn phí ở 720p 30 FPS (đòi Nitro cho 1080p 60 FPS), còn tính năng Jam trên nền tảng khác bắt mọi người phải có gói Premium riêng.',
+      'problems.p2Solution': 'Tích hợp sẵn trạm Spy Jam chạy LiveKit SFU: gọi thoại, chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống miễn phí 100%, YouTube Watch Party đồng bộ thời gian thực và Bot nhạc /play trong cùng một cửa sổ.',
+      'problems.p3Badge': 'Bộ cài ~15 MB · Tự xả RAM',
+      'problems.p3Title': 'App Electron nặng máy & ngốn 400–600 MB RAM khi chạy nền',
+      'problems.p3Problem': 'Mở song song vừa app nghe nhạc vừa app chat cộng đồng chạy Chromium Electron tốn hàng trăm MB RAM, bộ cài hàng trăm MB và giữ nặng máy khi chơi game hay làm việc.',
+      'problems.p3Solution': 'Dùng Tauri + Rust + SQLite cục bộ giúp bộ cài chỉ ~15 MB, tiêu thụ ~60–100 MB RAM, hỗ trợ thu gọn khay hệ thống và tự động xả bộ nhớ tab Spy Jam sau 30s rời phòng.',
+      'problems.p4Badge': 'Web PWA + Cloud Sync',
+      'problems.p4Title': 'Nghe nhạc trên PC nhưng không điều khiển được từ điện thoại',
+      'problems.p4Problem': 'Khi rời bàn làm việc hoặc nằm thư giãn, muốn đổi bài, chỉnh âm lượng trên loa PC hay mang album & hồ sơ sang thiết bị mới đều bất tiện.',
+      'problems.p4Solution': 'Spytify Remote trên Web PWA (www.spytify.stream/app/) đồng bộ lệnh điều khiển qua Supabase Realtime, tách biệt với luồng thoại LiveKit và đồng bộ album, banner, hồ sơ qua mọi thiết bị.',
+      'problems.archTitle': 'Kiến trúc minh bạch — đúng engine cho từng tác vụ',
+      'problems.archSub': 'Không thổi phồng công nghệ: từng lớp âm thanh, dữ liệu cục bộ, thoại video và điều khiển từ xa được phân tách rõ ràng.',
+      'problems.arch1Desc': 'Vỏ app ~15 MB, SQLite cục bộ, quét kho nhạc offline, phân giải luồng nguồn & Rodio giải mã dự phòng.',
+      'problems.arch2Desc': 'App.tsx điều phối HTML5 Audio + iframe YouTube/SoundCloud, xử lý Equalizer 10 băng tần, Spatial 3D & Crossfade 12s.',
+      'problems.arch3Desc': 'Gọi thoại nhóm, DM 1-1, YouTube Watch Party và chia sẻ màn hình 1080p 60 FPS độ trễ thấp tách biệt hoàn toàn.',
+      'problems.arch4Desc': 'Đồng bộ chat cộng đồng, hồ sơ/banner, album Cloud và truyền lệnh điều khiển từ xa Spytify Remote.',
       'hero.freeDownload': 'Tải miễn phí',
       'hero.openWeb': 'Mở Spy Jam Web',
       'hero.pwaGuide': 'Hướng dẫn thêm Spy Jam vào Màn hình chính (iPhone • iPad • Android) ↓',
@@ -1152,9 +1296,11 @@
       'footer.issues': 'Báo lỗi'
     },
     en: {
-      metaTitle: 'Spytify — Lightweight Rust Hi-Fi Music Player & Spy Jam Community Hub',
-      metaDescription: 'Spytify is an ultra-lightweight Rust + React music player featuring Spy Jam voice rooms, free 1080p 60 FPS screen sharing, synced YouTube Watch Party, 12s Crossfade, Spytify Remote, and multi-source playback from YouTube, SoundCloud, Audius & local files.',
+      metaTitle: 'Spytify — Tauri/Rust Multi-Source Music Player & Spy Jam Community Hub',
+      metaDescription: 'Spytify is an ad-free multi-source music player and Spy Jam community hub built on Tauri + Rust & Local-First SQLite, featuring Web Audio 10-Band EQ, 12s Crossfade, free 1080p 60 FPS LiveKit voice & screen sharing, YouTube Watch Party, and Spytify Remote via Supabase Realtime.',
       releasePrefix: 'Latest release: ',
+      'nav.problems': 'Problems Solved',
+      'nav.problemsShort': 'Why Spytify',
       'nav.home': 'App Home',
       'nav.jam': 'Spy Jam & Remote',
       'nav.features': 'Features',
@@ -1165,9 +1311,35 @@
       'nav.addHome': 'Add to Home Screen',
       'nav.compareShort': 'Benchmarks',
       'nav.faqShort': 'FAQ',
-      'hero.badgeSub': 'Rust Core • Free 1080p 60 FPS • Watch Party',
+      'hero.badgeSub': 'Tauri + Rust • Free 1080p 60 FPS • Watch Party',
       'hero.title': '<span class="text-transparent bg-clip-text bg-gradient-to-r from-brand via-rose-400 to-white neon-text-glow">Ultra-Light Hi-Fi</span> Audio &amp; <span class="text-white">Spy Jam</span> Hub',
-      'hero.desc': 'Built on Rust Native &amp; Local-First SQLite. Enjoy ad-free multi-source music with <span class="text-zinc-200 font-semibold">12s anti-stutter Crossfade</span>, LiveKit voice rooms, <span class="text-zinc-200 font-semibold">free 1080p 60 FPS screen sharing</span>, <span class="text-zinc-200 font-semibold">YouTube Watch Party</span>, and phone control via <span class="text-zinc-200 font-semibold">Spytify Remote</span>.',
+      'hero.desc': 'An ad-free multi-source music player &amp; Spy Jam community hub built on <span class="text-zinc-200 font-semibold">Tauri + Rust &amp; Local-First SQLite</span>. Powered by Web Audio <span class="text-zinc-200 font-semibold">10-Band EQ &amp; 12s Crossfade</span>, free <span class="text-zinc-200 font-semibold">LiveKit 1080p 60 FPS voice &amp; screen share</span>, Watch Party, and <span class="text-zinc-200 font-semibold">Spytify Remote</span>.',
+      'problems.title': 'What Problems Does <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand to-rose-300">Spytify Solve?</span>',
+      'problems.subtitle': 'Spytify is a music player and real-time community hub (not a Spotify recorder), built to eliminate fragmented tabs, intrusive ads, paywalled screen shares, and bloated Electron RAM usage.',
+      'problems.problemLabel': 'The Problem',
+      'problems.solutionLabel': 'How Spytify Solves It',
+      'problems.p1Badge': 'Ad-Free · Auto Fallback',
+      'problems.p1Title': 'Fragmented music sources & ads breaking playback flow',
+      'problems.p1Problem': 'Local tracks, YouTube, SoundCloud, and Audius sit across separate tabs and apps, constantly interrupted by ads, awkward track gaps, or broken Audius links.',
+      'problems.p1Solution': 'Combines local MP3/FLAC/WAV files + YouTube + SoundCloud + Audius in one ad-free queue with source tick filters, automatic YouTube replacement when Audius fails, 10-Band EQ & 12s Crossfade.',
+      'problems.p2Badge': 'Free 1080p 60 FPS',
+      'problems.p2Title': 'High-FPS screen sharing & Watch Party locked behind paywalls',
+      'problems.p2Problem': 'Discord caps free screen sharing at 720p 30 FPS (requiring Nitro for 1080p 60 FPS), while Jam sessions elsewhere lock participants behind paid subscriptions.',
+      'problems.p2Solution': 'Built-in Spy Jam powered by LiveKit SFU: voice chat, 100% free 1080p 60 FPS system-audio screen sharing, real-time synced YouTube Watch Party, and a /play music bot in one window.',
+      'problems.p3Badge': '~15 MB Installer · Auto RAM Free',
+      'problems.p3Title': 'Heavy Electron apps eating 400–600 MB RAM in the background',
+      'problems.p3Problem': 'Running both a desktop music player and a Chromium/Electron chat client consumes hundreds of megabytes of RAM and bloats installers while gaming or working.',
+      'problems.p3Solution': 'Built on Tauri + Rust + local SQLite for a ~15 MB installer and ~60–100 MB runtime memory, with minimize-to-tray and automatic Spy Jam RAM release 30s after leaving.',
+      'problems.p4Badge': 'Web PWA + Cloud Sync',
+      'problems.p4Title': 'Playing music on PC with no convenient control from your phone',
+      'problems.p4Problem': 'When stepping away from your desk or relaxing on the couch, switching tracks, adjusting PC speaker volume, or carrying albums to another device takes too much friction.',
+      'problems.p4Solution': 'Spytify Remote Web PWA (www.spytify.stream/app/) syncs playback commands via Supabase Realtime cleanly separated from LiveKit voice streams, plus cross-device Cloud sync for albums & profiles.',
+      'problems.archTitle': 'Transparent Architecture — Right Engine for Each Job',
+      'problems.archSub': 'No buzzword hype: local storage, audio playback, low-latency voice/video, and remote control each run on a dedicated layer.',
+      'problems.arch1Desc': '~15 MB desktop shell, local SQLite storage, offline folder scanning, stream resolvers & Rodio native fallback.',
+      'problems.arch2Desc': 'App.tsx coordinates HTML5 Audio + YouTube/SoundCloud iframes for 10-Band EQ, Spatial 3D & 12s Crossfade.',
+      'problems.arch3Desc': 'Dedicated LiveKit WebRTC layer for voice channels, 1-on-1 DM calls, YouTube Watch Party & 1080p 60 FPS screen share.',
+      'problems.arch4Desc': 'Real-time community chat, profile banners, Cloud albums, and Spytify Remote desktop playback commands.',
       'hero.freeDownload': 'Free Download',
       'hero.openWeb': 'Open Spy Jam Web',
       'hero.pwaGuide': 'How to add Spy Jam to Home Screen (iPhone • iPad • Android) ↓',
