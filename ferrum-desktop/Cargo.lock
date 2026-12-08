@@ -4162,12 +4162,13 @@ dependencies = [
 
 [[package]]
 name = "spytify-ferrum"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
  "hmac",
  "iced",
+ "image",
  "reqwest",
  "rodio",
  "rusqlite",

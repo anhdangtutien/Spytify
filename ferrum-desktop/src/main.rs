@@ -20,6 +20,7 @@ pub mod proxy {
 mod env_config;
 mod icons;
 mod livekit_auth;
+mod media_cache;
 mod player_state;
 mod spyjam_rt;
 mod theme;
@@ -34,6 +35,9 @@ use iced::widget::{
 };
 use iced::{window, Alignment, Color, ContentFit, Element, Length, Size, Subscription, Task, Theme};
 use livekit_auth::{create_livekit_token, validate_livekit_session};
+use media_cache::{
+    decode_data_url_image, format_bytes, DiskCacheStats, DiskMediaCache, MediaKind,
+};
 use models::{PlaybackStatus, SearchResult, Track, TrackSource};
 use player_state::{
     format_duration, search_result_to_track, source_badge_label, truncate_chars, AppView,
@@ -88,7 +92,10 @@ enum Message {
     TrendingLoaded(Result<Vec<Track>, String>),
     DiscoverSource(TrackSource, String),
     SourceDiscoveryLoaded(TrackSource, Result<Vec<Track>, String>),
-    CoverLoaded(String, Option<Vec<u8>>),
+    CoverLoaded(String, Option<Vec<u8>>, Option<DiskCacheStats>),
+    UserAvatarLoaded(Option<Vec<u8>>, Option<DiskCacheStats>),
+    ClearMediaCache,
+    MediaCacheCleared(Result<(usize, DiskCacheStats), String>),
     PlayTrackFrom(PlayCollection, usize),
     PlayMixHero,
     TogglePlayPause,
@@ -156,6 +163,9 @@ struct FerrumApp {
     status_note: String,
     cover_cache: HashMap<String, image::Handle>,
     cover_inflight: HashSet<String>,
+    disk_cache: Option<Arc<DiskMediaCache>>,
+    disk_cache_stats: DiskCacheStats,
+    user_avatar_handle: Option<image::Handle>,
     cloud_cfg: FerrumCloudConfig,
     rt_handle: Option<SpyJamRtHandle>,
     rt_connected: bool,
@@ -188,6 +198,7 @@ impl FerrumApp {
             active_username,
             active_display_name,
             active_user_label,
+            active_user_avatar,
             favorites,
             history_tracks,
             stats_plays,
@@ -213,6 +224,12 @@ impl FerrumApp {
                 history_tracks.len()
             )
         };
+
+        let disk_cache = DiskMediaCache::default_location().ok().map(Arc::new);
+        let disk_cache_stats = disk_cache
+            .as_ref()
+            .map(|c| c.stats())
+            .unwrap_or_default();
 
         let cloud_cfg = FerrumCloudConfig::load();
         let supabase_ready = cloud_cfg.is_supabase_ready();
@@ -269,6 +286,9 @@ impl FerrumApp {
             status_note: initial_note,
             cover_cache: HashMap::new(),
             cover_inflight: HashSet::new(),
+            disk_cache: disk_cache.clone(),
+            disk_cache_stats,
+            user_avatar_handle: None,
             cloud_cfg: cloud_cfg.clone(),
             rt_handle,
             rt_connected: false,
@@ -298,6 +318,16 @@ impl FerrumApp {
             .take(16)
             .collect();
         let cover_task = app.enqueue_covers(cover_urls);
+        let avatar_task = match active_user_avatar {
+            Some(raw_avatar) if !raw_avatar.trim().is_empty() => {
+                let uid = app.active_user_id.clone();
+                Task::perform(
+                    load_or_fetch_avatar(disk_cache, uid, raw_avatar),
+                    |(bytes, stats)| Message::UserAvatarLoaded(bytes, stats),
+                )
+            }
+            _ => Task::none(),
+        };
         let trending_task =
             Task::perform(fetch_trending_audius_native(16), Message::TrendingLoaded);
         let spyjam_task = if supabase_ready {
@@ -306,7 +336,10 @@ impl FerrumApp {
             Task::none()
         };
 
-        (app, Task::batch([cover_task, trending_task, spyjam_task]))
+        (
+            app,
+            Task::batch([cover_task, avatar_task, trending_task, spyjam_task]),
+        )
     }
 
     fn title(&self) -> String {
@@ -339,9 +372,10 @@ impl FerrumApp {
             {
                 continue;
             }
-            tasks.push(Task::perform(fetch_cover_bytes(url), |(url, bytes)| {
-                Message::CoverLoaded(url, bytes)
-            }));
+            tasks.push(Task::perform(
+                load_or_fetch_cover(self.disk_cache.clone(), url),
+                |(url, bytes, stats)| Message::CoverLoaded(url, bytes, stats),
+            ));
             if tasks.len() >= 18 {
                 break;
             }
@@ -683,8 +717,11 @@ impl FerrumApp {
                     }
                 }
             }
-            Message::CoverLoaded(url, maybe_bytes) => {
+            Message::CoverLoaded(url, maybe_bytes, maybe_stats) => {
                 self.cover_inflight.remove(&url);
+                if let Some(stats) = maybe_stats {
+                    self.disk_cache_stats = stats;
+                }
                 if let Some(bytes) = maybe_bytes {
                     if self.cover_cache.len() >= MAX_COVER_CACHE {
                         if let Some(evict_key) = self.cover_cache.keys().next().cloned() {
@@ -692,6 +729,40 @@ impl FerrumApp {
                         }
                     }
                     self.cover_cache.insert(url, image::Handle::from_bytes(bytes));
+                }
+                Task::none()
+            }
+            Message::UserAvatarLoaded(maybe_bytes, maybe_stats) => {
+                if let Some(stats) = maybe_stats {
+                    self.disk_cache_stats = stats;
+                }
+                if let Some(bytes) = maybe_bytes {
+                    self.user_avatar_handle = Some(image::Handle::from_bytes(bytes));
+                }
+                Task::none()
+            }
+            Message::ClearMediaCache => {
+                self.cover_cache.clear();
+                self.cover_inflight.clear();
+                if let Some(ref cache) = self.disk_cache {
+                    Task::perform(
+                        clear_disk_cache_async(Arc::clone(cache)),
+                        Message::MediaCacheCleared,
+                    )
+                } else {
+                    Task::none()
+                }
+            }
+            Message::MediaCacheCleared(res) => {
+                match res {
+                    Ok((removed, stats)) => {
+                        self.disk_cache_stats = stats;
+                        self.status_note =
+                            format!("Đã dọn {removed} ảnh trong cache nhị phân AppData.");
+                    }
+                    Err(err) => {
+                        self.status_note = format!("Lỗi dọn cache: {err}");
+                    }
                 }
                 Task::none()
             }
@@ -1275,9 +1346,25 @@ impl FerrumApp {
         let drag_space = mouse_area(container(Space::new(Length::Fill, 48.0)).width(Length::Fill))
             .on_press(Message::DragWindow);
 
+        let avatar_badge: Element<'_, Message> = if let Some(ref handle) = self.user_avatar_handle {
+            container(
+                image(handle.clone())
+                    .width(18)
+                    .height(18)
+                    .content_fit(ContentFit::Cover),
+            )
+            .width(18)
+            .height(18)
+            .clip(true)
+            .style(theme::cover_placeholder(9.0))
+            .into()
+        } else {
+            icon(IconKind::User, 13.0, theme::ACCENT_BRAND).into()
+        };
+
         let user_badge = container(
             row![
-                icon(IconKind::User, 13.0, theme::ACCENT_BRAND),
+                avatar_badge,
                 text(self.active_user_label.as_str())
                     .size(11)
                     .color(theme::TEXT_PRIMARY),
@@ -1285,7 +1372,7 @@ impl FerrumApp {
             .spacing(6)
             .align_y(Alignment::Center),
         )
-        .padding([5, 11])
+        .padding([4, 10])
         .style(theme::user_pill);
 
         let mini_btn = button(icon(IconKind::MiniPlayer, 15.0, theme::TEXT_SECONDARY))
@@ -2295,8 +2382,42 @@ impl FerrumApp {
             .into()
         };
 
-        column![hero, quick_section, trending_section]
-            .spacing(22)
+        let cache_strip = container(
+            row![
+                icon(IconKind::HardDrive, 14.0, theme::ACCENT_EMERALD),
+                text(format!(
+                    "Cache nhị phân AppData: {} ảnh ({} bìa, {} avatar) • {} / 64 MB • Tự nén JPEG/PNG không Base64",
+                    self.disk_cache_stats.file_count,
+                    self.disk_cache_stats.cover_count,
+                    self.disk_cache_stats.avatar_count,
+                    format_bytes(self.disk_cache_stats.total_bytes),
+                ))
+                .size(11)
+                .color(theme::TEXT_SECONDARY)
+                .width(Length::Fill),
+                button(
+                    row![
+                        icon(IconKind::Trash, 12.0, theme::TEXT_SECONDARY),
+                        text("Dọn cache").size(11).color(theme::TEXT_SECONDARY),
+                    ]
+                    .spacing(5)
+                    .align_y(Alignment::Center),
+                )
+                .padding([5, 10])
+                .style(theme::pill_chip_button(false))
+                .on_press_maybe(
+                    (self.disk_cache_stats.file_count > 0).then_some(Message::ClearMediaCache)
+                ),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        )
+        .padding([9, 14])
+        .width(Length::Fill)
+        .style(theme::user_pill);
+
+        column![hero, cache_strip, quick_section, trending_section]
+            .spacing(20)
             .padding(24)
             .into()
     }
@@ -2877,6 +2998,7 @@ fn load_sqlite_library() -> (
     String,
     String,
     String,
+    Option<String>,
     Vec<Track>,
     Vec<Track>,
     u64,
@@ -2888,6 +3010,7 @@ fn load_sqlite_library() -> (
             "guest".to_string(),
             "Spytify Listener".to_string(),
             "@guest".to_string(),
+            None,
             Vec::new(),
             Vec::new(),
             0,
@@ -2895,7 +3018,7 @@ fn load_sqlite_library() -> (
     };
     let db_arc = Arc::new(db);
     let users = db_arc.get_all_local_users().unwrap_or_default();
-    let (user_id, username, display_name, label) = users
+    let (user_id, username, display_name, label, user_avatar) = users
         .first()
         .map(|u| {
             let disp = if u.display_name.trim().is_empty() {
@@ -2908,6 +3031,7 @@ fn load_sqlite_library() -> (
                 u.username.clone(),
                 disp,
                 format!("@{}", u.username),
+                u.avatar.clone(),
             )
         })
         .unwrap_or_else(|| {
@@ -2916,6 +3040,7 @@ fn load_sqlite_library() -> (
                 "guest".to_string(),
                 "Spytify Listener".to_string(),
                 "@guest".to_string(),
+                None,
             )
         });
 
@@ -2967,6 +3092,7 @@ fn load_sqlite_library() -> (
         username,
         display_name,
         label,
+        user_avatar,
         favorites,
         history_tracks,
         stats_plays,
@@ -3040,26 +3166,126 @@ async fn discover_source_native(
     )
 }
 
-async fn fetch_cover_bytes(url: String) -> (String, Option<Vec<u8>>) {
+async fn load_or_fetch_cover(
+    cache: Option<Arc<DiskMediaCache>>,
+    url: String,
+) -> (String, Option<Vec<u8>>, Option<DiskCacheStats>) {
+    if let Some(ref disk) = cache {
+        let disk_read = Arc::clone(disk);
+        let key = url.clone();
+        if let Ok(Some(hit)) = tokio::task::spawn_blocking(move || disk_read.get(MediaKind::Cover, &key)).await {
+            return (url, Some(hit), None);
+        }
+    }
+
     let Ok(client) = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
         .build()
     else {
-        return (url, None);
+        return (url, None, None);
     };
     let Ok(resp) = client.get(&url).send().await else {
-        return (url, None);
+        return (url, None, None);
     };
     if !resp.status().is_success() {
-        return (url, None);
+        return (url, None, None);
     }
     let Ok(bytes) = resp.bytes().await else {
-        return (url, None);
+        return (url, None, None);
     };
-    if bytes.len() > 2 * 1024 * 1024 {
-        return (url, None);
+    if bytes.len() > 4 * 1024 * 1024 {
+        return (url, None, None);
     }
-    (url, Some(bytes.to_vec()))
+    let raw = bytes.to_vec();
+
+    if let Some(ref disk) = cache {
+        let disk_write = Arc::clone(disk);
+        let key = url.clone();
+        let raw_clone = raw.clone();
+        if let Ok((Ok(stored), stats)) = tokio::task::spawn_blocking(move || {
+            let res = disk_write.put_compressed(MediaKind::Cover, &key, &raw_clone);
+            let stats = disk_write.stats();
+            (res, stats)
+        })
+        .await
+        {
+            return (url, Some(stored), Some(stats));
+        }
+    }
+
+    (url, Some(raw), None)
+}
+
+async fn load_or_fetch_avatar(
+    cache: Option<Arc<DiskMediaCache>>,
+    user_id: String,
+    raw_avatar: String,
+) -> (Option<Vec<u8>>, Option<DiskCacheStats>) {
+    let trimmed = raw_avatar.trim().to_string();
+    let cache_key = format!("{user_id}::{trimmed}");
+
+    if let Some(ref disk) = cache {
+        let disk_read = Arc::clone(disk);
+        let key = cache_key.clone();
+        if let Ok(Some(hit)) = tokio::task::spawn_blocking(move || disk_read.get(MediaKind::Avatar, &key)).await {
+            return (Some(hit), None);
+        }
+    }
+
+    let raw_bytes = if trimmed.starts_with("data:image/") {
+        decode_data_url_image(&trimmed)
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(6))
+            .build()
+            .ok();
+        match client {
+            Some(c) => match c.get(&trimmed).send().await {
+                Ok(r) if r.status().is_success() => r
+                    .bytes()
+                    .await
+                    .ok()
+                    .filter(|b| b.len() <= 4 * 1024 * 1024)
+                    .map(|b| b.to_vec()),
+                _ => None,
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+
+    let Some(raw) = raw_bytes else {
+        return (None, None);
+    };
+
+    if let Some(ref disk) = cache {
+        let disk_write = Arc::clone(disk);
+        let raw_clone = raw.clone();
+        if let Ok((Ok(stored), stats)) = tokio::task::spawn_blocking(move || {
+            let res = disk_write.put_compressed(MediaKind::Avatar, &cache_key, &raw_clone);
+            let stats = disk_write.stats();
+            (res, stats)
+        })
+        .await
+        {
+            return (Some(stored), Some(stats));
+        }
+    }
+
+    (Some(raw), None)
+}
+
+async fn clear_disk_cache_async(
+    cache: Arc<DiskMediaCache>,
+) -> Result<(usize, DiskCacheStats), String> {
+    tokio::task::spawn_blocking(move || {
+        let removed = cache.clear_all()?;
+        let stats = cache.stats();
+        Ok((removed, stats))
+    })
+    .await
+    .map_err(|e| format!("Task join lỗi: {e}"))?
 }
 
 fn main() -> iced::Result {

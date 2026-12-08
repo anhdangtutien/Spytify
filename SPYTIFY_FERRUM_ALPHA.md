@@ -58,6 +58,12 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
   - Hỗ trợ lệnh `/play <tên bài>` ngay trong phòng chat qua lõi `ferrum::bot_engine::resolve_play_query`.
 - **LiveKit HS256 JWT Auth (`src/livekit_auth.rs`)**:
   - Tạo token `HS256` thuần Rust (`hmac` + `sha2` + `base64`) và xác thực phòng thoại trực tiếp với LiveKit Cloud SFU (`/rtc/validate`).
+### Chặng 3 — Binary Media Disk Cache & Image Compression (`ferrum-desktop/src/media_cache.rs`)
+- **Lưu file nhị phân thuần trên ổ cứng (`%LOCALAPPDATA%\Spytify\ferrum_media_cache\`)**:
+  - Thay thế hoàn toàn việc lưu Base64 cồng kềnh bằng file ảnh `.jpg` / `.png` băm SHA-256 trên 2 thư mục `covers/` (tối đa `384×384`, JPEG Q82) và `avatars/` (tối đa `192×192`, JPEG Q80).
+  - Tự động giải mã ảnh `data:image/...;base64,...` trong SQLite `users.avatar`, nén kích thước & giữ nguyên PNG nếu ảnh có kênh trong suốt (alpha).
+  - Tự động cắt giảm LRU theo ngưỡng **64 MB / 500 file** và chạy bất đồng bộ qua `tokio::task::spawn_blocking` để không làm khựng UI.
+  - Hiển thị thanh trạng thái dung lượng cache + nút **Dọn cache** ngay trên Trang chủ và avatar thật trên TitleBar.
 - Chạy thử bản Pure Rust Native:
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml

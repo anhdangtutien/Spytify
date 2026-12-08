@@ -1,7 +1,7 @@
 [package]
 name = "spytify-ferrum"
-version = "0.1.0-alpha.3"
-description = "Spytify Ferrum Alpha - Pure Native Rust Desktop App Shell, Spy Jam Realtime & Audio Studio (Iced)"
+version = "0.1.0-alpha.4"
+description = "Spytify Ferrum Alpha - Pure Native Rust Desktop App, Spy Jam Realtime & Binary Media Engine (Iced)"
 authors = ["Spytify Team", "anhdangtutien"]
 edition = "2021"
 
@@ -16,6 +16,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
 uuid = { version = "1.10", features = ["v4"] }
 base64 = "0.22"
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 hmac = "0.12"
 futures-util = "0.3"
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
