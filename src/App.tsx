@@ -372,6 +372,8 @@ export default function App() {
   // Software Update & Close-to-Tray State
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const isUpdateModalOpenRef = useRef(false);
+  isUpdateModalOpenRef.current = isUpdateModalOpen;
   const [isMandatoryUpdate, setIsMandatoryUpdate] = useState(false);
 
   // What's New Notification State (Auto-triggers when updated to a new version right after splash finishes)
@@ -452,7 +454,9 @@ export default function App() {
 
     // Web PWA đồng bộ tự động qua GitHub/Vercel -> không bật cảnh báo cập nhật hay vá lỗi thủ công
     let isCancelled = false;
+    let lastUpdateCheckAt = 0;
     const performStartupUpdateCheck = async () => {
+      lastUpdateCheckAt = Date.now();
       try {
         const policy = await checkStartupUpdatePolicy(false);
         if (isCancelled || !policy) return;
@@ -494,9 +498,40 @@ export default function App() {
       setIsUpdateModalOpen(true);
     };
 
+    let startupRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let periodicUpdateTimer: ReturnType<typeof setInterval> | null = null;
+
+    const triggerThrottledUpdateCheck = () => {
+      if (isCancelled || isUpdateModalOpenRef.current) return;
+      if (Date.now() - lastUpdateCheckAt < 2 * 60 * 1000) return;
+      performStartupUpdateCheck();
+    };
+
+    const handleVisibilityUpdateCheck = () => {
+      if (document.visibilityState === 'visible') {
+        triggerThrottledUpdateCheck();
+      }
+    };
+
     if (isDesktopTauri) {
       window.addEventListener('spytify:remote-config-updated', handleRemoteConfigUpdated);
+      window.addEventListener('focus', triggerThrottledUpdateCheck);
+      document.addEventListener('visibilitychange', handleVisibilityUpdateCheck);
       performStartupUpdateCheck();
+
+      // Single retry 12s after mount in case cold boot DNS/network wasn't ready yet
+      startupRetryTimer = setTimeout(() => {
+        if (!isCancelled && !isUpdateModalOpenRef.current) {
+          performStartupUpdateCheck();
+        }
+      }, 12_000);
+
+      // Periodic background check every 15 minutes for long-running / minimized-to-tray apps
+      periodicUpdateTimer = setInterval(() => {
+        if (!isCancelled && !isUpdateModalOpenRef.current) {
+          performStartupUpdateCheck();
+        }
+      }, 15 * 60 * 1000);
     }
 
     // Initialize remote config sync for announcements/broadcasts
@@ -504,8 +539,12 @@ export default function App() {
 
     return () => {
       isCancelled = true;
+      if (startupRetryTimer) clearTimeout(startupRetryTimer);
+      if (periodicUpdateTimer) clearInterval(periodicUpdateTimer);
       window.removeEventListener('spytify:remote-broadcast', handleBroadcastEvent);
       window.removeEventListener('spytify:remote-config-updated', handleRemoteConfigUpdated);
+      window.removeEventListener('focus', triggerThrottledUpdateCheck);
+      document.removeEventListener('visibilitychange', handleVisibilityUpdateCheck);
     };
   }, []);
 

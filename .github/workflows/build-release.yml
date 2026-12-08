@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
     tags:
-      - 'v*' # Triggers once on new release tag like v1.2.8
+      - 'v*' # Triggers once on new release tag like v1.2.9
 
 permissions:
   contents: write
@@ -62,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.8: Sửa hiển thị trạng thái bạn bè offline (ẩn bài hát đang nghe cũ, chấm xanh & nút Nghe cùng khi đã thoát), xóa ngay thành viên vừa rời máy chủ Spy Jam; giữ nguyên vị trí hội thoại DM khi bấm xem (chỉ đưa lên đầu khi có tin nhắn mới), sửa nhạc chuông gọi đến & bổ sung nhạc chuông chờ gọi DM 1-1; giữ trọn tìm kiếm đa nguồn 48 bài (YouTube/SoundCloud/Audius), kéo thả YouTube MV 4 góc, Screen Share 1080p 60 FPS & song ngữ Việt/Anh (www.spytify.stream).'
+          releaseBody: 'Spytify v1.2.9: Tự động tìm và phát bản YouTube thay thế khi bài Audius lỗi; đồng bộ đầy đủ ảnh nền (banner) & màu biểu ngữ hồ sơ qua Supabase; chặn lặp 7-10 thông báo chào mừng khi vào máy chủ; sửa double-click thanh tìm kiếm titlebar không làm phóng to/thu nhỏ cửa sổ; chặn popup bắt buộc cập nhật sai trên máy mới cài/bản mới nhất, tự kiểm tra cập nhật khi mở từ khay hệ thống và thêm fallback vượt giới hạn API GitHub.'
           releaseDraft: false
           prerelease: false
 
@@ -126,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.8: Sửa hiển thị trạng thái bạn bè offline (ẩn bài hát đang nghe cũ, chấm xanh & nút Nghe cùng khi đã thoát), xóa ngay thành viên vừa rời máy chủ Spy Jam; giữ nguyên vị trí hội thoại DM khi bấm xem (chỉ đưa lên đầu khi có tin nhắn mới), sửa nhạc chuông gọi đến & bổ sung nhạc chuông chờ gọi DM 1-1; giữ trọn tìm kiếm đa nguồn 48 bài (YouTube/SoundCloud/Audius), kéo thả YouTube MV 4 góc, Screen Share 1080p 60 FPS & song ngữ Việt/Anh (www.spytify.stream). Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.2.9: Tự động tìm và phát bản YouTube thay thế khi bài Audius lỗi; đồng bộ đầy đủ ảnh nền (banner) & màu biểu ngữ hồ sơ qua Supabase; chặn lặp 7-10 thông báo chào mừng khi vào máy chủ; sửa double-click thanh tìm kiếm titlebar không làm phóng to/thu nhỏ cửa sổ; chặn popup bắt buộc cập nhật sai trên máy mới cài/bản mới nhất, tự kiểm tra cập nhật khi mở từ khay hệ thống và thêm fallback vượt giới hạn API GitHub. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

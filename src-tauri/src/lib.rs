@@ -1724,6 +1724,79 @@ fn compare_semver(v1: &str, v2: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
+async fn fallback_github_release_check(
+    client: &reqwest::Client,
+    current_version: &str,
+) -> Result<AppUpdateInfo, String> {
+    let fallback_url = "https://github.com/anhdangtutien/Spytify/releases/latest";
+    let fallback_res = client
+        .get(fallback_url)
+        .send()
+        .await
+        .map_err(|e| format!("Không thể kết nối GitHub Releases: {}", e))?;
+
+    if !fallback_res.status().is_success() {
+        return Err(format!("GitHub Releases trả về mã lỗi: {}", fallback_res.status()));
+    }
+
+    let final_url = fallback_res.url().as_str().to_string();
+    let raw_tag = final_url
+        .split("/releases/tag/")
+        .nth(1)
+        .map(|s| s.split(&['?', '#', '/'][..]).next().unwrap_or("").trim())
+        .unwrap_or("");
+
+    if raw_tag.is_empty() {
+        return Err("Không tìm thấy tag phiên bản mới từ GitHub Releases".to_string());
+    }
+
+    let clean_tag = raw_tag.trim_start_matches('v').to_string();
+    let tag_name = if raw_tag.starts_with('v') {
+        raw_tag.to_string()
+    } else {
+        format!("v{}", clean_tag)
+    };
+
+    let is_newer = compare_semver(&clean_tag, current_version) == std::cmp::Ordering::Greater;
+    let download_url = if cfg!(target_os = "macos") {
+        format!(
+            "https://github.com/anhdangtutien/Spytify/releases/download/v{}/Spytify_{}_universal.dmg",
+            clean_tag, clean_tag
+        )
+    } else {
+        format!(
+            "https://github.com/anhdangtutien/Spytify/releases/download/v{}/Spytify_{}_x64-setup.exe",
+            clean_tag, clean_tag
+        )
+    };
+
+    let asset_ready = if is_newer {
+        client
+            .head(&download_url)
+            .send()
+            .await
+            .map(|r| r.status().is_success())
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    Ok(AppUpdateInfo {
+        has_update: is_newer && asset_ready,
+        current_version: format!("v{}", current_version),
+        latest_version: tag_name,
+        release_name: format!("Spytify v{}", clean_tag),
+        published_at: String::new(),
+        release_notes: String::new(),
+        download_url,
+        release_url: if final_url.contains("/releases/tag/") {
+            final_url
+        } else {
+            fallback_url.to_string()
+        },
+    })
+}
+
 #[tauri::command]
 async fn check_for_updates(_current_build_date: Option<String>) -> Result<AppUpdateInfo, String> {
     let client = reqwest::Client::builder()
@@ -1732,21 +1805,27 @@ async fn check_for_updates(_current_build_date: Option<String>) -> Result<AppUpd
         .build()
         .map_err(|e| e.to_string())?;
 
-    let res = client
+    let current_version = env!("CARGO_PKG_VERSION");
+
+    let api_res = client
         .get("https://api.github.com/repos/anhdangtutien/Spytify/releases/latest")
         .header("Accept", "application/vnd.github.v3+json")
         .send()
-        .await
-        .map_err(|e| format!("Không thể kết nối đến GitHub: {}", e))?;
+        .await;
 
-    if !res.status().is_success() {
-        return Err(format!("GitHub API trả về mã lỗi: {}", res.status()));
-    }
+    let res = match api_res {
+        Ok(r) if r.status().is_success() => r,
+        _ => {
+            return fallback_github_release_check(&client, current_version).await;
+        }
+    };
 
-    let data: serde_json::Value = res
-        .json()
-        .await
-        .map_err(|e| format!("Lỗi phân tích JSON từ GitHub: {}", e))?;
+    let data: serde_json::Value = match res.json().await {
+        Ok(val) => val,
+        Err(_) => {
+            return fallback_github_release_check(&client, current_version).await;
+        }
+    };
 
     let tag_name = data["tag_name"].as_str().unwrap_or("").to_string();
     let published_at = data["published_at"].as_str().unwrap_or("").to_string();

@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Cộng đồng & Trạng thái thực' : 'Presence & Server Membership',
-      title: isVi ? 'Ẩn trạng thái nghe khi Offline & xóa thành viên rời máy chủ ngay' : 'Accurate Offline Presence & Instant Member Removal',
-      desc: isVi
-        ? 'Bạn bè ngoại tuyến không còn hiển thị chấm xanh, bài hát đang nghe cũ hay nút Nghe cùng; đồng thời thành viên vừa rời máy chủ Spy Jam được gỡ khỏi danh sách ngay lập tức.'
-        : 'Offline friends no longer show stale listening tracks, green dots, or Listen Along buttons, and members who leave a Spy Jam server are removed immediately.',
-    },
-    {
-      icon: <Volume2 className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Tin nhắn DM & Cuộc gọi 1-1' : 'Stable DM Order & Call Ringtones',
-      title: isVi ? 'Cố định vị trí khung chat DM & nhạc chuông gọi đi/đến' : 'Stable DM Sidebar Order & Incoming/Outgoing Ringtones',
-      desc: isVi
-        ? 'Mở xem hội thoại không còn tự đẩy bạn bè lên đầu danh sách (chỉ ưu tiên tin nhắn mới), đồng thời sửa lỗi mất nhạc chuông gọi đến và bổ sung nhạc chuông chờ khi gọi DM 1-1.'
-        : 'Clicking a DM conversation preserves list order unless new messages arrive or are sent, with restored incoming ringtones and a new outgoing ringback tone.',
-    },
-    {
       icon: <Tv className="w-5 h-5 text-zinc-200" />,
-      tag: isVi ? 'Tìm kiếm & Phát nhạc • Đa nguồn 48 bài' : 'Multi-Source Search & Playback',
-      title: isVi ? 'Tìm kiếm dọc 48 bài, lọc tick nguồn & đồng bộ SoundCloud/Audius' : 'Vertical Search List, Source Ticks & SoundCloud/Audius Sync',
+      tag: isVi ? 'Phát nhạc thông minh • Audius -> YouTube' : 'Smart Playback • Audius Fallback',
+      title: isVi ? 'Tự động chuyển bài Audius lỗi sang YouTube thay thế' : 'Auto-Fallback Failed Audius Tracks to YouTube',
       desc: isVi
-        ? 'Trộn xen kẽ YouTube, SoundCloud và Audius tới 48 kết quả dạng danh sách dọc kèm bộ lọc tick nguồn vào hàng đợi; sửa triệt để lỗi thanh phát đứng ở 0:00 trên SoundCloud và fallback Audius.'
-        : 'Displays up to 48 interleaved YouTube, SoundCloud, and Audius results in a vertical list with tick-box source queue filters, plus SoundCloud/Audius playback fixes.',
+        ? 'Khi bài hát Audius gặp lỗi stream hoặc giải mã, app tự động tìm trên YouTube theo tiêu đề/nghệ sĩ/thời lượng chuẩn khớp nhất, lưu cache nhanh và chuyển phát mượt mà.'
+        : 'When an Audius track fails to stream or decode, Spytify automatically searches YouTube, picks the closest title/artist/duration match, caches it, and resumes playback seamlessly.',
     },
     {
-      icon: <Layout className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Cửa sổ YouTube & Song ngữ' : '4-Corner YouTube & Bilingual Site',
-      title: isVi ? 'Kéo thả YouTube MV 4 góc, thu nhỏ Share & www.spytify.stream' : '4-Corner YouTube MV, Minimize-to-Grid & Bilingual Website',
+      icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Cộng đồng Spy Jam • Cloud & Thông báo' : 'Spy Jam • Banners & Welcome Dedupe',
+      title: isVi ? 'Đồng bộ ảnh nền hồ sơ (Banner) & chống lặp thông báo chào mừng' : 'Cross-Device Banner Sync & Welcome Notice Deduplication',
       desc: isVi
-        ? 'Kéo thả cửa sổ YouTube MV 4 góc kèm quick EQ, thu nhỏ Screen Share/Watch Party kiểu Discord và đồng bộ đầy đủ song ngữ Việt/Anh trên app lẫn landing page www.spytify.stream.'
-        : '4-corner draggable YouTube MV window with quick EQ, Discord-style Screen Share/Watch Party minimize-to-grid, and full VI/EN support across the app and www.spytify.stream.',
+        ? 'Đồng bộ đầy đủ ảnh nền và màu biểu ngữ hồ sơ qua Supabase trên mọi máy, đồng thời khóa bấm lặp khi tham gia máy chủ và gộp gọn thông báo chào mừng thành viên mới.'
+        : 'Profile banners and banner colors now sync across devices via Supabase, while duplicate join welcome notices are prevented and collapsed cleanly.',
+    },
+    {
+      icon: <Layout className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Cửa sổ & Trạng thái bạn bè / DM' : 'Titlebar Search & Presence Accuracy',
+      title: isVi ? 'Double-click thanh tìm kiếm không nhảy cửa sổ & DM ổn định' : 'Clean Search Bar Double-Click & Stable DM / Presence',
+      desc: isVi
+        ? 'Bấm đúp trong thanh tìm kiếm trên thanh tiêu đề để chọn chữ không còn phóng to/thu nhỏ app, giữ nguyên vị trí bạn bè khi mở khung DM và ẩn trạng thái nghe cũ khi bạn bè offline.'
+        : 'Double-clicking text inside the titlebar search box no longer maximizes/restores the window, DM sidebar preserves order on click, and offline friends hide stale listening states.',
+    },
+    {
+      icon: <Volume2 className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Cập nhật hệ thống & Thông minh' : 'Smart Auto-Updater',
+      title: isVi ? 'Không báo bắt buộc sai & tự kiểm tra lại từ khay hệ thống' : 'Zero False Mandatory Popups & Tray-Aware Update Checks',
+      desc: isVi
+        ? 'Khử hoàn toàn lỗi báo bắt buộc cập nhật sai trên máy vừa tải hoặc đã ở bản mới nhất, tự kiểm tra lại khi mở app từ khay hệ thống và vượt giới hạn API GitHub.'
+        : 'Eliminates false mandatory update locks on fresh installs or latest builds, re-checks cleanly when restored from tray, and adds a rate-limit-proof GitHub Releases fallback.',
     },
   ];
 
