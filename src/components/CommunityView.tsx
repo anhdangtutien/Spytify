@@ -6486,24 +6486,126 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
   };
 
+  const isLocalDiskPath = (raw?: string | null): boolean => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return true;
+    if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('blob:')) return false;
+    if (trimmed.startsWith('indexeddb://')) return true;
+    if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\\\')) return true;
+    return /\.(mp3|flac|wav|m4a|ogg|aac|opus|wma|alac|aiff)$/i.test(trimmed);
+  };
+
+  const extractEmbeddedYtIdFromTrack = (t: Track): string | null => {
+    const combined = `${t.id || ''} ${t.path_or_url || ''}`;
+    const idMatch = combined.match(/(?:youtube_|yt_)([A-Za-z0-9_-]{11})(?:$|[^A-Za-z0-9_-])/);
+    if (idMatch?.[1]) return idMatch[1];
+    return extractYouTubeId(t.path_or_url || '');
+  };
+
   const handlePlayMemberTrack = async (member: { id?: string; name?: string; display_name?: string; listeningTrack?: Track | null; listening?: string | null; listeningAlbumId?: string | null }) => {
-    // 1. Nếu đã có Track hợp lệ (URL, YouTube Video ID 11 ký tự, hoặc đường dẫn cục bộ)
     const lt = member.listeningTrack;
-    if (lt && lt.path_or_url) {
-      const ytId = extractYouTubeId(lt.path_or_url);
-      if (lt.source === 'youtube' && ytId) {
-        const trackToPlay: Track = {
-          ...lt,
-          path_or_url: ytId,
-          duration_secs: lt.album === 'On-Demand Music Queue' ? (lt.duration_secs > 0 ? lt.duration_secs : 180) : lt.duration_secs,
-        };
-        onPlayTrack(trackToPlay);
-        void hydrateMemberAlbumQueue(member, trackToPlay);
+    const isSelfMember = Boolean(
+      member.id && (member.id === 'usr_me' || (currentUser?.id && member.id === currentUser.id))
+    );
+
+    if (lt) {
+      if (lt.source === 'youtube') {
+        const ytId = extractEmbeddedYtIdFromTrack(lt);
+        if (ytId) {
+          const trackToPlay: Track = {
+            ...lt,
+            path_or_url: ytId,
+            source: 'youtube',
+            is_downloaded: false,
+            duration_secs: lt.album === 'On-Demand Music Queue' ? (lt.duration_secs > 0 ? lt.duration_secs : 180) : lt.duration_secs,
+          };
+          onPlayTrack(trackToPlay);
+          void hydrateMemberAlbumQueue(member, trackToPlay);
+          return;
+        }
+      }
+
+      if ((lt.source === 'soundcloud' || lt.source === 'audius') && lt.path_or_url && !isLocalDiskPath(lt.path_or_url)) {
+        const cleanOnlineTrack: Track = { ...lt, is_downloaded: false };
+        onPlayTrack(cleanOnlineTrack);
+        void hydrateMemberAlbumQueue(member, cleanOnlineTrack);
         return;
       }
-      if (lt.source !== 'youtube' || /^[a-zA-Z0-9_-]{11}$/.test(lt.path_or_url.replace(/^yt_/, ''))) {
+
+      // Bài nhạc local/lossless: chỉ phát trực tiếp nếu là máy của chính mình; của người khác thì tự tìm bản online thay thế
+      if (isSelfMember && lt.path_or_url && !isLocalDiskPath(lt.path_or_url)) {
         onPlayTrack(lt);
         void hydrateMemberAlbumQueue(member, lt);
+        return;
+      }
+      if (isSelfMember && lt.source === 'local' && lt.path_or_url) {
+        onPlayTrack(lt);
+        void hydrateMemberAlbumQueue(member, lt);
+        return;
+      }
+
+      const embeddedYtId = extractEmbeddedYtIdFromTrack(lt);
+      if (embeddedYtId) {
+        const ytTrack: Track = {
+          ...lt,
+          id: `yt_${embeddedYtId}`,
+          source: 'youtube',
+          path_or_url: embeddedYtId,
+          is_downloaded: false,
+        };
+        onPlayTrack(ytTrack);
+        void hydrateMemberAlbumQueue(member, ytTrack);
+        return;
+      }
+
+      const rawTitle = (lt.title || '').trim();
+      const rawArtist = (lt.artist || '').trim();
+      const artistLower = rawArtist.toLowerCase();
+      const cleanArtist =
+        !rawArtist || artistLower === 'unknown' || artistLower === 'unknown artist' || artistLower === 'local'
+          ? ''
+          : rawArtist;
+      const onlineQuery = `${rawTitle} ${cleanArtist}`.trim() || (member.listening || '').trim();
+      if (onlineQuery) {
+        showVoiceToast(
+          language === 'vi'
+            ? `☁️ Đang tìm bản trực tuyến để nghe cùng: ${rawTitle || onlineQuery}...`
+            : `☁️ Finding online stream to listen along: ${rawTitle || onlineQuery}...`
+        );
+        try {
+          let results = await invoke<SearchResult[]>('search_online', { query: onlineQuery, source: 'youtube' }).catch(() => [] as SearchResult[]);
+          if (!results || results.length === 0) {
+            results = await invoke<SearchResult[]>('search_online', { query: onlineQuery, source: 'all' }).catch(() => [] as SearchResult[]);
+          }
+          if ((!results || results.length === 0) && rawTitle) {
+            results = await invoke<SearchResult[]>('search_online', { query: rawTitle, source: 'youtube' }).catch(() => [] as SearchResult[]);
+          }
+          const hit = (results || []).find(r => r?.url_or_id && (r.source === 'youtube' || r.source === 'soundcloud' || r.source === 'audius'));
+          if (hit) {
+            const cleanVid = hit.source === 'youtube' ? (extractYouTubeId(hit.url_or_id) || hit.url_or_id.replace(/^yt_/, '')) : hit.url_or_id;
+            const resolvedTrack: Track = {
+              id: `${hit.source === 'youtube' ? 'yt' : hit.source}_${cleanVid}`,
+              title: rawTitle || hit.title,
+              artist: rawArtist || hit.artist || 'YouTube',
+              album: lt.album || 'Community Listen Along',
+              duration_secs: hit.duration_secs || lt.duration_secs || 180,
+              path_or_url: cleanVid,
+              source: hit.source,
+              cover_art: lt.cover_art || hit.thumbnail || null,
+              is_downloaded: false,
+            };
+            onPlayTrack(resolvedTrack);
+            void hydrateMemberAlbumQueue(member, resolvedTrack);
+            return;
+          }
+        } catch (err) {
+          console.warn('[Listen Along] Failed resolving foreign local track online:', err);
+        }
+        showVoiceToast(
+          language === 'vi'
+            ? `Không tìm thấy bản trực tuyến tương ứng cho bài "${rawTitle || onlineQuery}".`
+            : `Could not find an online stream for "${rawTitle || onlineQuery}".`
+        );
         return;
       }
     }
@@ -8391,7 +8493,46 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   // Khi ở chế độ Vô hình (invisible): ẩn hoàn toàn trạng thái đang nghe bài hát gì đối với mọi người
   const myVisibleListening =
     myStatus === 'invisible' ? null : currentTrack ? `${currentTrack.title} - ${currentTrack.artist}` : null;
-  const myVisibleTrack = myStatus === 'invisible' ? null : currentTrack;
+  const myVisibleTrack: Track | null = (() => {
+    if (myStatus === 'invisible' || !currentTrack) return null;
+    if (currentTrack.source !== 'local') {
+      return { ...currentTrack, is_downloaded: false };
+    }
+    const embeddedYtId = extractEmbeddedYtIdFromTrack(currentTrack);
+    if (embeddedYtId) {
+      return {
+        ...currentTrack,
+        id: `yt_${embeddedYtId}`,
+        source: 'youtube',
+        path_or_url: embeddedYtId,
+        is_downloaded: false,
+      };
+    }
+    const normTitle = (currentTrack.title || '').trim().toLowerCase();
+    const normArtist = (currentTrack.artist || '').trim().toLowerCase();
+    const albumOnlineMatch = (albums || [])
+      .flatMap(a => a.tracks || [])
+      .find(
+        t =>
+          t.source !== 'local' &&
+          Boolean(t.path_or_url) &&
+          !isLocalDiskPath(t.path_or_url) &&
+          (t.title || '').trim().toLowerCase() === normTitle &&
+          (!normArtist || (t.artist || '').trim().toLowerCase() === normArtist)
+      );
+    if (albumOnlineMatch) {
+      return {
+        ...albumOnlineMatch,
+        cover_art: currentTrack.cover_art || albumOnlineMatch.cover_art || null,
+        is_downloaded: false,
+      };
+    }
+    return {
+      ...currentTrack,
+      path_or_url: '',
+      is_downloaded: false,
+    };
+  })();
 
   // Thu thập thêm các thành viên đã tham gia / nhắn tin trong Server nhưng chưa kịp đồng bộ vào registeredUsers
   const extraServerMemberProfiles = (() => {
@@ -18060,7 +18201,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               </div>
                               <button
                                 type="button"
-                                onClick={() => onPlayTrack(msg.track_embed!)}
+                                onClick={() => onPlayTrack({ ...msg.track_embed!, is_downloaded: false })}
                                 style={{
                                   backgroundColor: accentColor,
                                   color: getContrastTextColor(accentColor),
@@ -20554,7 +20695,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                 </button>
                               )}
                               <button
-                                onClick={() => onPlayTrack(msg.track_embed!)}
+                                onClick={() => onPlayTrack({ ...msg.track_embed!, is_downloaded: false })}
                                 className={`p-2 rounded-lg transition-all cursor-pointer ${
                                   isLight ? 'bg-[#f1f5f9] hover:bg-[#0f172a] text-[#0f172a] hover:text-white' : 'bg-white/10 hover:bg-white text-white hover:text-black'
                                 }`}

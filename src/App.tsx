@@ -4267,6 +4267,95 @@ export default function App() {
   };
   fallbackAudiusToYoutubeRef.current = fallbackAudiusToYoutube;
 
+  const fallbackMissingLocalTrackToOnline = async (failedTrack: Track, expectedSession: number): Promise<boolean> => {
+    try {
+      const combined = `${failedTrack.id || ''} ${failedTrack.path_or_url || ''}`;
+      const idMatch = combined.match(/(?:youtube_|yt_)([A-Za-z0-9_-]{11})(?:$|[^A-Za-z0-9_-])/);
+      let onlineTrack: Track | null = null;
+
+      if (idMatch?.[1]) {
+        onlineTrack = {
+          ...failedTrack,
+          id: `yt_${idMatch[1]}`,
+          source: 'youtube',
+          path_or_url: idMatch[1],
+          is_downloaded: false,
+        };
+      } else {
+        const cleanTitle = (failedTrack.title || '').trim();
+        const rawArtist = (failedTrack.artist || '').trim();
+        const artistLower = rawArtist.toLowerCase();
+        const cleanArtist =
+          !rawArtist || artistLower === 'unknown' || artistLower === 'unknown artist' || artistLower === 'local'
+            ? ''
+            : rawArtist;
+        const baseQuery = `${cleanTitle} ${cleanArtist}`.trim();
+        if (!baseQuery) return false;
+
+        showNotification(
+          language === 'vi'
+            ? `☁️ Không có file trên máy — đang tìm bản trực tuyến: ${failedTrack.title}...`
+            : `☁️ Local file unavailable — finding online stream: ${failedTrack.title}...`
+        );
+
+        let results = await invoke<SearchResult[]>('search_online', {
+          query: baseQuery,
+          source: 'youtube',
+        }).catch(() => [] as SearchResult[]);
+        if (!results || results.length === 0) {
+          results = await invoke<SearchResult[]>('search_online', {
+            query: baseQuery,
+            source: 'all',
+          }).catch(() => [] as SearchResult[]);
+        }
+        if ((!results || results.length === 0) && cleanTitle) {
+          results = await invoke<SearchResult[]>('search_online', {
+            query: cleanTitle,
+            source: 'youtube',
+          }).catch(() => [] as SearchResult[]);
+        }
+
+        const hit =
+          pickBestYoutubeReplacementForAudius(failedTrack, results || [], blockedYtVideoIdsRef.current) ||
+          (results || []).find(r => r?.url_or_id && (r.source === 'youtube' || r.source === 'soundcloud' || r.source === 'audius')) ||
+          null;
+
+        if (hit) {
+          const cleanVid = hit.source === 'youtube' ? (extractCleanYtId(hit.url_or_id) || hit.url_or_id) : hit.url_or_id;
+          onlineTrack = {
+            ...failedTrack,
+            id: `${hit.source === 'youtube' ? 'yt' : hit.source}_${cleanVid}`,
+            source: hit.source,
+            path_or_url: cleanVid,
+            cover_art: failedTrack.cover_art || hit.thumbnail || null,
+            duration_secs: hit.duration_secs || failedTrack.duration_secs || 180,
+            is_downloaded: false,
+          };
+        }
+      }
+
+      if (playSessionIdRef.current !== expectedSession || currentTrackRef.current?.id !== failedTrack.id) {
+        return false;
+      }
+      if (!onlineTrack) return false;
+
+      clearAudioElement(onlineAudio1Ref.current);
+      clearAudioElement(onlineAudio2Ref.current);
+      try { invoke('stop_track').catch(() => {}); } catch {}
+
+      showNotification(
+        language === 'vi'
+          ? `▶ Đã chuyển sang phát trực tuyến: ${failedTrack.title}`
+          : `▶ Switched to online stream: ${failedTrack.title}`
+      );
+      playTrackInternalRef.current(onlineTrack, true, false);
+      return true;
+    } catch (err) {
+      console.warn('Missing local file -> online fallback failed:', err);
+      return false;
+    }
+  };
+
   const sendYtCmd = (func: string, args: unknown[] = [], channel?: 1 | 2) => {
     const ch = channel ?? activeYtChannelRef.current;
     const target = ch === 1 ? ytIframe1Ref.current : ytIframe2Ref.current;
@@ -6268,11 +6357,12 @@ export default function App() {
         if (onlineAudio2Ref.current) onlineAudio2Ref.current.src = '';
 
         let playedViaBrowser = false;
-        if (onlineAudio1Ref.current) {
+        const localPathTrimmed = (track.path_or_url || '').trim();
+        if (localPathTrimmed && onlineAudio1Ref.current) {
           try {
             try { await invoke('stop_track'); } catch {}
             ensureAudioContextRunning();
-            const fileUrl = convertFileSrc(track.path_or_url);
+            const fileUrl = convertFileSrc(localPathTrimmed);
             if (isWebShim) {
               onlineAudio1Ref.current.removeAttribute('crossorigin');
             } else {
@@ -6288,7 +6378,7 @@ export default function App() {
           } catch (e) {
             try {
               onlineAudio1Ref.current.removeAttribute('crossorigin');
-              const fileUrl = convertFileSrc(track.path_or_url);
+              const fileUrl = convertFileSrc(localPathTrimmed);
               onlineAudio1Ref.current.src = fileUrl;
               onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
               await onlineAudio1Ref.current.play();
@@ -6303,16 +6393,25 @@ export default function App() {
         }
 
         if (!playedViaBrowser) {
-          try {
-            if (onlineAudio1Ref.current) onlineAudio1Ref.current.src = '';
-            await invoke('play_track', { track });
-            try { await invoke('set_volume', { volume: toPerceptualVolume(volumeRef.current) }); } catch {}
-            isPlayingRef.current = true;
-            setIsPlaying(true);
-            showNotification(`▶ ${track.title} - ${track.artist}`);
-          } catch (err) {
-            console.error('Rodio play_track error:', err);
-            showNotification(`${getTranslation(language, 'toast.playbackError')}: ${track.title}`);
+          let nativePlayed = false;
+          if (localPathTrimmed) {
+            try {
+              if (onlineAudio1Ref.current) onlineAudio1Ref.current.src = '';
+              await invoke('play_track', { track });
+              try { await invoke('set_volume', { volume: toPerceptualVolume(volumeRef.current) }); } catch {}
+              isPlayingRef.current = true;
+              setIsPlaying(true);
+              nativePlayed = true;
+              showNotification(`▶ ${track.title} - ${track.artist}`);
+            } catch (err) {
+              console.error('Rodio play_track error:', err);
+            }
+          }
+          if (!nativePlayed && playSessionIdRef.current === myPlaySession) {
+            const switched = await fallbackMissingLocalTrackToOnline(track, myPlaySession);
+            if (!switched && playSessionIdRef.current === myPlaySession) {
+              showNotification(`${getTranslation(language, 'toast.playbackError')}: ${track.title}`);
+            }
           }
         }
 
@@ -6589,9 +6688,11 @@ export default function App() {
     if (track.source === 'local') {
       activeAudioChannelRef.current = inAudioChannel;
       onlineAudioRef.current = inAudio;
-      if (inAudio) {
+      let cfLocalStarted = false;
+      const cfLocalPath = (track.path_or_url || '').trim();
+      if (cfLocalPath && inAudio) {
         try {
-          const fileUrl = convertFileSrc(track.path_or_url);
+          const fileUrl = convertFileSrc(cfLocalPath);
           if (isWebShim) inAudio.removeAttribute('crossorigin');
           else inAudio.crossOrigin = 'anonymous';
           inAudio.src = fileUrl;
@@ -6599,9 +6700,14 @@ export default function App() {
           await inAudio.play();
           isPlayingRef.current = true;
           setIsPlaying(true);
+          cfLocalStarted = true;
         } catch (e) {
           console.warn('Crossfade local play error:', e);
         }
+      }
+      if (!cfLocalStarted && playSessionIdRef.current === myPlaySession) {
+        const switched = await fallbackMissingLocalTrackToOnline(track, myPlaySession);
+        if (switched) return;
       }
 
     } else if (track.source === 'youtube') {
