@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
     tags:
-      - 'v*' # Triggers once on new release tag like v1.2.9
+      - 'v*' # Triggers once on new release tag like v1.3.0
 
 permissions:
   contents: write
@@ -62,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.9: Tự động tìm và phát bản YouTube thay thế khi bài Audius lỗi; đồng bộ đầy đủ ảnh nền (banner) & màu biểu ngữ hồ sơ qua Supabase; chặn lặp 7-10 thông báo chào mừng khi vào máy chủ; sửa double-click thanh tìm kiếm titlebar không làm phóng to/thu nhỏ cửa sổ; chặn popup bắt buộc cập nhật sai trên máy mới cài/bản mới nhất, tự kiểm tra cập nhật khi mở từ khay hệ thống và thêm fallback vượt giới hạn API GitHub.'
+          releaseBody: 'Spytify v1.3.0: Nhập Album trực tiếp từ link YouTube Playlist và Spotify Playlist/Album công khai (không cần đăng nhập, tự ghép nguồn phát song song); thiết kế lại trang chi tiết Album kiểu Spotify với bìa vuông bung 3 tầng đĩa than in bìa đĩa xoay mượt khi rê chuột; hướng dẫn tương tác 12 bước cho cả Spytify & Spy Jam kèm thử chuyển Smart DJ, nút Bỏ qua và tự hiện theo bản cập nhật; bổ sung Phát tiếp theo/Thêm vào hàng đợi trong Tìm kiếm, sửa kéo-thả hàng đợi trên Desktop, tự giải quyết bài local khi Listen Along, đồng bộ kiểu chữ tabular-nums và khắc phục biểu tượng file cài đặt Windows NSIS.'
           releaseDraft: false
           prerelease: false
 
@@ -126,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.2.9: Tự động tìm và phát bản YouTube thay thế khi bài Audius lỗi; đồng bộ đầy đủ ảnh nền (banner) & màu biểu ngữ hồ sơ qua Supabase; chặn lặp 7-10 thông báo chào mừng khi vào máy chủ; sửa double-click thanh tìm kiếm titlebar không làm phóng to/thu nhỏ cửa sổ; chặn popup bắt buộc cập nhật sai trên máy mới cài/bản mới nhất, tự kiểm tra cập nhật khi mở từ khay hệ thống và thêm fallback vượt giới hạn API GitHub. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.3.0: Nhập Album trực tiếp từ link YouTube Playlist và Spotify Playlist/Album công khai (không cần đăng nhập, tự ghép nguồn phát song song); thiết kế lại trang chi tiết Album kiểu Spotify với bìa vuông bung 3 tầng đĩa than in bìa đĩa xoay mượt khi rê chuột; hướng dẫn tương tác 12 bước cho cả Spytify & Spy Jam kèm thử chuyển Smart DJ, nút Bỏ qua và tự hiện theo bản cập nhật; bổ sung Phát tiếp theo/Thêm vào hàng đợi trong Tìm kiếm, sửa kéo-thả hàng đợi trên Desktop, tự giải quyết bài local khi Listen Along, đồng bộ kiểu chữ tabular-nums và khắc phục biểu tượng file cài đặt Windows NSIS. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

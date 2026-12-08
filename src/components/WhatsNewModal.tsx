@@ -1,5 +1,5 @@
 import React from 'react';
-import { Tv, Volume2, Layout, X, CheckCircle2, Sparkles } from 'lucide-react';
+import { Link2, Disc, Compass, Volume2, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { LanguageCode } from '../locales/i18n';
 
 interface WhatsNewModalProps {
@@ -23,36 +23,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <Tv className="w-5 h-5 text-zinc-200" />,
-      tag: isVi ? 'Phát nhạc thông minh • Audius -> YouTube' : 'Smart Playback • Audius Fallback',
-      title: isVi ? 'Tự động chuyển bài Audius lỗi sang YouTube thay thế' : 'Auto-Fallback Failed Audius Tracks to YouTube',
+      icon: <Link2 className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Album Importer • YouTube & Spotify' : 'Album Importer • YouTube & Spotify',
+      title: isVi ? 'Nhập Album trực tiếp từ YouTube & Spotify' : 'Import Albums from YouTube & Spotify',
       desc: isVi
-        ? 'Khi bài hát Audius gặp lỗi stream hoặc giải mã, app tự động tìm trên YouTube theo tiêu đề/nghệ sĩ/thời lượng chuẩn khớp nhất, lưu cache nhanh và chuyển phát mượt mà.'
-        : 'When an Audius track fails to stream or decode, Spytify automatically searches YouTube, picks the closest title/artist/duration match, caches it, and resumes playback seamlessly.',
+        ? 'Dán link YouTube / YouTube Music Playlist hoặc Spotify Playlist/Album công khai không cần đăng nhập; tự đọc ảnh bìa, danh sách bài và tự động ghép nguồn phát song song 4 luồng kèm thanh tiến độ.'
+        : 'Paste any YouTube / YouTube Music playlist or public Spotify playlist/album URL with no login required; fetches artwork, tracklists, and matches audio sources across 4 parallel workers.',
     },
     {
-      icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Cộng đồng Spy Jam • Cloud & Thông báo' : 'Spy Jam • Banners & Welcome Dedupe',
-      title: isVi ? 'Đồng bộ ảnh nền hồ sơ (Banner) & chống lặp thông báo chào mừng' : 'Cross-Device Banner Sync & Welcome Notice Deduplication',
+      icon: <Disc className="w-5 h-5 text-fuchsia-400" />,
+      tag: isVi ? 'Album UI • Đĩa than xoay 3 tầng' : 'Album UI • Spinning Vinyl Covers',
+      title: isVi ? 'Giao diện Album kiểu Spotify & Đĩa than xoay 3 tầng' : 'Spotify-Style Albums & Spinning 3-Layer Vinyl',
       desc: isVi
-        ? 'Đồng bộ đầy đủ ảnh nền và màu biểu ngữ hồ sơ qua Supabase trên mọi máy, đồng thời khóa bấm lặp khi tham gia máy chủ và gộp gọn thông báo chào mừng thành viên mới.'
-        : 'Profile banners and banner colors now sync across devices via Supabase, while duplicate join welcome notices are prevented and collapsed cleanly.',
+        ? 'Thiết kế lại trang chi tiết Album tinh gọn phủ nền mờ theo ảnh bìa; bìa vuông ở danh sách Album khi rê chuột bung 3 lớp vỏ đĩa và nhô đĩa than in bìa đĩa xoay liên tục kèm tick xanh tải Lossless.'
+        : 'Redesigned Album detail pages with ambient cover backdrops; hovering any square album cover fans out 3 vinyl sleeves with a continuously spinning picture-label disc and Lossless download ticks.',
     },
     {
-      icon: <Layout className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'Cửa sổ & Trạng thái bạn bè / DM' : 'Titlebar Search & Presence Accuracy',
-      title: isVi ? 'Double-click thanh tìm kiếm không nhảy cửa sổ & DM ổn định' : 'Clean Search Bar Double-Click & Stable DM / Presence',
+      icon: <Compass className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Interactive Tour • Smart DJ' : 'Interactive Tour • Smart DJ',
+      title: isVi ? 'Hướng dẫn tương tác Spytify & Spy Jam (12 bước)' : '12-Step Interactive Walkthrough & Smart DJ',
       desc: isVi
-        ? 'Bấm đúp trong thanh tìm kiếm trên thanh tiêu đề để chọn chữ không còn phóng to/thu nhỏ app, giữ nguyên vị trí bạn bè khi mở khung DM và ẩn trạng thái nghe cũ khi bạn bè offline.'
-        : 'Double-clicking text inside the titlebar search box no longer maximizes/restores the window, DM sidebar preserves order on click, and offline friends hide stale listening states.',
+        ? 'Hướng dẫn spotlight 12 bước xuyên suốt từ Trang chủ, Tìm kiếm, Hàng đợi (chuyển trực tiếp chế độ Smart DJ FRESH/MIX/Tắt), Album đến Spy Jam; luôn có nút Bỏ qua, tự hiện sau mỗi bản cập nhật và tùy chỉnh trong Cài đặt.'
+        : '12-step spotlight tour across Home, Search, Queue (with live Smart DJ FRESH/MIX/Off switching), Albums, and Spy Jam; always shows a Skip button, auto-runs after each update, and toggles in Settings.',
     },
     {
       icon: <Volume2 className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Cập nhật hệ thống & Thông minh' : 'Smart Auto-Updater',
-      title: isVi ? 'Không báo bắt buộc sai & tự kiểm tra lại từ khay hệ thống' : 'Zero False Mandatory Popups & Tray-Aware Update Checks',
+      tag: isVi ? 'Hàng đợi • Kiểu chữ • Bộ cài' : 'Queue • Typography • Installer',
+      title: isVi ? 'Listen Along thông minh, Kéo-thả Hàng đợi & Bộ cài mới' : 'Smart Listen Along, Queue Drag & NSIS Logo',
       desc: isVi
-        ? 'Khử hoàn toàn lỗi báo bắt buộc cập nhật sai trên máy vừa tải hoặc đã ở bản mới nhất, tự kiểm tra lại khi mở app từ khay hệ thống và vượt giới hạn API GitHub.'
-        : 'Eliminates false mandatory update locks on fresh installs or latest builds, re-checks cleanly when restored from tray, and adds a rate-limit-proof GitHub Releases fallback.',
+        ? 'Tự tìm bản phát online khi nghe cùng bạn bè đang mở file local/lossless, thêm nút Phát tiếp theo/Thêm hàng đợi trong Tìm kiếm, sửa kéo-thả hàng đợi trên Desktop, chuẩn hóa font chữ nhỏ (tabular-nums) và cập nhật logo chuẩn cho file cài đặt Windows NSIS.'
+        : 'Automatically resolves online streams when listening along to friends’ local tracks, adds Play Next/Add to Queue in Search, fixes Desktop pointer queue drag, unifies tabular-nums typography, and updates the Windows NSIS installer icon.',
     },
   ];
 

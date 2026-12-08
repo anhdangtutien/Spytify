@@ -1,86 +1,82 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.1.5)
+# 🕵️‍♂️ Spytify — Spy Music (v1.3.0)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.1.5-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.3.0-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
-![React 19](https://img.shields.io/badge/REACT_19-CYBER_HUD-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_STUDIO-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-NATIVE_AUDIO_&_OTA-DEA584?style=for-the-badge&logo=rust&logoColor=black)
-![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS-00E5FF?style=for-the-badge)
+![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music Player & Real-time Community Voice Hub.**
+**Ultra-lightweight Hi-Fi Music Player & Real-time Spy Jam Community Hub.**
 
-[Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english) • [Tiếng Việt](#-tiếng-việt)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v130) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v130)
 
 </div>
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.1.5 (Bản phát hành chính thức)
+## 🇻🇳 Tiếng Việt — Điểm mới trong v1.3.0
 
-Spytify **v1.1.5** mang đến trải nghiệm cập nhật hoàn toàn tự động, rạp chiếu MV trên Desktop, và hệ thống kết nối phòng nghe Spytify Connect:
+Spytify **v1.3.0** bổ sung tính năng nhập Album trực tiếp từ link YouTube & Spotify, lột xác giao diện Album với đĩa than xoay in bìa đĩa, thêm hướng dẫn tương tác 12 bước và hàng loạt nâng cấp trải nghiệm nghe nhạc:
 
-- **⚡ Tự động cập nhật không cần gỡ cài đặt (Silent In-Place Updater)**:
-  - Tự động tải file cài đặt `.exe` trực tiếp và chạy cập nhật ngầm (`/S /UPDATE`), tự khởi động lại app mượt mà mà không bắt người dùng phải gỡ cài đặt trước.
-  - Khắc phục triệt để lỗi tương thích hệ điều hành Windows `os error 216` bằng cơ chế kiểm tra Header thực thi PE (MZ) và giải mã URL nhị phân trực tiếp từ GitHub Releases.
-- **🎙️ Spytify Connect & LiveKit WebRTC Audio Streaming**:
-  - Tích hợp Spytify Connect phát nhạc đồng bộ và truyền âm thanh chất lượng cao theo thời gian thực qua LiveKit WebRTC.
-- **🎬 Desktop MV Theater & Dynamic Search**:
-  - Bố cục xem Music Video (MV) rạp hát thu gọn và cửa sổ nổi mượt mà trên Desktop.
-  - Gợi ý tìm kiếm động thông minh dựa trên lịch sử nghe và nghệ sĩ yêu thích.
-- **💿 Quản lý Album & Kí hiệu Đã tải**:
-  - Hiển thị kí hiệu `✓ Đã tải` và `ĐÃ TẢI • LOSSLESS` trên bài hát, thẻ album và banner chi tiết album.
-  - Bổ sung nút Dừng tải Album tức thì và Hộp thoại xác nhận xóa Album an toàn.
-
----
-
-## 🇬🇧 English — What's New in v1.1.5
-
-Spytify **v1.1.5** delivers seamless in-place silent updates, Desktop theater MV mode, and Spytify Connect streaming:
-
-- **⚡ Silent In-Place Auto Updater**:
-  - Automatically downloads direct `.exe` binaries and executes silent in-place installation (`/S /UPDATE`), relaunching Spytify smoothly without requiring manual uninstallation.
-  - Fully resolves Windows `os error 216` via PE (MZ) binary header validation and direct installer URL resolution.
-- **🎙️ Spytify Connect & LiveKit Streaming**:
-  - Real-time room audio synchronization and high-fidelity WebRTC streaming powered by LiveKit SFU.
-- **🎬 Desktop MV Cinema Player & Dynamic Search Suggestions**:
-  - Seamless desktop MV theater mode and contextual search suggestions based on recently searched tracks and artists.
-- **💿 Album Download Badges & Queue Cancellation**:
-  - Downloaded status badges (`✓ Đã tải • LOSSLESS`) and prompt confirmation modal when removing saved albums.
-
-- **⚡ Real-time OTA Updates & Same-Version Hotfixes**:
-  - Receive new releases and **same-version Hotfix patches** in real time from **Spytify Admin Dashboard** with 1-click auto-install—no manual browser downloads required.
-  - Triple-layer sync (**Supabase Realtime Broadcast** + **Postgres Changes** + **Background Polling**) delivers instant system announcements and patches across clients (`v1.0.0+`).
-- **💿 Smart Album Download Indicators & Controls**:
-  - **Downloaded Badges (`✓ Downloaded`)**: Automatically displays downloaded badges on individual album tracks, the album detail banner, and album grid cards.
-  - **Cancel Album Download**: Stop batch album downloads at any time with a single click.
-  - **Delete Album Confirmation Pop-up**: Custom confirmation modal displaying album artwork and track counts while preserving local audio files on disk.
-- **🎤 Hero Artist Showcase & Verified Artist Portraits**:
-  - **Hero Billboard & Auto-Slideshow**: Cross-fading hero banner and auto-scrolling artist recommendations on the Home screen, plus a redesigned Trending Top 10 chart.
-  - **Verified High-Res Artist Portraits**: Fan-count prioritized portrait lookup (`max(nb_fan)`) eliminates stock placeholder images and letterboxed video thumbnails.
+- **🔗 Nhập Album trực tiếp từ YouTube & Spotify công khai**:
+  - Dán link **YouTube / YouTube Music Playlist** (`?list=...`) hoặc **Spotify Playlist / Album công khai** (`open.spotify.com` hoặc shortlink) ngay tại mục Album mà **không cần đăng nhập** tài khoản bên thứ ba.
+  - Tự động đọc tên Album, ảnh bìa và toàn bộ danh sách bài, sau đó ghép nguồn phát song song **4 luồng** kèm thanh tiến độ trực tiếp (`X/Y bài`).
+- **💿 Giao diện Album kiểu Spotify & Đĩa than 3 tầng xoay có bìa đĩa**:
+  - Thiết kế lại trang chi tiết Album với nền mờ ambient lấy màu từ ảnh bìa, bảng bài hát không viền cân đối kèm tick xanh tải xuống + `LOSSLESS`.
+  - Ngoài danh sách Album, bìa vuông gọn gàng ở trạng thái nghỉ sẽ bung **3 lớp vỏ đĩa** khi rê chuột và nhô lên **đĩa than in chính bìa đĩa xoay liên tục** (`@keyframes`), kèm chỉ báo tải góc dưới bên phải.
+- **🧭 Hướng dẫn tương tác Spytify & Spy Jam (12 bước)**:
+  - Tour spotlight 12 bước hướng dẫn chi tiết từ Trang chủ, Tìm kiếm, TrackTable, Hàng đợi (cho phép **bấm thử chuyển Smart DJ `FRESH` / `MIX` / `Tắt`** trực tiếp), Album, PlayerBar (EQ/Karaoke/MV) đến 3 bước khám phá **Spy Jam**.
+  - Luôn có nút **Bỏ qua** ở mọi bước trước bước cuối, tự động bật lại một lần sau mỗi bản cập nhật mới và có công tắc bật/tắt hoặc mở lại thủ công trong **Cài đặt → Hệ thống**.
+- **🎧 Nâng cấp Listen Along, Hàng đợi, Font chữ & Bộ cài Windows**:
+  - Tự tìm và ghép bản phát online khi **Listen Along** cùng bạn bè đang nghe file local/lossless trên máy họ, đồng thời tránh gắn nhầm tick "Đã tải" cho file cục bộ của người khác.
+  - Bổ sung thao tác **Phát tiếp theo / Thêm vào hàng đợi** trong Tìm kiếm đa nguồn và sửa kéo-thả sắp xếp hàng đợi bằng Pointer Events trên Tauri Desktop.
+  - Đồng bộ kiểu chữ sans-serif `tabular-nums` cho các nhãn thông số nhỏ toàn app và khắc phục biểu tượng Spytify chuẩn độ phân giải cho file cài đặt **Windows NSIS (`.exe`)**.
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.1.2 – v1.1.3
+## 🇬🇧 English — What's New in v1.3.0
 
-- **🎧 Âm thanh vòm 3D Studio Spatializer**: Xử lý âm thanh Binaural Haas Crossfeed kết hợp Diffuse Room Acoustics và EQ tùy chỉnh trực tiếp.
-- **🖱️ Kéo thả sắp xếp bài hát 3 vùng (Pointer Events)**: Hỗ trợ chèn liền trước, chèn liền sau hoặc đổi chỗ trực tiếp (`Swap`) siêu mượt trong danh sách bài hát và Album.
-- **☁️ Tối ưu hóa băng thông Supabase & Đồng bộ Avatar**: Giảm dung lượng gói tin Realtime và đồng bộ tức thì ảnh đại diện giữa các tài khoản.
+Spytify **v1.3.0** introduces direct Album importing from YouTube & Spotify links, a Spotify-inspired Album redesign with spinning picture-disc vinyl covers, an interactive 12-step tour, and quality-of-life refinements:
+
+- **🔗 Import Albums from YouTube & Public Spotify Links**:
+  - Paste any **YouTube / YouTube Music Playlist** (`?list=...`) or **public Spotify Playlist / Album** URL (including shortlinks) right from the Albums view with **no third-party login required**.
+  - Automatically parses metadata, artwork, and tracklists, resolving playable streams concurrently across **4 parallel workers** with live progress (`X/Y`).
+- **💿 Spotify-Style Album View & Spinning 3-Layer Vinyl Covers**:
+  - Redesigned Album detail layout featuring an ambient blurred artwork hero, clean action controls, and aligned track rows with compact emerald downloaded ticks + `LOSSLESS` badges.
+  - Grid album covers stay clean squares at rest and fan out into **3 layered sleeves** with a **continuously spinning picture-label vinyl disc** on hover.
+- **🧭 12-Step Interactive Walkthrough (Spytify & Spy Jam)**:
+  - Spotlight walkthrough covering Home, Search, TrackTable, live Queue (with interactive **Smart DJ `FRESH` / `MIX` / `Off`** mode switching), Vinyl Albums, PlayerBar, and 3 dedicated **Spy Jam** steps.
+  - Includes an always-visible **Skip** button on every step, auto-shows once after each app update, and can be replayed or toggled in **Settings → System**.
+- **🎧 Smart Listen Along, Queue Drag, Typography & NSIS Installer Icon**:
+  - Automatically resolves playable online tracks during **Listen Along** when friends play local/lossless files and prevents false downloaded badges.
+  - Adds **Play Next / Add to Queue** actions in multi-source Search, fixes Tauri pointer drag reordering in the Queue modal, unifies `tabular-nums` sans-serif typography, and ships a multi-resolution ICO icon for the Windows NSIS setup executable.
+
+---
+
+## ✨ Tính năng cốt lõi (Core Features)
+
+- **🎵 Phát nhạc đa nguồn không quảng cáo**: Gom nhạc cục bộ (`MP3`, `FLAC`, `WAV`), YouTube (hỗ trợ mix 10+ giờ & tự fallback bản YouTube thay thế khi Audius lỗi), SoundCloud và Audius vào một hàng đợi thống nhất; tích hợp **10-Band EQ + Spatial 3D**, **Crossfade 12s**, **Smart DJ**, **Karaoke tách lời** và **Desktop Mini Bar**.
+- **🎙️ Trạm sóng cộng đồng Spy Jam**: Gọi thoại **LiveKit WebRTC**, **chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống miễn phí 100%**, **YouTube Watch Party** đồng bộ thời gian thực, Bot nhạc `/play` & Radio 24/7, cùng **Spytify Remote PWA** (`www.spytify.stream/app/`) điều khiển từ iPhone / iPad / Android.
+- **🔒 Local-First & Siêu nhẹ**: Nền tảng **Tauri v2 + Rust + SQLite cục bộ** (~15 MB installer, ~60–100 MB RAM, tự xả bộ nhớ Spy Jam sau 30s rời tab), hỗ trợ Google Sign-In, 2FA (TOTP), Cloud Sync và **Silent In-Place Auto-Updater**.
 
 ---
 
 ## 📥 Tải về & Cài đặt (Download)
 
-| Hệ điều hành | Định dạng | Tải bản mới nhất |
+| Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.1.4)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.1.4)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.3.0)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.3.0)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)
 
 ```bash
 npm install
-npm run tauri dev      # Chạy môi trường phát triển
+npm test               # Chạy unit test (Vitest)
+npm run tauri dev      # Chạy môi trường phát triển Desktop
 npm run tauri build    # Đóng gói bản cài đặt tại src-tauri/target/release/bundle/
 ```
 
