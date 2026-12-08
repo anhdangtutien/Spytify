@@ -64,7 +64,17 @@ Chuyển dần toàn bộ phần xử lý nặng, lưu trữ trạng thái, cach
   - Tự động giải mã ảnh `data:image/...;base64,...` trong SQLite `users.avatar`, nén kích thước & giữ nguyên PNG nếu ảnh có kênh trong suốt (alpha).
   - Tự động cắt giảm LRU theo ngưỡng **64 MB / 500 file** và chạy bất đồng bộ qua `tokio::task::spawn_blocking` để không làm khựng UI.
   - Hiển thị thanh trạng thái dung lượng cache + nút **Dọn cache** ngay trên Trang chủ và avatar thật trên TitleBar.
-- Chạy thử bản Pure Rust Native:
+### Chặng 4 — Tái kiến trúc sang Dioxus Desktop v0.2 (`Spytify.exe` + Sửa nghe nhạc đa nguồn)
+- **Kiến trúc Rust UI + WebView2 (`dioxus 0.6` desktop)**:
+  - Giữ toàn bộ logic giao diện viết bằng **Rust `rsx!`** (`src/main.rs`, `src/styles.rs`, `src/ui_icons.rs`) chạy trên engine WebView `wry` — bỏ hoàn toàn React/Node.js runtime ở tầng UI nhưng vẫn dùng CSS chuẩn Spytify Obsidian Studio.
+  - Đóng gói tên tiến trình thành **`Spytify.exe`** (`[[bin]] name = "Spytify"`) kèm **`build.rs` (`winresource`)** nhúng biểu tượng [icon.ico](file:///E:/Spytify%20Dev%20App/src-tauri/icons/icon.ico) và thông số `ProductName / FileDescription = "Spytify"` để hiển thị đúng tên & logo trong Windows Task Manager.
+  - **Bộ phát nhạc đa nguồn thực thụ (`src/media_bridge.rs`)**:
+    - **YouTube:** dùng **YouTube IFrame Player API** vượt triệt để lỗi chặn `LOGIN_REQUIRED` từ Innertube.
+    - **SoundCloud:** dùng **SoundCloud Widget API** phát chuẩn link SoundCloud.
+    - **Audius 320K:** phát trực tiếp streaming HTML5 `<audio>` tức thì không cần tải cả file vào RAM.
+    - **Local Audio:** phát trực tiếp bằng **Rust `rodio`**.
+  - **Custom Protocol `spytify`**: phục vụ trực tiếp logo nhúng và avatar nhị phân từ `DiskMediaCache` qua HTTP nội bộ không dùng Base64 DOM.
+- Chạy thử bản Dioxus Desktop (`Spytify.exe`):
   ```bash
   cargo run --manifest-path ferrum-desktop/Cargo.toml
   ```

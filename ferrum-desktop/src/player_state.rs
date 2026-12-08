@@ -16,6 +16,7 @@ pub fn format_duration(secs: f64) -> String {
 }
 
 /// UTF-8 safe truncation measured in Unicode scalar values so Vietnamese text never splits mid-codepoint.
+#[allow(dead_code)]
 pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     if max_chars == 0 {
         return String::new();
