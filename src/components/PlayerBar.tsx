@@ -125,6 +125,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [prevVolume, setPrevVolume] = useState(volume || 0.8);
   const [isDragging, setIsDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
+  useEffect(() => {
+    setIsDragging(false);
+    setDragValue(0);
+  }, [currentTrack?.id]);
   const [isTransitioningBar, setIsTransitioningBar] = useState(false);
   const prevMinimizedRef = useRef(isMinimized);
   useEffect(() => {
@@ -513,7 +517,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           className="absolute top-0 left-0 right-0 h-[3px] hover:h-[6px] transition-all bg-[#181822] cursor-pointer group/compact-seek z-20"
         >
           <div 
-            className="h-full transition-all pointer-events-none"
+            className="h-full pointer-events-none"
             style={{ 
               width: isLive ? '100%' : `${progressPercent}%`, 
               backgroundColor: accentColor,
@@ -936,7 +940,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 >
                   {/* Progress fill */}
                   <div
-                    className="h-full transition-all rounded-full"
+                    className="h-full rounded-full"
                     style={{ width: `${progressPercent}%`, backgroundColor: accentColor }}
                   />
                 </div>
@@ -1376,7 +1380,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 >
                   <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden pointer-events-none relative">
                     <div
-                      className="h-full rounded-full transition-all"
+                      className="h-full rounded-full"
                       style={{ width: `${progressPercent}%`, backgroundColor: accentColor }}
                     />
                   </div>

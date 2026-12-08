@@ -229,7 +229,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
         title={`${isVi ? 'Tua nhạc' : 'Seek'}: ${formatTime(currentTime)} / ${formatTime(effectiveDuration)}`}
       >
         <div
-          className="h-full transition-all"
+          className="h-full"
           style={{ width: `${progressPercent}%`, backgroundColor: accentColor }}
         />
       </div>

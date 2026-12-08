@@ -1833,6 +1833,10 @@ export default function App() {
   latestYtVideoId2Ref.current = ytVideoId2;
   const ytLoadTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const ytLastSwitchAtRef = useRef<number>(0);
+  const ytConfirmedVideoId1Ref = useRef<string | null>(null);
+  const ytConfirmedVideoId2Ref = useRef<string | null>(null);
+  const scLastSwitchAtRef = useRef<number>(0);
+  const scHasStartedPlayingRef = useRef<boolean>(false);
 
   const ytVideoId = activeYtChannel === 1 ? ytVideoId1 : ytVideoId2;
   const setYtVideoId = (vid: string | null) => {
@@ -3319,21 +3323,29 @@ export default function App() {
           curTime = currentTimeRef.current || 0;
         }
       } else if (track.source === 'youtube' || track.source === 'soundcloud') {
-        if (!playStartTimestampRef.current && isPlayingRef.current) {
-          playStartTimestampRef.current = Date.now();
-        }
-        if (playStartTimestampRef.current) {
-          const elapsed = accumulatedTimeRef.current + (Date.now() - playStartTimestampRef.current) / 1000;
-          curTime = elapsed;
-          currentTimeRef.current = elapsed;
-          if (!isTrayModeRef.current) {
-            setCurrentTime(elapsed);
+        const hasStreamStarted =
+          track.source === 'youtube'
+            ? ytHasStartedPlayingRef.current
+            : scHasStartedPlayingRef.current;
+        if (!hasStreamStarted) {
+          curTime = currentTimeRef.current || 0;
+        } else {
+          if (!playStartTimestampRef.current && isPlayingRef.current) {
+            playStartTimestampRef.current = Date.now();
           }
+          if (playStartTimestampRef.current) {
+            const elapsed = accumulatedTimeRef.current + (Date.now() - playStartTimestampRef.current) / 1000;
+            curTime = elapsed;
+            currentTimeRef.current = elapsed;
+            if (!isTrayModeRef.current) {
+              setCurrentTime(elapsed);
+            }
 
-          // Safety fallback: auto-skip cleanly when elapsed exceeds true duration (+2.0s grace period)
-          if (trueDur > 0 && elapsed >= (trueDur + 2.0)) {
-            triggerTrackEndedOnceRef.current();
-            return;
+            // Safety fallback: auto-skip cleanly when elapsed exceeds true duration (+2.0s grace period)
+            if (trueDur > 0 && elapsed >= (trueDur + 2.0)) {
+              triggerTrackEndedOnceRef.current();
+              return;
+            }
           }
         }
       } else {
@@ -3722,17 +3734,27 @@ export default function App() {
           if (ytChannel === activeYtChannelRef.current && currentTrackRef.current?.source === 'youtube') {
             const expectedVid = ytChannel === 1 ? latestYtVideoId1Ref.current : latestYtVideoId2Ref.current;
             const infoVid = data.info?.videoData?.video_id;
-            const recentlySwitched = (Date.now() - ytLastSwitchAtRef.current) < 900;
             if (infoVid && expectedVid && infoVid !== expectedVid) {
               return;
             }
+            if (infoVid && expectedVid && infoVid === expectedVid) {
+              if (ytChannel === 1) ytConfirmedVideoId1Ref.current = expectedVid;
+              else ytConfirmedVideoId2Ref.current = expectedVid;
+            }
+            const confirmedVid = ytChannel === 1 ? ytConfirmedVideoId1Ref.current : ytConfirmedVideoId2Ref.current;
+            const isVideoConfirmed = !expectedVid || confirmedVid === expectedVid;
+            const withinSwitchWindow = (Date.now() - ytLastSwitchAtRef.current) < 4000;
             const isCurLive = checkIsLiveTrack(currentTrackRef.current);
             if (typeof data.info.currentTime === 'number') {
               const rawCur = data.info.currentTime;
-              const isStalePrevTime = recentlySwitched && !infoVid && rawCur > 12;
+              const isStalePrevTime = !isVideoConfirmed && withinSwitchWindow && rawCur > 1.5;
               if (!isStalePrevTime) {
                 if (rawCur > 0) {
                   ytHasStartedPlayingRef.current = true;
+                  if (expectedVid) {
+                    if (ytChannel === 1) ytConfirmedVideoId1Ref.current = expectedVid;
+                    else ytConfirmedVideoId2Ref.current = expectedVid;
+                  }
                   if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
                   if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
                 }
@@ -3760,12 +3782,9 @@ export default function App() {
               if (isCurLive) {
                 durationRef.current = 0;
                 if (!isTrayModeRef.current) setDuration(0);
-              } else if (data.info.duration > 0 && data.info.duration < 86400) {
+              } else if ((isVideoConfirmed || !withinSwitchWindow) && data.info.duration > 0 && data.info.duration < 86400) {
                 durationRef.current = data.info.duration;
                 if (!isTrayModeRef.current) setDuration(data.info.duration);
-              } else if (data.info.duration === 0) {
-                durationRef.current = 0;
-                if (!isTrayModeRef.current) setDuration(0);
               }
             }
             if (data.info.muted === true && volumeRef.current > 0) {
@@ -3853,6 +3872,7 @@ export default function App() {
           }
           if (scEvent === 'play') {
             if (scChannel === activeScChannelRef.current) {
+              scHasStartedPlayingRef.current = true;
               isPlayingRef.current = true;
               setIsPlaying(true);
               playStartTimestampRef.current = Date.now();
@@ -3884,6 +3904,9 @@ export default function App() {
             if (scChannel === activeScChannelRef.current) {
               const rawPos = data.data?.currentPosition ?? data.value?.currentPosition ?? 0;
               const posSecs = rawPos / 1000;
+              if (!scHasStartedPlayingRef.current && (Date.now() - scLastSwitchAtRef.current) < 3500 && posSecs > 2.0) {
+                return;
+              }
               if (posSecs > 0) {
                 if (desktopSeekCooldownRef.current && Date.now() < desktopSeekCooldownRef.current.expiresAt) {
                   if (Math.abs(posSecs - desktopSeekCooldownRef.current.targetTime) > 3.0) {
@@ -3892,6 +3915,7 @@ export default function App() {
                     desktopSeekCooldownRef.current = null;
                   }
                 }
+                scHasStartedPlayingRef.current = true;
                 currentTimeRef.current = posSecs;
                 accumulatedTimeRef.current = posSecs;
                 if (isPlayingRef.current) playStartTimestampRef.current = Date.now();
@@ -4049,6 +4073,7 @@ export default function App() {
       const onTimeUpdate = () => {
         if (!isTauriApp && connectPlaybackTargetRef.current === 'desktop') return;
         if (activeAudioChannelRef.current !== channel) return;
+        if (audio.paused || !isPlayingRef.current) return;
         if (
           currentTrackRef.current?.source === 'audius' ||
           currentTrackRef.current?.source === 'local' ||
@@ -5076,6 +5101,11 @@ export default function App() {
   const loadOrMountYtChannel = (videoId: string, channel: 1 | 2, volPct: number, forceRemount = false) => {
     clearYtLoadTimers();
     ytLastSwitchAtRef.current = Date.now();
+    if (channel === 1) {
+      ytConfirmedVideoId1Ref.current = null;
+    } else {
+      ytConfirmedVideoId2Ref.current = null;
+    }
 
     if (channel === 1) {
       latestYtVideoId1Ref.current = videoId;
@@ -6418,9 +6448,9 @@ export default function App() {
       fetchUpcomingForTrack(track);
     }
 
-    // Reset Wall-clock timer
+    // Reset Wall-clock timer (starts once playback actually begins)
     accumulatedTimeRef.current = 0;
-    playStartTimestampRef.current = Date.now();
+    playStartTimestampRef.current = null;
 
     // Record history to SQLite if logged in
     if (currentUserRef.current) {
@@ -6442,6 +6472,15 @@ export default function App() {
       setIsCrossfading(false);
       isPlayingRef.current = false;
       setIsPlaying(false);
+      // Immediately halt and zero HTML5 audio elements before any async teardown/resolve
+      try {
+        onlineAudio1Ref.current?.pause();
+        if (onlineAudio1Ref.current) onlineAudio1Ref.current.currentTime = 0;
+      } catch {}
+      try {
+        onlineAudio2Ref.current?.pause();
+        if (onlineAudio2Ref.current) onlineAudio2Ref.current.currentTime = 0;
+      } catch {}
 
       if (track.source === 'local') {
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
@@ -6661,12 +6700,14 @@ export default function App() {
           } catch {}
         }
         if (scUrl) {
+          scHasStartedPlayingRef.current = false;
+          scLastSwitchAtRef.current = Date.now();
           activeScChannelRef.current = 1;
           sendScCmd('pause', undefined, 2);
           setScTrackUrl2(null);
           setScTrackUrl1(scUrl);
           sendScCmd('setVolume', toPerceptualPlayerPercent(volumeRef.current), 1);
-          playStartTimestampRef.current = Date.now();
+          playStartTimestampRef.current = null;
           isPlayingRef.current = true;
           setIsPlaying(true);
           showNotification(`▶ SoundCloud: ${track.title}`);
