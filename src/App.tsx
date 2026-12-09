@@ -21,6 +21,9 @@ import { startIncomingRingtone, stopIncomingRingtone } from './utils/ringtone';
 import { loadEqualizerState, attachAudioElementToEqualizer, ensureAudioContextRunning, applyEqualizerStateToGraph, getOrCreateMasterAudioStream, setVocalCutEnabled } from './services/equalizer';
 import { spytifyConnect, ConnectCommand, ConnectPlaybackState } from './services/spytifyConnect';
 import { SplashScreen, SpyJamLoadingScreen } from './components/SplashScreen';
+import { ChristmasOverlay } from './components/ChristmasOverlay';
+import { resolveThemedPresetAvatar } from './utils/spyAvatars';
+import { loadLocalHdBannerRecord, saveLocalHdBanner, shouldUseLocalHdBanner } from './utils/localBannerStore';
 
 const SpyJamReadySignal: React.FC<{ onReady: () => void; onUnmount?: () => void }> = ({ onReady, onUnmount }) => {
   useEffect(() => {
@@ -31,7 +34,7 @@ const SpyJamReadySignal: React.FC<{ onReady: () => void; onUnmount?: () => void 
   }, [onReady, onUnmount]);
   return null;
 };
-import { checkGitHubUpdate, checkStartupUpdatePolicy, evaluateUpdatePolicy, UpdateInfo, CURRENT_VERSION, compareSemver } from './services/updater';
+import { checkGitHubUpdate, checkStartupUpdatePolicy, evaluateUpdatePolicy, isStartupUpdateNotifyEnabled, UpdateInfo, CURRENT_VERSION, compareSemver } from './services/updater';
 
 const CommunityView = lazy(() => import('./components/CommunityView').then(m => ({ default: m.CommunityView })));
 import type { MiniSpyJamSession, MiniSpyJamActions } from './components/CommunityView';
@@ -90,11 +93,11 @@ import {
   PASSWORD_RESET_OTP_ACTIVE_KEY,
 } from './utils/oauthRedirect';
 import { openWebsite } from './services/website';
-import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
+import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, getReadableAccentColor, formatCleanNotificationText, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
 import { computeEffectiveCrossfadeSecs, selectCrossfadeCandidate } from './utils/crossfade';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix } from './types';
-import { FolderPlus, FolderOpen, Disc, CheckCircle2, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, Phone, PhoneOff, MessageCircle, GripHorizontal } from 'lucide-react';
+import { FolderPlus, FolderOpen, Disc, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, Phone, PhoneOff, MessageCircle, GripHorizontal } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './components/Icons';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode } from './locales/i18n';
 import { getLanguageAiSeeds, getLanguageAiPopupLabel } from './services/smartDjLanguageSeeds';
@@ -567,7 +570,7 @@ export default function App() {
           setIsMandatoryUpdate(true);
           setUpdateInfo(policy.info);
           setIsUpdateModalOpen(true);
-        } else if (policy.hasUpdate) {
+        } else if (policy.hasUpdate && isStartupUpdateNotifyEnabled()) {
           setIsMandatoryUpdate(false);
           setUpdateInfo(policy.info);
           setIsUpdateModalOpen(true);
@@ -586,6 +589,10 @@ export default function App() {
       const policy = evaluateUpdatePolicy(config, null, { force: false });
       if (!policy) {
         setIsMandatoryUpdate(false);
+        return;
+      }
+
+      if (!policy.isMandatory && !isStartupUpdateNotifyEnabled()) {
         return;
       }
 
@@ -712,6 +719,93 @@ export default function App() {
     initLocalMusic();
   }, []);
 
+  const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
+    try {
+      if (localStorage.getItem('spytify_xmas_default_v133') !== '1') {
+        localStorage.setItem('spytify_seasonal_theme', 'christmas');
+        localStorage.setItem('spytify_theme_mode', 'dark');
+        localStorage.setItem('spytify_xmas_default_v133', '1');
+      }
+      const saved = localStorage.getItem('spytify_theme_mode');
+      return saved === 'dark' || saved === 'light' ? saved : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  const [seasonalTheme, setSeasonalTheme] = useState<'none' | 'christmas'>(() => {
+    try {
+      const savedSeasonal = localStorage.getItem('spytify_seasonal_theme');
+      return savedSeasonal === 'none' || savedSeasonal === 'christmas' ? savedSeasonal : 'christmas';
+    } catch {
+      return 'christmas';
+    }
+  });
+
+  const [christmasSnowEnabled, setChristmasSnowEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('spytify_christmas_snow') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const [christmasSnowMeltEnabled, setChristmasSnowMeltEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('spytify_christmas_snow_melt') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeMode);
+    document.documentElement.setAttribute('data-seasonal-theme', seasonalTheme);
+    if (themeMode === 'light') {
+      document.documentElement.classList.add('light-mode');
+    } else {
+      document.documentElement.classList.remove('light-mode');
+    }
+    if (seasonalTheme === 'christmas') {
+      document.documentElement.classList.add('christmas-theme');
+    } else {
+      document.documentElement.classList.remove('christmas-theme');
+    }
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute(
+        'content',
+        seasonalTheme === 'christmas'
+          ? (themeMode === 'light' ? '#edf2f8' : '#06110d')
+          : (themeMode === 'light' ? '#ece9e2' : '#060608')
+      );
+    }
+  }, [themeMode, seasonalTheme]);
+
+  useEffect(() => {
+    const rawAvatar = currentUser?.avatar;
+    if (!currentUser || !rawAvatar) return;
+    const themedAvatar = resolveThemedPresetAvatar(rawAvatar, themeMode);
+    if (!themedAvatar || themedAvatar === rawAvatar) return;
+
+    setCurrentUser(prev => (prev && prev.avatar === rawAvatar ? { ...prev, avatar: themedAvatar } : prev));
+    try {
+      localStorage.setItem(`spytify_user_avatar_${currentUser.id}`, themedAvatar);
+      if (currentUser.username) {
+        localStorage.setItem(`spytify_user_avatar_${currentUser.username.toLowerCase()}`, themedAvatar);
+      }
+      const cacheRaw = localStorage.getItem('spytify_avatar_cache');
+      if (cacheRaw) {
+        const cache = JSON.parse(cacheRaw);
+        cache[currentUser.id.toLowerCase()] = themedAvatar;
+        if (currentUser.username) {
+          cache[currentUser.username.toLowerCase()] = themedAvatar;
+        }
+        localStorage.setItem('spytify_avatar_cache', JSON.stringify(cache));
+      }
+    } catch {}
+  }, [themeMode, currentUser]);
+
   const [accentColor, setAccentColor] = useState<string>(() => {
     return localStorage.getItem('spytify_accent_color') || '#ff2a55';
   });
@@ -719,7 +813,8 @@ export default function App() {
 
   // In Station & Chat (Community), the entire app dynamically follows the active server's theme!
   // When leaving Station & Chat, it smoothly reverts back to the user's permanent saved accent color!
-  const activeAccentColor = currentView === 'community' && communityServerColor ? communityServerColor : accentColor;
+  const rawActiveAccentColor = currentView === 'community' && communityServerColor ? communityServerColor : accentColor;
+  const activeAccentColor = getReadableAccentColor(rawActiveAccentColor, themeMode);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--accent-color', activeAccentColor);
@@ -741,7 +836,7 @@ export default function App() {
         cloudSyncPush(currentUserRef.current.id, { accentColor: newColor }).catch(() => {});
       }
     }
-    document.documentElement.style.setProperty('--accent-color', newColor);
+    document.documentElement.style.setProperty('--accent-color', getReadableAccentColor(newColor, themeMode));
     showNotification(`${getTranslation(language, 'toast.colorUpdated')} ${newColor}`);
   };
 
@@ -763,30 +858,78 @@ export default function App() {
     });
   };
 
-  const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
-    return (localStorage.getItem('spytify_theme_mode') as 'dark' | 'light') || 'dark';
-  });
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', themeMode);
-    if (themeMode === 'light') {
-      document.documentElement.classList.add('light-mode');
-    } else {
-      document.documentElement.classList.remove('light-mode');
-    }
-  }, [themeMode]);
+  const persistThemeMode = (next: 'dark' | 'light') => {
+    setThemeMode(next);
+    try {
+      localStorage.setItem('spytify_theme_mode', next);
+      localStorage.setItem('spytify_theme_user_chosen_v133', '1');
+      if (currentUserRef.current?.id) {
+        localStorage.setItem(`spytify_theme_mode_${currentUserRef.current.id}`, next);
+        if (isSupabaseConfigured()) {
+          cloudSyncPush(currentUserRef.current.id, { themeMode: next }).catch(() => {});
+        }
+      }
+    } catch {}
+  };
 
   const handleToggleThemeMode = () => {
     const next = themeMode === 'dark' ? 'light' : 'dark';
-    setThemeMode(next);
-    localStorage.setItem('spytify_theme_mode', next);
-    if (currentUserRef.current?.id) {
-      localStorage.setItem(`spytify_theme_mode_${currentUserRef.current.id}`, next);
-      if (isSupabaseConfigured()) {
-        cloudSyncPush(currentUserRef.current.id, { themeMode: next }).catch(() => {});
+    persistThemeMode(next);
+    showNotification(next === 'light' ? getTranslation(language, 'toast.themeLight') : getTranslation(language, 'toast.themeDark'));
+  };
+
+  const handleSelectStandardTheme = (mode: 'dark' | 'light') => {
+    setSeasonalTheme('none');
+    try {
+      localStorage.setItem('spytify_seasonal_theme', 'none');
+    } catch {}
+    persistThemeMode(mode);
+    showNotification(mode === 'light' ? getTranslation(language, 'toast.themeLight') : getTranslation(language, 'toast.themeDark'));
+  };
+
+  const handleSelectChristmasTheme = (subMode?: 'dark' | 'light') => {
+    const wasChristmas = seasonalTheme === 'christmas';
+    const nextMode = subMode ?? (wasChristmas ? themeMode : 'dark');
+    setSeasonalTheme('christmas');
+    try {
+      localStorage.setItem('spytify_seasonal_theme', 'christmas');
+    } catch {}
+    persistThemeMode(nextMode);
+    if (!wasChristmas) {
+      const festiveHexes = ['#DC2626', '#FF2A55', '#10B981', '#FFE600'];
+      if (!festiveHexes.includes(accentColor.toUpperCase())) {
+        handleUpdateAccentColor('#DC2626');
       }
     }
-    showNotification(next === 'light' ? getTranslation(language, 'toast.themeLight') : getTranslation(language, 'toast.themeDark'));
+    showNotification(
+      language === 'vi'
+        ? nextMode === 'light'
+          ? 'Đã bật giao diện Giáng sinh (Tuyết Trắng)'
+          : 'Đã bật giao diện Giáng sinh (Đêm Noel)'
+        : nextMode === 'light'
+        ? 'Christmas theme enabled (Winter Frost)'
+        : 'Christmas theme enabled (Silent Night)'
+    );
+  };
+
+  const handleToggleChristmasSnow = () => {
+    setChristmasSnowEnabled(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('spytify_christmas_snow', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleToggleChristmasSnowMelt = () => {
+    setChristmasSnowMeltEnabled(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('spytify_christmas_snow_melt', String(next));
+      } catch {}
+      return next;
+    });
   };
 
   const [language, setLanguage] = useState<LanguageCode>(() => {
@@ -1051,13 +1194,18 @@ export default function App() {
     showNotification(language === 'vi' ? 'Đã cập nhật tên hiển thị!' : 'Display name updated!');
   };
 
-  const handleUpdateBanner = (banner: string | null, bannerColor?: string | null) => {
+  const handleUpdateBanner = (
+    banner: string | null,
+    bannerColor?: string | null,
+    localFullResBanner?: string | null
+  ) => {
     if (!currentUser) return;
+    const displayBanner = banner ? (localFullResBanner || banner) : null;
     setCurrentUser(prev =>
       prev
         ? {
             ...prev,
-            banner,
+            banner: displayBanner,
             ...(bannerColor !== undefined ? { banner_color: bannerColor } : {}),
           }
         : null
@@ -1076,6 +1224,7 @@ export default function App() {
         }
       }
     } catch {}
+    saveLocalHdBanner(currentUser.id, displayBanner, banner).catch(() => {});
     if (isSupabaseConfigured()) {
       cloudSyncPush(currentUser.id, {
         username: currentUser.username,
@@ -1084,6 +1233,28 @@ export default function App() {
       }).catch(error => console.warn('Failed to sync banner to Supabase:', error));
     }
   };
+
+  useEffect(() => {
+    const uid = currentUser?.id;
+    const curBanner = currentUser?.banner;
+    if (!uid || !curBanner) return;
+    let cancelled = false;
+    loadLocalHdBannerRecord(uid)
+      .then((record) => {
+        if (cancelled || !record) return;
+        if (shouldUseLocalHdBanner(curBanner, record) && record.hdDataUrl !== curBanner) {
+          setCurrentUser(prev =>
+            prev && prev.id === uid && prev.banner === curBanner
+              ? { ...prev, banner: record.hdDataUrl }
+              : prev
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id, currentUser?.banner]);
 
   const handleCloudProfileUpdate = (profile: {
     avatar?: string | null;
@@ -2293,7 +2464,12 @@ export default function App() {
   const applyUserTheme = (userId: string, cloudThemeMode?: 'dark' | 'light', cloudAccentColor?: string) => {
     // 1. Theme Mode (Dark / Light)
     const userTheme = cloudThemeMode || (localStorage.getItem(`spytify_theme_mode_${userId}`) as 'dark' | 'light' | null);
-    if (userTheme && (userTheme === 'dark' || userTheme === 'light')) {
+    const userHasChosenV133Theme = localStorage.getItem('spytify_theme_user_chosen_v133') === '1';
+    const shouldApplyUserTheme = Boolean(
+      userTheme && (userTheme === 'dark' || userTheme === 'light') && (userHasChosenV133Theme || seasonalTheme !== 'christmas')
+    );
+    const resolvedMode: 'dark' | 'light' = shouldApplyUserTheme && userTheme ? userTheme : themeMode;
+    if (shouldApplyUserTheme && userTheme) {
       setThemeMode(userTheme);
       localStorage.setItem('spytify_theme_mode', userTheme);
       localStorage.setItem(`spytify_theme_mode_${userId}`, userTheme);
@@ -2304,7 +2480,7 @@ export default function App() {
       setAccentColor(userColor);
       localStorage.setItem('spytify_accent_color', userColor);
       localStorage.setItem(`spytify_accent_color_${userId}`, userColor);
-      document.documentElement.style.setProperty('--accent-color', userColor);
+      document.documentElement.style.setProperty('--accent-color', getReadableAccentColor(userColor, resolvedMode));
     }
   };
 
@@ -2806,7 +2982,11 @@ export default function App() {
           if (cloudData.accentColor) {
             handleUpdateAccentColor(cloudData.accentColor);
           }
-          if (cloudData.themeMode && cloudData.themeMode !== themeMode) {
+          if (
+            cloudData.themeMode &&
+            cloudData.themeMode !== themeMode &&
+            (localStorage.getItem('spytify_theme_user_chosen_v133') === '1' || seasonalTheme !== 'christmas')
+          ) {
             setThemeMode(cloudData.themeMode);
             localStorage.setItem('spytify_theme_mode', cloudData.themeMode);
           }
@@ -4363,8 +4543,10 @@ export default function App() {
   }, [handleNext]);
 
   const showNotification = (msg: string) => {
-    setStatusMessage(msg);
-    setTimeout(() => setStatusMessage(null), 3500);
+    const cleanMsg = formatCleanNotificationText(msg);
+    if (!cleanMsg) return;
+    setStatusMessage(cleanMsg);
+    setTimeout(() => setStatusMessage(prev => (prev === cleanMsg ? null : prev)), 3500);
   };
 
   const clearYtLoadTimers = () => {
@@ -5173,14 +5355,13 @@ export default function App() {
       bgHeartbeat = setInterval(() => {
         const payload = buildBgUserPresencePayload();
         if (payload && payload.status !== 'offline' && socialCh) {
-          socialCh.send({ type: 'broadcast', event: 'user_presence', payload });
           socialCh.send({
             type: 'broadcast',
             event: 'user_presence_heartbeat',
             payload: { id: myUserId },
           });
         }
-      }, 20_000);
+      }, 50_000);
     }, 180);
 
     return () => {
@@ -7060,7 +7241,7 @@ export default function App() {
     const inScChannel: 1 | 2 = outScChannel === 1 ? 2 : 1;
 
     // Toast notification for Spotify Crossfade
-    showNotification(`🔀 ${getTranslation(language, 'settings.crossfadingToast', { seconds: crossfadeDurationRef.current })}: ${track.title} - ${track.artist}`);
+    showNotification(`${getTranslation(language, 'settings.crossfadingToast', { seconds: crossfadeDurationRef.current })}: ${track.title} - ${track.artist}`);
 
     let inYtUsesDirectStream = false;
 
@@ -8841,6 +9022,13 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-full w-full bg-[#060608] text-[#a0a0a0] overflow-hidden select-none font-sans pt-[env(safe-area-inset-top,0px)]">
+      {seasonalTheme === 'christmas' && (
+        <ChristmasOverlay
+          themeMode={themeMode}
+          showSnow={christmasSnowEnabled}
+          snowMeltEnabled={christmasSnowMeltEnabled}
+        />
+      )}
       {/* iOS Safari Add-to-Home-Screen PWA Banner (iPhone & iPad) */}
       {showIosInstallBanner && (
         <div className="px-3 py-2 bg-[#12121e] border-b border-white/10 flex items-center justify-between gap-2 text-[11px] z-50 flex-shrink-0">
@@ -8945,7 +9133,7 @@ export default function App() {
         <SplashScreen
           onFinish={() => setShowSplash(false)}
           themeMode={themeMode}
-          accentColor={accentColor}
+          accentColor={activeAccentColor}
           isSpyJamOnly={isWebSpyJamOnly}
         />
       )}
@@ -9204,27 +9392,36 @@ export default function App() {
           ) : null}
         </div>
       )}
-      {/* Toast Notification — Invincible Accent (Hiển thị ngay trên thanh Play) */}
+      {/* Toast Notification — Minimal Monochrome */}
       {!isTrayMode && statusMessage && (
-        <div 
+        <div
           className={`fixed ${
             isWebSpyJamOnly
               ? 'bottom-4'
               : isPlayerBarMinimized
               ? 'bottom-[calc(96px+env(safe-area-inset-bottom,0px))] md:bottom-[36px]'
               : 'bottom-[calc(116px+env(safe-area-inset-bottom,0px))] md:bottom-[60px]'
-          } left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1.5rem)] px-4 sm:px-5 py-2 sm:py-2.5 rounded-full font-mono text-[11px] sm:text-xs flex items-center gap-2 sm:gap-2.5 transition-all duration-300 animate-in fade-in slide-in-from-bottom-3 border shadow-2xl backdrop-blur-xl whitespace-nowrap pointer-events-none`}
-          style={{
-            backgroundColor: themeMode === 'light' ? 'rgba(244, 242, 236, 0.96)' : 'rgba(14, 14, 20, 0.95)',
-            color: themeMode === 'light' ? '#0f172a' : '#ffffff',
-            borderColor: `${activeAccentColor}80`,
-            boxShadow: themeMode === 'light' 
-              ? `0 10px 30px rgba(0,0,0,0.15), 0 0 16px ${activeAccentColor}40` 
-              : `0 10px 35px rgba(0,0,0,0.8), 0 0 20px ${activeAccentColor}50`
-          }}
+          } left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1.5rem)] px-4 sm:px-5 py-2 rounded-full font-sans text-xs flex items-center transition-all duration-300 animate-in fade-in slide-in-from-bottom-3 border backdrop-blur-xl whitespace-nowrap pointer-events-none`}
+          style={
+            themeMode === 'light'
+              ? {
+                  backgroundColor: 'rgba(244, 242, 236, 0.96)',
+                  color: '#1f242d',
+                  borderColor: 'rgba(31, 36, 45, 0.14)',
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.10)',
+                }
+              : {
+                  backgroundColor: 'rgba(18, 18, 22, 0.95)',
+                  color: '#f4f4f5',
+                  borderColor: 'rgba(255, 255, 255, 0.12)',
+                  boxShadow: '0 10px 30px rgba(0, 0, 0, 0.55)',
+                }
+          }
         >
-          <CheckCircle2 className="w-4 h-4 flex-shrink-0 animate-pulse" style={{ color: activeAccentColor }} />
-          <span className="font-bold tracking-wide truncate" style={{ color: themeMode === 'light' ? '#0f172a' : '#ffffff' }}>
+          <span
+            className="font-medium tracking-tight truncate"
+            style={{ color: themeMode === 'light' ? '#1f242d' : '#f4f4f5' }}
+          >
             {statusMessage}
           </span>
         </div>
@@ -9280,6 +9477,7 @@ export default function App() {
             language={language}
             isSpyJamOnly={isWebSpyJamOnly}
             accentColor={activeAccentColor}
+            themeMode={themeMode}
             setupCredentialsUser={mustSetupCredentialsUser}
             setupRequirements={mustSetupRequirements}
             onCredentialsCompleted={(updatedUser) => {
@@ -9302,7 +9500,7 @@ export default function App() {
               <UpdateModal
                 isOpen={isUpdateModalOpen}
                 updateInfo={updateInfo}
-                accentColor={accentColor}
+                accentColor={activeAccentColor}
                 isMandatory={isMandatoryUpdate}
                 language={language}
                 onClose={() => {
@@ -9443,9 +9641,17 @@ export default function App() {
                     onUpdateLanguage={handleUpdateLanguage}
                     accentColor={accentColor}
                     themeMode={themeMode}
+                    seasonalTheme={seasonalTheme}
+                    christmasSnowEnabled={christmasSnowEnabled}
+                    christmasSnowMeltEnabled={christmasSnowMeltEnabled}
                     onUpdateAccentColor={handleUpdateAccentColor}
                     onToggleThemeMode={handleToggleThemeMode}
+                    onSelectStandardTheme={handleSelectStandardTheme}
+                    onSelectChristmasTheme={handleSelectChristmasTheme}
+                    onToggleChristmasSnow={handleToggleChristmasSnow}
+                    onToggleChristmasSnowMelt={handleToggleChristmasSnowMelt}
                     onUpdateAvatar={handleUpdateAvatar}
+                    onUpdateBanner={handleUpdateBanner}
                     onUpdateDisplayName={handleUpdateDisplayName}
                     onUpdateBio={handleUpdateBio}
                     onLogout={handleLogout}
@@ -10149,9 +10355,17 @@ export default function App() {
                   onUpdateLanguage={handleUpdateLanguage}
                   accentColor={accentColor}
                   themeMode={themeMode}
+                  seasonalTheme={seasonalTheme}
+                  christmasSnowEnabled={christmasSnowEnabled}
+                  christmasSnowMeltEnabled={christmasSnowMeltEnabled}
                   onUpdateAccentColor={handleUpdateAccentColor}
                   onToggleThemeMode={handleToggleThemeMode}
+                  onSelectStandardTheme={handleSelectStandardTheme}
+                  onSelectChristmasTheme={handleSelectChristmasTheme}
+                  onToggleChristmasSnow={handleToggleChristmasSnow}
+                  onToggleChristmasSnowMelt={handleToggleChristmasSnowMelt}
                   onUpdateAvatar={handleUpdateAvatar}
+                  onUpdateBanner={handleUpdateBanner}
                   onUpdateDisplayName={handleUpdateDisplayName}
                   onUpdateBio={handleUpdateBio}
                   onLogout={handleLogout}
@@ -10245,7 +10459,7 @@ export default function App() {
                   onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
-                  accentColor={accentColor}
+                  accentColor={activeAccentColor}
                   language={language}
                   onDownloadTrack={handleDownloadTrack}
                   downloadingTrackIds={downloadingTrackIds}
@@ -10307,7 +10521,7 @@ export default function App() {
                   onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
-                  accentColor={accentColor}
+                  accentColor={activeAccentColor}
                   language={language}
                   onDownloadTrack={handleDownloadTrack}
                   downloadingTrackIds={downloadingTrackIds}
@@ -10328,8 +10542,8 @@ export default function App() {
               <div>
                 <div className="mb-5 p-5 rounded-2xl bg-zinc-900/40 border border-white/10 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5 font-mono" style={{ color: accentColor }}>
-                      <AudiusIcon className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                    <span className="text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5 font-mono" style={{ color: activeAccentColor }}>
+                      <AudiusIcon className="w-3.5 h-3.5" style={{ color: activeAccentColor }} />
                       AUDIUS OPEN HI-FI (320KBPS)
                     </span>
                     <h2 className="text-xl font-extrabold text-white mt-1 tracking-tight">{getTranslation(language, 'stream.audiusTitle')}</h2>
@@ -10354,7 +10568,7 @@ export default function App() {
                       }}
                       className="px-3 py-1 bg-[#0a0a0a] hover:bg-[#141414] border border-[#1c1c1c] text-xs text-[#888] hover:text-white rounded flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <AudiusIcon className="w-3 h-3" style={{ color: accentColor }} />{t}
+                      <AudiusIcon className="w-3 h-3" style={{ color: activeAccentColor }} />{t}
                     </button>
                   ))}
                 </div>
@@ -10369,7 +10583,7 @@ export default function App() {
                   onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
-                  accentColor={accentColor}
+                  accentColor={activeAccentColor}
                   language={language}
                   onDownloadTrack={handleDownloadTrack}
                   downloadingTrackIds={downloadingTrackIds}
@@ -10390,8 +10604,8 @@ export default function App() {
               <div>
                 <div className="mb-5 p-5 rounded-2xl bg-zinc-900/40 border border-white/10 flex flex-wrap items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <span className="text-[10px] font-black uppercase tracking-widest font-mono flex items-center gap-1.5" style={{ color: accentColor }}>
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: accentColor }}></span>
+                    <span className="text-[10px] font-black uppercase tracking-widest font-mono flex items-center gap-1.5" style={{ color: activeAccentColor }}>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activeAccentColor }}></span>
                       {currentView === 'local' ? getTranslation(language, 'view.localBadge') : getTranslation(language, 'view.favoritesBadge')}
                     </span>
                     <h2 className="text-2xl font-black text-white mt-1 tracking-tight">
@@ -10423,7 +10637,7 @@ export default function App() {
                         className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer border bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 border-white/[0.09]"
                         title={language === 'vi' ? 'Tạo album mới từ tất cả bài hát đã tải về máy' : 'Create new album from downloaded tracks'}
                       >
-                        <FolderPlus className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                        <FolderPlus className="w-3.5 h-3.5" style={{ color: activeAccentColor }} />
                         <span>{language === 'vi' ? 'Tạo Album' : 'Create Album'}</span>
                       </button>
                     )}
@@ -10464,7 +10678,7 @@ export default function App() {
                   onCycleRecommendMode={handleCycleRecommendMode}
                   onTrackSelect={handlePlayTrack}
                   onTogglePlay={handleTogglePlay}
-                  accentColor={accentColor}
+                  accentColor={activeAccentColor}
                   language={language}
                   onDownloadTrack={handleDownloadTrack}
                   downloadingTrackIds={downloadingTrackIds}
@@ -10773,6 +10987,7 @@ export default function App() {
                 }}
                 accentColor={activeAccentColor}
                 language={language}
+                themeMode={themeMode}
               />
             </Suspense>
           )}
@@ -10881,11 +11096,21 @@ export default function App() {
         ) : bgSocialToast ? (
           <div
             onClick={handleOpenCommunityFromToast}
-            className="fixed top-14 right-4 z-[132] w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#0c0e18]/95 backdrop-blur-xl border border-white/15 hover:border-cyan-400/50 shadow-[0_14px_40px_rgba(0,0,0,0.8)] p-3 text-white cursor-pointer transition-all animate-in fade-in slide-in-from-top-2 duration-200"
+            className={`fixed top-14 right-4 z-[132] w-72 max-w-[calc(100vw-2rem)] rounded-2xl backdrop-blur-xl border p-3 cursor-pointer transition-all animate-in fade-in slide-in-from-top-2 duration-200 ${
+              themeMode === 'light'
+                ? 'bg-[#f4f2ec]/95 border-[#1f242d]/15 hover:border-[#1f242d]/30 text-[#1f242d] shadow-[0_10px_28px_rgba(15,23,42,0.12)]'
+                : 'bg-[#121216]/95 border-white/12 hover:border-white/25 text-zinc-100 shadow-[0_14px_36px_rgba(0,0,0,0.65)]'
+            }`}
             title="Bấm để mở Spy Jam"
           >
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center shrink-0 overflow-hidden">
+              <div
+                className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 overflow-hidden ${
+                  themeMode === 'light'
+                    ? 'bg-[#e5e1d8] border-[#d8d3c8] text-[#1f242d]'
+                    : 'bg-white/[0.08] border-white/[0.12] text-zinc-200'
+                }`}
+              >
                 {bgSocialToast.avatar ? (
                   <img
                     src={bgSocialToast.avatar}
@@ -10894,12 +11119,24 @@ export default function App() {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <MessageCircle className="w-4 h-4 text-cyan-400" />
+                  <MessageCircle className="w-4 h-4" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-white truncate">{bgSocialToast.title}</p>
-                <p className="text-[11px] text-zinc-300 truncate">{bgSocialToast.body}</p>
+                <p
+                  className={`text-xs font-semibold truncate ${
+                    themeMode === 'light' ? 'text-[#1f242d]' : 'text-zinc-100'
+                  }`}
+                >
+                  {bgSocialToast.title}
+                </p>
+                <p
+                  className={`text-[11px] truncate ${
+                    themeMode === 'light' ? 'text-[#434a56]' : 'text-zinc-400'
+                  }`}
+                >
+                  {bgSocialToast.body}
+                </p>
               </div>
               <button
                 type="button"
@@ -10907,7 +11144,11 @@ export default function App() {
                   e.stopPropagation();
                   setBgSocialToast(null);
                 }}
-                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+                className={`p-1 rounded-full shrink-0 cursor-pointer transition-colors ${
+                  themeMode === 'light'
+                    ? 'text-[#69707d] hover:text-[#1f242d] hover:bg-black/5'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                }`}
                 title="Đóng"
               >
                 <X className="w-3.5 h-3.5" />

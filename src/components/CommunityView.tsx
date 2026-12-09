@@ -4,10 +4,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { 
   Radio, MessageSquare, Headphones, Users, Disc, Play, Pause, Send, Clock, 
-  Music, Plus, Hash, Volume2, Flame, Activity, Share2,
+  Music, Plus, Hash, Volume2, Activity, Share2,
   Mic, MicOff, PhoneCall, PhoneOff, VolumeX, Signal, Shield,
   X, Sparkles, Palette, Check, Settings, Sliders, Volume1, RotateCcw, CheckCircle2,
-  MoreVertical, UserPlus, UserCheck, Heart, UserMinus, Trash2, Copy, Crown, Info,
+  MoreVertical, UserPlus, UserCheck, Heart, UserMinus, Trash2, Copy, Crown,
   Search, ShieldAlert, AlertCircle, Edit3, EyeOff, Lock, LogIn,
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, LayoutGrid, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
@@ -18,17 +18,19 @@ import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMes
 import {
   getSupabaseClient,
   cloudSyncPush,
-  cloudSyncPull,
+  fetchCloudMemberMusicLists,
   MAX_CHAT_MESSAGES_LIMIT,
   fetchCloudDirectMessagesAuthoritative,
   fetchCloudDmPartners,
   fetchIncomingCloudDirectMessages,
   pushCloudDirectMessage,
   uploadChatFile,
+  uploadChatImage,
   downloadChatFile,
   MAX_CHAT_FILE_SIZE,
   fetchAllCloudProfiles,
   fetchCloudProfilesByIds,
+  fetchCloudProfileMediaByIds,
   fetchCloudProfileUpdatesSince,
   fetchCloudFollowGraph,
   pushCloudFollow,
@@ -81,8 +83,8 @@ import {
   ensureOfficialCommunityServerForUser,
   leaveOfficialCommunityServer,
 } from '../services/officialCommunityServer';
-import { LanguageCode, getTranslation } from '../locales/i18n';
-import { getContrastTextColor, toPerceptualVolume, toPerceptualPlayerPercent, deduplicateTracks } from '../utils/trackUtils';
+import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
+import { getContrastTextColor, getReadableAccentColor, formatCleanNotificationText, toPerceptualVolume, toPerceptualPlayerPercent, deduplicateTracks } from '../utils/trackUtils';
 import { resolveUnblockedAudioVideoId } from '../services/sevenCloudsResolver';
 import { SpyJamIcon } from './Icons';
 import { livekitVoice } from '../services/livekit';
@@ -140,7 +142,7 @@ interface CommunityViewProps {
   onUpdateThought?: (thought: string) => void;
   onUpdateDisplayName?: (displayName: string) => void;
   onUpdateAvatar?: (avatar: string) => void;
-  onUpdateBanner?: (banner: string | null, bannerColor?: string | null) => void;
+  onUpdateBanner?: (banner: string | null, bannerColor?: string | null, localFullResBanner?: string | null) => void;
   onCloudProfileUpdate?: (profile: {
     avatar?: string | null;
     bio?: string | null;
@@ -989,6 +991,27 @@ const saveAvatarToPersistentCache = (key?: string | null, avatar?: string | null
   } catch {}
 };
 
+const PROFILE_MEDIA_VERSIONS_KEY = 'spytify_profile_media_versions_v1';
+const PROFILE_MEDIA_SESSION_CHECKED = new Set<string>();
+
+const loadProfileMediaVersions = (): Record<string, string> => {
+  try {
+    const raw = localStorage.getItem(PROFILE_MEDIA_VERSIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const saveProfileMediaVersions = (versions: Record<string, string>) => {
+  try {
+    const entries = Object.entries(versions).slice(-500);
+    localStorage.setItem(PROFILE_MEDIA_VERSIONS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {}
+};
+
 const PROFILE_BANNER_COLORS = [
   '#27252a',
   '#1f2937',
@@ -1638,16 +1661,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [editStationBotNameDraft, setEditStationBotNameDraft] = useState('');
   const [editStationBotAvatarDraft, setEditStationBotAvatarDraft] = useState('');
 
+  // ──────── SỬA TÊN & TIÊU ĐỀ / MÔ TẢ PHÒNG CHAT/VOICE ────────
+  const [editingChannelMeta, setEditingChannelMeta] = useState<CommunityChannel | null>(null);
+  const [editChannelNameDraft, setEditChannelNameDraft] = useState('');
+  const [editChannelTopicDraft, setEditChannelTopicDraft] = useState('');
+
   // ──────── GỬI ẢNH CHAT & LIGHTBOX PREVIEW ────────
   const [pendingChatImage, setPendingChatImage] = useState<string | null>(null);
   const [pendingChatFile, setPendingChatFile] = useState<File | null>(null);
   const [chatFileError, setChatFileError] = useState<string | null>(null);
   const [isUploadingChatFile, setIsUploadingChatFile] = useState(false);
   const [pendingDmImage, setPendingDmImage] = useState<string | null>(null);
+  const [pendingDmFile, setPendingDmFile] = useState<File | null>(null);
+  const [dmFileError, setDmFileError] = useState<string | null>(null);
+  const [isUploadingDmFile, setIsUploadingDmFile] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const chatImageInputRef = useRef<HTMLInputElement | null>(null);
   const chatFileInputRef = useRef<HTMLInputElement | null>(null);
   const dmImageInputRef = useRef<HTMLInputElement | null>(null);
+  const dmFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ──────── DISCORD-STYLE SCREEN SHARING (CHIA SẺ MÀN HÌNH NHIỀU NGƯỜI ĐỒNG THỜI) ────────
   type ScreenShareSession = {
@@ -2028,10 +2060,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   const getChannelTopic = (channel: CommunityChannel) => {
+    if (typeof channel.topic === 'string') return channel.topic;
     if (channel.id === 'ch_cyber_gen') return getTranslation(language, 'community.generalChatTopic');
     if (channel.id === 'ch_cyber_share') return getTranslation(language, 'community.musicRadarTopic');
     if (channel.id === 'ch_cyber_voice') return getTranslation(language, 'community.agentVoiceTopic');
-    return channel.topic;
+    return '';
   };
 
   // ──────── VOICE CALL STATE & SUPABASE SYNC ────────
@@ -2827,8 +2860,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [voiceToast, setVoiceToast] = useState<string | null>(null);
   const notifiedMentionMessageIdsRef = useRef(new Set<string>());
   const showVoiceToast = (msg: string) => {
-    setVoiceToast(msg);
-    setTimeout(() => setVoiceToast(prev => (prev === msg ? null : prev)), 3500);
+    const cleanMsg = formatCleanNotificationText(msg);
+    if (!cleanMsg) return;
+    setVoiceToast(cleanMsg);
+    setTimeout(() => setVoiceToast(prev => (prev === cleanMsg ? null : prev)), 3500);
   };
 
   // Track start time for Rythm bot to calculate continuous real-time playback
@@ -3779,12 +3814,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     spyIconSizeClass = 'w-5 h-5'
   ) => {
     if (icon === 'spy_logo') {
+      const safeSpyColor = getReadableAccentColor(color || accentColor, themeMode);
       return (
         <SpyJamIcon
           className={spyIconSizeClass}
           style={{
-            color: color || accentColor,
-            backgroundColor: color || accentColor,
+            color: safeSpyColor,
+            backgroundColor: safeSpyColor,
           }}
         />
       );
@@ -3829,7 +3865,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           const sx = Math.max(0, (img.width - minSide) / 2);
           const sy = Math.max(0, (img.height - minSide) / 2);
           ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-          const compressed = canvas.toDataURL('image/png');
+          let compressed = canvas.toDataURL('image/webp', 0.82);
+          if (!compressed.startsWith('data:image/webp')) {
+            compressed = canvas.toDataURL('image/jpeg', 0.84);
+          }
           onDone(compressed);
         } catch {
           onDone(result);
@@ -4030,6 +4069,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [profileDraftName, setProfileDraftName] = useState('');
   const [profileDraftAvatar, setProfileDraftAvatar] = useState<string | null>(null);
   const [profileDraftBanner, setProfileDraftBanner] = useState<string | null>(null);
+  const [profileDraftBannerCloud, setProfileDraftBannerCloud] = useState<string | null>(null);
   const [profileDraftBannerColor, setProfileDraftBannerColor] = useState<string>('#27252a');
   const [profileDraftThought, setProfileDraftThought] = useState('');
   const [profileDraftBio, setProfileDraftBio] = useState('');
@@ -4038,6 +4078,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setProfileDraftName(currentUser?.display_name || '');
     setProfileDraftAvatar(currentUser?.avatar || null);
     setProfileDraftBanner(myBanner || null);
+    setProfileDraftBannerCloud(null);
     setProfileDraftBannerColor(myBannerColor || '#27252a');
     setProfileDraftThought(myUserThought || '');
     setProfileDraftBio(myBio || '');
@@ -4053,6 +4094,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const trimmedThought = profileDraftThought.trim().slice(0, 80);
     const trimmedBio = profileDraftBio.trim().slice(0, 200);
     const nextBanner = profileDraftBanner || null;
+    const cloudBanner = nextBanner ? (profileDraftBannerCloud || nextBanner) : null;
     const nextBannerColor = profileDraftBannerColor || '#27252a';
 
     if (trimmedName !== currentUser.display_name) {
@@ -4063,7 +4105,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
     setMyBanner(nextBanner);
     setMyBannerColor(nextBannerColor);
-    onUpdateBanner?.(nextBanner, nextBannerColor);
+    onUpdateBanner?.(cloudBanner, nextBannerColor, nextBanner);
 
     setMyUserThought(trimmedThought);
     try {
@@ -5578,10 +5620,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       !ACTIVE_BOT_IDS.has(userId) &&
       (!rt || rt.status === 'offline' || (rt.status as string) === 'invisible' || (rt.status !== 'online' && rt.status !== 'dnd'));
     if (found) {
+      const mergedBanner = rt?.banner !== undefined ? (rt.banner || null) : (found.banner ?? null);
       setSelectedProfileUser({
         ...found,
         avatar: resolveUserAvatar(found.id, found.avatar || fallbackAvatar) || found.avatar || null,
-        banner: rt?.banner !== undefined ? (rt.banner || null) : (found.banner ?? null),
+        banner: mergedBanner,
         banner_color: rt?.banner_color || found.banner_color || null,
         status: isOfflineProfile ? 'offline' : ((rt?.status as CommunityUserProfile['status']) || found.status),
         bio: rt?.bio || found.bio || 'Thành viên cộng đồng Spytify.',
@@ -5590,6 +5633,31 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         listening: isOfflineProfile ? null : (rt?.listening ?? found.listening ?? null),
         listeningTrack: isOfflineProfile ? null : (rt?.listeningTrack ?? found.listeningTrack ?? null),
       });
+      if (
+        !mergedBanner &&
+        !ACTIVE_BOT_IDS.has(found.id) &&
+        !found.id.startsWith('usr_custom_') &&
+        !PROFILE_MEDIA_SESSION_CHECKED.has(found.id)
+      ) {
+        PROFILE_MEDIA_SESSION_CHECKED.add(found.id);
+        fetchCloudProfileMediaByIds([found.id])
+          .then(mediaList => {
+            const media = mediaList[0];
+            if (!media) return;
+            if (media.avatar) saveAvatarToPersistentCache(media.id, media.avatar);
+            setSelectedProfileUser(prev =>
+              prev && prev.id === media.id
+                ? {
+                    ...prev,
+                    avatar: media.avatar || prev.avatar,
+                    banner: media.banner ?? prev.banner ?? null,
+                    banner_color: media.banner_color || prev.banner_color || null,
+                  }
+                : prev
+            );
+          })
+          .catch(() => {});
+      }
       return;
     }
 
@@ -5655,7 +5723,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   }, []);
   const [dmMessages, setDmMessages] = useState<CommunityMessage[]>([]);
   const [dmInputText, setDmInputText] = useState('');
-  const [dmAttachTrack, setDmAttachTrack] = useState(false);
   const [dmCallConnected, setDmCallConnected] = useState(false);
   const [dmCallCountdown, setDmCallCountdown] = useState(30);
 
@@ -6619,8 +6686,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     try {
       const now = Date.now();
       let cached = memberCloudAlbumsCacheRef.current.get(memberId);
-      if (!cached || now - cached.fetchedAt > 30_000) {
-        const cloudData = await cloudSyncPull(memberId);
+      if (!cached || now - cached.fetchedAt > 5 * 60_000) {
+        const cloudData = await fetchCloudMemberMusicLists(memberId);
         if (!cloudData) return;
         cached = {
           fetchedAt: now,
@@ -8616,6 +8683,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setEditingStationChannel(null);
   };
 
+  const handleOpenEditChannelModal = (channel: CommunityChannel) => {
+    if (!canManageServer) {
+      showVoiceToast(
+        language === 'vi'
+          ? 'Chỉ Chủ server và Mod mới có quyền chỉnh sửa phòng!'
+          : 'Only Server Owner and Mod can edit channels!'
+      );
+      return;
+    }
+    setEditingChannelMeta(channel);
+    setEditChannelNameDraft(channel.name || '');
+    setEditChannelTopicDraft(getChannelTopic(channel) || '');
+  };
+
+  const handleSaveChannelMetaEdit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!editingChannelMeta) return;
+    const rawName = editChannelNameDraft.trim();
+    if (!rawName) {
+      showVoiceToast(language === 'vi' ? 'Tên phòng không được để trống!' : 'Channel name cannot be empty!');
+      return;
+    }
+    const formattedName =
+      editingChannelMeta.type === 'text'
+        ? rawName.toLowerCase().replace(/\s+/g, '-')
+        : rawName;
+    const cleanTopic = editChannelTopicDraft.trim();
+
+    const updatedChannels = selectedServer.channels.map(c =>
+      c.id === editingChannelMeta.id
+        ? { ...c, name: formattedName, topic: cleanTopic }
+        : c
+    );
+    const updatedSrv: CommunityServer = {
+      ...selectedServer,
+      channels: updatedChannels,
+    };
+    broadcastAndPersistServerUpdate(updatedSrv);
+    if (selectedChannel.id === editingChannelMeta.id) {
+      const updatedCur = updatedChannels.find(c => c.id === editingChannelMeta.id);
+      if (updatedCur) setSelectedChannel(updatedCur);
+    }
+    showVoiceToast(
+      language === 'vi'
+        ? 'Đã cập nhật tên & tiêu đề phòng!'
+        : 'Updated channel name & topic!'
+    );
+    setEditingChannelMeta(null);
+  };
+
   const executeDeleteChannel = (channelId: string) => {
     const target = selectedServer.channels.find(c => c.id === channelId);
     if (!target) return;
@@ -10248,19 +10365,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const heartbeatTimer = setInterval(() => {
       const now = Date.now();
       const myId = currentUser.id || myParticipantIdRef.current;
-      const shouldSendSupabaseHeartbeat = now - lastSupabaseHeartbeatAt >= 28000;
+      const shouldSendSupabaseHeartbeat = now - lastSupabaseHeartbeatAt >= 45000;
 
       if (shouldSendSupabaseHeartbeat && myPresencePayloadRef.current && myStatus !== 'invisible') {
-        activeChannelRef.current?.send({
-          type: 'broadcast',
-          event: 'user_presence_heartbeat',
-          payload: { id: myId },
-        });
-        globalSocialChannelRef.current?.send({
-          type: 'broadcast',
-          event: 'user_presence_heartbeat',
-          payload: { id: myId },
-        });
+        if (globalSocialChannelRef.current) {
+          globalSocialChannelRef.current.send({
+            type: 'broadcast',
+            event: 'user_presence_heartbeat',
+            payload: { id: myId },
+          });
+        } else {
+          activeChannelRef.current?.send({
+            type: 'broadcast',
+            event: 'user_presence_heartbeat',
+            payload: { id: myId },
+          });
+        }
       }
       if (connectedVoiceChannel && myVoiceParticipantRef.current) {
         const hbPayload = {
@@ -10316,7 +10436,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useEffect(() => {
     const staleInterval = setInterval(() => {
       const now = Date.now();
-      const STALE_TIMEOUT_MS = 90_000; // 90s không có heartbeat coi như đã shutdown máy
+      const STALE_TIMEOUT_MS = 120_000; // 120s không có heartbeat coi như đã shutdown máy
 
       // 1. Dọn dẹp người trong phòng thoại khi quá hạn heartbeat (bao gồm cả phiên từ thiết bị khác cùng tài khoản)
       const myVoiceChannelId = connectedVoiceChannelRef.current;
@@ -10604,7 +10724,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       setActiveDmFriend(null);
       setDmMessages([]);
       setDmInputText('');
-      setDmAttachTrack(false);
+      setPendingDmFile(null);
+      setDmFileError(null);
       setUnreadDmCounts({});
       setUnreadChannelCounts({});
       setFirstUnreadMessageIds({});
@@ -11228,11 +11349,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         const nextFollowersMap: Record<string, CloudFollowEdge> = {};
         followGraph.followersOfMe.forEach(edge => {
           if (edge.followerId && edge.followerId !== currentUser.id) {
-            // Tìm avatar mới nhất từ bảng spytify_profiles nếu có
             const matchedProfile = cloudProfiles.find(p => p.id === edge.followerId);
+            const cachedFollowerAvatar =
+              AVATAR_PERSISTENT_CACHE.get(edge.followerId.toLowerCase()) ||
+              (edge.followerUsername ? AVATAR_PERSISTENT_CACHE.get(edge.followerUsername.toLowerCase()) : null) ||
+              null;
             nextFollowersMap[edge.followerId] = {
               ...edge,
-              followerAvatar: matchedProfile?.avatar || edge.followerAvatar || null,
+              followerAvatar: matchedProfile?.avatar || cachedFollowerAvatar || edge.followerAvatar || null,
               followerDisplayName: matchedProfile?.display_name || edge.followerDisplayName,
               followerUsername: matchedProfile?.username || edge.followerUsername,
             };
@@ -11255,7 +11379,31 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           return merged;
         });
 
-        // 3. Đồng bộ avatar và tên hiển thị của tất cả người dùng từ bảng spytify_profiles trên đám mây
+        // 3. Đồng bộ metadata và media có cache theo updated_at của tất cả người dùng
+        const mediaVersions = loadProfileMediaVersions();
+        const staleMediaIds: string[] = [];
+        if (cloudProfiles.length > 0) {
+          cloudProfiles.forEach(cp => {
+            if (!cp.id || cp.id === currentUser.id || cp.id.startsWith('usr_custom_')) return;
+            const cachedVersion = mediaVersions[cp.id];
+            const remoteVersion = cp.updated_at || '';
+            if (!cachedVersion || (remoteVersion && remoteVersion > cachedVersion)) {
+              staleMediaIds.push(cp.id);
+            }
+          });
+        }
+        if (profileUpdates.length > 0) {
+          let versionsChanged = false;
+          profileUpdates.forEach(profile => {
+            if (!profile.id || !profile.updated_at) return;
+            if (!mediaVersions[profile.id] || profile.updated_at > mediaVersions[profile.id]) {
+              mediaVersions[profile.id] = profile.updated_at;
+              versionsChanged = true;
+            }
+          });
+          if (versionsChanged) saveProfileMediaVersions(mediaVersions);
+        }
+
         if (cloudProfiles.length > 0 || profileUpdates.length > 0) {
           setRegisteredUsers(prev => {
             const byId = new Map<string, CommunityUserProfile>();
@@ -11276,7 +11424,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   u => u.username.toLowerCase() === (cp.username || '').toLowerCase()
                 );
 
-              const effAvatar = (cp.avatar && cp.avatar.trim()) ? cp.avatar : (existing?.avatar || null);
+              const cachedAvatar =
+                AVATAR_PERSISTENT_CACHE.get(cp.id.toLowerCase()) ||
+                (cp.username ? AVATAR_PERSISTENT_CACHE.get(cp.username.toLowerCase()) : null) ||
+                null;
+              const effAvatar = (cp.avatar && cp.avatar.trim()) ? cp.avatar : (existing?.avatar || cachedAvatar || null);
               if (effAvatar) {
                 saveAvatarToPersistentCache(cp.id, effAvatar);
                 if (cp.username) saveAvatarToPersistentCache(cp.username, effAvatar);
@@ -11389,6 +11541,65 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             });
             return nextList;
           });
+        }
+
+        if (staleMediaIds.length > 0) {
+          fetchCloudProfileMediaByIds(staleMediaIds)
+            .then(mediaRows => {
+              if (!isMounted || mediaRows.length === 0) return;
+              const nextVersions = loadProfileMediaVersions();
+              const byMediaId = new Map<string, (typeof mediaRows)[number]>();
+              mediaRows.forEach(row => {
+                byMediaId.set(row.id, row);
+                nextVersions[row.id] = row.updated_at || 'synced';
+                if (row.avatar) saveAvatarToPersistentCache(row.id, row.avatar);
+              });
+              saveProfileMediaVersions(nextVersions);
+
+              setRegisteredUsers(prev => {
+                let changed = false;
+                const next = prev.map(u => {
+                  const media = byMediaId.get(u.id);
+                  if (!media) return u;
+                  changed = true;
+                  if (media.avatar && u.username) {
+                    saveAvatarToPersistentCache(u.username, media.avatar);
+                  }
+                  return {
+                    ...u,
+                    avatar: (media.avatar && media.avatar.trim()) ? media.avatar : (u.avatar || null),
+                    banner: media.banner !== undefined ? (media.banner || null) : (u.banner ?? null),
+                    banner_color: media.banner_color || u.banner_color || null,
+                  };
+                });
+                if (!changed) return prev;
+                try {
+                  localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+                } catch {
+                  try {
+                    const compact = next.map(u =>
+                      u.banner && u.banner.startsWith('data:') ? { ...u, banner: null } : u
+                    );
+                    localStorage.setItem('spytify_registered_users', JSON.stringify(compact));
+                  } catch {}
+                }
+                return next;
+              });
+
+              setFollowersOfMeMap(prev => {
+                let changed = false;
+                const next = { ...prev };
+                Object.keys(next).forEach(fid => {
+                  const media = byMediaId.get(fid);
+                  if (media?.avatar && next[fid].followerAvatar !== media.avatar) {
+                    changed = true;
+                    next[fid] = { ...next[fid], followerAvatar: media.avatar };
+                  }
+                });
+                return changed ? next : prev;
+              });
+            })
+            .catch(() => {});
         }
 
         if (cloudProfiles.length > 0) {
@@ -14107,6 +14318,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
     }
 
+    let resolvedImageUrl: string | null = pendingChatImage || null;
+    if (resolvedImageUrl && resolvedImageUrl.startsWith('data:image/')) {
+      resolvedImageUrl = await uploadChatImage(targetServerId, targetChannelId, resolvedImageUrl);
+    }
+
     const createdAtStr = new Date().toISOString();
     const newMsg: CommunityMessage = {
       id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
@@ -14118,7 +14334,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       avatar: currentUser?.avatar || null,
       content: clean,
       track_embed: attachCurrentTrack ? currentTrack : null,
-      image_url: pendingChatImage || null,
+      image_url: resolvedImageUrl,
       file_attachment: fileAttachment,
       created_at: createdAtStr,
     };
@@ -14170,7 +14386,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         serverId: targetServerId,
         channelId: targetChannelId,
         senderId: currentUser?.id || 'guest',
-        message: broadcastMsg,
+        message: {
+          ...broadcastMsg,
+          image_url: stripDataUriForBroadcast(broadcastMsg.image_url),
+        },
       },
     });
 
@@ -14310,9 +14529,80 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       setPendingDmImage(dataUrl);
     } catch (err) {
       console.warn('Failed to normalize DM image:', err);
-      showVoiceToast(language === 'vi' ? 'Không thể xử lý ảnh này.' : 'Could not process this image.');
+      showVoiceToast(
+        pickLang(language, {
+          vi: 'Không thể xử lý ảnh này.',
+          en: 'Could not process this image.',
+          ja: 'この画像を処理できませんでした。',
+          zh: '无法处理此图片。',
+          ko: '이 이미지를 처리할 수 없습니다.',
+        })
+      );
     }
     if (e.target) e.target.value = '';
+  };
+
+  const handleSelectDmFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setDmFileError(null);
+    if (file.size > MAX_CHAT_FILE_SIZE) {
+      setPendingDmFile(null);
+      setDmFileError(
+        pickLang(language, {
+          vi: 'Tệp vượt quá giới hạn 1 MiB.',
+          en: 'File exceeds the 1 MiB limit.',
+          ja: 'ファイルサイズが 1 MiB の上限を超えています。',
+          zh: '文件大小超过 1 MiB 限制。',
+          ko: '파일 크기가 1 MiB 제한을 초과했습니다.',
+        })
+      );
+    } else {
+      setPendingDmFile(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleDownloadDmFile = async (
+    attachment: CommunityFileAttachment,
+    roomId: string
+  ) => {
+    setDmFileError(null);
+    try {
+      const expectedPathPrefix = `${encodeURIComponent('dm_private')}/${encodeURIComponent(roomId)}/`;
+      if (!attachment.storage_path.startsWith(expectedPathPrefix)) {
+        throw new Error(
+          pickLang(language, {
+            vi: 'Tệp không thuộc cuộc trò chuyện này.',
+            en: 'File does not belong to this conversation.',
+            ja: 'このファイルはこの会話に属していません。',
+            zh: '该文件不属于此对话。',
+            ko: '이 파일은 현재 대화에 속하지 않습니다.',
+          })
+        );
+      }
+      const blob = await downloadChatFile(attachment.storage_path);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = attachment.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      setDmFileError(
+        error instanceof Error
+          ? error.message
+          : pickLang(language, {
+              vi: 'Không tải được tệp xuống.',
+              en: 'Could not download file.',
+              ja: 'ファイルをダウンロードできませんでした。',
+              zh: '无法下载文件。',
+              ko: '파일을 다운로드할 수 없습니다.',
+            })
+      );
+    }
   };
 
   const handlePasteDmImage = async (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -14431,6 +14721,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   useEffect(() => {
+    setPendingDmFile(null);
+    setDmFileError(null);
     if (!currentUser || !activeDmFriend || !currentDmRoomId) {
       setDmMessages([]);
       return;
@@ -14482,6 +14774,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               content: r.content,
               track_embed: r.track_embed || null,
               image_url: r.image_url || null,
+              file_attachment: r.file_attachment || null,
               created_at: r.created_at || '',
             });
           });
@@ -14937,7 +15230,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           roomId,
           fromUserId: currentUser.id,
           fromUserName: currentUser.display_name || currentUser.username || 'Người dùng',
-          fromUserAvatar: currentUser.avatar || null,
+          fromUserAvatar: stripDataUriForBroadcast(currentUser.avatar),
           targetUserId: friend.id,
           targetUserName: friend.display_name || friend.username || 'Bạn bè',
           serverId: 'dm_private',
@@ -14956,14 +15249,44 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
   startPrivateCallRef.current = handleStartPrivateCall;
 
-  const handleSendDmMessage = (e?: React.FormEvent) => {
+  const handleSendDmMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!currentUser || !activeDmFriend || !currentDmRoomId) return;
     const clean = dmInputText.trim();
-    if (!clean && !dmAttachTrack && !pendingDmImage) return;
+    if (!clean && !pendingDmImage && !pendingDmFile) return;
+    if (isUploadingDmFile) return;
+
+    setDmFileError(null);
+    let fileAttachment: CommunityFileAttachment | null = null;
+    if (pendingDmFile) {
+      setIsUploadingDmFile(true);
+      try {
+        fileAttachment = await uploadChatFile('dm_private', currentDmRoomId, pendingDmFile);
+      } catch (error) {
+        setDmFileError(
+          error instanceof Error
+            ? error.message
+            : pickLang(language, {
+                vi: 'Không tải được tệp lên.',
+                en: 'Could not upload file.',
+                ja: 'ファイルをアップロードできませんでした。',
+                zh: '无法上传文件。',
+                ko: '파일을 업로드할 수 없습니다.',
+              })
+        );
+        return;
+      } finally {
+        setIsUploadingDmFile(false);
+      }
+    }
 
     rememberChattedDmPartner(activeDmFriend.id);
     touchDmActivity(activeDmFriend.id);
+
+    let resolvedDmImageUrl: string | null = pendingDmImage || null;
+    if (resolvedDmImageUrl && resolvedDmImageUrl.startsWith('data:image/')) {
+      resolvedDmImageUrl = await uploadChatImage('dm_private', currentDmRoomId, resolvedDmImageUrl);
+    }
 
     const createdAtStr = new Date().toISOString();
     const newMsg: CommunityMessage = {
@@ -14975,8 +15298,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       display_name: currentUser.display_name || currentUser.username || 'Operative',
       avatar: currentUser.avatar || null,
       content: clean,
-      track_embed: dmAttachTrack ? currentTrack : null,
-      image_url: pendingDmImage || null,
+      track_embed: null,
+      image_url: resolvedDmImageUrl,
+      file_attachment: fileAttachment,
       created_at: createdAtStr,
     };
 
@@ -14990,8 +15314,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     setDmInputText('');
-    setDmAttachTrack(false);
     setPendingDmImage(null);
+    setPendingDmFile(null);
+    setDmFileError(null);
 
     const broadcastDmMsg = { ...newMsg, avatar: null };
 
@@ -15010,7 +15335,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         roomId: currentDmRoomId,
         senderId: currentUser.id,
         receiverId: activeDmFriend.id,
-        message: broadcastDmMsg,
+        message: {
+          ...broadcastDmMsg,
+          image_url: stripDataUriForBroadcast(broadcastDmMsg.image_url),
+        },
       },
     });
 
@@ -15026,6 +15354,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       content: newMsg.content,
       track_embed: newMsg.track_embed,
       image_url: newMsg.image_url,
+      file_attachment: newMsg.file_attachment,
       created_at: createdAtStr,
       sent_at: new Date().toISOString(),
     });
@@ -15734,7 +16063,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             >
               <SpyJamIcon className="w-6 h-6 group-hover:scale-110 transition-transform" />
               {totalFriendsBadge > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 border-[#09090b] shadow-md animate-bounce">
+                <span className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 ${isLight ? 'border-[#e5e1d8]' : 'border-[#09090b]'} shadow-md animate-bounce`}>
                   {totalFriendsBadge > 99 ? '99+' : totalFriendsBadge}
                 </span>
               )}
@@ -15855,7 +16184,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   )}
                   {srvUnreadCount > 0 && (
                     <span
-                      className="absolute -bottom-1 -right-1 z-30 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 border-[#09090b] shadow-md pointer-events-none"
+                      className={`absolute -bottom-1 -right-1 z-30 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 ${isLight ? 'border-[#e5e1d8]' : 'border-[#09090b]'} shadow-md pointer-events-none`}
                       title={`${srvUnreadCount} tin nhắn chưa đọc`}
                       aria-label={`${srvUnreadCount} tin nhắn chưa đọc`}
                     >
@@ -15864,7 +16193,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   )}
                   {connectedVoiceServerId === srv.id && connectedVoiceChannel && (
                     <span
-                      className="absolute -bottom-1 -left-1 w-4 h-4 rounded-full bg-emerald-500 text-black flex items-center justify-center border-2 border-[#09090b] shadow-md shadow-emerald-500/50 animate-pulse pointer-events-none"
+                      className={`absolute -bottom-1 -left-1 w-4 h-4 rounded-full bg-emerald-500 text-black flex items-center justify-center border-2 ${isLight ? 'border-[#e5e1d8]' : 'border-[#09090b]'} shadow-md shadow-emerald-500/50 animate-pulse pointer-events-none`}
                       title="Đang trong phòng thoại tại máy chủ này"
                     >
                       <Volume2 className="w-2.5 h-2.5 stroke-[2.5]" />
@@ -16480,6 +16809,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         >
                           <UserPlus className="w-3.5 h-3.5" />
                         </button>
+                        {canManageServer && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              handleOpenEditChannelModal(channel);
+                            }}
+                            title={language === 'vi' ? 'Sửa tên & tiêu đề phòng' : 'Edit channel name & topic'}
+                            className="opacity-0 group-hover/ch:opacity-100 p-1 rounded hover:bg-white/10 text-[#777] hover:text-white transition-all cursor-pointer flex-shrink-0"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {canManageServer && textCount > 1 && (
                           <button
                             type="button"
@@ -17587,7 +17930,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     className={`md:hidden p-1.5 rounded-lg border cursor-pointer flex-shrink-0 ${
                       isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
                     }`}
-                    aria-label="Mở danh sách Server / Bạn bè"
+                    aria-label={pickLang(language, {
+                      vi: 'Mở danh sách Server / Bạn bè',
+                      en: 'Open Server / Friends List',
+                      ja: 'サーバー・フレンド一覧を開く',
+                      zh: '打开服务器 / 好友列表',
+                      ko: '서버 / 친구 목록 열기',
+                    })}
                   >
                     <Menu className="w-4 h-4" />
                   </button>
@@ -17600,12 +17949,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
                   >
-                    ← Bạn bè
+                    {pickLang(language, {
+                      vi: '← Bạn bè',
+                      en: '← Friends',
+                      ja: '← フレンド',
+                      zh: '← 好友',
+                      ko: '← 친구',
+                    })}
                   </button>
 
                   <div
                     onClick={() => setSelectedProfileUser(activeDmFriend)}
-                    title={language === 'vi' ? 'Xem hồ sơ' : 'View Profile'}
+                    title={pickLang(language, {
+                      vi: 'Xem hồ sơ',
+                      en: 'View profile',
+                      ja: 'プロフィールを表示',
+                      zh: '查看个人资料',
+                      ko: '프로필 보기',
+                    })}
                     className="relative flex-shrink-0 cursor-pointer hover:opacity-80 transition-opacity"
                   >
                     <div className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs ${
@@ -17641,11 +18002,37 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           }`}
                           title={
                             currentDmAutoDeleteHours === -1
-                              ? 'Tin nhắn riêng tự động hủy tức thì sau 30 giây'
-                              : `Tin nhắn riêng tự động hủy sau ${currentDmAutoDeleteHours} tiếng`
+                              ? pickLang(language, {
+                                  vi: 'Tin nhắn riêng tự động hủy tức thì sau 30 giây',
+                                  en: 'Direct messages automatically disappear after 30 seconds',
+                                  ja: 'ダイレクトメッセージは30秒後に自動消去されます',
+                                  zh: '私信将在 30 秒后自动销毁',
+                                  ko: '다이렉트 메시지가 30초 후 자동 삭제됩니다',
+                                })
+                              : pickLang(language, {
+                                  vi: `Tin nhắn riêng tự động hủy sau ${currentDmAutoDeleteHours} tiếng`,
+                                  en: `Direct messages automatically disappear after ${currentDmAutoDeleteHours} hours`,
+                                  ja: `ダイレクトメッセージは${currentDmAutoDeleteHours}時間後に自動消去されます`,
+                                  zh: `私信将在 ${currentDmAutoDeleteHours} 小时后自动销毁`,
+                                  ko: `다이렉트 메시지가 ${currentDmAutoDeleteHours}시간 후 자동 삭제됩니다`,
+                                })
                           }
                         >
-                          {currentDmAutoDeleteHours === -1 ? 'Tự hủy 30s' : `Tự hủy ${currentDmAutoDeleteHours}h`}
+                          {currentDmAutoDeleteHours === -1
+                            ? pickLang(language, {
+                                vi: 'Tự hủy 30s',
+                                en: 'Auto-delete 30s',
+                                ja: '30秒で自動消去',
+                                zh: '30秒后销毁',
+                                ko: '30초 자동삭제',
+                              })
+                            : pickLang(language, {
+                                vi: `Tự hủy ${currentDmAutoDeleteHours}h`,
+                                en: `Auto-delete ${currentDmAutoDeleteHours}h`,
+                                ja: `${currentDmAutoDeleteHours}時間で消去`,
+                                zh: `${currentDmAutoDeleteHours}小时后销毁`,
+                                ko: `${currentDmAutoDeleteHours}시간 자동삭제`,
+                              })}
                         </span>
                       )}
                     </div>
@@ -17666,18 +18053,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             />
                             <span className="truncate">
                               {dmEffListening
-                                ? `${language === 'vi' ? 'Đang nghe' : 'Listening'} · ${dmEffListening}`
+                                ? `${pickLang(language, { vi: 'Đang nghe', en: 'Listening', ja: '再生中', zh: '正在收听', ko: '청취 중' })} · ${dmEffListening}`
                                 : dmEffSt === 'online'
-                                ? language === 'vi'
-                                  ? 'Đang trực tuyến'
-                                  : 'Online'
+                                ? pickLang(language, { vi: 'Đang trực tuyến', en: 'Online', ja: 'オンライン', zh: '在线', ko: '온라인' })
                                 : dmEffSt === 'dnd'
-                                ? language === 'vi'
-                                  ? 'Bận (Không làm phiền)'
-                                  : 'Do Not Disturb'
-                                : language === 'vi'
-                                ? 'Ngoại tuyến'
-                                : 'Offline'}
+                                ? pickLang(language, { vi: 'Bận (Không làm phiền)', en: 'Do Not Disturb', ja: '取り込み中', zh: '请勿打扰', ko: '방해 금지' })
+                                : pickLang(language, { vi: 'Ngoại tuyến', en: 'Offline', ja: 'オフライン', zh: '离线', ko: '오프라인' })}
                             </span>
                           </>
                         );
@@ -17698,7 +18079,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : 'bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100'
                       }`}
                     >
-                      {language === 'vi' ? 'Nghe cùng' : 'Listen Along'}
+                      {pickLang(language, { vi: 'Nghe cùng', en: 'Listen Along', ja: '一緒に聴く', zh: '一起听', ko: '함께 듣기' })}
                     </button>
                   )}
 
@@ -17709,20 +18090,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <PhoneOff className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Kết thúc gọi' : 'End Call'}</span>
+                      <span>{pickLang(language, { vi: 'Kết thúc gọi', en: 'End Call', ja: '通話を終了', zh: '结束通话', ko: '통화 종료' })}</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleStartPrivateCall(activeDmFriend)}
-                      className={`px-3 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      title={pickLang(language, { vi: 'Gọi thoại', en: 'Voice Call', ja: '音声通話', zh: '语音通话', ko: '음성 통화' })}
+                      aria-label={pickLang(language, { vi: 'Gọi thoại', en: 'Voice Call', ja: '音声通話', zh: '语音通话', ko: '음성 통화' })}
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                         isLight
-                          ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                          : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                          ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                          : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                       }`}
                     >
-                      <PhoneCall className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Gọi thoại' : 'Voice Call'}</span>
+                      <PhoneCall className="w-4 h-4" />
                     </button>
                   )}
 
@@ -17734,7 +18116,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
-                    title="Xem hồ sơ"
+                    title={pickLang(language, { vi: 'Xem hồ sơ', en: 'View profile', ja: 'プロフィールを表示', zh: '查看个人资料', ko: '프로필 보기' })}
                   >
                     <Users className="w-4 h-4" />
                   </button>
@@ -17756,7 +18138,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                           : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                       }`}
-                      title={language === 'vi' ? 'Cài đặt đoạn chat' : 'Chat settings'}
+                      title={pickLang(language, { vi: 'Cài đặt đoạn chat', en: 'Chat settings', ja: 'チャット設定', zh: '聊天设置', ko: '채팅 설정' })}
                     >
                       <Settings className="w-4 h-4" />
                       {currentDmAutoDeleteHours !== 0 && (
@@ -17789,7 +18171,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           {/* Menu Header */}
                           <div className={`px-2 pb-2 mb-1.5 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
                             <span className="text-xs font-semibold">
-                              {language === 'vi' ? 'Cài đặt đoạn chat' : 'Chat Settings'}
+                              {pickLang(language, { vi: 'Cài đặt đoạn chat', en: 'Chat Settings', ja: 'チャット設定', zh: '聊天设置', ko: '채팅 설정' })}
                             </span>
                             {currentDmAutoDeleteHours !== 0 && (
                               <span className={`text-[10px] font-medium tabular-nums px-1.5 py-0.5 rounded ${
@@ -17807,15 +18189,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           {/* Section: Tự động hủy tin nhắn */}
                           <div className="space-y-0.5">
                             <div className="px-2 py-1 text-[11px] font-medium text-zinc-500">
-                              {language === 'vi' ? 'Tự động hủy tin nhắn' : 'Disappearing Messages'}
+                              {pickLang(language, {
+                                vi: 'Tự động hủy tin nhắn',
+                                en: 'Disappearing Messages',
+                                ja: '消えるメッセージ',
+                                zh: '阅后即焚消息',
+                                ko: '사라지는 메시지',
+                              })}
                             </div>
 
                             {([
-                              { hours: 0, labelVi: 'Tắt (Giữ vĩnh viễn)', labelEn: 'Off (Keep forever)' },
-                              { hours: -1, labelVi: 'Tự hủy tức thì (30 giây)', labelEn: 'Instant (30 seconds)' },
-                              { hours: 6, labelVi: 'Tự hủy sau 6 tiếng', labelEn: 'Disappear after 6 hours' },
-                              { hours: 12, labelVi: 'Tự hủy sau 12 tiếng', labelEn: 'Disappear after 12 hours' },
-                              { hours: 24, labelVi: 'Tự hủy sau 24 tiếng (1 ngày)', labelEn: 'Disappear after 24 hours' },
+                              { hours: 0, label: { vi: 'Tắt (Giữ vĩnh viễn)', en: 'Off (Keep forever)', ja: 'オフ（常に保持）', zh: '关闭（永久保留）', ko: '꺼짐 (영구 보관)' } },
+                              { hours: -1, label: { vi: 'Tự hủy tức thì (30 giây)', en: 'Instant (30 seconds)', ja: '即時消去（30秒）', zh: '即时销毁（30秒）', ko: '즉시 삭제 (30초)' } },
+                              { hours: 6, label: { vi: 'Tự hủy sau 6 tiếng', en: 'Disappear after 6 hours', ja: '6時間後に自動消去', zh: '6小时后自动销毁', ko: '6시간 후 자동 삭제' } },
+                              { hours: 12, label: { vi: 'Tự hủy sau 12 tiếng', en: 'Disappear after 12 hours', ja: '12時間後に自動消去', zh: '12小时后自动销毁', ko: '12시간 후 자동 삭제' } },
+                              { hours: 24, label: { vi: 'Tự hủy sau 24 tiếng (1 ngày)', en: 'Disappear after 24 hours', ja: '24時間後に自動消去', zh: '24小时后自动销毁', ko: '24시간 후 자동 삭제' } },
                             ] as const).map(opt => {
                               const isSelected = currentDmAutoDeleteHours === opt.hours;
                               return (
@@ -17833,16 +18221,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                       : 'hover:bg-white/[0.05] text-zinc-300 hover:text-white'
                                   }`}
                                 >
-                                  <span>{language === 'vi' ? opt.labelVi : opt.labelEn}</span>
+                                  <span>{pickLang(language, opt.label)}</span>
                                   {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                                 </button>
                               );
                             })}
 
                             <p className="px-2 pt-1.5 text-[11px] text-zinc-500 leading-relaxed">
-                              {language === 'vi'
-                                ? 'Tin nhắn cũ hơn thời gian đã chọn sẽ tự biến mất ở cả 2 bên.'
-                                : 'Messages older than selected time disappear for both parties.'}
+                              {pickLang(language, {
+                                vi: 'Tin nhắn cũ hơn thời gian đã chọn sẽ tự biến mất ở cả 2 bên.',
+                                en: 'Messages older than selected time disappear for both parties.',
+                                ja: '選択した時間を過ぎたメッセージは双方から自動的に消去されます。',
+                                zh: '超过所选时间的消息将在双方设备中自动消失。',
+                                ko: '선택한 시간이 지난 메시지는 양쪽 모두에서 자동으로 사라집니다.',
+                              })}
                             </p>
                           </div>
 
@@ -17859,7 +18251,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             className="w-full px-2.5 py-2 rounded-lg text-xs font-medium text-left flex items-center gap-2 text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>{language === 'vi' ? 'Xóa toàn bộ tin nhắn' : 'Clear Chat History'}</span>
+                            <span>
+                              {pickLang(language, {
+                                vi: 'Xóa toàn bộ tin nhắn',
+                                en: 'Clear Chat History',
+                                ja: 'チャット履歴を消去',
+                                zh: '清空聊天记录',
+                                ko: '대화 기록 지우기',
+                              })}
+                            </span>
                           </button>
                         </div>
                       </>
@@ -18362,10 +18762,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <MessageSquare className="w-5 h-5" />
                     </div>
                     <h4 className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
-                      Bắt đầu cuộc trò chuyện với {activeDmFriend.display_name}
+                      {pickLang(language, {
+                        vi: `Bắt đầu cuộc trò chuyện với ${activeDmFriend.display_name}`,
+                        en: `Start a conversation with ${activeDmFriend.display_name}`,
+                        ja: `${activeDmFriend.display_name} さんとの会話を始める`,
+                        zh: `开始与 ${activeDmFriend.display_name} 对话`,
+                        ko: `${activeDmFriend.display_name}님과의 대화를 시작하세요`,
+                      })}
                     </h4>
                     <p className="text-xs text-zinc-500 max-w-md mt-1 leading-relaxed">
-                      Gửi lời chào hoặc chia sẻ bài hát bạn đang nghe cho @{activeDmFriend.username}.
+                      {pickLang(language, {
+                        vi: `Gửi lời chào hoặc chia sẻ bài hát bạn đang nghe cho @${activeDmFriend.username}.`,
+                        en: `Say hello or share the song you're listening to with @${activeDmFriend.username}.`,
+                        ja: `@${activeDmFriend.username} さんに挨拶したり、メッセージやファイルを送りましょう。`,
+                        zh: `向 @${activeDmFriend.username} 打声招呼或发送消息与文件。`,
+                        ko: `@${activeDmFriend.username}님에게 인사를 건네거나 메시지와 파일을 보내보세요.`,
+                      })}
                     </p>
                   </div>
                 ) : (
@@ -18626,13 +19038,52 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                 }}
                                 title={language === 'vi' ? 'Lưu ảnh về máy' : 'Save image'}
                                 aria-label={language === 'vi' ? 'Lưu ảnh về máy' : 'Save image'}
-                                className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 hover:bg-black/95 border border-white/15 text-white opacity-0 group-hover/img:opacity-100 transition-opacity cursor-pointer shadow-lg"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                                  className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 hover:bg-black/95 border border-white/15 text-white opacity-0 group-hover/img:opacity-100 transition-opacity cursor-pointer shadow-lg"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+
+                            {msg.file_attachment && (
+                              <div className={`mt-2 flex max-w-sm items-center gap-3 rounded-xl border p-3 ${
+                                isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-[#15151d]'
+                              }`}>
+                                <FileText className={`h-5 w-5 shrink-0 ${isLight ? 'text-slate-500' : 'text-zinc-300'}`} />
+                                <div className="min-w-0 flex-1">
+                                  <p className={`truncate text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                    {msg.file_attachment.name}
+                                  </p>
+                                  <p className="text-[10px] text-zinc-500">
+                                    {formatChatFileSize(msg.file_attachment.size)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadDmFile(msg.file_attachment!, msg.channel_id || currentDmRoomId || '')}
+                                  className={`rounded-lg p-2 transition-colors cursor-pointer ${
+                                    isLight ? 'text-slate-600 hover:bg-slate-200' : 'text-zinc-300 hover:bg-white/10'
+                                  }`}
+                                  title={pickLang(language, {
+                                    vi: 'Tải tệp xuống',
+                                    en: 'Download file',
+                                    ja: 'ファイルをダウンロード',
+                                    zh: '下载文件',
+                                    ko: '파일 다운로드',
+                                  })}
+                                  aria-label={pickLang(language, {
+                                    vi: `Tải ${msg.file_attachment.name} xuống`,
+                                    en: `Download ${msg.file_attachment.name}`,
+                                    ja: `${msg.file_attachment.name} をダウンロード`,
+                                    zh: `下载 ${msg.file_attachment.name}`,
+                                    ko: `${msg.file_attachment.name} 다운로드`,
+                                  })}
+                                >
+                                  <Download className="h-4 w-4" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
 
                         {/* Nút 3 chấm nằm gọn ngay trong layout tin nhắn */}
                         <div className={`relative shrink-0 self-start transition-opacity ${activeMessageMenuId === msg.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
@@ -18750,21 +19201,31 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 )}
 
-                {dmAttachTrack && currentTrack && (
-                  <div className={`mb-2 px-3 py-1.5 rounded-lg border flex items-center justify-between text-xs ${
-                    isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.04] border-white/[0.08] text-zinc-200'
+                {pendingDmFile && (
+                  <div className={`mb-2 flex max-w-sm items-center gap-2 rounded-lg border px-3 py-2 ${
+                    isLight ? 'border-slate-200 bg-slate-50 text-slate-700' : 'border-white/10 bg-[#12121a] text-zinc-300'
                   }`}>
-                    <span className="truncate">
-                      Đính kèm: <span className="font-semibold">{currentTrack.title}</span> — {currentTrack.artist}
+                    <Paperclip className={`h-4 w-4 shrink-0 ${isLight ? 'text-slate-500' : 'text-zinc-300'}`} />
+                    <span className="min-w-0 flex-1 truncate text-xs">{pendingDmFile.name}</span>
+                    <span className="shrink-0 text-[10px] text-zinc-500">
+                      {formatChatFileSize(pendingDmFile.size)}
                     </span>
                     <button
                       type="button"
-                      onClick={() => setDmAttachTrack(false)}
-                      className="text-zinc-400 hover:text-white ml-2 cursor-pointer"
+                      onClick={() => {
+                        setPendingDmFile(null);
+                        setDmFileError(null);
+                      }}
+                      className="shrink-0 rounded p-1 text-zinc-500 hover:text-red-400 cursor-pointer"
+                      title={pickLang(language, { vi: 'Bỏ tệp đính kèm', en: 'Remove attachment', ja: '添付を外す', zh: '移除附件', ko: '첨부 해제' })}
+                      aria-label={pickLang(language, { vi: 'Bỏ tệp đính kèm', en: 'Remove attachment', ja: '添付を外す', zh: '移除附件', ko: '첨부 해제' })}
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                )}
+                {dmFileError && (
+                  <p role="alert" className="mb-2 text-xs text-red-400">{dmFileError}</p>
                 )}
 
                 <form onSubmit={handleSendDmMessage} className="flex items-center gap-1.5">
@@ -18773,6 +19234,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     type="file"
                     accept="image/*"
                     onChange={handleSelectDmImage}
+                    className="hidden"
+                  />
+                  <input
+                    ref={dmFileInputRef}
+                    type="file"
+                    onChange={handleSelectDmFile}
                     className="hidden"
                   />
                   <button
@@ -18787,18 +19254,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
-                    title="Gửi ảnh"
+                    title={pickLang(language, { vi: 'Gửi ảnh', en: 'Send image', ja: '画像を送信', zh: '发送图片', ko: '이미지 보내기' })}
                   >
                     <ImageIcon className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => currentTrack && setDmAttachTrack(p => !p)}
-                    disabled={!currentTrack}
-                    title={currentTrack ? 'Đính kèm bài hát đang phát' : 'Chưa có bài hát nào đang phát'}
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 shrink-0 ${
-                      dmAttachTrack
+                    onClick={() => dmFileInputRef.current?.click()}
+                    disabled={isUploadingDmFile}
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0 ${
+                      pendingDmFile
                         ? isLight
                           ? 'bg-slate-900 text-white'
                           : 'bg-white/[0.14] text-white'
@@ -18806,27 +19272,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
+                    title={pickLang(language, {
+                      vi: 'Đính kèm tệp (tối đa 1 MiB)',
+                      en: 'Attach file (max 1 MiB)',
+                      ja: 'ファイルを添付（最大 1 MiB）',
+                      zh: '添加附件（最大 1 MiB）',
+                      ko: '파일 첨부 (최대 1 MiB)',
+                    })}
+                    aria-label={pickLang(language, {
+                      vi: 'Đính kèm tệp (tối đa 1 MiB)',
+                      en: 'Attach file (max 1 MiB)',
+                      ja: 'ファイルを添付（最大 1 MiB）',
+                      zh: '添加附件（最大 1 MiB）',
+                      ko: '파일 첨부 (최대 1 MiB)',
+                    })}
                   >
-                    <Share2 className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleChangeDmAutoDelete(currentDmAutoDeleteHours === -1 ? 0 : -1)}
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                      currentDmAutoDeleteHours === -1
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : isLight
-                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
-                    }`}
-                    title={
-                      currentDmAutoDeleteHours === -1
-                        ? 'Đang bật tự hủy sau 30 giây (Bấm để tắt)'
-                        : 'Bật chế độ tự hủy tức thì (30 giây)'
-                    }
-                  >
-                    <Flame className="w-4 h-4" />
+                    <Paperclip className="w-4 h-4" />
                   </button>
 
                   <input
@@ -18836,12 +19297,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     onPaste={handlePasteDmImage}
                     placeholder={
                       currentDmAutoDeleteHours === -1
-                        ? language === 'vi'
-                          ? `Nhắn tin tự hủy 30s cho @${activeDmFriend.username}...`
-                          : `Disappearing 30s message to @${activeDmFriend.username}...`
-                        : language === 'vi'
-                        ? `Nhắn tin riêng cho @${activeDmFriend.username}...`
-                        : `Message @${activeDmFriend.username}...`
+                        ? pickLang(language, {
+                            vi: `Nhắn tin tự hủy 30s cho @${activeDmFriend.username}...`,
+                            en: `Disappearing 30s message to @${activeDmFriend.username}...`,
+                            ja: `@${activeDmFriend.username} への30秒自動消去メッセージ...`,
+                            zh: `发送 30 秒阅后即焚消息给 @${activeDmFriend.username}...`,
+                            ko: `@${activeDmFriend.username}님에게 30초 사라지는 메시지...`,
+                          })
+                        : pickLang(language, {
+                            vi: `Nhắn tin riêng cho @${activeDmFriend.username}...`,
+                            en: `Message @${activeDmFriend.username}...`,
+                            ja: `@${activeDmFriend.username} へメッセージを送信...`,
+                            zh: `发消息给 @${activeDmFriend.username}...`,
+                            ko: `@${activeDmFriend.username}님에게 메시지 보내기...`,
+                          })
                     }
                     className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans ${
                       currentDmAutoDeleteHours === -1
@@ -18854,7 +19323,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                   <button
                     type="submit"
-                    disabled={!dmInputText.trim() && !dmAttachTrack && !pendingDmImage}
+                    disabled={isUploadingDmFile || (!dmInputText.trim() && !pendingDmImage && !pendingDmFile)}
                     className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 shrink-0 ${
                       isLight
                         ? 'bg-slate-900 hover:bg-slate-800 text-white'
@@ -18877,12 +19346,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     className={`md:hidden p-1.5 rounded-lg border cursor-pointer flex-shrink-0 ${
                       isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111115] border-white/[0.08] text-zinc-300'
                     }`}
-                    aria-label="Mở danh sách Server / Bạn bè"
+                    aria-label={pickLang(language, {
+                      vi: 'Mở danh sách Server / Bạn bè',
+                      en: 'Open Server / Friends List',
+                      ja: 'サーバー・フレンド一覧を開く',
+                      zh: '打开服务器 / 好友列表',
+                      ko: '서버 / 친구 목록 열기',
+                    })}
                   >
                     <Menu className="w-4 h-4" />
                   </button>
                   <span className={`text-xs font-semibold flex-shrink-0 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                    {language === 'vi' ? 'Bạn bè' : 'Friends'}
+                    {pickLang(language, { vi: 'Bạn bè', en: 'Friends', ja: 'フレンド', zh: '好友', ko: '친구' })}
                   </span>
                   <div className={`h-4 w-[1px] flex-shrink-0 ${isLight ? 'bg-slate-200' : 'bg-white/[0.1]'}`} />
                   <div className="flex items-center gap-1 text-xs flex-shrink-0">
@@ -18894,7 +19369,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : isLight ? 'text-slate-500 hover:text-slate-900 font-medium' : 'text-zinc-400 hover:text-white font-medium'
                       }`}
                     >
-                      {language === 'vi' ? 'Trực tuyến' : 'Online'}
+                      {pickLang(language, { vi: 'Trực tuyến', en: 'Online', ja: 'オンライン', zh: '在线', ko: '온라인' })}
                     </button>
                     <button
                       onClick={() => setFriendsTab('all')}
@@ -18904,7 +19379,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : isLight ? 'text-slate-500 hover:text-slate-900 font-medium' : 'text-zinc-400 hover:text-white font-medium'
                       }`}
                     >
-                      {language === 'vi' ? 'Tất cả' : 'All'}
+                      {pickLang(language, { vi: 'Tất cả', en: 'All', ja: 'すべて', zh: '全部', ko: '전체' })}
                     </button>
                     <button
                       onClick={() => setFriendsTab('pending')}
@@ -18914,7 +19389,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : isLight ? 'text-slate-500 hover:text-slate-900 font-medium' : 'text-zinc-400 hover:text-white font-medium'
                       }`}
                     >
-                      <span>{language === 'vi' ? 'Đang theo dõi & Lời mời' : 'Following & Invites'}</span>
+                      <span>
+                        {pickLang(language, {
+                          vi: 'Đang theo dõi & Lời mời',
+                          en: 'Following & Invites',
+                          ja: 'フォロー中・招待',
+                          zh: '关注与邀请',
+                          ko: '팔로잉 및 초대',
+                        })}
+                      </span>
                       {(incomingFriendRequests.length + incomingServerInvites.length) > 0 && (
                         <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-semibold tabular-nums">
                           {incomingFriendRequests.length + incomingServerInvites.length}
@@ -18929,7 +19412,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-800' : 'bg-white/[0.07] hover:bg-white/[0.13] text-zinc-100'
                       }`}
                     >
-                      {language === 'vi' ? 'Thêm bạn' : 'Add Friend'}
+                      {pickLang(language, { vi: 'Thêm bạn', en: 'Add Friend', ja: 'フレンド追加', zh: '添加好友', ko: '친구 추가' })}
                     </button>
                   </div>
                 </div>
@@ -18941,7 +19424,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     type="text"
                     value={friendSearchQuery}
                     onChange={e => setFriendSearchQuery(e.target.value)}
-                    placeholder={language === 'vi' ? 'Tìm bạn bè...' : 'Search friends...'}
+                    placeholder={pickLang(language, {
+                      vi: 'Tìm bạn bè...',
+                      en: 'Search friends...',
+                      ja: 'フレンドを検索...',
+                      zh: '搜索好友...',
+                      ko: '친구 검색...',
+                    })}
                     className={`pl-8 pr-3 py-1.5 rounded-lg text-xs outline-none border transition-colors ${
                       isLight 
                         ? 'bg-slate-100 text-slate-900 border-slate-200 placeholder-slate-400 focus:border-slate-400' 
@@ -18965,10 +19454,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
-                        {language === 'vi' ? 'Lời mời tham gia máy chủ' : 'Server Invites'} · {incomingServerInvites.length}
+                        {pickLang(language, {
+                          vi: 'Lời mời tham gia máy chủ',
+                          en: 'Server Invites',
+                          ja: 'サーバーへの招待',
+                          zh: '服务器邀请',
+                          ko: '서버 초대',
+                        })}{' '}
+                        · {incomingServerInvites.length}
                       </span>
                       <span className="text-[11px] text-zinc-500">
-                        {language === 'vi' ? 'Chấp nhận để gia nhập máy chủ' : 'Accept to join server'}
+                        {pickLang(language, {
+                          vi: 'Chấp nhận để gia nhập máy chủ',
+                          en: 'Accept to join server',
+                          ja: '承認してサーバーに参加',
+                          zh: '接受以加入服务器',
+                          ko: '수락하여 서버에 참여',
+                        })}
                       </span>
                     </div>
 
@@ -19013,11 +19515,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                         : 'text-zinc-300 bg-white/[0.07]'
                                     }`}
                                   >
-                                    {isInvExpired ? 'Hết hạn (24h)' : 'Lời mời'}
+                                    {isInvExpired
+                                      ? pickLang(language, { vi: 'Hết hạn (24h)', en: 'Expired (24h)', ja: '期限切れ (24時間)', zh: '已过期 (24小时)', ko: '만료됨 (24시간)' })
+                                      : pickLang(language, { vi: 'Lời mời', en: 'Invite', ja: '招待', zh: '邀请', ko: '초대' })}
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                                  Mời bởi <span className={isLight ? 'text-slate-700 font-medium' : 'text-zinc-300 font-medium'}>{inv.inviterDisplayName}</span> (@{inv.inviterUsername}) • {formatMessageTimestamp(inv.createdAt)}
+                                  {pickLang(language, { vi: 'Mời bởi', en: 'Invited by', ja: '招待者:', zh: '邀请人:', ko: '초대자:' })}{' '}
+                                  <span className={isLight ? 'text-slate-700 font-medium' : 'text-zinc-300 font-medium'}>{inv.inviterDisplayName}</span> (@{inv.inviterUsername}) • {formatMessageTimestamp(inv.createdAt)}
                                 </p>
                               </div>
                             </div>
@@ -19026,14 +19531,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               {isInvExpired ? (
                                 <>
                                   <span className="text-[11px] text-zinc-500 font-medium px-2 py-1">
-                                    Đã hết hạn
+                                    {pickLang(language, { vi: 'Đã hết hạn', en: 'Expired', ja: '期限切れ', zh: '已过期', ko: '만료됨' })}
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => handleDeclineServerInvite(inv)}
                                     className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer"
                                   >
-                                    Gỡ bỏ
+                                    {pickLang(language, { vi: 'Gỡ bỏ', en: 'Dismiss', ja: '閉じる', zh: '忽略', ko: '닫기' })}
                                   </button>
                                 </>
                               ) : (
@@ -19047,8 +19552,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                     }`}
                                   >
                                     {joiningServerIds.includes(inv.serverId)
-                                      ? (language === 'vi' ? 'Đang vào...' : 'Joining...')
-                                      : (language === 'vi' ? 'Tham gia' : 'Join')}
+                                      ? pickLang(language, { vi: 'Đang vào...', en: 'Joining...', ja: '参加中...', zh: '正在加入...', ko: '참여 중...' })
+                                      : pickLang(language, { vi: 'Tham gia', en: 'Join', ja: '参加', zh: '加入', ko: '참여' })}
                                   </button>
                                   <button
                                     type="button"
@@ -19057,7 +19562,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                       isLight ? 'text-slate-500 hover:text-red-600 hover:bg-red-50' : 'text-zinc-400 hover:text-red-300 hover:bg-red-500/10'
                                     }`}
                                   >
-                                    Từ chối
+                                    {pickLang(language, { vi: 'Từ chối', en: 'Decline', ja: '辞退', zh: '拒绝', ko: '거절' })}
                                   </button>
                                 </>
                               )}
@@ -19080,10 +19585,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
-                        Lời mời kết bạn · {incomingFriendRequests.length}
+                        {pickLang(language, {
+                          vi: 'Lời mời kết bạn',
+                          en: 'Friend requests',
+                          ja: 'フレンド申請',
+                          zh: '好友请求',
+                          ko: '친구 요청',
+                        })}{' '}
+                        · {incomingFriendRequests.length}
                       </span>
                       <span className="text-[11px] text-zinc-500">
-                        Đồng ý để trở thành bạn bè
+                        {pickLang(language, {
+                          vi: 'Đồng ý để trở thành bạn bè',
+                          en: 'Accept to become friends',
+                          ja: '承認してフレンドになる',
+                          zh: '同意以成为好友',
+                          ko: '수락하여 친구 되기',
+                        })}
                       </span>
                     </div>
 
@@ -19116,11 +19634,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
                                     isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/[0.07] text-zinc-300'
                                   }`}>
-                                    Đã gửi lời mời
+                                    {pickLang(language, {
+                                      vi: 'Đã gửi lời mời',
+                                      en: 'Request sent',
+                                      ja: '申請が届いています',
+                                      zh: '已发送请求',
+                                      ko: '요청 보냄',
+                                    })}
                                   </span>
                                 </div>
                                 <p className="text-xs text-zinc-500 mt-0.5 truncate">
-                                  Đang theo dõi bạn trên Spy Jam.
+                                  {pickLang(language, {
+                                    vi: 'Đang theo dõi bạn trên Spy Jam.',
+                                    en: 'Follows you on Spy Jam.',
+                                    ja: 'Spy Jam であなたをフォローしています。',
+                                    zh: '正在 Spy Jam 上关注你。',
+                                    ko: 'Spy Jam에서 회원님을 팔로우합니다.',
+                                  })}
                                 </p>
                               </div>
                             </div>
@@ -19133,7 +19663,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
                                 }`}
                               >
-                                Đồng ý
+                                {pickLang(language, { vi: 'Đồng ý', en: 'Accept', ja: '承認', zh: '同意', ko: '수락' })}
                               </button>
                               <button
                                 type="button"
@@ -19142,7 +19672,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   isLight ? 'text-slate-500 hover:text-red-600 hover:bg-red-50' : 'text-zinc-400 hover:text-red-300 hover:bg-red-500/10'
                                 }`}
                               >
-                                Từ chối
+                                {pickLang(language, { vi: 'Từ chối', en: 'Decline', ja: '拒否', zh: '拒绝', ko: '거절' })}
                               </button>
                             </div>
                           </div>
@@ -19156,14 +19686,26 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   <div className="max-w-2xl mx-auto space-y-6 pt-2">
                     <div>
                       <h3 className={`text-[15px] font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
-                        {language === 'vi' ? 'Thêm bạn bè' : 'Add Friend'}
+                        {pickLang(language, { vi: 'Thêm bạn bè', en: 'Add Friend', ja: 'フレンド追加', zh: '添加好友', ko: '친구 추가' })}
                       </h3>
                       <p className={`text-xs leading-relaxed mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        Nhập tên người dùng hoặc handle (ví dụ:{' '}
+                        {pickLang(language, {
+                          vi: 'Nhập tên người dùng hoặc handle (ví dụ: ',
+                          en: 'Enter a username or handle (e.g., ',
+                          ja: 'ユーザー名またはハンドルを入力（例: ',
+                          zh: '输入用户名或标识（例如：',
+                          ko: '사용자 이름 또는 핸들을 입력하세요 (예: ',
+                        })}
                         <span className={`px-1.5 py-0.5 rounded font-medium ${isLight ? 'bg-slate-200 text-slate-800' : 'bg-white/[0.07] text-zinc-200'}`}>
                           @cyberhawk
                         </span>
-                        ). Khi cả hai theo dõi lẫn nhau, hai bạn sẽ trở thành bạn bè.
+                        {pickLang(language, {
+                          vi: '). Khi cả hai theo dõi lẫn nhau, hai bạn sẽ trở thành bạn bè.',
+                          en: '). When you both follow each other, you become friends.',
+                          ja: '）。お互いにフォローするとフレンドになります。',
+                          zh: '）。互相关注后，你们就会成为好友。',
+                          ko: '). 서로 팔로우하면 친구가 됩니다.',
+                        })}
                       </p>
                     </div>
 
@@ -19180,7 +19722,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         type="text"
                         value={addFriendInput}
                         onChange={e => setAddFriendInput(e.target.value)}
-                        placeholder="Nhập tên người dùng hoặc @handle..."
+                        placeholder={pickLang(language, {
+                          vi: 'Nhập tên người dùng hoặc @handle...',
+                          en: 'Enter username or @handle...',
+                          ja: 'ユーザー名または @handle を入力...',
+                          zh: '输入用户名或 @handle...',
+                          ko: '사용자 이름 또는 @handle 입력...',
+                        })}
                         className={`flex-1 bg-transparent py-1.5 text-xs font-sans outline-none ${
                           isLight ? 'text-slate-900 placeholder-slate-400' : 'text-white placeholder-zinc-500'
                         }`}
@@ -19192,7 +19740,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-zinc-950'
                         }`}
                       >
-                        Kết bạn
+                        {pickLang(language, { vi: 'Kết bạn', en: 'Add Friend', ja: '追加する', zh: '添加好友', ko: '친구 추가' })}
                       </button>
                     </form>
 
@@ -19213,7 +19761,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     {/* Suggested Operatives */}
                     <div className={`pt-4 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-2">
-                        {language === 'vi' ? 'Gợi ý trong Spy Jam' : 'Suggested'}
+                        {pickLang(language, { vi: 'Gợi ý trong Spy Jam', en: 'Suggested', ja: 'おすすめ', zh: '推荐用户', ko: '추천' })}
                       </span>
                       <div className={`divide-y ${isLight ? 'divide-slate-200/80' : 'divide-white/[0.06]'}`}>
                         {registeredUsers.map(u => {
@@ -19223,66 +19771,78 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           return (
                             <div
                               key={u.id}
-                              className={`py-2.5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-3 transition-colors ${
+                              className={`py-2 px-2 -mx-2 rounded-lg flex items-center justify-between gap-2 transition-colors ${
                                 isLight ? 'hover:bg-slate-100/70' : 'hover:bg-white/[0.035]'
                               }`}
                             >
-                              <div className="flex items-center gap-3 truncate">
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                 <div
                                   onClick={() => setSelectedProfileUser(u)}
-                                  className={`w-9 h-9 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs shrink-0 cursor-pointer hover:opacity-80 transition-opacity ${
+                                  className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs shrink-0 cursor-pointer hover:opacity-80 transition-opacity ${
                                     isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
                                   }`}
                                 >
                                   {renderAvatarContent(u.display_name, resolveUserAvatar(u.id, u.avatar))}
                                 </div>
-                                <div className="truncate">
-                                  <div className="flex items-center gap-1.5">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
                                     <span
                                       onClick={() => setSelectedProfileUser(u)}
-                                      className={`text-[13px] font-medium truncate cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
+                                      title={u.display_name}
+                                      className={`text-xs font-semibold truncate cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
                                     >
                                       {u.display_name}
                                     </span>
-                                    <span className="text-xs text-zinc-500 font-sans truncate">@{u.username}</span>
+                                    <span className="hidden xl:inline text-[11px] text-zinc-500 font-sans truncate max-w-[110px]">@{u.username}</span>
                                     {isFriend ? (
-                                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 ${
+                                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
                                         isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/[0.07] text-zinc-300'
                                       }`}>
-                                        Bạn bè
+                                        {pickLang(language, { vi: 'Bạn bè', en: 'Friends', ja: 'フレンド', zh: '好友', ko: '친구' })}
                                       </span>
                                     ) : followsMe ? (
-                                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 ${
+                                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
                                         isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/12 text-amber-300/90'
                                       }`}>
-                                        Chờ xác nhận
+                                        {pickLang(language, { vi: 'Chờ xác nhận', en: 'Pending', ja: '承認待ち', zh: '待确认', ko: '대기 중' })}
                                       </span>
                                     ) : null}
                                   </div>
-                                  <p className="text-xs text-zinc-500 font-sans truncate mt-0.5">{u.bio}</p>
+                                  <p className="text-[11px] text-zinc-500 font-sans truncate mt-0.5">{u.bio}</p>
                                 </div>
                               </div>
 
                               <div className="flex items-center gap-1 flex-shrink-0">
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenDirectMessage(u)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                  title={pickLang(language, {
+                                    vi: `Nhắn tin với ${u.display_name}`,
+                                    en: `Message ${u.display_name}`,
+                                    ja: `${u.display_name} にメッセージ`,
+                                    zh: `给 ${u.display_name} 发消息`,
+                                    ko: `${u.display_name}님에게 메시지`,
+                                  })}
+                                  className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                                     isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                                   }`}
                                 >
-                                  Nhắn tin
+                                  <MessageSquare className="w-3.5 h-3.5" />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => setSelectedProfileUser(u)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                  title={pickLang(language, { vi: 'Xem hồ sơ', en: 'View profile', ja: 'プロフィールを表示', zh: '查看个人资料', ko: '프로필 보기' })}
+                                  className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                                     isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                                   }`}
                                 >
-                                  Hồ sơ
+                                  <UserIcon className="w-3.5 h-3.5" />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => handleToggleFollow(u.id)}
-                                  className={`ml-1 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                                  className={`ml-0.5 px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap transition-colors cursor-pointer ${
                                     isFollowing
                                       ? isLight
                                         ? 'font-medium bg-slate-100 border border-slate-200 text-slate-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
@@ -19293,11 +19853,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   }`}
                                 >
                                   {isFollowing ? (
-                                    <span>{isFriend ? 'Bạn bè' : 'Đang theo dõi'}</span>
+                                    <span>
+                                      {isFriend
+                                        ? pickLang(language, { vi: 'Bạn bè', en: 'Friends', ja: 'フレンド', zh: '好友', ko: '친구' })
+                                        : pickLang(language, { vi: 'Đang theo dõi', en: 'Following', ja: 'フォロー中', zh: '正在关注', ko: '팔로잉' })}
+                                    </span>
                                   ) : followsMe ? (
-                                    <span>Đồng ý</span>
+                                    <span>{pickLang(language, { vi: 'Đồng ý', en: 'Accept', ja: '承認', zh: '同意', ko: '수락' })}</span>
                                   ) : (
-                                    <span>Kết bạn</span>
+                                    <span>{pickLang(language, { vi: 'Kết bạn', en: 'Add Friend', ja: '追加', zh: '加好友', ko: '친구 추가' })}</span>
                                   )}
                                 </button>
                               </div>
@@ -19313,10 +19877,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <div className="pb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-500 tabular-nums">
                       <span>
                         {friendsTab === 'online' 
-                          ? `${language === 'vi' ? 'Bạn bè trực tuyến' : 'Online'} · ${registeredUsers.filter(u => isMutualFriend(u) && (getEffectiveStatus(u) === 'online' || getEffectiveStatus(u) === 'dnd')).length}`
+                          ? `${pickLang(language, { vi: 'Bạn bè trực tuyến', en: 'Online', ja: 'オンライン', zh: '在线好友', ko: '온라인 친구' })} · ${registeredUsers.filter(u => isMutualFriend(u) && (getEffectiveStatus(u) === 'online' || getEffectiveStatus(u) === 'dnd')).length}`
                           : friendsTab === 'all'
-                          ? `${language === 'vi' ? 'Tất cả bạn bè' : 'All friends'} · ${registeredUsers.filter(u => isMutualFriend(u)).length}`
-                          : `${language === 'vi' ? 'Đang theo dõi' : 'Following'} · ${followingUserIds.size}`}
+                          ? `${pickLang(language, { vi: 'Tất cả bạn bè', en: 'All friends', ja: 'すべてのフレンド', zh: '所有好友', ko: '모든 친구' })} · ${registeredUsers.filter(u => isMutualFriend(u)).length}`
+                          : `${pickLang(language, { vi: 'Đang theo dõi', en: 'Following', ja: 'フォロー中', zh: '正在关注', ko: '팔로잉' })} · ${followingUserIds.size}`}
                       </span>
                     </div>
 
@@ -19340,113 +19904,142 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         return (
                           <div
                             key={fr.id}
-                            className={`py-3 px-2.5 -mx-2.5 rounded-xl flex items-center justify-between gap-4 transition-colors ${
+                            className={`py-2 px-2 -mx-2 rounded-lg flex items-center justify-between gap-2 transition-colors ${
                               isLight
                                 ? 'hover:bg-slate-100/70'
                                 : 'hover:bg-white/[0.035]'
                             }`}
                           >
-                            <div className="flex items-center gap-3.5 truncate">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
                               <div className="relative flex-shrink-0 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => setSelectedProfileUser(fr)}>
-                                <div className={`w-10 h-10 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-sm ${
+                                <div className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs ${
                                   isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
                                 }`}>
                                   {renderAvatarContent(fr.display_name, resolveUserAvatar(fr.id, fr.avatar))}
                                 </div>
-                                {renderStatusDot(effSt, 'md')}
+                                {renderStatusDot(effSt, 'sm')}
                                 {(unreadDmCounts[fr.id] || 0) > 0 && (
-                                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold tabular-nums flex items-center justify-center border-2 border-[#0a0a0c]">
+                                  <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-red-500 text-white text-[9px] font-semibold tabular-nums flex items-center justify-center border-2 border-[#0a0a0c]">
                                     {unreadDmCounts[fr.id] > 99 ? '99+' : unreadDmCounts[fr.id]}
                                   </span>
                                 )}
                               </div>
 
-                              <div className="truncate">
-                                <div className="flex items-center gap-1.5">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
                                   <span 
                                     onClick={() => setSelectedProfileUser(fr)}
-                                    className={`text-[13px] font-semibold truncate cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
+                                    title={fr.display_name}
+                                    className={`text-xs font-semibold truncate cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
                                   >
                                     {fr.display_name}
                                   </span>
-                                  <span className="text-xs text-zinc-500 font-sans truncate">@{fr.username}</span>
+                                  <span className="hidden xl:inline text-[11px] text-zinc-500 font-sans truncate max-w-[110px]">@{fr.username}</span>
                                   {isFriend ? (
-                                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
+                                    <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
                                       isLight ? 'bg-slate-200/80 text-slate-700' : 'bg-white/[0.07] text-zinc-300'
                                     }`}>
-                                      Bạn bè
+                                      {pickLang(language, { vi: 'Bạn bè', en: 'Friends', ja: 'フレンド', zh: '好友', ko: '친구' })}
                                     </span>
                                   ) : (
-                                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
+                                    <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
                                       isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/[0.04] text-zinc-400'
                                     }`}>
-                                      Đang theo dõi
+                                      {pickLang(language, { vi: 'Đang theo dõi', en: 'Following', ja: 'フォロー中', zh: '正在关注', ko: '팔로잉' })}
                                     </span>
                                   )}
                                 </div>
 
                                 {effListening ? (
-                                  <p className={`text-xs flex items-center gap-1.5 mt-0.5 truncate ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                                  <p className={`text-[11px] flex items-center gap-1.5 mt-0.5 truncate ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 shrink-0" />
-                                    <span className="truncate">{language === 'vi' ? 'Đang nghe' : 'Listening'} · <span className="font-medium">{effListening}</span></span>
+                                    <span className="truncate">
+                                      {pickLang(language, { vi: 'Đang nghe', en: 'Listening', ja: '再生中', zh: '正在收听', ko: '청취 중' })} · <span className="font-medium">{effListening}</span>
+                                    </span>
                                   </p>
                                 ) : (
-                                  <p className="text-xs text-zinc-500 font-sans truncate mt-0.5">{fr.bio}</p>
+                                  <p className="text-[11px] text-zinc-500 font-sans truncate mt-0.5">{fr.bio}</p>
                                 )}
                               </div>
                             </div>
 
                             {/* Friend Action Buttons */}
-                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <div className="flex items-center gap-1 flex-shrink-0">
                               {effListening && (
                                 <button
+                                  type="button"
                                   onClick={() => handlePlayMemberTrack(fr)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                  className={`h-7 px-2 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
                                     isLight ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-white text-zinc-950 hover:bg-zinc-200'
                                   }`}
-                                  title={`${language === 'vi' ? 'Nghe bài này cùng' : 'Listen along with'} ${fr.display_name}`}
+                                  title={pickLang(language, {
+                                    vi: `Nghe bài này cùng ${fr.display_name}`,
+                                    en: `Listen along with ${fr.display_name}`,
+                                    ja: `${fr.display_name} と一緒に聴く`,
+                                    zh: `和 ${fr.display_name} 一起听`,
+                                    ko: `${fr.display_name}님과 함께 듣기`,
+                                  })}
                                 >
-                                  {language === 'vi' ? 'Nghe cùng' : 'Listen Along'}
+                                  <Headphones className="w-3 h-3 shrink-0" />
+                                  <span>{pickLang(language, { vi: 'Nghe cùng', en: 'Listen Along', ja: '一緒に聴く', zh: '一起听', ko: '함께 듣기' })}</span>
                                 </button>
                               )}
 
                               <button
+                                type="button"
                                 onClick={() => handleOpenDirectMessage(fr)}
-                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer relative ${
+                                className={`h-7 px-2 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer relative whitespace-nowrap ${
                                   (unreadDmCounts[fr.id] || 0) > 0
                                     ? 'bg-red-500/15 hover:bg-red-500/25 text-red-200'
                                     : isLight
                                     ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                                     : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 hover:text-white'
                                 }`}
-                                title={`Nhắn tin riêng với ${fr.display_name}`}
+                                title={pickLang(language, {
+                                  vi: `Nhắn tin riêng với ${fr.display_name}`,
+                                  en: `Message ${fr.display_name}`,
+                                  ja: `${fr.display_name} にダイレクトメッセージ`,
+                                  zh: `与 ${fr.display_name} 私信`,
+                                  ko: `${fr.display_name}님과 다이렉트 메시지`,
+                                })}
                               >
-                                <MessageSquare className="w-3.5 h-3.5" />
-                                <span>Nhắn tin</span>
+                                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                                <span className="hidden 2xl:inline">
+                                  {pickLang(language, { vi: 'Nhắn tin', en: 'Message', ja: 'メッセージ', zh: '发消息', ko: '메시지' })}
+                                </span>
                                 {(unreadDmCounts[fr.id] || 0) > 0 && (
-                                  <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold tabular-nums flex items-center justify-center">
+                                  <span className="min-w-[15px] h-[15px] px-1 rounded-full bg-red-500 text-white text-[9px] font-semibold tabular-nums flex items-center justify-center">
                                     {unreadDmCounts[fr.id] > 99 ? '99+' : unreadDmCounts[fr.id]}
                                   </span>
                                 )}
                               </button>
 
                               <button
+                                type="button"
                                 onClick={() => handleStartPrivateCall(fr)}
-                                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                                className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                                   isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900' : 'bg-white/[0.05] hover:bg-white/[0.11] text-zinc-400 hover:text-white'
                                 }`}
-                                title={`Gọi thoại riêng với ${fr.display_name}`}
+                                title={pickLang(language, {
+                                  vi: `Gọi thoại riêng với ${fr.display_name}`,
+                                  en: `Voice call ${fr.display_name}`,
+                                  ja: `${fr.display_name} と音声通話`,
+                                  zh: `与 ${fr.display_name} 语音通话`,
+                                  ko: `${fr.display_name}님과 음성 통화`,
+                                })}
                               >
                                 <PhoneCall className="w-3.5 h-3.5" />
                               </button>
 
                               <button
+                                type="button"
                                 onClick={() => setSelectedProfileUser(fr)}
-                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                                   isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                                 }`}
+                                title={pickLang(language, { vi: 'Xem hồ sơ', en: 'View profile', ja: 'プロフィールを表示', zh: '查看个人资料', ko: '프로필 보기' })}
                               >
-                                Hồ sơ
+                                <UserIcon className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
@@ -19458,11 +20051,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               {/* ──────── 3.2 CỘT "ĐANG HOẠT ĐỘNG" BÊN PHẢI (ACTIVE NOW - PRO UI) ──────── */}
-              <div data-tour="spyjam-active" className={`flex w-full lg:w-64 xl:w-72 2xl:w-80 border-t lg:border-t-0 lg:border-l max-h-[38%] lg:max-h-none p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
+              <div data-tour="spyjam-active" className={`flex w-full lg:w-56 xl:w-64 2xl:w-72 border-t lg:border-t-0 lg:border-l max-h-[38%] lg:max-h-none p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
                 isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090b] border-white/[0.07]'
               }`}>
                 <h3 className={`text-xs font-bold uppercase tracking-wider ${isLight ? 'text-slate-900' : 'text-zinc-200'}`}>
-                  {language === 'vi' ? 'Đang hoạt động' : 'Active Now'}
+                  {pickLang(language, { vi: 'Đang hoạt động', en: 'Active Now', ja: 'アクティブ', zh: '当前活动', ko: '현재 활동' })}
                 </h3>
 
                 {(() => {
@@ -19498,12 +20091,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         isLight ? 'bg-white border-slate-200 text-slate-500' : 'bg-[#111115] border-white/[0.08] text-zinc-400'
                       }`}>
                         <p className={`text-xs font-semibold ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
-                          {language === 'vi' ? 'Chưa có ai đang hoạt động' : 'Quiet for now'}
+                          {pickLang(language, {
+                            vi: 'Chưa có ai đang hoạt động',
+                            en: 'Quiet for now',
+                            ja: '今のところ静かです',
+                            zh: '暂时没有动态',
+                            ko: '지금은 조용합니다',
+                          })}
                         </p>
                         <p className="text-[11px] leading-relaxed text-zinc-500">
-                          {language === 'vi'
-                            ? 'Khi bạn bè nghe nhạc, cập nhật suy nghĩ hoặc vào phòng thoại, hoạt động của họ sẽ hiển thị tại đây.'
-                            : 'When friends listen to music, set a note, or join voice, it will appear here.'}
+                          {pickLang(language, {
+                            vi: 'Khi bạn bè nghe nhạc, cập nhật suy nghĩ hoặc vào phòng thoại, hoạt động của họ sẽ hiển thị tại đây.',
+                            en: 'When friends listen to music, set a note, or join voice, it will appear here.',
+                            ja: 'フレンドが音楽を聴いたり、ステータスを更新したり、ボイスに参加するとここに表示されます。',
+                            zh: '当好友听歌、更新状态或加入语音频道时，会显示在这里。',
+                            ko: '친구가 음악을 듣거나 상태 메시지를 올리거나 음성 채널에 참여하면 여기에 표시됩니다.',
+                          })}
                         </p>
                       </div>
                     );
@@ -19513,7 +20116,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <div className="space-y-2.5">
                       {activeFriends.map(({ user: af, effStatus, effectiveListening, listeningTrack, effectiveThought, inVoice }) => {
                         const voiceChannelName = inVoice
-                          ? servers.flatMap(s => s.channels).find(c => c.id === inVoice.channelId)?.name || 'Phòng Thoại'
+                          ? servers.flatMap(s => s.channels).find(c => c.id === inVoice.channelId)?.name ||
+                            pickLang(language, { vi: 'Phòng Thoại', en: 'Voice Channel', ja: 'ボイスチャンネル', zh: '语音频道', ko: '음성 채널' })
                           : null;
                         return (
                           <div
@@ -19639,7 +20243,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <Hash className="w-4 h-4 text-zinc-400" />
             )}
             <h3 className={`text-sm font-semibold tracking-tight truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>{getChannelName(selectedChannel)}</h3>
-            {selectedServer.auto_delete_hours && selectedServer.auto_delete_hours > 0 && !isVoice && (
+            {(selectedServer.auto_delete_hours ?? 0) > 0 && !isVoice && (
               <span
                 className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-white/[0.06] border border-white/10 text-zinc-300 flex items-center gap-1"
                 title={`Kênh chat tự động xóa sạch tin nhắn sau ${selectedServer.auto_delete_hours} tiếng`}
@@ -19659,11 +20263,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 <span>Sửa link phát</span>
               </button>
             )}
-            {selectedChannel.topic && (
+            {getChannelTopic(selectedChannel) && (
               <>
                 <span className={isLight ? 'text-slate-300' : 'text-zinc-700'}>|</span>
-                <p className={`text-xs truncate hidden sm:block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>{getChannelTopic(selectedChannel)}</p>
+                {canManageServer ? (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditChannelModal(selectedChannel)}
+                    title={language === 'vi' ? 'Nhấn để sửa tên & tiêu đề phòng' : 'Click to edit channel name & topic'}
+                    className={`text-xs truncate hidden sm:block text-left transition-colors cursor-pointer ${
+                      isLight ? 'text-slate-500 hover:text-slate-900' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {getChannelTopic(selectedChannel)}
+                  </button>
+                ) : (
+                  <p className={`text-xs truncate hidden sm:block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {getChannelTopic(selectedChannel)}
+                  </p>
+                )}
               </>
+            )}
+            {canManageServer && (
+              <button
+                type="button"
+                onClick={() => handleOpenEditChannelModal(selectedChannel)}
+                title={language === 'vi' ? 'Sửa tên & tiêu đề phòng' : 'Edit channel name & topic'}
+                className={`p-1 rounded-md transition-colors cursor-pointer flex-shrink-0 ${
+                  isLight
+                    ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100'
+                    : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
 
@@ -20622,13 +21255,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           /* ──────── 3B. TEXT CHAT OR STAGE CHANNEL ──────── */
           <>
             {/* Live Stage DJ Booth Banner */}
-            {isStage && (
+            {isStage && (() => {
+              const safeSelectedServerColor = getReadableAccentColor(selectedServer.accent_color || accentColor, themeMode);
+              return (
               <div className="m-3 p-4 rounded-xl bg-zinc-900/60 border border-white/10 relative overflow-hidden flex-shrink-0">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3.5">
                     <div 
                       className="w-12 h-12 rounded-xl overflow-hidden border border-white/20 flex items-center justify-center flex-shrink-0 shadow-lg relative group"
-                      style={{ boxShadow: `0 0 16px ${selectedServer.accent_color}30` }}
+                      style={{ boxShadow: `0 0 16px ${safeSelectedServerColor}30` }}
                     >
                       {stageSession.current_track?.cover_art ? (
                         <img src={stageSession.current_track.cover_art} alt="cover" className="w-full h-full object-cover" />
@@ -20642,9 +21277,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <span 
                           className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase tracking-wider border"
                           style={{
-                            backgroundColor: `${selectedServer.accent_color}20`,
-                            color: selectedServer.accent_color,
-                            borderColor: `${selectedServer.accent_color}40`,
+                            backgroundColor: `${safeSelectedServerColor}20`,
+                            color: safeSelectedServerColor,
+                            borderColor: `${safeSelectedServerColor}40`,
                           }}
                         >
                           DJ LIVE STAGE
@@ -20684,7 +21319,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Messages Stream */}
             <div className="relative min-h-0 flex-1">
@@ -20693,8 +21329,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 onScroll={handleChatMessagesScroll}
                 className={`absolute inset-0 overflow-y-auto p-4 space-y-3.5 custom-scrollbar ${isLight ? 'bg-[#ffffff]' : 'bg-[#0a0a0f]'}`}
               >
-              {selectedChannelUnreadCount > 0 && (
-                <div className="sticky top-0 z-20 -mx-4 -mt-4 mb-2 flex min-h-9 items-center justify-between gap-3 bg-indigo-500 px-3 py-1.5 text-[11px] font-medium text-white shadow-md">
+              {selectedChannelUnreadCount > 0 && (() => {
+                const safeThemeBarBg = getReadableAccentColor(accentColor, themeMode);
+                const safeThemeBarText = getContrastTextColor(safeThemeBarBg);
+                return (
+                <div
+                  style={{
+                    backgroundColor: safeThemeBarBg,
+                    color: safeThemeBarText,
+                  }}
+                  className="sticky top-0 z-20 -mx-4 -mt-4 mb-2 flex min-h-9 items-center justify-between gap-3 px-3 py-1.5 text-[11px] font-medium shadow-md"
+                >
                   <span className="truncate">
                     {getTranslation(language, 'community.unreadSince', {
                       count: selectedChannelUnreadCount,
@@ -20704,13 +21349,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   <button
                     type="button"
                     onClick={() => markChannelAsRead(selectedChannel.id)}
-                    className="flex shrink-0 items-center gap-1.5 rounded px-2 py-1 font-bold transition-colors hover:bg-white/15"
+                    className="flex shrink-0 items-center gap-1.5 rounded px-2 py-1 font-bold transition-all hover:bg-black/15 hover:opacity-85 cursor-pointer"
                   >
                     <Check className="h-3.5 w-3.5" />
                     {getTranslation(language, 'community.markAsRead')}
                   </button>
                 </div>
-              )}
+                );
+              })()}
               {dedupeSystemNoticeMessages(
                 messages.filter(
                   msg =>
@@ -21164,15 +21810,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 <div ref={messagesEndRef} />
               </div>
               {isChatScrolledFromBottom && (
-                <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 justify-center">
-                  <div className={`pointer-events-auto flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[10px] shadow-xl backdrop-blur-md ${
+                <div className="pointer-events-none absolute inset-x-2 bottom-2.5 z-30 flex justify-center">
+                  <div className={`pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] leading-none shadow-lg backdrop-blur-md whitespace-nowrap ${
                     isLight ? 'border-slate-300 bg-white/95 text-slate-700' : 'border-white/10 bg-[#18191c]/95 text-zinc-200'
                   }`}>
-                    <span>{getTranslation(language, 'community.viewingOlderMessages')}</span>
+                    <span className="truncate whitespace-nowrap">{getTranslation(language, 'community.viewingOlderMessages')}</span>
                     <button
                       type="button"
                       onClick={jumpToPresent}
-                      className="rounded-md bg-indigo-500 px-2.5 py-1 font-bold text-white transition-colors hover:bg-indigo-400"
+                      style={{
+                        backgroundColor: getReadableAccentColor(accentColor, themeMode),
+                        color: getContrastTextColor(getReadableAccentColor(accentColor, themeMode)),
+                      }}
+                      className="shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-bold leading-none transition-opacity hover:opacity-90 cursor-pointer"
                     >
                       {getTranslation(language, 'community.jumpToPresent')}
                     </button>
@@ -22783,6 +23433,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </>
             )}
 
+            {canManageServer && (
+              <button
+                type="button"
+                onClick={() => {
+                  const ch = channelContextMenu.channel;
+                  setChannelContextMenu(null);
+                  handleOpenEditChannelModal(ch);
+                }}
+                className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors ${
+                  isLight ? 'hover:bg-[#f1f5f9] text-[#334155]' : 'hover:bg-[#161624] text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+                <span>{language === 'vi' ? 'Sửa tên & tiêu đề phòng' : 'Edit Channel Name & Topic'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -22869,7 +23536,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             <div className={`px-3 py-2 border-b flex items-center gap-2 ${isLight ? 'border-[#e2e8f0]' : 'border-[#1c1c28]'}`}>
               <div
                 className="w-6 h-6 rounded-md overflow-hidden flex items-center justify-center shrink-0"
-                style={{ backgroundColor: `${server.accent_color || accentColor}25`, color: server.accent_color || accentColor }}
+                style={{
+                  backgroundColor: `${getReadableAccentColor(server.accent_color || accentColor, themeMode)}25`,
+                  color: getReadableAccentColor(server.accent_color || accentColor, themeMode),
+                }}
               >
                 {renderServerIconContent(server.icon, server.name, server.accent_color || accentColor, 'w-4 h-4')}
               </div>
@@ -23133,9 +23803,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       {/* ──────────────── FLOATING TOAST NOTIFICATION ──────────────── */}
       {voiceToast && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[9999] px-4 py-2 rounded-xl bg-black/90 border border-amber-500/50 text-amber-300 text-xs font-mono shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-top-2 backdrop-blur-md">
-          <Info className="w-4 h-4 text-amber-400 flex-shrink-0" />
-          <span>{voiceToast}</span>
+        <div
+          className={`fixed top-14 left-1/2 -translate-x-1/2 z-[9999] max-w-[calc(100vw-2rem)] px-4 py-2 rounded-full border text-xs font-medium flex items-center animate-in fade-in slide-in-from-top-2 backdrop-blur-xl ${
+            isLight
+              ? 'bg-[#f4f2ec]/95 border-[#1f242d]/15 text-[#1f242d] shadow-[0_8px_24px_rgba(15,23,42,0.10)]'
+              : 'bg-[#121216]/95 border-white/12 text-zinc-100 shadow-[0_10px_30px_rgba(0,0,0,0.55)]'
+          }`}
+        >
+          <span className="truncate">{voiceToast}</span>
         </div>
       )}
 
@@ -23368,8 +24043,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         isLight ? 'bg-slate-100' : 'bg-[#09090c]'
                       }`}
                       style={{
-                        borderColor: newServerColor,
-                        color: newServerColor,
+                        borderColor: getReadableAccentColor(newServerColor, themeMode),
+                        color: getReadableAccentColor(newServerColor, themeMode),
                       }}
                     >
                       {renderServerIconContent(newServerIcon, newServerName || 'Server', newServerColor, 'w-5 h-5')}
@@ -23400,7 +24075,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       }`}
                       title={language === 'vi' ? 'Dùng biểu tượng Spy Jam' : 'Use Spy Jam Logo'}
                     >
-                      <SpyJamIcon className="w-3.5 h-3.5" style={{ color: newServerColor, backgroundColor: newServerColor }} />
+                      <SpyJamIcon
+                        className="w-3.5 h-3.5"
+                        style={{
+                          color: newServerIcon === 'spy_logo' ? 'currentColor' : getReadableAccentColor(newServerColor, themeMode),
+                          backgroundColor: newServerIcon === 'spy_logo' ? 'currentColor' : getReadableAccentColor(newServerColor, themeMode),
+                        }}
+                      />
                       <span>{language === 'vi' ? 'Logo Spy' : 'Spy Logo'}</span>
                     </button>
 
@@ -23525,7 +24206,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       className={`w-12 h-12 rounded-xl overflow-hidden flex items-center justify-center font-semibold text-lg shrink-0 border ${
                         isLight ? 'bg-white' : 'bg-[#09090c]'
                       }`}
-                      style={{ borderColor: newServerColor, color: newServerColor }}
+                      style={{
+                        borderColor: getReadableAccentColor(newServerColor, themeMode),
+                        color: getReadableAccentColor(newServerColor, themeMode),
+                      }}
                     >
                       {renderServerIconContent(newServerIcon, newServerName || 'Server', newServerColor, 'w-6 h-6')}
                     </div>
@@ -23537,9 +24221,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <span
                           className="text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0"
                           style={{
-                            color: newServerColor,
-                            backgroundColor: `${newServerColor}18`,
-                            borderColor: `${newServerColor}40`,
+                            color: getReadableAccentColor(newServerColor, themeMode),
+                            backgroundColor: `${getReadableAccentColor(newServerColor, themeMode)}18`,
+                            borderColor: `${getReadableAccentColor(newServerColor, themeMode)}40`,
                           }}
                         >
                           {language === 'vi' ? 'Mới' : 'New'}
@@ -24924,8 +25608,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         <div
                           className="w-12 h-12 rounded-xl overflow-hidden flex items-center justify-center font-bold text-lg shrink-0 border bg-zinc-800/80"
                           style={{
-                            borderColor: editServerColor,
-                            color: editServerColor,
+                            borderColor: getReadableAccentColor(editServerColor, themeMode),
+                            color: getReadableAccentColor(editServerColor, themeMode),
                           }}
                         >
                           {renderServerIconContent(editServerIcon || selectedServer.icon, editServerName || selectedServer.name, editServerColor, 'w-6 h-6')}
@@ -24953,7 +25637,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           }`}
                           title={language === 'vi' ? 'Dùng biểu tượng Spy Jam' : 'Use Spy Jam Logo'}
                         >
-                          <SpyJamIcon className="w-3.5 h-3.5" style={{ color: editServerColor, backgroundColor: editServerColor }} />
+                          <SpyJamIcon
+                            className="w-3.5 h-3.5"
+                            style={{
+                              color: getReadableAccentColor(editServerColor, themeMode),
+                              backgroundColor: getReadableAccentColor(editServerColor, themeMode),
+                            }}
+                          />
                           <span>{language === 'vi' ? 'Logo Spy Jam' : 'Spy Jam Logo'}</span>
                         </button>
                       </div>
@@ -25223,10 +25913,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     {onlineMembers.map(mem => {
                       const isMemOwner = isMemberServerOwner(mem.id);
                       const isMemMod = isMemberModerator(mem.id);
+                      const canActOnMember =
+                        mem.id !== 'usr_me' &&
+                        mem.id !== currentUser?.id &&
+                        !isMemOwner &&
+                        (isServerOwner || (canManageServer && !isMemMod));
                       return (
                         <div
                           key={mem.id}
-                          className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                          className={`relative p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                            openMemberActionsMenuId === mem.id ? 'z-30' : 'z-0'
+                          } ${
                             isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
                           }`}
                         >
@@ -25280,87 +25977,122 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             </div>
                           </div>
 
-                          {mem.id !== 'usr_me' && (
-                            <div className="relative flex items-center justify-end">
-                              {ACTIVE_BOT_IDS.has(mem.id) ? (
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingBotTargetId(mem.id);
-                                      const isDemand = mem.id === 'usr_music_bot' || mem.id.startsWith('usr_music_bot') || (mem.role || '').toUpperCase().includes('DEMAND');
-                                      setBotDraftType(isDemand ? 'demand' : 'station');
-                                      setBotDraftName(mem.name);
-                                      setBotDraftAvatar(mem.avatar || '');
-                                      setBotDraftTag(mem.role || (isDemand ? 'ON-DEMAND' : 'RADIO'));
-                                      setBotDraftListening(mem.listening || (isDemand ? (language === 'vi' ? 'Sẵn sàng nhận lệnh /play' : 'Ready for /play command') : ''));
-                                      const ch = selectedServer.channels.find(
-                                        c => c.is_radio && (c.dj_bot_id === mem.id || (!c.dj_bot_id && mem.id === 'usr_host') || c.id === 'custom')
-                                      );
-                                      setBotDraftStreamUrl(ch?.custom_stream_url || '');
-                                      setBotDraftBackupUrls((ch?.custom_backup_streams || []).join('\n'));
-                                      setBotDraftIsLoopSingle(Boolean(ch?.is_loop_single));
-                                      setIsBotModalOpen(true);
-                                    }}
-                                    className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-                                      isLight
-                                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                                        : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
-                                    }`}
-                                    title={language === 'vi' ? 'Tùy biến tên, logo, tag và trạng thái bot' : 'Customize bot name, logo, tag, and status'}
-                                  >
-                                    <Sliders className="w-3 h-3" />
-                                    <span>{language === 'vi' ? 'Tùy biến' : 'Customize'}</span>
-                                  </button>
-                                  {(isServerOwner ? mem.id !== 'usr_host' : !BASE_BOT_IDS.has(mem.id)) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteBot(mem.id, mem.name)}
-                                      className="px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 hover:text-red-300 text-xs flex items-center gap-1 transition-colors cursor-pointer"
-                                      title={language === 'vi' ? 'Xóa bot khỏi server' : 'Remove bot from server'}
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                  <span className={`text-[11px] font-medium px-2 py-0.5 rounded-md border flex items-center gap-1.5 ${
-                                    isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.04] border-white/[0.08] text-zinc-400'
-                                  }`}>
-                                    <Radio className="w-2.5 h-2.5 text-emerald-400" />
-                                    <span>
-                                      {BASE_BOT_IDS.has(mem.id)
-                                        ? language === 'vi'
-                                          ? 'Hệ thống'
-                                          : 'System'
-                                        : language === 'vi'
-                                        ? 'Tùy biến'
-                                        : 'Custom'}
-                                    </span>
-                                  </span>
-                                </div>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => setOpenMemberActionsMenuId(openMemberActionsMenuId === mem.id ? null : mem.id)}
-                                    className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                                      openMemberActionsMenuId === mem.id
-                                        ? 'bg-white/[0.12] border-white/25 text-white'
-                                        : isLight
-                                        ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
-                                    }`}
-                                    title={language === 'vi' ? 'Tùy chọn quản lý thành viên' : 'Member actions'}
-                                  >
-                                    <MoreVertical className="w-4 h-4" />
-                                  </button>
+                          {(ACTIVE_BOT_IDS.has(mem.id) || canActOnMember) && (
+                            <div className="relative flex items-center justify-end shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenMemberActionsMenuId(prev => (prev === mem.id ? null : mem.id));
+                                }}
+                                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                  openMemberActionsMenuId === mem.id
+                                    ? isLight
+                                      ? 'bg-slate-200 border-slate-300 text-slate-900'
+                                      : 'bg-white/[0.12] border-white/25 text-white'
+                                    : isLight
+                                    ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                                    : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
+                                }`}
+                                title={pickLang(language, {
+                                  vi: 'Tùy chọn quản lý thành viên',
+                                  en: 'Member actions',
+                                  ja: 'メンバー操作',
+                                  zh: '成员操作',
+                                  ko: '멤버 작업',
+                                })}
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
 
-                                  {openMemberActionsMenuId === mem.id && (
-                                    <div
-                                      onClick={(e) => e.stopPropagation()}
-                                      className={`absolute right-0 top-full mt-1.5 w-48 rounded-xl border shadow-2xl py-1 z-50 text-xs animate-in fade-in zoom-in-95 duration-100 ${
-                                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#131318] border-white/[0.08] text-zinc-200'
-                                      }`}
-                                    >
+                              {openMemberActionsMenuId === mem.id && (
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className={`absolute right-0 top-full mt-1.5 w-48 rounded-xl border shadow-2xl py-1 z-50 text-xs animate-in fade-in zoom-in-95 duration-100 ${
+                                    isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#131318] border-white/[0.08] text-zinc-200'
+                                  }`}
+                                >
+                                  {ACTIVE_BOT_IDS.has(mem.id) ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingBotTargetId(mem.id);
+                                          const isDemand = mem.id === 'usr_music_bot' || mem.id.startsWith('usr_music_bot') || (mem.role || '').toUpperCase().includes('DEMAND');
+                                          setBotDraftType(isDemand ? 'demand' : 'station');
+                                          setBotDraftName(mem.name);
+                                          setBotDraftAvatar(mem.avatar || '');
+                                          setBotDraftTag(mem.role || (isDemand ? 'ON-DEMAND' : 'RADIO'));
+                                          setBotDraftListening(
+                                            mem.listening ||
+                                              (isDemand
+                                                ? pickLang(language, {
+                                                    vi: 'Sẵn sàng nhận lệnh /play',
+                                                    en: 'Ready for /play command',
+                                                    ja: '/play コマンド待機中',
+                                                    zh: '准备接收 /play 指令',
+                                                    ko: '/play 명령 대기 중',
+                                                  })
+                                                : '')
+                                          );
+                                          const ch = selectedServer.channels.find(
+                                            c => c.is_radio && (c.dj_bot_id === mem.id || (!c.dj_bot_id && mem.id === 'usr_host') || c.id === 'custom')
+                                          );
+                                          setBotDraftStreamUrl(ch?.custom_stream_url || '');
+                                          setBotDraftBackupUrls((ch?.custom_backup_streams || []).join('\n'));
+                                          setBotDraftIsLoopSingle(Boolean(ch?.is_loop_single));
+                                          setOpenMemberActionsMenuId(null);
+                                          setIsBotModalOpen(true);
+                                        }}
+                                        className={`w-full px-3 py-1.5 flex items-center gap-2 transition-colors cursor-pointer text-left ${
+                                          isLight
+                                            ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                                            : 'text-zinc-200 hover:bg-white/[0.06] hover:text-white'
+                                        }`}
+                                      >
+                                        <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+                                        <span>
+                                          {pickLang(language, {
+                                            vi: 'Tùy biến',
+                                            en: 'Customize',
+                                            ja: 'カスタマイズ',
+                                            zh: '自定义',
+                                            ko: '사용자 지정',
+                                          })}
+                                        </span>
+                                      </button>
+
+                                      {(isServerOwner ? mem.id !== 'usr_host' : !BASE_BOT_IDS.has(mem.id)) && (
+                                        <>
+                                          <div className={`my-1 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`} />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMemberActionsMenuId(null);
+                                              handleDeleteBot(mem.id, mem.name);
+                                            }}
+                                            className={`w-full px-3 py-1.5 flex items-center gap-2 transition-colors cursor-pointer text-left ${
+                                              isLight
+                                                ? 'hover:bg-red-50 text-red-600 hover:text-red-700'
+                                                : 'hover:bg-red-500/15 text-red-400 hover:text-red-300'
+                                            }`}
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                            <span>
+                                              {pickLang(language, {
+                                                vi: 'Xóa bot',
+                                                en: 'Remove Bot',
+                                                ja: 'ボットを削除',
+                                                zh: '删除机器人',
+                                                ko: '봇 삭제',
+                                              })}
+                                            </span>
+                                          </button>
+                                        </>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <>
                                       {isServerOwner && (
                                         <>
                                           <button
@@ -25369,17 +26101,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                               handleToggleModerator(mem.id);
                                               setOpenMemberActionsMenuId(null);
                                             }}
-                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-white/[0.06] transition-colors cursor-pointer text-left text-zinc-200 hover:text-white"
+                                            className={`w-full px-3 py-1.5 flex items-center gap-2 transition-colors cursor-pointer text-left ${
+                                              isLight
+                                                ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                                                : 'text-zinc-200 hover:bg-white/[0.06] hover:text-white'
+                                            }`}
                                           >
                                             <Shield className="w-3.5 h-3.5 text-zinc-400" />
                                             <span>
                                               {isMemMod
-                                                ? language === 'vi'
-                                                  ? 'Gỡ quyền Mod'
-                                                  : 'Revoke Moderator'
-                                                : language === 'vi'
-                                                ? 'Cấp quyền Mod'
-                                                : 'Make Moderator'}
+                                                ? pickLang(language, {
+                                                    vi: 'Gỡ quyền Mod',
+                                                    en: 'Revoke Moderator',
+                                                    ja: 'モデレーター権限を解除',
+                                                    zh: '取消版主权限',
+                                                    ko: '관리자 권한 해제',
+                                                  })
+                                                : pickLang(language, {
+                                                    vi: 'Cấp quyền Mod',
+                                                    en: 'Make Moderator',
+                                                    ja: 'モデレーターに任命',
+                                                    zh: '设为版主',
+                                                    ko: '관리자 지정',
+                                                  })}
                                             </span>
                                           </button>
                                           <button
@@ -25388,12 +26132,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                               requestTransferOwnership(mem.id, mem.name);
                                               setOpenMemberActionsMenuId(null);
                                             }}
-                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-white/[0.06] transition-colors cursor-pointer text-left text-amber-400 hover:text-amber-300"
+                                            className={`w-full px-3 py-1.5 flex items-center gap-2 transition-colors cursor-pointer text-left ${
+                                              isLight
+                                                ? 'text-amber-600 hover:bg-amber-50 hover:text-amber-700'
+                                                : 'text-amber-400 hover:bg-white/[0.06] hover:text-amber-300'
+                                            }`}
                                           >
                                             <Crown className="w-3.5 h-3.5" />
-                                            <span>{language === 'vi' ? 'Nhượng quyền Chủ' : 'Transfer Ownership'}</span>
+                                            <span>
+                                              {pickLang(language, {
+                                                vi: 'Nhượng quyền Chủ',
+                                                en: 'Transfer Ownership',
+                                                ja: '所有権を譲渡',
+                                                zh: '转让群主身份',
+                                                ko: '소유권 이전',
+                                              })}
+                                            </span>
                                           </button>
-                                          <div className="my-1 border-t border-white/[0.08]" />
+                                          <div className={`my-1 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`} />
                                         </>
                                       )}
 
@@ -25404,15 +26160,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                             requestKickMember(mem.id, mem.name);
                                             setOpenMemberActionsMenuId(null);
                                           }}
-                                          className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-500/15 text-red-400 hover:text-red-300 transition-colors cursor-pointer text-left"
+                                          className={`w-full px-3 py-1.5 flex items-center gap-2 transition-colors cursor-pointer text-left ${
+                                            isLight
+                                              ? 'hover:bg-red-50 text-red-600 hover:text-red-700'
+                                              : 'hover:bg-red-500/15 text-red-400 hover:text-red-300'
+                                          }`}
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
-                                          <span>{language === 'vi' ? 'Kick khỏi server' : 'Kick from server'}</span>
+                                          <span>
+                                            {pickLang(language, {
+                                              vi: 'Kick khỏi server',
+                                              en: 'Kick from server',
+                                              ja: 'サーバーからキック',
+                                              zh: '移出服务器',
+                                              ko: '서버에서 추방',
+                                            })}
+                                          </span>
                                         </button>
                                       )}
-                                    </div>
+                                    </>
                                   )}
-                                </>
+                                </div>
                               )}
                             </div>
                           )}
@@ -26738,6 +27506,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           onClick={(e) => {
                             e.stopPropagation();
                             setProfileDraftBanner(null);
+                            setProfileDraftBannerCloud(null);
                           }}
                           title={language === 'vi' ? 'Gỡ ảnh nền' : 'Remove banner'}
                           className="w-7 h-7 rounded-full bg-black/75 hover:bg-red-500/80 border border-white/15 text-white flex items-center justify-center shadow-md cursor-pointer transition-colors"
@@ -26893,9 +27662,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         language={language}
         accentColor={accentColor}
         onCancel={closePendingProfileCrop}
-        onApply={(croppedDataUrl) => {
+        onApply={(croppedDataUrl, localFullResDataUrl) => {
           if (pendingProfileCrop?.kind === 'banner') {
-            setProfileDraftBanner(croppedDataUrl);
+            setProfileDraftBanner(localFullResDataUrl || croppedDataUrl);
+            setProfileDraftBannerCloud(croppedDataUrl);
           } else {
             setProfileDraftAvatar(croppedDataUrl);
           }
@@ -28221,6 +28991,135 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ──────────────── 17. MODAL SỬA TÊN & TIÊU ĐỀ PHÒNG CHAT/VOICE ──────────────── */}
+      {editingChannelMeta && (
+        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <form
+            onSubmit={handleSaveChannelMetaEdit}
+            className={`w-full max-w-md rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] border p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto no-scrollbar ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+            }`}
+          >
+            <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                }`}>
+                  <Edit3 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold tracking-tight">
+                    {language === 'vi' ? 'Chỉnh sửa phòng' : 'Edit Channel'}
+                  </h3>
+                  <p className={`text-xs mt-0.5 truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {language === 'vi' ? 'Cập nhật tên và tiêu đề hiển thị trên thanh đầu phòng' : 'Update channel name and header topic'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingChannelMeta(null)}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isLight ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3.5 text-xs">
+              <div>
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  {language === 'vi' ? 'Tên phòng' : 'Channel Name'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={48}
+                  value={editChannelNameDraft}
+                  onChange={e => setEditChannelNameDraft(e.target.value)}
+                  placeholder={editingChannelMeta.type === 'text' ? 'VD: general-talk' : 'VD: Sảnh Thoại'}
+                  className={`w-full px-3.5 py-2 rounded-xl text-xs font-sans outline-none border transition-colors ${
+                    isLight
+                      ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
+                  }`}
+                />
+                {editingChannelMeta.type === 'text' && (
+                  <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                    {language === 'vi'
+                      ? 'Kênh chat tự động đổi khoảng trắng thành dấu "-" và chữ thường.'
+                      : 'Text channel names automatically lowercase and replace spaces with "-".'}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className={`text-xs font-medium block mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                  {language === 'vi' ? 'Tiêu đề / Mô tả phòng' : 'Channel Topic / Description'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={editChannelTopicDraft}
+                  onChange={e => setEditChannelTopicDraft(e.target.value)}
+                  placeholder={language === 'vi' ? 'VD: Trạm feedback app...' : 'e.g. App feedback & general talk...'}
+                  className={`w-full px-3.5 py-2 rounded-xl text-xs font-sans outline-none border transition-colors ${
+                    isLight
+                      ? 'bg-white border-slate-300 text-slate-900 focus:border-slate-500'
+                      : 'bg-[#09090c] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/30'
+                  }`}
+                />
+              </div>
+
+              <div className={`px-3 py-2 rounded-xl border flex items-center gap-2 min-w-0 ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-white/[0.03] border-white/[0.07] text-zinc-300'
+              }`}>
+                <span className={`font-bold shrink-0 ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                  {editingChannelMeta.type === 'text' ? '#' : '♪'}
+                </span>
+                <span className="font-semibold shrink-0 truncate max-w-[140px]">
+                  {(() => {
+                    const clean = editChannelNameDraft.trim() || editingChannelMeta.name;
+                    return editingChannelMeta.type === 'text' ? clean.toLowerCase().replace(/\s+/g, '-') : clean;
+                  })()}
+                </span>
+                {editChannelTopicDraft.trim() && (
+                  <>
+                    <span className={isLight ? 'text-slate-300' : 'text-zinc-700'}>|</span>
+                    <span className={`truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {editChannelTopicDraft.trim()}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingChannelMeta(null)}
+                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                }`}
+              >
+                {language === 'vi' ? 'Hủy' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                style={{
+                  backgroundColor: getReadableAccentColor(accentColor, themeMode),
+                  color: getContrastTextColor(getReadableAccentColor(accentColor, themeMode)),
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+              >
+                {language === 'vi' ? 'Lưu thay đổi' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

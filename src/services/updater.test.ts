@@ -17,10 +17,13 @@ vi.mock('./remoteConfigListener', () => ({
 
 import {
   CURRENT_VERSION,
+  UPDATE_NOTIFY_ON_STARTUP_KEY,
   checkStartupUpdatePolicy,
   compareSemver,
   evaluateUpdatePolicy,
+  isStartupUpdateNotifyEnabled,
   resolveDirectInstallerUrl,
+  setStartupUpdateNotifyEnabled,
 } from './updater';
 
 function setupBrowserGlobals(platform: string, userAgent: string, storageSeed: Record<string, string> = {}) {
@@ -271,5 +274,18 @@ describe('updater logic', () => {
     expect(result?.hasUpdate).toBe(true);
     expect(result?.isMandatory).toBe(true);
     expect(result?.info.version).toBe('v1.2.8');
+  });
+
+  it('defaults startup update notifications to enabled and persists user toggle changes', () => {
+    setupBrowserGlobals('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    expect(isStartupUpdateNotifyEnabled()).toBe(true);
+
+    setStartupUpdateNotifyEnabled(false);
+    expect((globalThis as any).localStorage.getItem(UPDATE_NOTIFY_ON_STARTUP_KEY)).toBe('false');
+    expect(isStartupUpdateNotifyEnabled()).toBe(false);
+
+    setStartupUpdateNotifyEnabled(true);
+    expect((globalThis as any).localStorage.getItem(UPDATE_NOTIFY_ON_STARTUP_KEY)).toBe('true');
+    expect(isStartupUpdateNotifyEnabled()).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import { X, Mic2, RefreshCw, Play, Pause, SkipBack, SkipForward, VolumeX, Sparkl
 import { Track } from '../types';
 import { fetchLyrics, LyricsData, LyricLine } from '../services/lyricsService';
 import { isVocalCutEnabled, setVocalCutEnabled } from '../services/equalizer';
+import { getReadableAccentColor, getContrastTextColor } from '../utils/trackUtils';
 
 function formatTime(secs: number): string {
   if (isNaN(secs) || secs < 0) return '0:00';
@@ -25,6 +26,7 @@ interface KaraokeModalProps {
   onToggleVocalCut?: (enabled: boolean) => void;
   accentColor?: string;
   language?: string;
+  themeMode?: 'dark' | 'light';
 }
 
 export const KaraokeModal: React.FC<KaraokeModalProps> = ({
@@ -41,7 +43,11 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
   onToggleVocalCut,
   accentColor = '#ff2a55',
   language = 'vi',
+  themeMode = 'dark',
 }) => {
+  const isLight = themeMode === 'light';
+  const effectiveAccent = getReadableAccentColor(accentColor, themeMode);
+  const accentForeground = getContrastTextColor(effectiveAccent);
   const [lyricsData, setLyricsData] = useState<LyricsData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isUserScrolling, setIsUserScrolling] = useState(false);
@@ -159,34 +165,57 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div data-keep-dark="true" className="fixed inset-x-0 top-0 bottom-0 md:bottom-[52px] z-[100] flex flex-col bg-[#050508] text-white select-none animate-fadeIn">
+    <div
+      className={`fixed inset-x-0 top-0 bottom-0 md:bottom-[52px] z-[100] flex flex-col select-none animate-fadeIn transition-colors ${
+        isLight ? 'bg-[#ece9e2] text-[#1f242d]' : 'bg-[#050508] text-white'
+      }`}
+    >
       {/* Clean Subtle Ambient Background */}
       {currentTrack?.cover_art && (
-        <div
-          className="absolute inset-0 pointer-events-none opacity-10 filter blur-3xl scale-110 transition-all duration-700 -z-10"
-          style={{
-            backgroundImage: `url(${currentTrack.cover_art})`,
-            backgroundPosition: 'center',
-            backgroundSize: 'cover',
-          }}
-        />
+        <>
+          <div
+            className={`absolute inset-0 pointer-events-none filter blur-3xl scale-110 transition-all duration-700 -z-10 ${
+              isLight ? 'opacity-[0.14] saturate-125' : 'opacity-10'
+            }`}
+            style={{
+              backgroundImage: `url(${currentTrack.cover_art})`,
+              backgroundPosition: 'center',
+              backgroundSize: 'cover',
+            }}
+          />
+          {isLight && (
+            <div className="absolute inset-0 pointer-events-none bg-[#ece9e2]/75 -z-10" />
+          )}
+        </>
       )}
 
       {/* Top Header */}
-      <header className="flex items-center justify-between px-4 sm:px-8 py-3 sm:py-4 border-b border-white/10 z-10 shrink-0 bg-[#07070b] shadow-md">
+      <header
+        className={`flex items-center justify-between px-4 sm:px-8 py-3 sm:py-4 border-b z-10 shrink-0 transition-colors ${
+          isLight
+            ? 'border-[#d8d3c8] bg-[#f4f2ec]/95 backdrop-blur-md shadow-[0_2px_10px_rgba(31,36,45,0.06)]'
+            : 'border-white/10 bg-[#07070b] shadow-md'
+        }`}
+      >
         <div className="flex items-center gap-3 min-w-0 pr-2">
           {currentTrack?.cover_art && (
             <img
               src={currentTrack.cover_art}
               alt=""
-              className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl object-cover shadow-lg border border-white/10 shrink-0"
+              className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl object-cover border shrink-0 ${
+                isLight ? 'border-[#d8d3c8] shadow-sm' : 'border-white/10 shadow-lg'
+              }`}
             />
           )}
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-white truncate max-w-[220px] sm:max-w-[400px]">
+            <h2 className={`text-sm sm:text-base font-bold truncate max-w-[220px] sm:max-w-[400px] ${
+              isLight ? 'text-[#1f242d]' : 'text-white'
+            }`}>
               {currentTrack?.title || (language === 'vi' ? 'Chưa chọn bài hát' : 'No track selected')}
             </h2>
-            <p className="text-xs text-zinc-400 truncate max-w-[200px] sm:max-w-[320px]">
+            <p className={`text-xs truncate max-w-[200px] sm:max-w-[320px] ${
+              isLight ? 'text-[#626a78]' : 'text-zinc-400'
+            }`}>
               {currentTrack?.artist || '—'}
             </p>
           </div>
@@ -196,13 +225,21 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
           {/* Real-time Lyrics Sync Offset Calibration */}
           {lyricsData?.synced && (
             <div
-              className="flex items-center gap-0.5 bg-[#12121a] border border-white/15 rounded-full px-2 py-0.5 text-xs shadow-inner"
+              className={`flex items-center gap-0.5 border rounded-full px-2 py-0.5 text-xs ${
+                isLight
+                  ? 'bg-[#ebe7df] border-[#cfc9bc] shadow-[inset_0_1px_2px_rgba(31,36,45,0.06)]'
+                  : 'bg-[#12121a] border-white/15 shadow-inner'
+              }`}
               title={language === 'vi' ? 'Hiệu chỉnh độ lệch thời gian lời bài hát (Nhanh/Chậm)' : 'Adjust lyrics synchronization offset'}
             >
               <button
                 type="button"
                 onClick={() => handleAdjustOffset(-0.5)}
-                className="px-1.5 py-0.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white font-mono text-[11px] cursor-pointer transition-colors"
+                className={`px-1.5 py-0.5 rounded-full font-mono text-[11px] cursor-pointer transition-colors ${
+                  isLight
+                    ? 'hover:bg-black/[0.06] text-[#434a56] hover:text-[#1f242d]'
+                    : 'hover:bg-white/10 text-zinc-300 hover:text-white'
+                }`}
                 title={language === 'vi' ? 'Chạy sớm hơn 0.5 giây (-0.5s)' : 'Earlier by 0.5s'}
               >
                 -0.5s
@@ -211,7 +248,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                 type="button"
                 onClick={handleResetOffset}
                 className="px-1.5 py-0.5 font-mono text-[11px] font-bold cursor-pointer transition-colors"
-                style={{ color: syncOffset !== 0 ? accentColor : '#a1a1aa' }}
+                style={{ color: syncOffset !== 0 ? effectiveAccent : (isLight ? '#434a56' : '#a1a1aa') }}
                 title={language === 'vi' ? `Độ lệch: ${syncOffset > 0 ? `+${syncOffset.toFixed(1)}s` : `${syncOffset.toFixed(1)}s`} (Nhấn để đặt lại 0s)` : `Offset: ${syncOffset.toFixed(1)}s (Click to reset)`}
               >
                 {syncOffset > 0 ? `+${syncOffset.toFixed(1)}s` : `${syncOffset.toFixed(1)}s`}
@@ -219,7 +256,11 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleAdjustOffset(+0.5)}
-                className="px-1.5 py-0.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white font-mono text-[11px] cursor-pointer transition-colors"
+                className={`px-1.5 py-0.5 rounded-full font-mono text-[11px] cursor-pointer transition-colors ${
+                  isLight
+                    ? 'hover:bg-black/[0.06] text-[#434a56] hover:text-[#1f242d]'
+                    : 'hover:bg-white/10 text-zinc-300 hover:text-white'
+                }`}
                 title={language === 'vi' ? 'Chạy trễ hơn 0.5 giây (+0.5s)' : 'Later by 0.5s'}
               >
                 +0.5s
@@ -232,29 +273,33 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
             type="button"
             onClick={handleToggleVocalCut}
             style={isVocalCut ? {
-              backgroundColor: `${accentColor}25`,
-              borderColor: `${accentColor}70`,
-              color: accentColor,
-              boxShadow: `0 0 16px ${accentColor}40`,
+              backgroundColor: isLight ? `${effectiveAccent}1a` : `${effectiveAccent}25`,
+              borderColor: isLight ? `${effectiveAccent}55` : `${effectiveAccent}70`,
+              color: effectiveAccent,
+              boxShadow: isLight ? `0 2px 10px ${effectiveAccent}26` : `0 0 16px ${effectiveAccent}40`,
             } : undefined}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition-all cursor-pointer ${
               isVocalCut
-                ? 'border-transparent shadow-lg ring-2 ring-white/20'
+                ? isLight
+                  ? 'border-transparent shadow-sm ring-1 ring-black/5'
+                  : 'border-transparent shadow-lg ring-2 ring-white/20'
+                : isLight
+                ? 'bg-[#fbfaf7] border-[#cfc9bc] text-[#2d3440] hover:text-[#11141a] hover:bg-white shadow-[0_1px_2px_rgba(31,36,45,0.06)]'
                 : 'bg-white/5 border-white/15 text-zinc-300 hover:text-white hover:bg-white/10'
             }`}
             title={isVocalCut ? (language === 'vi' ? 'Đang bật chế độ tách giọng ca sĩ (Nhấn để tắt)' : 'Vocal remover active (Click to restore)') : (language === 'vi' ? 'Bật chế độ tách giọng ca sĩ để tự hát Karaoke' : 'Remove vocals to sing Karaoke')}
           >
-            <VolumeX className="w-3.5 h-3.5" style={{ color: isVocalCut ? accentColor : undefined }} />
+            <VolumeX className="w-3.5 h-3.5" style={{ color: isVocalCut ? effectiveAccent : undefined }} />
             <span>{isVocalCut ? (language === 'vi' ? 'ĐÃ TÁCH GIỌNG' : 'VOCALS REMOVED') : (language === 'vi' ? 'TÁCH GIỌNG CA SĨ' : 'REMOVE VOCALS')}</span>
-            {isVocalCut && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse ml-0.5" />}
+            {isVocalCut && <span className={`w-1.5 h-1.5 rounded-full animate-pulse ml-0.5 ${isLight ? 'bg-emerald-600' : 'bg-emerald-400'}`} />}
           </button>
 
           <div
             className="flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold tracking-wider"
             style={{
-              backgroundColor: `${accentColor}18`,
-              borderColor: `${accentColor}40`,
-              color: accentColor,
+              backgroundColor: `${effectiveAccent}18`,
+              borderColor: `${effectiveAccent}40`,
+              color: effectiveAccent,
             }}
           >
             <Mic2 className="w-3.5 h-3.5 animate-pulse" />
@@ -264,7 +309,11 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              isLight
+                ? 'hover:bg-black/[0.06] text-[#626a78] hover:text-[#1f242d]'
+                : 'hover:bg-white/10 text-zinc-400 hover:text-white'
+            }`}
             title={language === 'vi' ? 'Đóng' : 'Close'}
           >
             <X className="w-6 h-6" />
@@ -280,28 +329,28 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
         style={{ scrollbarWidth: 'none' }}
       >
         {isLoading ? (
-          <div className="my-auto flex flex-col items-center gap-3 text-zinc-400 animate-pulse">
-            <RefreshCw className="w-8 h-8 animate-spin" style={{ color: accentColor }} />
+          <div className={`my-auto flex flex-col items-center gap-3 animate-pulse ${isLight ? 'text-[#626a78]' : 'text-zinc-400'}`}>
+            <RefreshCw className="w-8 h-8 animate-spin" style={{ color: effectiveAccent }} />
             <p className="text-sm">
               {language === 'vi' ? 'Đang tải lời bài hát đồng bộ từ LRCLIB...' : 'Loading synced lyrics from LRCLIB...'}
             </p>
           </div>
         ) : !lyricsData || (!lyricsData.synced && !lyricsData.plainText) ? (
-          <div className="my-auto flex flex-col items-center text-center max-w-md gap-3 py-12 text-zinc-400">
+          <div className={`my-auto flex flex-col items-center text-center max-w-md gap-3 py-12 ${isLight ? 'text-[#626a78]' : 'text-zinc-400'}`}>
             <div
               className="w-14 h-14 rounded-2xl flex items-center justify-center border"
               style={{
-                backgroundColor: `${accentColor}15`,
-                borderColor: `${accentColor}30`,
-                color: accentColor,
+                backgroundColor: `${effectiveAccent}15`,
+                borderColor: `${effectiveAccent}30`,
+                color: effectiveAccent,
               }}
             >
               <Mic2 className="w-7 h-7" />
             </div>
-            <h3 className="text-base sm:text-lg font-bold text-white">
+            <h3 className={`text-base sm:text-lg font-bold ${isLight ? 'text-[#1f242d]' : 'text-white'}`}>
               {language === 'vi' ? 'Chưa có lời đồng bộ' : 'No synced lyrics yet'}
             </h3>
-            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+            <p className={`text-xs sm:text-sm leading-relaxed ${isLight ? 'text-[#626a78]' : 'text-zinc-400'}`}>
               {language === 'vi'
                 ? 'Bài hát này hiện chưa có dữ liệu thời gian khớp từng câu trên kho mã nguồn mở LRCLIB. Hãy tận hưởng giai điệu tuyệt vời nhé!'
                 : 'Synced timestamps for this track are not yet available on LRCLIB. Enjoy the music!'}
@@ -322,19 +371,19 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                     isActive
                       ? 'scale-105 sm:scale-110 font-bold z-10'
                       : isPast
-                      ? 'opacity-35 hover:opacity-80 scale-95'
-                      : 'opacity-40 hover:opacity-80 scale-95'
+                      ? isLight ? 'opacity-45 hover:opacity-90 scale-95' : 'opacity-35 hover:opacity-80 scale-95'
+                      : isLight ? 'opacity-55 hover:opacity-90 scale-95' : 'opacity-40 hover:opacity-80 scale-95'
                   }`}
                 >
                   <p
                     className={`leading-relaxed tracking-tight transition-all duration-300 ${
                       isActive
-                        ? 'text-2xl sm:text-4xl text-white'
-                        : 'text-lg sm:text-2xl text-zinc-300'
+                        ? isLight ? 'text-2xl sm:text-4xl text-[#151922]' : 'text-2xl sm:text-4xl text-white'
+                        : isLight ? 'text-lg sm:text-2xl text-[#525a66]' : 'text-lg sm:text-2xl text-zinc-300'
                     }`}
                     style={
                       isActive
-                        ? { color: '#ffffff' }
+                        ? { color: isLight ? '#151922' : '#ffffff' }
                         : undefined
                     }
                   >
@@ -342,7 +391,11 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                   </p>
 
                   {/* Hover seek indicator badge */}
-                  <span className="hidden group-hover:inline-block absolute right-0 top-1/2 -translate-y-1/2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-zinc-400">
+                  <span className={`hidden group-hover:inline-block absolute right-0 top-1/2 -translate-y-1/2 text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                    isLight
+                      ? 'bg-[#e5e1d8] text-[#434a56] border border-[#d8d3c8]'
+                      : 'bg-white/10 text-zinc-400'
+                  }`}>
                     {formatTime(line.time)}
                   </span>
                 </div>
@@ -351,7 +404,9 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
           </div>
         ) : (
           /* Plain text fallback when synced timestamps are unavailable */
-          <div className="w-full max-w-2xl whitespace-pre-wrap text-center py-10 text-base sm:text-lg text-zinc-300 leading-loose">
+          <div className={`w-full max-w-2xl whitespace-pre-wrap text-center py-10 text-base sm:text-lg leading-loose ${
+            isLight ? 'text-[#2d3440]' : 'text-zinc-300'
+          }`}>
             {lyricsData.plainText}
           </div>
         )}
@@ -359,7 +414,11 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
 
       {/* Mobile-only Bottom Playback Controls Bar */}
       <div className="md:hidden shrink-0 z-20 px-4 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] pt-2">
-        <div className="flex items-center justify-between bg-[#0e0e16]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-2.5 shadow-2xl">
+        <div className={`flex items-center justify-between backdrop-blur-xl border rounded-2xl p-2.5 ${
+          isLight
+            ? 'bg-[#f4f2ec]/95 border-[#d8d3c8] shadow-[0_8px_24px_rgba(31,36,45,0.12)]'
+            : 'bg-[#0e0e16]/95 border-white/10 shadow-2xl'
+        }`}>
           <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
             {currentTrack?.cover_art && (
               <img
@@ -369,8 +428,10 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
               />
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-white truncate">{currentTrack?.title || 'Spytify'}</p>
-              <p className="text-[10px] text-zinc-400 font-mono">
+              <p className={`text-xs font-bold truncate ${isLight ? 'text-[#1f242d]' : 'text-white'}`}>
+                {currentTrack?.title || 'Spytify'}
+              </p>
+              <p className={`text-[10px] font-mono ${isLight ? 'text-[#626a78]' : 'text-zinc-400'}`}>
                 {formatTime(currentTime)} / {formatTime(duration || currentTrack?.duration_secs || 0)}
               </p>
             </div>
@@ -381,7 +442,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
               <button
                 type="button"
                 onClick={onPrev}
-                className="p-1.5 text-zinc-300 hover:text-white cursor-pointer"
+                className={`p-1.5 cursor-pointer ${isLight ? 'text-[#434a56] hover:text-[#1f242d]' : 'text-zinc-300 hover:text-white'}`}
                 title={language === 'vi' ? 'Bài trước' : 'Previous'}
               >
                 <SkipBack className="w-5 h-5 fill-current" />
@@ -393,8 +454,8 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                 onClick={onTogglePlay}
                 className="w-10 h-10 rounded-full flex items-center justify-center shadow-lg cursor-pointer active:scale-95 transition-transform"
                 style={{
-                  backgroundColor: accentColor,
-                  color: '#ffffff',
+                  backgroundColor: effectiveAccent,
+                  color: accentForeground,
                 }}
                 title={isPlaying ? (language === 'vi' ? 'Tạm dừng' : 'Pause') : (language === 'vi' ? 'Phát' : 'Play')}
               >
@@ -405,7 +466,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
               <button
                 type="button"
                 onClick={onNext}
-                className="p-1.5 text-zinc-300 hover:text-white cursor-pointer"
+                className={`p-1.5 cursor-pointer ${isLight ? 'text-[#434a56] hover:text-[#1f242d]' : 'text-zinc-300 hover:text-white'}`}
                 title={language === 'vi' ? 'Bài tiếp theo' : 'Next'}
               >
                 <SkipForward className="w-5 h-5 fill-current" />

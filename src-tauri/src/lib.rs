@@ -2197,6 +2197,32 @@ fn set_launch_on_startup(enabled: bool) -> Result<bool, String> {
     }
 }
 
+#[tauri::command]
+fn clear_app_cache() -> Result<u64, String> {
+    let mut cleared: u64 = 0;
+
+    if let Ok(mut guard) = RELATED_CACHE.lock() {
+        if let Some(map) = guard.as_mut() {
+            cleared += map.len() as u64;
+            map.clear();
+        }
+    }
+
+    let temp_dir = std::env::temp_dir();
+    for filename in [
+        "Spytify_Update.dmg",
+        "Spytify_Update_Setup.exe",
+        "Spytify_Update.exe",
+    ] {
+        let candidate = temp_dir.join(filename);
+        if candidate.is_file() && std::fs::remove_file(&candidate).is_ok() {
+            cleared += 1;
+        }
+    }
+
+    Ok(cleared)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "windows")]
@@ -2446,7 +2472,8 @@ pub fn run() {
             db_delete_channel_messages,
             db_delete_server_messages,
             db_purge_expired_server_messages,
-            hide_screen_share_notification
+            hide_screen_share_notification,
+            clear_app_cache
         ])
         .run(tauri::generate_context!())
         .expect("error while running soundify application");

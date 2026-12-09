@@ -536,7 +536,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'auth.autoFillCode': '⚡ Tự động điền mã',
     'auth.codeCopied': 'Đã sao chép mã!',
     'auth.visitWebsite': '🌐 Truy cập Trang chủ Spytify (Website giới thiệu)',
-    'website.title': 'Trang chủ Spytify (Website Vercel)',
+    'website.title': 'Trang chủ Spytify',
     'website.btnOpen': 'Mở Website Giới Thiệu',
     'website.headerBtn': 'Trang chủ Spytify',
     'website.sidebarPill': 'Trang chủ Web',
@@ -1159,8 +1159,8 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'auth.instantSecurityCodeDesc': 'If email delivery is delayed or not received due to Supabase SMTP limits, use this instant recovery code:',
     'auth.autoFillCode': '⚡ Auto-fill code',
     'auth.codeCopied': 'Code copied!',
-    'auth.visitWebsite': '🌐 Visit Spytify Landing Page (Vercel Website)',
-    'website.title': 'Spytify Website (Vercel Landing)',
+    'auth.visitWebsite': '🌐 Visit Spytify Website',
+    'website.title': 'Spytify Website',
     'website.btnOpen': 'Open Introduction Website',
     'website.headerBtn': 'Spytify Web',
     'website.sidebarPill': 'Landing Page',
@@ -1783,8 +1783,8 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'auth.instantSecurityCodeDesc': 'Supabase SMTP制限によりメールが届かない場合は、この復旧コードを直接ご利用ください：',
     'auth.autoFillCode': '⚡ コードを自動入力',
     'auth.codeCopied': 'コードをコピーしました！',
-    'auth.visitWebsite': '🌐 Spytify紹介ウェブサイトへ（Vercel）',
-    'website.title': 'Spytify 公式サイト（Vercel）',
+    'auth.visitWebsite': '🌐 Spytify 公式サイトへ',
+    'website.title': 'Spytify 公式サイト',
     'website.btnOpen': '紹介サイトを開く',
     'website.headerBtn': 'Spytify Web',
     'website.sidebarPill': '公式Webサイト',
@@ -2407,8 +2407,8 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'auth.instantSecurityCodeDesc': '如因 Supabase SMTP 限制未收到邮件，您可以直接使用以下备用恢复码：',
     'auth.autoFillCode': '⚡ 自动填入验证码',
     'auth.codeCopied': '验证码已复制！',
-    'auth.visitWebsite': '🌐 访问 Spytify 介绍主页 (Vercel)',
-    'website.title': 'Spytify 官方介绍网站 (Vercel)',
+    'auth.visitWebsite': '🌐 访问 Spytify 官方网站',
+    'website.title': 'Spytify 官方网站',
     'website.btnOpen': '在浏览器打开介绍主页',
     'website.headerBtn': 'Spytify 主页',
     'website.sidebarPill': '官方主页',
@@ -2999,8 +2999,8 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'auth.instantSecurityCodeDesc': 'Supabase SMTP 제한으로 이메일을 받지 못한 경우, 다음 보안 복구 코드를 직접 사용하실 수 있습니다:',
     'auth.autoFillCode': '⚡ 코드 자동 입력',
     'auth.codeCopied': '코드 복사 완료!',
-    'auth.visitWebsite': '🌐 Spytify 소개 웹사이트 방문 (Vercel)',
-    'website.title': 'Spytify 소개 웹사이트 (Vercel)',
+    'auth.visitWebsite': '🌐 Spytify 공식 웹사이트 방문',
+    'website.title': 'Spytify 공식 웹사이트',
     'website.btnOpen': '소개 사이트 열기',
     'website.headerBtn': 'Spytify 웹',
     'website.sidebarPill': '공식 웹사이트',
@@ -3134,4 +3134,31 @@ export function getTranslation(lang: LanguageCode | string, key: string, params?
     });
   }
   return text;
+}
+
+export interface MultiLangText {
+  vi: string;
+  en: string;
+  ja: string;
+  zh: string;
+  ko: string;
+}
+
+/**
+ * Picks localized text across all 5 supported languages (vi, en-US, ja, zh-CN, ko).
+ */
+export function pickLang(lang: LanguageCode | string, text: MultiLangText): string {
+  const norm = normalizeLanguageCode(lang);
+  switch (norm) {
+    case 'vi':
+      return text.vi;
+    case 'ja':
+      return text.ja;
+    case 'zh-CN':
+      return text.zh;
+    case 'ko':
+      return text.ko;
+    default:
+      return text.en;
+  }
 }

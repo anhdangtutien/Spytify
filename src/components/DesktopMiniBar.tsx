@@ -404,7 +404,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
           <button
             type="button"
             onClick={onTogglePlay}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-black bg-white hover:scale-105 active:scale-95 transition-transform shadow-md cursor-pointer mx-0.5"
+            className="spytify-play-btn w-8 h-8 rounded-full flex items-center justify-center text-black bg-white hover:scale-105 active:scale-95 transition-transform shadow-md cursor-pointer mx-0.5"
             title={isPlaying ? (isVi ? 'Tạm dừng' : 'Pause') : (isVi ? 'Phát tiếp' : 'Play')}
           >
             {isPlaying ? (

@@ -80,16 +80,26 @@
       color-scheme: light;
     }
     html, body {
-      background-color: #09090b;
-      color: #e4e4e7;
+      background-color: #06110d;
+      color: #e6f0eb;
       font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
       -webkit-font-smoothing: antialiased;
       transition: background-color .2s ease, color .2s ease;
     }
+    body {
+      background-image: radial-gradient(
+        ellipse 80% 32% at 50% 0%,
+        rgba(220, 38, 38, 0.08),
+        rgba(16, 185, 129, 0.05) 45%,
+        transparent 80%
+      );
+      background-repeat: no-repeat;
+    }
     html.light-mode,
     html.light-mode body {
-      background-color: #F6F5F1;
-      color: #27272A;
+      background-color: #edf2f8;
+      background-image: none;
+      color: #14222c;
     }
     * { -webkit-tap-highlight-color: transparent; }
     .tab-btn {
@@ -114,25 +124,45 @@
     details summary::-webkit-details-marker { display: none; }
     details[open] summary svg { transform: rotate(180deg); }
 
-    /* Warm Ivory Studio Light Mode */
+    /* Warm Ivory -> Frost Light Mode & Midnight Evergreen Dark Mode */
+    header {
+      background-color: rgba(6, 17, 13, 0.88) !important;
+      border-color: #173025 !important;
+    }
+    footer {
+      border-color: #173025 !important;
+    }
+    .bg-\[\#111114\],
+    .bg-\[\#0e0e11\],
+    .bg-\[\#121216\] {
+      background-color: #0b1c15 !important;
+      border-color: #193428 !important;
+    }
+    .bg-\[\#09090b\],
+    .bg-\[\#0b0b0e\] {
+      background-color: #081510 !important;
+    }
+    .hover\:bg-\[\#19191e\]:hover {
+      background-color: #12291f !important;
+    }
     html.light-mode header {
-      background-color: rgba(246, 245, 241, 0.90) !important;
-      border-color: rgba(24, 24, 27, 0.09) !important;
+      background-color: rgba(247, 250, 253, 0.90) !important;
+      border-color: #ccd9e7 !important;
     }
     html.light-mode footer {
-      background-color: #EFECE4 !important;
-      border-color: rgba(24, 24, 27, 0.09) !important;
-      color: #52525B !important;
+      background-color: #e2ebf4 !important;
+      border-color: #ccd9e7 !important;
+      color: #394b5c !important;
     }
     html.light-mode .bg-\[\#111114\],
     html.light-mode .bg-\[\#0e0e11\],
     html.light-mode .bg-\[\#121216\] {
-      background-color: #FFFFFF !important;
-      border-color: rgba(24, 24, 27, 0.10) !important;
+      background-color: #f7fafd !important;
+      border-color: #ccd9e7 !important;
     }
     html.light-mode .bg-\[\#09090b\],
     html.light-mode .bg-\[\#0b0b0e\] {
-      background-color: #F1EFE9 !important;
+      background-color: #e8f0f7 !important;
     }
     html.light-mode .showcase-frame {
       background-color: #EAE7DF !important;
@@ -220,11 +250,49 @@
       background-color: rgba(255, 255, 255, 0.02);
     }
     html.light-mode .problem-row:hover {
-      background-color: rgba(24, 24, 27, 0.028);
+      background-color: rgba(20, 34, 44, 0.03);
+    }
+    @keyframes landingBulbPulse {
+      0%, 100% { opacity: 0.45; transform: scale(0.92); }
+      50% { opacity: 1; transform: scale(1.06); }
+    }
+    .landing-fairy-bulb {
+      animation: landingBulbPulse 3.6s ease-in-out infinite;
+    }
+    .holiday-wish-card {
+      background: linear-gradient(145deg, rgba(16, 38, 29, 0.92), rgba(10, 24, 19, 0.95));
+      border-color: rgba(52, 211, 153, 0.22);
+    }
+    html.light-mode .holiday-wish-card {
+      background: linear-gradient(145deg, #f8fbff, #eef5fc);
+      border-color: #bfd3e8;
+      box-shadow: 0 12px 32px rgba(20, 34, 44, 0.06);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .landing-fairy-bulb { animation: none; opacity: 0.8; }
+      #landing-snow-canvas { display: none; }
     }
   </style>
 </head>
 <body class="selection:bg-brand selection:text-white">
+
+  <!-- Delicate Christmas Fairy Garland & Soft Snowfall Canvas -->
+  <div aria-hidden="true" class="fixed top-0 inset-x-0 z-[60] h-3 pointer-events-none select-none overflow-hidden">
+    <div class="w-full h-[1px]" style="background: linear-gradient(90deg, transparent, rgba(52,211,153,0.35), rgba(248,113,113,0.4), rgba(250,204,21,0.35), transparent);"></div>
+    <div class="max-w-5xl mx-auto flex items-start justify-between px-8 sm:px-14">
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-red-500 shadow-[0_0_8px_#ef4444]"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-amber-300 shadow-[0_0_8px_#facc15]" style="animation-delay:.35s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-emerald-400 shadow-[0_0_8px_#34d399]" style="animation-delay:.7s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-sky-400 shadow-[0_0_8px_#60a5fa]" style="animation-delay:1.05s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-red-500 shadow-[0_0_8px_#ef4444]" style="animation-delay:1.4s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-amber-300 shadow-[0_0_8px_#facc15]" style="animation-delay:1.75s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-emerald-400 shadow-[0_0_8px_#34d399]" style="animation-delay:2.1s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-sky-400 shadow-[0_0_8px_#60a5fa]" style="animation-delay:2.45s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-red-500 shadow-[0_0_8px_#ef4444]" style="animation-delay:2.8s"></span>
+      <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-amber-300 shadow-[0_0_8px_#facc15]" style="animation-delay:3.15s"></span>
+    </div>
+  </div>
+  <canvas id="landing-snow-canvas" aria-hidden="true" class="fixed inset-0 w-full h-full z-[55] pointer-events-none"></canvas>
 
   <!-- Header -->
   <header class="sticky top-0 z-50 bg-[#09090b]/90 backdrop-blur-md border-b border-white/[0.07]">
@@ -280,7 +348,7 @@
               <span id="file-size-badge" class="text-xs font-mono text-rose-100/90">~15 MB</span>
             </a>
 
-            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.3.3/Spytify_1.3.3_universal.dmg" download="Spytify_1.3.3_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
+            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.3.4/Spytify_1.3.4_universal.dmg" download="Spytify_1.3.4_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
               <svg class="w-4 h-4 text-zinc-300 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
               <span>macOS (.dmg)</span>
             </a>
@@ -292,7 +360,8 @@
           </div>
 
           <p class="mt-4 text-xs text-zinc-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.3.3</span>
+            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.3.4</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-400/25 bg-emerald-500/10 text-emerald-400" data-i18n="hero.seasonTag">Phiên bản Giáng sinh</span>
             <span>·</span>
             <span data-i18n="hero.meta">Miễn phí, mã nguồn mở · Windows, macOS &amp; Web (iOS / Android)</span>
           </p>
@@ -670,6 +739,31 @@
         </div>
       </div>
     </section>
+    <!-- Holiday Greeting Banner -->
+    <section id="holiday-wish" class="py-12 sm:py-16 border-t border-white/[0.07]">
+      <div class="max-w-4xl mx-auto px-5">
+        <div class="holiday-wish-card rounded-2xl border p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+          <div class="space-y-2.5">
+            <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-mono border border-emerald-400/25 bg-emerald-500/10 text-emerald-400">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2v20m10-10H2m15.07-7.07L6.93 17.07m0-10.14l10.14 10.14"/></svg>
+              <span data-i18n="christmas.badge">Giáng sinh An lành · Năm mới Hạnh phúc</span>
+            </div>
+            <h2 data-i18n="christmas.wishTitle" class="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Chúc bạn một mùa Giáng sinh an lành, ấm áp bên những giai điệu yêu thích.
+            </h2>
+            <p data-i18n="christmas.wishBody" class="text-sm text-zinc-400 leading-relaxed max-w-2xl">
+              Cảm ơn bạn đã tin tưởng, lắng nghe nhạc và cùng bạn bè trò chuyện trên Spy Jam suốt thời gian qua. Chúc bạn một mùa lễ hội tràn ngập niềm vui, bình an và thật nhiều năng lượng cho năm mới sắp tới!
+            </p>
+            <p data-i18n="christmas.wishSign" class="text-xs font-mono text-emerald-400 pt-1">
+              Merry Christmas &amp; Happy New Year — anhdangtutien &amp; Spytify Team
+            </p>
+          </div>
+          <a href="#download" data-i18n="christmas.cta" class="btn-dl px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs font-semibold shrink-0 transition-colors">
+            Trải nghiệm v1.3.4
+          </a>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Footer -->
@@ -690,7 +784,7 @@
   </footer>
 
   <script>
-  var latestReleaseLabel = 'v1.3.3';
+  var latestReleaseLabel = 'v1.3.4';
   var currentLandingLang = 'vi';
   var currentLandingTheme = 'dark';
 
@@ -708,6 +802,7 @@
       'hero.desc': 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
       'hero.downloadWin': 'Tải cho Windows',
       'hero.openWeb': 'Mở Spy Jam Web',
+      'hero.seasonTag': 'Phiên bản Giáng sinh',
       'hero.meta': 'Miễn phí, mã nguồn mở · Windows, macOS & Web (iOS / Android)',
       'preview.tabPlayer': 'Trình phát nhạc',
       'preview.tabJam': 'Spy Jam',
@@ -777,7 +872,12 @@
       'faq.q3Body': 'Kho nhạc và album lưu cục bộ trong SQLite trên máy bạn (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). Tài khoản chỉ cần dùng khi bạn muốn đồng bộ hồ sơ/album sang máy khác hoặc vào phòng Spy Jam.',
       'footer.download': 'Tải xuống',
       'footer.terms': 'Điều khoản',
-      'footer.issues': 'Báo lỗi'
+      'footer.issues': 'Báo lỗi',
+      'christmas.badge': 'Giáng sinh An lành · Năm mới Hạnh phúc',
+      'christmas.wishTitle': 'Chúc bạn một mùa Giáng sinh an lành, ấm áp bên những giai điệu yêu thích.',
+      'christmas.wishBody': 'Cảm ơn bạn đã tin tưởng, lắng nghe nhạc và cùng bạn bè trò chuyện trên Spy Jam suốt thời gian qua. Chúc bạn một mùa lễ hội tràn ngập niềm vui, bình an và thật nhiều năng lượng cho năm mới sắp tới!',
+      'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
+      'christmas.cta': 'Trải nghiệm v1.3.4'
     },
     en: {
       metaTitle: 'Spytify — Multi-source music player & Spy Jam rooms',
@@ -792,6 +892,7 @@
       'hero.desc': 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
       'hero.downloadWin': 'Download for Windows',
       'hero.openWeb': 'Open Spy Jam Web',
+      'hero.seasonTag': 'Christmas Edition',
       'hero.meta': 'Free & open-source · Windows, macOS & Web (iOS / Android)',
       'preview.tabPlayer': 'Music Player',
       'preview.tabJam': 'Spy Jam',
@@ -861,7 +962,12 @@
       'faq.q3Body': 'Your library and albums live locally in SQLite (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). An account is only used if you sync profiles/albums across devices or join Spy Jam.',
       'footer.download': 'Download',
       'footer.terms': 'Terms & Privacy',
-      'footer.issues': 'Report bug'
+      'footer.issues': 'Report bug',
+      'christmas.badge': 'Season’s Greetings · Spytify v1.3.4',
+      'christmas.wishTitle': 'Wishing you a peaceful, warm Christmas filled with your favorite music.',
+      'christmas.wishBody': 'Thank you for listening, sharing songs, and hanging out in Spy Jam rooms with us. May your holidays bring calm moments, great tunes, and an inspiring start to the New Year!',
+      'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
+      'christmas.cta': 'Try v1.3.4'
     }
   };
 
@@ -1043,6 +1149,64 @@
         if (foundExe && foundDmg) break;
       }
     } catch (e) { console.warn('GitHub API:', e); }
+  })();
+
+  (function () {
+    var canvas = document.getElementById('landing-snow-canvas');
+    if (!canvas || !canvas.getContext) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var ctx = canvas.getContext('2d');
+    var w = window.innerWidth || 1280;
+    var h = window.innerHeight || 720;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    function resizeSnow() {
+      w = window.innerWidth || 1280;
+      h = window.innerHeight || 720;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeSnow();
+    window.addEventListener('resize', resizeSnow);
+    var flakes = [];
+    for (var i = 0; i < 28; i++) {
+      flakes.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: 1.0 + Math.random() * 1.8,
+        vy: 14 + Math.random() * 20,
+        phase: Math.random() * Math.PI * 2,
+        amp: 8 + Math.random() * 12,
+        alpha: 0.25 + Math.random() * 0.4
+      });
+    }
+    var last = performance.now();
+    function tickSnow(now) {
+      requestAnimationFrame(tickSnow);
+      if (document.hidden || now - last < 33) return;
+      var dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      ctx.clearRect(0, 0, w, h);
+      var isLight = document.documentElement.classList.contains('light-mode');
+      for (var i = 0; i < flakes.length; i++) {
+        var f = flakes[i];
+        f.y += f.vy * dt;
+        f.phase += 0.8 * dt;
+        var dx = (f.x + Math.sin(f.phase) * f.amp + w) % w;
+        if (f.y - f.r > h) {
+          f.y = -f.r - Math.random() * 16;
+          f.x = Math.random() * w;
+        }
+        ctx.beginPath();
+        ctx.arc(dx, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = isLight
+          ? 'rgba(116, 158, 204, ' + f.alpha.toFixed(2) + ')'
+          : 'rgba(255, 255, 255, ' + f.alpha.toFixed(2) + ')';
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(tickSnow);
   })();
   </script>
 </body>

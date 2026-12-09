@@ -441,7 +441,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 w-full pb-16">
+    <div className="flex-1 w-full pb-0">
       {/* Desktop Search Header: Trên desktop chỉ hiển thị tiêu đề và trạng thái, dùng ô search trên thanh window */}
       <div className="hidden md:flex items-center justify-between mb-4 pb-2 border-b border-white/5">
         <div className="flex items-center gap-2.5">
@@ -481,7 +481,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               }}
               onKeyDown={handleKeyDown}
               placeholder={getTranslation(language, 'search.placeholder')}
-              className="w-full pl-10 pr-28 py-2.5 bg-zinc-900/80 hover:bg-zinc-900 focus:bg-zinc-900 text-white rounded-xl text-xs outline-none border border-white/10 transition-all"
+              className="spytify-search-input w-full pl-10 pr-28 py-2.5 bg-zinc-900/80 hover:bg-zinc-900 focus:bg-zinc-900 text-white rounded-xl text-xs outline-none border border-white/10 transition-all"
               style={{ borderColor: query ? `${accentColor}80` : undefined }}
             />
             {query && (

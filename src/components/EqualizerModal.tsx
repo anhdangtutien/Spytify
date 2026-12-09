@@ -22,6 +22,7 @@ import {
 } from '../services/equalizer';
 import { LanguageCode } from '../locales/i18n';
 import { Track } from '../types';
+import { getReadableAccentColor } from '../utils/trackUtils';
 
 interface EqualizerModalProps {
   isOpen: boolean;
@@ -63,6 +64,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   onUpdateAudioFxPreset,
 }) => {
   const isLight = themeMode === 'light';
+  const effectiveAccent = getReadableAccentColor(accentColor, themeMode);
   const [eqState, setEqState] = useState<EqualizerState>(() => loadEqualizerState());
   const [customPresets, setCustomPresets] = useState<CustomEqualizerPreset[]>(() => loadCustomPresets());
   const [isSavingPreset, setIsSavingPreset] = useState(false);
@@ -107,8 +109,17 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const width = canvas.width;
-    const height = canvas.height;
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(240, Math.round(rect.width || 640));
+    const height = Math.max(96, Math.round(rect.height || 116));
+    const dpr = Math.min(Math.max(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 2, 2), 3);
+    const targetBufW = Math.round(width * dpr);
+    const targetBufH = Math.round(height * dpr);
+    if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
+      canvas.width = targetBufW;
+      canvas.height = targetBufH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     // Subtle +7.5dB / -7.5dB horizontal guides
@@ -150,8 +161,8 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
     // Soft under-curve fill
     const gradient = ctx.createLinearGradient(0, 0, 0, height);
     if (eqState.enabled) {
-      gradient.addColorStop(0, `${accentColor}30`);
-      gradient.addColorStop(0.65, `${accentColor}0d`);
+      gradient.addColorStop(0, `${effectiveAccent}30`);
+      gradient.addColorStop(0.65, `${effectiveAccent}0d`);
       gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
     } else {
       gradient.addColorStop(0, 'rgba(148, 163, 184, 0.12)');
@@ -181,7 +192,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
       const cpx = (p0.x + p1.x) / 2;
       ctx.bezierCurveTo(cpx, p0.y, cpx, p1.y, p1.x, p1.y);
     }
-    ctx.strokeStyle = eqState.enabled ? accentColor : (isLight ? '#94a3b8' : '#52525b');
+    ctx.strokeStyle = eqState.enabled ? effectiveAccent : (isLight ? '#94a3b8' : '#52525b');
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -189,13 +200,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
     points.forEach(p => {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
-      ctx.fillStyle = isLight ? '#ffffff' : '#0b0b0f';
+      ctx.fillStyle = isLight ? '#f4f2ec' : '#0b0b0f';
       ctx.fill();
-      ctx.strokeStyle = eqState.enabled ? accentColor : (isLight ? '#94a3b8' : '#52525b');
+      ctx.strokeStyle = eqState.enabled ? effectiveAccent : (isLight ? '#94a3b8' : '#52525b');
       ctx.lineWidth = 1.75;
       ctx.stroke();
     });
-  }, [eqState, accentColor, isLight]);
+  }, [eqState, effectiveAccent, isLight, isOpen]);
 
   if (!isOpen) return null;
 
@@ -938,7 +949,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                             style={{
                               top: `${fillTop}%`,
                               height: `${fillHeight}%`,
-                              backgroundColor: eqState.enabled ? accentColor : '#64748b',
+                              backgroundColor: eqState.enabled ? effectiveAccent : '#64748b',
                               opacity: eqState.enabled ? 0.9 : 0.4,
                             }}
                           />

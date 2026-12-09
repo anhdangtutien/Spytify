@@ -398,11 +398,70 @@ export async function normalizeProfileImageWithCrop(
   }
 }
 
+export const LOCAL_HD_BANNER_MAX_DIMENSION = 4096;
+
+/**
+ * Keep full native banner pixel dimensions intact up to maxDimension (only capping extreme GPUs >4096px).
+ */
+export function computeNativeBannerDimensions(
+  srcWidth: number,
+  srcHeight: number,
+  maxDimension = LOCAL_HD_BANNER_MAX_DIMENSION
+): { width: number; height: number } {
+  const safeW = Math.max(1, Math.round(srcWidth));
+  const safeH = Math.max(1, Math.round(srcHeight));
+  const limit = Math.max(1, Math.round(maxDimension));
+  if (safeW <= limit && safeH <= limit) {
+    return { width: safeW, height: safeH };
+  }
+  const scale = limit / Math.max(safeW, safeH);
+  return {
+    width: Math.max(1, Math.round(safeW * scale)),
+    height: Math.max(1, Math.round(safeH * scale)),
+  };
+}
+
+/**
+ * Crop a user-selected banner at full native pixel resolution (no 960x320 downscale or 95KB compression)
+ * for crisp local display on the user's own device.
+ */
+export async function cropBannerNativeResolution(
+  source: File | string,
+  cropRect: CoverCropRect
+): Promise<string> {
+  const decoded =
+    typeof source === 'string'
+      ? await decodeImageUrlSource(source)
+      : await decodeImageSource(source);
+
+  try {
+    const safeSx = Math.max(0, Math.min(decoded.width - 1, Math.round(cropRect.sx)));
+    const safeSy = Math.max(0, Math.min(decoded.height - 1, Math.round(cropRect.sy)));
+    const safeSw = Math.max(1, Math.min(decoded.width - safeSx, Math.round(cropRect.sw)));
+    const safeSh = Math.max(1, Math.min(decoded.height - safeSy, Math.round(cropRect.sh)));
+    const target = computeNativeBannerDimensions(safeSw, safeSh);
+
+    const canvas = drawCanvasStep(
+      decoded.source,
+      safeSx,
+      safeSy,
+      safeSw,
+      safeSh,
+      target.width,
+      target.height
+    );
+    const mime = getPreferredOutputMime();
+    return canvas.toDataURL(mime, 0.95);
+  } finally {
+    decoded.cleanup();
+  }
+}
+
 export const CHAT_IMAGE_PRESET = {
   maxWidth: 1280,
   maxHeight: 1280,
-  maxBytes: 180 * 1024,
-  qualitySteps: [0.84, 0.76, 0.68, 0.58, 0.48],
+  maxBytes: 95 * 1024,
+  qualitySteps: [0.82, 0.72, 0.62, 0.52, 0.42],
 } as const;
 
 /**

@@ -55,6 +55,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   accentColor = '#ff2a55',
   onOpenWhatsNew,
 }) => {
+  const isLight = themeMode === 'light';
   const [isMaximized, setIsMaximized] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLangOpen, setIsLangOpen] = useState(false);
@@ -383,8 +384,12 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
             data-tour="titlebar-search"
             onDoubleClick={(e) => e.stopPropagation()}
             className={`relative flex items-center justify-start h-8 rounded-full overflow-hidden no-drag select-none ${
-              isSearchActive 
-                ? 'bg-[#1f1f26] border border-white/[0.12] hover:border-white/20 focus-within:border-white/30 focus-within:bg-[#262630] shadow-inner' 
+              isLight
+                ? isSearchActive
+                  ? 'bg-[#fbfaf7] border border-[#bdb6a8] hover:border-[#9e9688] focus-within:border-[#1f242d]/60 focus-within:ring-2 focus-within:ring-[#1f242d]/10 shadow-[0_1px_3px_rgba(31,36,45,0.08)]'
+                  : 'bg-[#fbfaf7] hover:bg-[#ffffff] border border-[#c9c2b5] hover:border-[#9e9688] shadow-[0_1px_2px_rgba(31,36,45,0.06)] cursor-pointer'
+                : isSearchActive
+                ? 'bg-[#1f1f26] border border-white/[0.12] hover:border-white/20 focus-within:border-white/30 focus-within:bg-[#262630] shadow-inner'
                 : 'bg-[#1f1f26] hover:bg-[#282832] border border-transparent cursor-pointer'
             }`}
             style={{
@@ -417,7 +422,11 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                 }
               }}
               className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors duration-200 ${
-                isSearchActive
+                isLight
+                  ? isSearchActive
+                    ? 'text-[#1f242d]'
+                    : 'text-[#3b4250] hover:text-[#1f242d]'
+                  : isSearchActive
                   ? 'text-white'
                   : 'text-zinc-300 hover:text-white'
               }`}
@@ -439,7 +448,9 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               }}
               placeholder={language === 'vi' ? 'Bạn muốn nghe gì?' : 'What do you want to play?'}
               tabIndex={isSearchActive ? 0 : -1}
-              className={`min-w-[200px] flex-1 h-full text-xs font-medium bg-transparent text-white placeholder-zinc-400 focus:outline-none select-text transition-opacity duration-300 ease-out ${
+              className={`min-w-[200px] flex-1 h-full text-xs font-medium bg-transparent focus:outline-none select-text transition-opacity duration-300 ease-out ${
+                isLight ? 'text-[#1f242d]' : 'text-white placeholder-zinc-400'
+              } ${
                 isSearchActive 
                   ? 'opacity-100 pr-14 pointer-events-auto' 
                   : 'opacity-0 pr-0 pointer-events-none'
@@ -462,7 +473,11 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                     onSearchChange('');
                     searchInputRef.current?.focus();
                   }}
-                  className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  className={`p-1 rounded-full cursor-pointer transition-colors ${
+                    isLight
+                      ? 'text-[#434a56] hover:text-[#1f242d] hover:bg-black/[0.06]'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                  }`}
                   title={language === 'vi' ? 'Xóa tìm kiếm' : 'Clear search'}
                 >
                   <X className="w-3.5 h-3.5" />
@@ -474,13 +489,17 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                     e.stopPropagation();
                     handleCollapseSearch();
                   }}
-                  className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                  className={`p-1 rounded-full cursor-pointer transition-colors ${
+                    isLight
+                      ? 'text-[#434a56] hover:text-[#1f242d] hover:bg-black/[0.06]'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                  }`}
                   title={language === 'vi' ? 'Thu gọn ô tìm kiếm' : 'Collapse search'}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
-              <div className="w-[1px] h-3.5 bg-white/15 my-auto" />
+              <div className={`w-[1px] h-3.5 my-auto ${isLight ? 'bg-[#1f242d]/15' : 'bg-white/15'}`} />
               <button
                 type="button"
                 onClick={(e) => {
@@ -488,7 +507,11 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                   onNavigateView('library');
                   setIsSearchExpanded(false);
                 }}
-                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                className={`p-1 rounded-full cursor-pointer transition-colors ${
+                  isLight
+                    ? 'text-[#434a56] hover:text-[#1f242d] hover:bg-black/[0.06]'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                }`}
                 title={language === 'vi' ? 'Khám phá / Browse' : 'Browse'}
               >
                 <Layers className="w-3.5 h-3.5" />

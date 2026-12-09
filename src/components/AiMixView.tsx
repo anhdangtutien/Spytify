@@ -561,7 +561,7 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
   }, [selectedGenre]);
 
   return (
-    <div className="flex-1 w-full pb-16 select-none">
+    <div className="flex-1 w-full pb-0 select-none">
       {/* Header Banner — Spy AI Studio (Smart DJ Bắt buộc & Luôn hoạt động) */}
       <div className="mb-6 p-5 sm:p-6 rounded-2xl bg-[#0a0a0d] border border-[#161620] flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm relative overflow-hidden">
         {/* Subtle Ambient Glow */}

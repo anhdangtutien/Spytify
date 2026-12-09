@@ -3,6 +3,7 @@ import { Activity, Radio, Sliders, RotateCcw } from 'lucide-react';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { Track } from '../types';
 import { MarqueeText } from './MarqueeText';
+import { getReadableAccentColor } from '../utils/trackUtils';
 import {
   EqualizerState,
   loadEqualizerState,
@@ -83,6 +84,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 }) => {
   const isLight = themeMode === 'light';
   const isVi = language === 'vi';
+  const effectiveAccent = getReadableAccentColor(accentColor, themeMode);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const freqDataRef = useRef<Uint8Array | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -174,6 +176,9 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       freqDataRef.current = new Uint8Array(analyser.frequencyBinCount);
     }
 
+    const CSS_WIDTH = 224;
+    const CSS_HEIGHT = 24;
+
     let animationId = 0;
     let lastTime = performance.now();
     const FRAME_INTERVAL = 1000 / 60; // 60fps smooth physics
@@ -185,11 +190,30 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
-      const width = canvas.width;
-      const height = canvas.height;
+      const dpr = Math.min(Math.max(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 2, 2), 3);
+      const targetBufW = Math.round(CSS_WIDTH * dpr);
+      const targetBufH = Math.round(CSS_HEIGHT * dpr);
+      if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
+        canvas.width = targetBufW;
+        canvas.height = targetBufH;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const width = CSS_WIDTH;
+      const height = CSS_HEIGHT;
       const midY = height / 2;
 
       ctx.clearRect(0, 0, width, height);
+
+      // Subtle studio oscilloscope horizon line
+      ctx.save();
+      ctx.strokeStyle = isLight ? 'rgba(31, 36, 45, 0.10)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, midY);
+      ctx.lineTo(width, midY);
+      ctx.stroke();
+      ctx.restore();
 
       // ─── Audio Data or Synthesis Sampling ───
       let targetEnergy = 0.08; // Idle breathing baseline
@@ -248,14 +272,14 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       const amp = energyRef.current * (height * 0.42);
 
       // ─── Multi-Layer Fluid Waveform Rendering ───
-      const points = 70;
+      const points = 120;
       const step = width / (points - 1);
 
       // Layer 1: Ambient Under-Glow Translucent Area Fill
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-      bgGrad.addColorStop(0, `${accentColor}30`);
-      bgGrad.addColorStop(0.5, `${accentColor}12`);
-      bgGrad.addColorStop(1, `${accentColor}00`);
+      const bgGrad = ctx.createLinearGradient(0, isLight ? midY - height * 0.4 : 0, 0, height);
+      bgGrad.addColorStop(0, `${effectiveAccent}${isLight ? '16' : '30'}`);
+      bgGrad.addColorStop(0.5, `${effectiveAccent}${isLight ? '05' : '12'}`);
+      bgGrad.addColorStop(1, `${effectiveAccent}00`);
 
       ctx.beginPath();
       ctx.moveTo(0, height);
@@ -285,11 +309,11 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       ctx.fillStyle = bgGrad;
       ctx.fill();
 
-      // Layer 2: Secondary Harmonic Wave (Ghost wave with 35% opacity)
+      // Layer 2: Secondary Harmonic Wave (Ghost wave with subtle opacity)
       ctx.save();
       ctx.beginPath();
-      ctx.strokeStyle = `${accentColor}55`;
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = `${effectiveAccent}${isLight ? '45' : '55'}`;
+      ctx.lineWidth = isLight ? 1.0 : 1.2;
       for (let i = 0; i < points; i++) {
         const x = i * step;
         const normX = i / (points - 1);
@@ -302,12 +326,12 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      // Layer 3: Primary Neon Crest Wave with Glow
+      // Layer 3: Primary Crest Wave
       ctx.save();
-      ctx.shadowColor = accentColor;
-      ctx.shadowBlur = isPlaying ? 9 : 4;
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 2.0;
+      ctx.shadowColor = isLight ? 'transparent' : effectiveAccent;
+      ctx.shadowBlur = isLight ? 0 : (isPlaying ? 9 : 4);
+      ctx.strokeStyle = effectiveAccent;
+      ctx.lineWidth = isLight ? 1.85 : 2.0;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
@@ -333,8 +357,8 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       // Layer 4: Bright Peak Center Accent
       if (isPlaying && energyRef.current > 0.4) {
         ctx.save();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = isLight ? effectiveAccent : '#ffffff';
+        ctx.lineWidth = isLight ? 1.1 : 1.0;
         ctx.beginPath();
         for (let i = Math.floor(points * 0.3); i <= Math.floor(points * 0.7); i++) {
           const x = i * step;
@@ -353,24 +377,24 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
     animationId = requestAnimationFrame(renderLoop);
     return () => cancelAnimationFrame(animationId);
-  }, [isPlaying, accentColor, audioElement, currentTime]);
+  }, [isPlaying, effectiveAccent, audioElement, currentTime, isLight]);
 
   const sourceLabel = source ? SOURCE_LABELS[source] || source.toUpperCase() : '—';
 
   return (
     <div className={`relative z-20 w-full rounded-xl px-4 py-2 flex items-center justify-between mb-3.5 select-none shadow-sm backdrop-blur transition-colors ${
       isLight 
-        ? 'bg-[#ffffff]/90 border border-[#e2e8f0] shadow-sm' 
+        ? 'bg-[#f4f2ec]/95 border border-[#d8d3c8] shadow-sm' 
         : 'bg-[#09090d] border border-[#161622]'
     }`}>
       <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden pr-3">
         <div 
           className="w-7 h-7 rounded-lg flex items-center justify-center border transition-all shrink-0"
           style={{
-            backgroundColor: `${accentColor}18`,
-            borderColor: `${accentColor}35`,
-            color: accentColor,
-            boxShadow: isPlaying ? `0 0 10px ${accentColor}30` : undefined,
+            backgroundColor: `${effectiveAccent}1a`,
+            borderColor: `${effectiveAccent}3d`,
+            color: effectiveAccent,
+            boxShadow: isPlaying ? `0 0 10px ${effectiveAccent}30` : undefined,
           }}
         >
           <Activity className={`w-3.5 h-3.5 ${isPlaying ? 'animate-pulse' : ''}`} />
@@ -395,7 +419,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
           )}
           <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded border shrink-0 ${
             isLight 
-              ? 'bg-[#f1f5f9] text-[#475569] border-[#cbd5e1]' 
+              ? 'bg-[#e5e1d8] text-[#434a56] border-[#d8d3c8]' 
               : 'bg-[#13131c] text-zinc-400 border-white/10'
           }`}>
             {sourceLabel}
@@ -436,7 +460,15 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
           })}
         </div>
 
-        <canvas ref={canvasRef} width={240} height={26} className="rounded opacity-95 shrink-0" />
+        <div
+          className={`relative rounded-lg px-2 py-0.5 border overflow-hidden shrink-0 flex items-center justify-center transition-colors ${
+            isLight
+              ? 'bg-[#e9e5dc] border-[#cdc7ba] shadow-[inset_0_1px_2px_rgba(31,36,45,0.08)]'
+              : 'bg-[#14141e] border-white/[0.12] shadow-[inset_0_1px_4px_rgba(0,0,0,0.7)]'
+          }`}
+        >
+          <canvas ref={canvasRef} width={224} height={24} className="block w-[224px] h-[24px] shrink-0" />
+        </div>
 
         {openBand !== null && (
           <div
@@ -535,7 +567,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
                       step={0.5}
                       value={avgDb}
                       onChange={(e) => handleBandSliderChange(band.key, Number(e.target.value))}
-                      style={{ accentColor }}
+                      style={{ accentColor: effectiveAccent }}
                       className="w-full h-1.5 cursor-pointer accent-current"
                     />
                   </div>

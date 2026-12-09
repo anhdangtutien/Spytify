@@ -30,7 +30,7 @@ export const CURRENT_BUILD_DATE =
   typeof __SPYTIFY_BUILD_DATE__ !== 'undefined' && typeof __SPYTIFY_BUILD_DATE__ === 'string' && __SPYTIFY_BUILD_DATE__
     ? __SPYTIFY_BUILD_DATE__
     : '2026-12-09T04:40:00Z';
-export const CURRENT_VERSION = '1.3.3';
+export const CURRENT_VERSION = '1.3.4';
 
 function isMacOSPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -392,4 +392,26 @@ export async function checkStartupUpdatePolicy(force = false): Promise<UpdatePol
     console.warn('[Updater] Failed to check startup update policy:', err);
     return null;
   }
+}
+
+export const UPDATE_NOTIFY_ON_STARTUP_KEY = 'spytify_notify_update_on_startup';
+
+/**
+ * Return whether optional startup/background update popups are enabled (defaults to true).
+ */
+export function isStartupUpdateNotifyEnabled(): boolean {
+  try {
+    return localStorage.getItem(UPDATE_NOTIFY_ON_STARTUP_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Persist user preference for showing update notifications when opening Spytify.
+ */
+export function setStartupUpdateNotifyEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(UPDATE_NOTIFY_ON_STARTUP_KEY, enabled ? 'true' : 'false');
+  } catch {}
 }

@@ -3,15 +3,18 @@ import imageCropModalSource from '../components/ImageCropModal.tsx?raw';
 import {
   CHAT_IMAGE_PRESET,
   PROFILE_IMAGE_PRESETS,
+  LOCAL_HD_BANNER_MAX_DIMENSION,
   clampCropPan,
   computeContainDimensions,
   computeCoverCropRect,
   computeInteractiveCropRect,
+  computeNativeBannerDimensions,
   computeProgressiveSteps,
   estimateDataUrlBytes,
   extractPastedImageFile,
   getImageExtensionFromUrl,
 } from './profileImage';
+import { shouldUseLocalHdBanner } from './localBannerStore';
 
 describe('profileImage presets & geometry helpers', () => {
   it('defines strict cloud-friendly budgets for avatar and banner', () => {
@@ -158,5 +161,26 @@ describe('profileImage presets & geometry helpers', () => {
     expect(imageCropModalSource).toContain('absolute inset-0 flex items-center justify-center pointer-events-none');
     expect(imageCropModalSource).toContain('shrink-0 pointer-events-none select-none object-fill');
     expect(imageCropModalSource).toContain('absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2');
+  });
+
+  it('preserves full native banner resolution locally while keeping compact cloud copy', () => {
+    expect(LOCAL_HD_BANNER_MAX_DIMENSION).toBe(4096);
+    expect(computeNativeBannerDimensions(1920, 640)).toEqual({ width: 1920, height: 640 });
+    expect(computeNativeBannerDimensions(2560, 853)).toEqual({ width: 2560, height: 853 });
+    expect(computeNativeBannerDimensions(3840, 1280)).toEqual({ width: 3840, height: 1280 });
+    expect(computeNativeBannerDimensions(6000, 2000)).toEqual({ width: 4096, height: 1365 });
+
+    const hdRecord = {
+      hdDataUrl: 'data:image/webp;base64,FULL_RES_HD',
+      cloudSignature: 'data:image/webp;base64,CLOUD_960x320',
+      updatedAt: 1000,
+    };
+    expect(shouldUseLocalHdBanner('data:image/webp;base64,CLOUD_960x320', hdRecord)).toBe(true);
+    expect(shouldUseLocalHdBanner(null, hdRecord)).toBe(false);
+    expect(shouldUseLocalHdBanner('', hdRecord)).toBe(false);
+    expect(shouldUseLocalHdBanner('https://cdn.example.com/newer-from-mobile.webp', hdRecord)).toBe(false);
+
+    expect(imageCropModalSource).toContain('cropBannerNativeResolution');
+    expect(imageCropModalSource).toContain('onApply(dataUrl, localFullResDataUrl)');
   });
 });

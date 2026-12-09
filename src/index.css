@@ -351,7 +351,8 @@ html.light-mode {
 .light-mode .bg-white\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 .light-mode .bg-white\/85:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 .light-mode .bg-white\/80:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
-.light-mode .bg-\[\#ffffff\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+.light-mode .bg-\[\#ffffff\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .bg-\[\#ffffff\]\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
   background-color: var(--light-bg-surface-glass) !important;
 }
 
@@ -457,10 +458,35 @@ html.light-mode {
 }
 
 .light-mode .text-white\/30:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
-.light-mode .text-white\/25:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode .text-white\/25:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: var(--light-text-subtle) !important;
+}
+
 .light-mode input:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *))::placeholder,
 .light-mode textarea:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *))::placeholder {
-  color: var(--light-text-subtle) !important;
+  color: #626a78 !important;
+}
+
+.light-mode .spytify-search-input:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #fbfaf7 !important;
+  border-color: #bdb6a8 !important;
+  color: #1f242d !important;
+  box-shadow: 0 1px 3px rgba(31, 36, 45, 0.08);
+}
+.light-mode .spytify-search-input:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):focus {
+  border-color: rgba(31, 36, 45, 0.6) !important;
+}
+
+.light-mode input.bg-\[\#09090c\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+.light-mode textarea.bg-\[\#09090c\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #fbfaf7 !important;
+  border-color: #bdb6a8 !important;
+  color: #1f242d !important;
+}
+
+.light-mode input.bg-\[\#09090c\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):focus,
+.light-mode textarea.bg-\[\#09090c\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):focus {
+  border-color: rgba(31, 36, 45, 0.55) !important;
 }
 
 /* Darken low-contrast pastel accents on light surfaces */
@@ -490,6 +516,26 @@ html.light-mode {
 .light-mode .text-violet-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 .light-mode .text-purple-300:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
   color: #6d28d9 !important;
+}
+
+.light-mode .text-yellow-400:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #b45309 !important;
+}
+
+.light-mode .text-cyan-400:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  color: #0e7490 !important;
+}
+
+.light-mode .hover\:text-emerald-400:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
+  color: #047857 !important;
+}
+
+.light-mode .hover\:text-cyan-400:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
+  color: #0e7490 !important;
+}
+
+.light-mode .hover\:text-amber-400:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
+  color: #b45309 !important;
 }
 
 /* Hover / focus background & text in light mode */
@@ -554,6 +600,39 @@ html.light-mode {
 .light-mode a.bg-white.text-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
   background-color: var(--light-cta-hover) !important;
   color: #ffffff !important;
+}
+
+/* Tactile raised white porcelain Play/Pause transport button in Light Mode */
+.light-mode button.spytify-play-btn.bg-white.text-black {
+  background: linear-gradient(180deg, #ffffff 0%, #f8f7f3 100%) !important;
+  background-color: #ffffff !important;
+  color: #1f242d !important;
+  border: 1.5px solid #cbc5b9 !important;
+  box-shadow:
+    0 3px 10px rgba(31, 36, 45, 0.12),
+    0 1px 2px rgba(31, 36, 45, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(31, 36, 45, 0.05) !important;
+}
+
+.light-mode button.spytify-play-btn.bg-white.text-black:hover {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #11141a !important;
+  border-color: #aea799 !important;
+  box-shadow:
+    0 5px 14px rgba(31, 36, 45, 0.16),
+    0 2px 4px rgba(31, 36, 45, 0.1),
+    inset 0 1.5px 0 #ffffff !important;
+}
+
+.light-mode button.spytify-play-btn.bg-white.text-black:active {
+  background: #f5f3ee !important;
+  background-color: #f5f3ee !important;
+  color: #11141a !important;
+  box-shadow:
+    0 1px 4px rgba(31, 36, 45, 0.12),
+    inset 0 1px 3px rgba(31, 36, 45, 0.12) !important;
 }
 
 /* White-text protection on intentional dark buttons, solid colored buttons/badges, and dark media overlays */
@@ -632,31 +711,31 @@ html.light-mode {
 .light-mode .bg-accent-red.text-white,
 .light-mode .bg-accent-red .text-white,
 .light-mode .bg-black\/40.text-white,
-.light-mode .bg-black\/40 .text-white,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/45.text-white,
-.light-mode .bg-black\/45 .text-white,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/50.text-white,
-.light-mode .bg-black\/50 .text-white,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/55.text-white,
-.light-mode .bg-black\/55 .text-white,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/60.text-white,
-.light-mode .bg-black\/60 .text-white,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/70.text-white,
-.light-mode .bg-black\/70 .text-white,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/75.text-white,
-.light-mode .bg-black\/75 .text-white,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/80.text-white,
-.light-mode .bg-black\/80 .text-white,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/85.text-white,
-.light-mode .bg-black\/85 .text-white,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/90.text-white,
-.light-mode .bg-black\/90 .text-white,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-white,
 .light-mode .bg-black\/95.text-white,
-.light-mode .bg-black\/95 .text-white {
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-white {
   color: #ffffff !important;
 }
 
-/* Preserve light text inside dark overlays & dark slate controls */
+/* Preserve light text inside dark overlays & dark slate controls (never leak into .fixed.inset-0 Light Mode modals) */
 .light-mode .bg-slate-900 .text-zinc-100,
 .light-mode .bg-slate-900 .text-zinc-200,
 .light-mode .bg-slate-900 .text-zinc-300,
@@ -678,13 +757,13 @@ html.light-mode {
 .light-mode .bg-black\/40.text-slate-300,
 .light-mode .bg-black\/40.text-white\/80,
 .light-mode .bg-black\/40.text-white\/90,
-.light-mode .bg-black\/40 .text-zinc-100,
-.light-mode .bg-black\/40 .text-zinc-200,
-.light-mode .bg-black\/40 .text-zinc-300,
-.light-mode .bg-black\/40 .text-slate-200,
-.light-mode .bg-black\/40 .text-slate-300,
-.light-mode .bg-black\/40 .text-white\/80,
-.light-mode .bg-black\/40 .text-white\/90,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/40:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/45.text-zinc-100,
 .light-mode .bg-black\/45.text-zinc-200,
 .light-mode .bg-black\/45.text-zinc-300,
@@ -692,13 +771,13 @@ html.light-mode {
 .light-mode .bg-black\/45.text-slate-300,
 .light-mode .bg-black\/45.text-white\/80,
 .light-mode .bg-black\/45.text-white\/90,
-.light-mode .bg-black\/45 .text-zinc-100,
-.light-mode .bg-black\/45 .text-zinc-200,
-.light-mode .bg-black\/45 .text-zinc-300,
-.light-mode .bg-black\/45 .text-slate-200,
-.light-mode .bg-black\/45 .text-slate-300,
-.light-mode .bg-black\/45 .text-white\/80,
-.light-mode .bg-black\/45 .text-white\/90,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/45:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/50.text-zinc-100,
 .light-mode .bg-black\/50.text-zinc-200,
 .light-mode .bg-black\/50.text-zinc-300,
@@ -706,13 +785,13 @@ html.light-mode {
 .light-mode .bg-black\/50.text-slate-300,
 .light-mode .bg-black\/50.text-white\/80,
 .light-mode .bg-black\/50.text-white\/90,
-.light-mode .bg-black\/50 .text-zinc-100,
-.light-mode .bg-black\/50 .text-zinc-200,
-.light-mode .bg-black\/50 .text-zinc-300,
-.light-mode .bg-black\/50 .text-slate-200,
-.light-mode .bg-black\/50 .text-slate-300,
-.light-mode .bg-black\/50 .text-white\/80,
-.light-mode .bg-black\/50 .text-white\/90,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/50:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/55.text-zinc-100,
 .light-mode .bg-black\/55.text-zinc-200,
 .light-mode .bg-black\/55.text-zinc-300,
@@ -720,13 +799,13 @@ html.light-mode {
 .light-mode .bg-black\/55.text-slate-300,
 .light-mode .bg-black\/55.text-white\/80,
 .light-mode .bg-black\/55.text-white\/90,
-.light-mode .bg-black\/55 .text-zinc-100,
-.light-mode .bg-black\/55 .text-zinc-200,
-.light-mode .bg-black\/55 .text-zinc-300,
-.light-mode .bg-black\/55 .text-slate-200,
-.light-mode .bg-black\/55 .text-slate-300,
-.light-mode .bg-black\/55 .text-white\/80,
-.light-mode .bg-black\/55 .text-white\/90,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/55:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/60.text-zinc-100,
 .light-mode .bg-black\/60.text-zinc-200,
 .light-mode .bg-black\/60.text-zinc-300,
@@ -734,13 +813,13 @@ html.light-mode {
 .light-mode .bg-black\/60.text-slate-300,
 .light-mode .bg-black\/60.text-white\/80,
 .light-mode .bg-black\/60.text-white\/90,
-.light-mode .bg-black\/60 .text-zinc-100,
-.light-mode .bg-black\/60 .text-zinc-200,
-.light-mode .bg-black\/60 .text-zinc-300,
-.light-mode .bg-black\/60 .text-slate-200,
-.light-mode .bg-black\/60 .text-slate-300,
-.light-mode .bg-black\/60 .text-white\/80,
-.light-mode .bg-black\/60 .text-white\/90,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/60:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/70.text-zinc-100,
 .light-mode .bg-black\/70.text-zinc-200,
 .light-mode .bg-black\/70.text-zinc-300,
@@ -748,13 +827,13 @@ html.light-mode {
 .light-mode .bg-black\/70.text-slate-300,
 .light-mode .bg-black\/70.text-white\/80,
 .light-mode .bg-black\/70.text-white\/90,
-.light-mode .bg-black\/70 .text-zinc-100,
-.light-mode .bg-black\/70 .text-zinc-200,
-.light-mode .bg-black\/70 .text-zinc-300,
-.light-mode .bg-black\/70 .text-slate-200,
-.light-mode .bg-black\/70 .text-slate-300,
-.light-mode .bg-black\/70 .text-white\/80,
-.light-mode .bg-black\/70 .text-white\/90,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/70:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/75.text-zinc-100,
 .light-mode .bg-black\/75.text-zinc-200,
 .light-mode .bg-black\/75.text-zinc-300,
@@ -762,13 +841,13 @@ html.light-mode {
 .light-mode .bg-black\/75.text-slate-300,
 .light-mode .bg-black\/75.text-white\/80,
 .light-mode .bg-black\/75.text-white\/90,
-.light-mode .bg-black\/75 .text-zinc-100,
-.light-mode .bg-black\/75 .text-zinc-200,
-.light-mode .bg-black\/75 .text-zinc-300,
-.light-mode .bg-black\/75 .text-slate-200,
-.light-mode .bg-black\/75 .text-slate-300,
-.light-mode .bg-black\/75 .text-white\/80,
-.light-mode .bg-black\/75 .text-white\/90,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/75:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/80.text-zinc-100,
 .light-mode .bg-black\/80.text-zinc-200,
 .light-mode .bg-black\/80.text-zinc-300,
@@ -776,13 +855,13 @@ html.light-mode {
 .light-mode .bg-black\/80.text-slate-300,
 .light-mode .bg-black\/80.text-white\/80,
 .light-mode .bg-black\/80.text-white\/90,
-.light-mode .bg-black\/80 .text-zinc-100,
-.light-mode .bg-black\/80 .text-zinc-200,
-.light-mode .bg-black\/80 .text-zinc-300,
-.light-mode .bg-black\/80 .text-slate-200,
-.light-mode .bg-black\/80 .text-slate-300,
-.light-mode .bg-black\/80 .text-white\/80,
-.light-mode .bg-black\/80 .text-white\/90,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/80:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/85.text-zinc-100,
 .light-mode .bg-black\/85.text-zinc-200,
 .light-mode .bg-black\/85.text-zinc-300,
@@ -790,13 +869,13 @@ html.light-mode {
 .light-mode .bg-black\/85.text-slate-300,
 .light-mode .bg-black\/85.text-white\/80,
 .light-mode .bg-black\/85.text-white\/90,
-.light-mode .bg-black\/85 .text-zinc-100,
-.light-mode .bg-black\/85 .text-zinc-200,
-.light-mode .bg-black\/85 .text-zinc-300,
-.light-mode .bg-black\/85 .text-slate-200,
-.light-mode .bg-black\/85 .text-slate-300,
-.light-mode .bg-black\/85 .text-white\/80,
-.light-mode .bg-black\/85 .text-white\/90,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/85:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/90.text-zinc-100,
 .light-mode .bg-black\/90.text-zinc-200,
 .light-mode .bg-black\/90.text-zinc-300,
@@ -804,13 +883,13 @@ html.light-mode {
 .light-mode .bg-black\/90.text-slate-300,
 .light-mode .bg-black\/90.text-white\/80,
 .light-mode .bg-black\/90.text-white\/90,
-.light-mode .bg-black\/90 .text-zinc-100,
-.light-mode .bg-black\/90 .text-zinc-200,
-.light-mode .bg-black\/90 .text-zinc-300,
-.light-mode .bg-black\/90 .text-slate-200,
-.light-mode .bg-black\/90 .text-slate-300,
-.light-mode .bg-black\/90 .text-white\/80,
-.light-mode .bg-black\/90 .text-white\/90,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/90:not(.fixed.inset-0) .text-white\/90,
 .light-mode .bg-black\/95.text-zinc-100,
 .light-mode .bg-black\/95.text-zinc-200,
 .light-mode .bg-black\/95.text-zinc-300,
@@ -818,13 +897,13 @@ html.light-mode {
 .light-mode .bg-black\/95.text-slate-300,
 .light-mode .bg-black\/95.text-white\/80,
 .light-mode .bg-black\/95.text-white\/90,
-.light-mode .bg-black\/95 .text-zinc-100,
-.light-mode .bg-black\/95 .text-zinc-200,
-.light-mode .bg-black\/95 .text-zinc-300,
-.light-mode .bg-black\/95 .text-slate-200,
-.light-mode .bg-black\/95 .text-slate-300,
-.light-mode .bg-black\/95 .text-white\/80,
-.light-mode .bg-black\/95 .text-white\/90 {
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-zinc-100,
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-zinc-200,
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-zinc-300,
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-slate-200,
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-slate-300,
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-white\/80,
+.light-mode .bg-black\/95:not(.fixed.inset-0) .text-white\/90 {
   color: #f1f5f9 !important;
 }
 
@@ -976,4 +1055,169 @@ video[data-screen-share-video]:-webkit-full-screen {
     animation: none;
   }
 }
+
+/* ═════════════════════════════════════════════════════════════════════
+   CHRISTMAS THEME (ĐÊM NOEL & TUYẾT TRẮNG)
+   ═════════════════════════════════════════════════════════════════════ */
+@keyframes spytifyFairyTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.spytify-fairy-bulb {
+  animation: spytifyFairyTwinkle 2.8s ease-in-out infinite;
+}
+
+.app-minimized .spytify-fairy-bulb {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spytify-fairy-bulb {
+    animation: none !important;
+  }
+}
+
+/* Tuyết Trắng (Light Christmas) */
+html.christmas-theme.light-mode {
+  --light-bg-canvas: #edf2f8;
+  --light-bg-surface: #f7fafd;
+  --light-bg-surface-glass: rgba(247, 250, 253, 0.94);
+  --light-bg-subtle: #e2ebf4;
+  --light-bg-hover: #d7e3f0;
+  --light-border: #ccd9e7;
+  --light-text-primary: #14222c;
+  --light-text-secondary: #394b5c;
+  --light-text-muted: #5c6f82;
+  --light-text-subtle: #8294a6;
+  --light-cta-bg: #163527;
+  --light-cta-hover: #1e4735;
+}
+
+/* Đêm Noel (Dark Midnight Evergreen Christmas) */
+html.christmas-theme:not(.light-mode) body,
+html.christmas-theme:not(.light-mode) #root {
+  background-color: #06110d !important;
+  color: #e6f0eb !important;
+}
+
+html.christmas-theme:not(.light-mode) main:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #06110d !important;
+  background-image: radial-gradient(
+    ellipse 80% 35% at 50% 0%,
+    rgba(220, 38, 38, 0.08),
+    rgba(16, 185, 129, 0.05) 45%,
+    transparent 80%
+  );
+}
+
+html.christmas-theme:not(.light-mode) aside:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) header:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) footer:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #091712 !important;
+  border-color: #173025 !important;
+}
+
+/* Universal deep dark hex surfaces (#00.. to #0f..) in Đêm Noel */
+html.christmas-theme:not(.light-mode) [class^="bg-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" bg-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #091712 !important;
+  border-color: #173025 !important;
+}
+
+/* Elevated dark hex & zinc surfaces (#10.. to #2f.., zinc-900 / zinc-800) */
+html.christmas-theme:not(.light-mode) [class^="bg-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" bg-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-zinc-900:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class^="bg-zinc-900/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" bg-zinc-900/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #10231b !important;
+  border-color: #1d3c2e !important;
+}
+
+html.christmas-theme:not(.light-mode) [class^="bg-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" bg-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-zinc-800:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class^="bg-zinc-800/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" bg-zinc-800/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #163126 !important;
+  border-color: #214535 !important;
+}
+
+/* Deepest canvas, Spy Jam chat backdrop & ambient winter glow */
+html.christmas-theme:not(.light-mode) .bg-\[\#000000\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-\[\#060608\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-\[\#07070a\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .spyjam-font:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #06110d !important;
+}
+
+html.christmas-theme:not(.light-mode) .spyjam-font:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-image: radial-gradient(
+    ellipse 75% 32% at 62% 0%,
+    rgba(16, 185, 129, 0.05),
+    rgba(220, 38, 38, 0.04) 48%,
+    transparent 80%
+  );
+}
+
+/* Server rail & right member sidebar */
+html.christmas-theme:not(.light-mode) [data-tour="spyjam-rail"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-zinc-950:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class^="bg-zinc-950/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" bg-zinc-950/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #07140f !important;
+  border-color: #163024 !important;
+}
+
+/* Channel sidebar & translucent Spy Jam headers */
+html.christmas-theme:not(.light-mode) [data-tour="spyjam-channels"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: #0a1a14 !important;
+  border-color: #183428 !important;
+}
+
+html.christmas-theme:not(.light-mode) .bg-\[\#0a0a0e\]\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-\[\#09090d\]\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: rgba(9, 23, 18, 0.92) !important;
+  border-color: #183428 !important;
+}
+
+/* Translucent dark popovers & autocomplete drawers */
+html.christmas-theme:not(.light-mode) .bg-\[\#111115\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-\[\#18181f\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-\[\#10101c\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-\[\#121216\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .bg-\[\#14151e\]\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: rgba(13, 30, 23, 0.96) !important;
+  border-color: #1e4232 !important;
+}
+
+/* Hover states & evergreen borders across dark controls */
+html.christmas-theme:not(.light-mode) [class*=" hover:bg-[#0"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+html.christmas-theme:not(.light-mode) [class*=" hover:bg-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+html.christmas-theme:not(.light-mode) [class*=" hover:bg-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+html.christmas-theme:not(.light-mode) .hover\:bg-zinc-800:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover,
+html.christmas-theme:not(.light-mode) .hover\:bg-zinc-900:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)):hover {
+  background-color: #173428 !important;
+}
+
+html.christmas-theme:not(.light-mode) [class^="border-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" border-[#1"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class^="border-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" border-[#2"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class^="border-[#3"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) [class*=" border-[#3"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .border-zinc-800:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .border-zinc-700:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .border-white\/5:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.christmas-theme:not(.light-mode) .border-white\/10:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  border-color: #1a382b !important;
+}
+
 

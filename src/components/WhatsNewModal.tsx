@@ -1,5 +1,5 @@
 import React from 'react';
-import { MailCheck, ShieldCheck, CheckCheck, Crop, X, CheckCircle2, Sparkles } from 'lucide-react';
+import { Snowflake, Cloud, Globe, Paperclip, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { LanguageCode } from '../locales/i18n';
 import { getContrastTextColor } from '../utils/trackUtils';
 
@@ -24,36 +24,36 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
-      icon: <MailCheck className="w-5 h-5 text-cyan-400" />,
-      tag: isVi ? 'OTP Email thực • Bảo mật' : 'Real Email OTP • Security',
-      title: isVi ? 'Khôi phục mật khẩu bằng mã OTP gửi qua Email' : 'Password Reset via Verified Email OTP',
+      icon: <Snowflake className="w-5 h-5 text-sky-400" />,
+      tag: isVi ? 'Christmas Edition • Giao diện Noel' : 'Christmas Edition • Holiday Theme',
+      title: isVi ? 'Giao diện Đêm Noel, tuyết đọng & nút Tan tuyết' : 'Silent Night Theme, Snowdrifts & Melt Toggle',
       desc: isVi
-        ? 'Xác thực đổi mật khẩu trực tiếp qua mã OTP gửi về email (Supabase + Resend SMTP), hỗ trợ gửi lại mã và chuyển nhanh từ 2FA sang Email.'
-        : 'Reset your password using real verification codes delivered to your email, with quick resend and direct 2FA-to-Email fallback.',
+        ? 'Áp dụng bảng màu Đêm Noel đồng bộ cả Spy Jam, hiệu ứng tuyết rơi đọng vũng trên TrackTable/PlayerBar, tan tuyết khi thu thanh và tùy chọn bật/tắt Tan tuyết.'
+        : 'Midnight Evergreen Christmas palette across the entire app including Spy Jam, TrackTable/PlayerBar snowdrifts, collapse snow-melt cascade, and a dedicated Snow Melt toggle.',
     },
     {
-      icon: <CheckCheck className="w-5 h-5 text-emerald-400" />,
-      tag: isVi ? 'Spy Jam • Cross-Device Sync' : 'Spy Jam • Cross-Device Sync',
-      title: isVi ? 'Đồng bộ trạng thái đã đọc DM & Server đa thiết bị' : 'Cross-Device Read-State Sync for DM & Servers',
+      icon: <Cloud className="w-5 h-5 text-emerald-400" />,
+      tag: isVi ? 'Hiệu năng • Cloudflare R2 ($0 Egress)' : 'Performance • Cloudflare R2 ($0 Egress)',
+      title: isVi ? 'Lưu ảnh lên Cloudflare R2 & tối ưu băng thông' : 'Cloudflare R2 Media Storage & Egress Cut',
       desc: isVi
-        ? 'Trạng thái đã đọc tin nhắn riêng và kênh máy chủ được đồng bộ tức thì qua Cloud & Realtime, không còn hiện thông báo chưa đọc cũ khi đăng nhập thiết bị mới.'
-        : 'Direct message and server channel read watermarks now sync via Cloud & Realtime so already-read messages stay read on other devices.',
+        ? 'Ảnh chat, DM, avatar, banner và icon server được lưu thẳng trên Cloudflare R2 kèm cache hồ sơ thông minh, giúp giảm mạnh băng thông Supabase.'
+        : 'Chat, DM, avatar, banner, and server icons now upload to CDN-cached Cloudflare R2 alongside incremental profile caching to drastically cut database egress.',
     },
     {
-      icon: <ShieldCheck className="w-5 h-5 text-rose-400" />,
-      tag: isVi ? 'Tài khoản • Quyền riêng tư' : 'Account • Privacy Controls',
-      title: isVi ? 'Điều khoản tài khoản, Tạm dừng & Xóa tài khoản' : 'Account Terms, Pause & Permanent Deletion',
+      icon: <Globe className="w-5 h-5 text-amber-400" />,
+      tag: isVi ? 'Đa ngôn ngữ • Hồ sơ gọn đẹp' : '5 Languages • Profile Studio',
+      title: isVi ? 'Đồng bộ 5 ngôn ngữ & thiết kế lại thẻ Hồ sơ' : 'Full 5-Language Sync & Redesigned Profile Card',
       desc: isVi
-        ? 'Bổ sung Điều khoản sử dụng minh bạch khi tạo tài khoản cùng tùy chọn Tạm dừng tài khoản hoặc Xóa vĩnh viễn ngay trong phần Cài đặt.'
-        : 'Adds clear Account Terms during registration plus Pause Account and Permanent Account Deletion options inside Settings.',
+        ? 'Hoàn thiện 5 ngôn ngữ (Việt, Anh, Nhật, Trung, Hàn) toàn app; gộp Cắt/Xóa ảnh vào popup Chỉnh sửa gọn gàng với lựa chọn Avatar chữ hoặc ảnh Google.'
+        : 'Synchronizes Vietnamese, English, Japanese, Chinese, and Korean across settings & Spy Jam, plus a clean Profile Hero with unified Edit Media modal.',
     },
     {
-      icon: <Crop className="w-5 h-5 text-amber-400" />,
-      tag: isVi ? 'UI Polish • Khắc phục Cropper' : 'UI Polish • Cropper Fix',
-      title: isVi ? 'Sửa khung crop ảnh, làm gọn Spy Jam & đồng bộ theme' : 'Fixed Avatar Cropper, Cleaner Spy Jam & Theme Sync',
+      icon: <Paperclip className="w-5 h-5 text-rose-400" />,
+      tag: isVi ? 'Spy Jam • Tiện ích & Nhạc chuông' : 'Spy Jam • Attachments & Ringtone',
+      title: isVi ? 'Gửi tệp trong DM, nhạc chuông mới & menu 3 chấm' : 'DM File Sharing, Call Ringtone & Bot Menu',
       desc: isVi
-        ? 'Khắc phục triệt để lỗi méo khung cắt ảnh đại diện/ảnh bìa, tinh gọn màn hình đăng nhập Spy Jam, đồng bộ màu hover logo Spytify theo theme và bỏ nhãn 320k thừa.'
-        : 'Fixes avatar/banner cropper distortion, streamlines the Spy Jam login card, syncs Spytify hover accent with your theme, and removes redundant 320k badges.',
+        ? 'Hỗ trợ đính kèm tệp trong tin nhắn riêng DM, nhạc chuông cuộc gọi mới và gom thao tác Tùy biến/Xóa bot vào menu 3 chấm gọn mắt.'
+        : 'Adds direct file attachments in DM chat, a custom incoming call ringtone, and unified 3-dots management actions for members and music bots.',
     },
   ];
 

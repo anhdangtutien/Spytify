@@ -62,7 +62,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.3: Khôi phục mật khẩu qua mã OTP Email thực (Resend SMTP); đồng bộ trạng thái đã đọc tin nhắn DM & Server đa thiết bị không còn báo chưa đọc lại; bổ sung Điều khoản tài khoản cùng tùy chọn Tạm dừng & Xóa tài khoản trong Cài đặt; sửa lỗi khung crop ảnh đại diện/ảnh bìa; tinh gọn giao diện đăng nhập Spy Jam, đồng bộ màu hover logo theo theme và loại bỏ nhãn 320k thừa trên Audius.'
+          releaseBody: 'Spytify v1.3.4 (Christmas Edition): Ra mắt giao diện Giáng sinh (Đêm Noel & Tuyết Trắng) đồng bộ toàn bộ Spy Jam; hiệu ứng tuyết rơi đọng vũng trên TrackTable/PlayerBar kèm tan tuyết khi thu thanh và cài đặt Tắt/Bật Tan tuyết; chuyển toàn bộ ảnh sang Cloudflare R2 ($0 Egress) và tối ưu băng thông Supabase; đồng bộ 5 ngôn ngữ, thiết kế lại thẻ Hồ sơ + popup Chỉnh sửa ảnh, hỗ trợ gửi tệp DM, nhạc chuông cuộc gọi mới và menu 3 chấm gọn cho Bot.'
           releaseDraft: false
           prerelease: false
 
@@ -126,7 +126,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.3: Khôi phục mật khẩu qua mã OTP Email thực (Resend SMTP); đồng bộ trạng thái đã đọc tin nhắn DM & Server đa thiết bị không còn báo chưa đọc lại; bổ sung Điều khoản tài khoản cùng tùy chọn Tạm dừng & Xóa tài khoản trong Cài đặt; sửa lỗi khung crop ảnh đại diện/ảnh bìa; tinh gọn giao diện đăng nhập Spy Jam, đồng bộ màu hover logo theo theme và loại bỏ nhãn 320k thừa trên Audius. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.3.4 (Christmas Edition): Ra mắt giao diện Giáng sinh (Đêm Noel & Tuyết Trắng) đồng bộ toàn bộ Spy Jam; hiệu ứng tuyết rơi đọng vũng trên TrackTable/PlayerBar kèm tan tuyết khi thu thanh và cài đặt Tắt/Bật Tan tuyết; chuyển toàn bộ ảnh sang Cloudflare R2 ($0 Egress) và tối ưu băng thông Supabase; đồng bộ 5 ngôn ngữ, thiết kế lại thẻ Hồ sơ + popup Chỉnh sửa ảnh, hỗ trợ gửi tệp DM, nhạc chuông cuộc gọi mới và menu 3 chấm gọn cho Bot. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

@@ -1,6 +1,7 @@
 import React from 'react';
 import spyJamIconUrl from '../assets/spy-jam-icon.png';
 import spyJamBrandLogoUrl from '../assets/spy-jam-brand-logo.png';
+import { getReadableAccentColor } from '../utils/trackUtils';
 
 export const YoutubeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
@@ -79,20 +80,19 @@ export const SpytifyBrandLogo: React.FC<{
   iconClassName = 'w-[74%] h-[74%]',
 }) => {
   const isLight = themeMode === 'light';
-  const effectiveAccent = accentColor;
-  // Dùng nền xám nhạt có độ tương phản rõ rệt trên theme sáng, và nền xám than tối tinh tế cho theme tối
-  const bgColor = isLight ? '#e2e8f0' : '#14141e';
+  // Dùng nền giấy kem dịu đồng bộ theme sáng, và nền xám than tối tinh tế cho theme tối
+  const bgColor = isLight ? '#e5e1d8' : '#14141e';
   const isWhiteAccent = accentColor.toUpperCase() === '#FFFFFF' || accentColor.toLowerCase() === 'white';
-  const iconColor = isLight && isWhiteAccent ? '#0f172a' : effectiveAccent;
+  const iconColor = getReadableAccentColor(accentColor, themeMode);
 
   return (
     <div
       className={`overflow-hidden flex items-center justify-center flex-shrink-0 transition-all border ${className}`}
       style={{
         backgroundColor: bgColor,
-        borderColor: isLight ? '#cbd5e1' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
+        borderColor: isLight ? '#d8d3c8' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
         boxShadow: isLight
-          ? '0 2px 8px rgba(15, 23, 42, 0.12)'
+          ? '0 2px 8px rgba(31, 36, 45, 0.10)'
           : `0 0 14px ${isWhiteAccent ? 'rgba(255, 255, 255, 0.25)' : `${accentColor}40`}`,
       }}
     >

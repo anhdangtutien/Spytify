@@ -32,6 +32,7 @@ import {
   cloudUpdateProfileIdentity,
   cloudLinkGoogleToExistingUser,
   cloudGetAccountSecurityStatus,
+  cloudFindUserByEmail,
   cloudFindUserByUsernameOrEmail,
   cloudResetUserPassword,
   encryptPasswordForUser,
@@ -76,6 +77,7 @@ interface AuthModalProps {
   language?: LanguageCode;
   isSpyJamOnly?: boolean;
   accentColor?: string;
+  themeMode?: 'dark' | 'light';
   setupCredentialsUser?: User | null;
   setupRequirements?: AccountSetupRequirements | null;
   onCredentialsCompleted?: (updatedUser: User) => void;
@@ -101,6 +103,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   language = 'vi',
   isSpyJamOnly = false,
   accentColor,
+  themeMode = 'dark',
   setupCredentialsUser = null,
   setupRequirements = null,
   onCredentialsCompleted,
@@ -114,8 +117,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const quickPasswordInputRef = useRef<HTMLInputElement>(null);
 
-  // Tabs: 'login' | 'forgot_password'
-  const [activeTab, setActiveTab] = useState<'login' | 'forgot_password'>('login');
+  // Tabs: 'login' | 'register' | 'forgot_password'
+  const [activeTab, setActiveTab] = useState<'login' | 'register' | 'forgot_password'>('login');
   const [pendingCredentialUser, setPendingCredentialUser] = useState<User | null>(setupCredentialsUser);
   const [pendingSetupNeedsPassword, setPendingSetupNeedsPassword] = useState<boolean>(
     setupRequirements ? setupRequirements.needsPassword : true
@@ -130,6 +133,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [setupConfirmPasswordInput, setSetupConfirmPasswordInput] = useState('');
   const [showSetupPassword, setShowSetupPassword] = useState(false);
   const [setupRememberPassword, setSetupRememberPassword] = useState(false);
+  const [setupStep, setSetupStep] = useState<1 | 2>(1);
+  const [hasScrolledSetupPolicyToEnd, setHasScrolledSetupPolicyToEnd] = useState(false);
+  const setupPolicyScrollRef = useRef<HTMLDivElement>(null);
 
   // Legacy account missing mandatory Google link
   const [pendingLinkGoogleUser, setPendingLinkGoogleUser] = useState<User | null>(null);
@@ -181,6 +187,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [codeSentStep, setCodeSentStep] = useState(false);
   const [resetUserHas2Fa, setResetUserHas2Fa] = useState(false);
 
+  // Email + OTP account registration states
+  const [registerStep, setRegisterStep] = useState<'form' | 'policy' | 'otp'>('form');
+  const [hasScrolledRegisterPolicyToEnd, setHasScrolledRegisterPolicyToEnd] = useState(false);
+  const registerPolicyScrollRef = useRef<HTMLDivElement>(null);
+  const [registerEmail, setRegisterEmail] = useState('');
+  const [registerDisplayName, setRegisterDisplayName] = useState('');
+  const [registerUsername, setRegisterUsername] = useState('');
+  const [registerPassword, setRegisterPassword] = useState('');
+  const [registerConfirmPassword, setRegisterConfirmPassword] = useState('');
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+  const [registerRememberPassword, setRegisterRememberPassword] = useState(true);
+  const [registerAcceptedTerms, setRegisterAcceptedTerms] = useState(false);
+  const [registerOtpInput, setRegisterOtpInput] = useState('');
+
   // Google Authenticator 2FA Verification States (Login for legacy email accounts)
   const [is2FaStep, setIs2FaStep] = useState(false);
   const [twoFactorCodeInput, setTwoFactorCodeInput] = useState('');
@@ -200,13 +220,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       );
       setSetupPasswordInput('');
       setSetupConfirmPasswordInput('');
+      setSetupStep(1);
+      setHasScrolledSetupPolicyToEnd(false);
       setAcceptedTerms(false);
       setError(null);
       setSuccessMsg(null);
     } else if (!setupCredentialsUser && !isOpen) {
       setPendingCredentialUser(null);
+      setSetupStep(1);
+      setHasScrolledSetupPolicyToEnd(false);
     }
   }, [isOpen, setupCredentialsUser, setupRequirements]);
+
+  const isScrolledToBottom = (el: HTMLDivElement): boolean => {
+    return el.scrollTop + el.clientHeight >= el.scrollHeight - 16;
+  };
+
+  useEffect(() => {
+    if (setupStep === 2 && setupPolicyScrollRef.current) {
+      const el = setupPolicyScrollRef.current;
+      if (el.scrollHeight <= el.clientHeight + 16) {
+        setHasScrolledSetupPolicyToEnd(true);
+        setAcceptedTerms(true);
+      }
+    }
+  }, [setupStep, language]);
+
+  useEffect(() => {
+    if (registerStep === 'policy' && registerPolicyScrollRef.current) {
+      const el = registerPolicyScrollRef.current;
+      if (el.scrollHeight <= el.clientHeight + 16) {
+        setHasScrolledRegisterPolicyToEnd(true);
+        setRegisterAcceptedTerms(true);
+      }
+    }
+  }, [registerStep, language]);
 
   // Reload saved accounts when opening modal from SQLite and localStorage
   useEffect(() => {
@@ -219,6 +267,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setResetCodeInput('');
     setNewPasswordInput('');
     setResetUserHas2Fa(false);
+    setRegisterStep('form');
+    setHasScrolledRegisterPolicyToEnd(false);
+    setRegisterEmail('');
+    setRegisterDisplayName('');
+    setRegisterUsername('');
+    setRegisterPassword('');
+    setRegisterConfirmPassword('');
+    setShowRegisterPassword(false);
+    setRegisterRememberPassword(true);
+    setRegisterAcceptedTerms(false);
+    setRegisterOtpInput('');
     setIs2FaStep(false);
     setTwoFactorCodeInput('');
     setPending2FaUser(null);
@@ -230,6 +289,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setQuickRememberPassword(false);
     setRememberPassword(false);
     setSetupRememberPassword(false);
+    setSetupStep(1);
+    setHasScrolledSetupPolicyToEnd(false);
     setAcceptedTerms(false);
     setShowPolicyModal(false);
     if (!setupCredentialsUser) {
@@ -735,6 +796,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
+  const verifyEmailOtpToken = async (cleanMail: string, rawToken: string): Promise<boolean> => {
+    const cleanToken = rawToken.trim();
+    if (cleanToken.length < 6) return false;
+    const client = getSupabaseClient();
+    if (!client) {
+      throw new Error(
+        language === 'vi'
+          ? 'Chưa kết nối Supabase Cloud để xác minh mã Email OTP.'
+          : 'Supabase Cloud is not configured to verify Email OTP.'
+      );
+    }
+    try {
+      try {
+        sessionStorage.setItem(PASSWORD_RESET_OTP_ACTIVE_KEY, '1');
+      } catch {}
+      const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
+        email: cleanMail,
+        token: cleanToken,
+        type: 'email',
+      });
+      await client.auth.signOut({ scope: 'local' }).catch(() => {});
+      return !verifyErr && Boolean(verifyData?.session || verifyData?.user);
+    } finally {
+      try {
+        sessionStorage.removeItem(PASSWORD_RESET_OTP_ACTIVE_KEY);
+      } catch {}
+    }
+  };
+
   const handleSendRecoveryCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -878,32 +968,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         } catch {}
       } else if (cleanToken.length >= 6) {
         // 2. Xác minh OTP thật qua Supabase Auth verifyOtp
-        const client = getSupabaseClient();
-        if (!client) {
-          throw new Error(
-            language === 'vi'
-              ? 'Chưa kết nối Supabase Cloud để xác minh mã Email OTP.'
-              : 'Supabase Cloud is not configured to verify Email OTP.'
-          );
-        }
-        try {
-          try {
-            sessionStorage.setItem(PASSWORD_RESET_OTP_ACTIVE_KEY, '1');
-          } catch {}
-          const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
-            email: cleanMail,
-            token: cleanToken,
-            type: 'email',
-          });
-          if (!verifyErr && (verifyData?.session || verifyData?.user)) {
-            valid = true;
-          }
-          await client.auth.signOut({ scope: 'local' }).catch(() => {});
-        } finally {
-          try {
-            sessionStorage.removeItem(PASSWORD_RESET_OTP_ACTIVE_KEY);
-          } catch {}
-        }
+        valid = await verifyEmailOtpToken(cleanMail, cleanToken);
       }
 
       if (!valid) {
@@ -939,6 +1004,221 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }, 2000);
     } catch (err: any) {
       setError(typeof err === 'string' ? err : (err?.message || 'Không thể cập nhật mật khẩu.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOpenRegister = () => {
+    setActiveTab('register');
+    setRegisterStep('form');
+    setHasScrolledRegisterPolicyToEnd(false);
+    setRegisterAcceptedTerms(false);
+    setRegisterOtpInput('');
+    setError(null);
+    setSuccessMsg(null);
+  };
+
+  const handleAdvanceRegisterToPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+
+    const cleanEmail = registerEmail.trim().toLowerCase();
+    const cleanDisplayName = registerDisplayName.trim();
+    const cleanUsername = sanitizeUsernameInput(registerUsername);
+
+    if (!hasValidEmail(cleanEmail)) {
+      setError(
+        language === 'vi'
+          ? 'Vui lòng nhập địa chỉ Email hợp lệ để xác thực tài khoản.'
+          : 'Please enter a valid email address to verify your account.'
+      );
+      return;
+    }
+
+    const displayNameErr = validateDisplayName(cleanDisplayName, language);
+    if (displayNameErr) {
+      setError(displayNameErr);
+      return;
+    }
+
+    const usernameErr = validateUsername(cleanUsername, language);
+    if (usernameErr) {
+      setError(usernameErr);
+      return;
+    }
+
+    const pwdCheck = evaluatePasswordStrength(registerPassword, language);
+    if (!pwdCheck.isValid) {
+      setError(pwdCheck.error || t('passwordPlaceholder'));
+      return;
+    }
+
+    if (registerPassword !== registerConfirmPassword) {
+      setError(language === 'vi' ? 'Xác nhận mật khẩu chưa khớp.' : 'Passwords do not match.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (isSupabaseConfigured()) {
+        const existingByEmail = await cloudFindUserByEmail(cleanEmail);
+        if (existingByEmail) {
+          setError(
+            language === 'vi'
+              ? 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng Quên mật khẩu.'
+              : 'This email is already registered. Please sign in or use Forgot Password.'
+          );
+          return;
+        }
+        const existingByUsername = await cloudFindUserByUsernameOrEmail(cleanUsername);
+        if (existingByUsername) {
+          setError(
+            language === 'vi'
+              ? 'Username này đã có người sử dụng. Vui lòng chọn tên khác.'
+              : 'This username is already taken. Please choose another.'
+          );
+          return;
+        }
+      }
+
+      const localUsers = await invoke<User[]>('auth_get_saved_accounts').catch(() => [] as User[]);
+      if (localUsers.some(u => (u.email || '').toLowerCase() === cleanEmail)) {
+        setError(
+          language === 'vi'
+            ? 'Email này đã tồn tại trên thiết bị. Vui lòng chuyển sang tab Đăng nhập.'
+            : 'This email already exists on this device. Please sign in instead.'
+        );
+        return;
+      }
+      if (localUsers.some(u => u.username.toLowerCase() === cleanUsername)) {
+        setError(
+          language === 'vi'
+            ? 'Username này đã tồn tại trên thiết bị. Vui lòng chọn tên khác.'
+            : 'This username already exists on this device. Please choose another.'
+        );
+        return;
+      }
+
+      setHasScrolledRegisterPolicyToEnd(false);
+      setRegisterAcceptedTerms(false);
+      setRegisterStep('policy');
+    } catch (err: any) {
+      setError(err?.message || (language === 'vi' ? 'Không thể kiểm tra thông tin đăng ký.' : 'Failed to validate registration.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendRegisterOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+
+    const cleanEmail = registerEmail.trim().toLowerCase();
+    if (!hasScrolledRegisterPolicyToEnd) {
+      setError(
+        language === 'vi'
+          ? 'Vui lòng lướt đọc hết Điều khoản sử dụng & Chính sách tài khoản trước khi tiếp tục.'
+          : 'Please scroll through and read the Terms of Use & Account Policy before continuing.'
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      setRegisterAcceptedTerms(true);
+      await sendEmailRecoveryOtp(cleanEmail);
+      setRegisterStep('otp');
+      setRegisterOtpInput('');
+      setSuccessMsg(
+        language === 'vi'
+          ? `Mã xác thực OTP đã được gửi tới ${cleanEmail}. Vui lòng kiểm tra hộp thư (và mục Spam/Rác).`
+          : `Verification OTP sent to ${cleanEmail}. Please check your inbox and Spam folder.`
+      );
+    } catch (err: any) {
+      setError(err?.message || (language === 'vi' ? 'Không thể gửi mã OTP đăng ký.' : 'Failed to send sign-up OTP.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmRegisterOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+
+    const cleanEmail = registerEmail.trim().toLowerCase();
+    const cleanDisplayName = registerDisplayName.trim();
+    const cleanUsername = sanitizeUsernameInput(registerUsername);
+    const cleanOtp = registerOtpInput.trim();
+
+    if (cleanOtp.length < 6) {
+      setError(t('invalidCode'));
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const otpValid = await verifyEmailOtpToken(cleanEmail, cleanOtp);
+      if (!otpValid) {
+        setError(t('invalidCode'));
+        return;
+      }
+
+      const createdUser = await invoke<User>('auth_register', {
+        username: cleanUsername,
+        email: cleanEmail,
+        password: registerPassword,
+        displayName: cleanDisplayName,
+      });
+
+      const creds = await invoke<[string, string] | null>('auth_get_credentials', {
+        userId: createdUser.id,
+      }).catch(() => null);
+
+      const passwordCipher = creds
+        ? await encryptPasswordForUser(createdUser.id, creds[1], registerPassword)
+        : null;
+
+      let finalUser: User = {
+        ...createdUser,
+        username: cleanUsername,
+        display_name: cleanDisplayName,
+        email: cleanEmail,
+      };
+
+      if (isSupabaseConfigured() && creds) {
+        finalUser = await cloudSetupUsernameAndPassword(
+          finalUser,
+          cleanUsername,
+          creds[0],
+          creds[1],
+          passwordCipher,
+          cleanDisplayName
+        );
+      }
+
+      try {
+        localStorage.setItem(`spytify_user_display_name_${finalUser.id}`, cleanDisplayName);
+        localStorage.setItem(`spytify_terms_accepted_${finalUser.id}`, ACCOUNT_POLICY_VERSION);
+      } catch {}
+
+      saveAccountProfileToStorage(finalUser, registerPassword, registerRememberPassword);
+      setRegisterStep('form');
+      setRegisterEmail('');
+      setRegisterDisplayName('');
+      setRegisterUsername('');
+      setRegisterPassword('');
+      setRegisterConfirmPassword('');
+      setRegisterOtpInput('');
+      setRegisterAcceptedTerms(false);
+      setActiveTab('login');
+      onSuccess(finalUser);
+      onClose();
+    } catch (err: any) {
+      setError(typeof err === 'string' ? err : (err?.message || (language === 'vi' ? 'Không thể tạo tài khoản.' : 'Failed to create account.')));
     } finally {
       setLoading(false);
     }
@@ -1175,8 +1455,54 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleCompleteCredentialSetup = async (e: React.FormEvent) => {
+  const handleAdvanceSetupToPolicy = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!pendingCredentialUser) return;
+    setError(null);
+    setSuccessMsg(null);
+
+    if (!hasValidEmail(pendingCredentialUser.email)) {
+      setError(
+        language === 'vi'
+          ? 'Tài khoản này chưa có Email/Google hợp lệ. Vui lòng liên kết Google trước khi tiếp tục.'
+          : 'A verified Google email is required before saving.'
+      );
+      return;
+    }
+
+    const cleanDisplayName = setupDisplayNameInput.trim();
+    const displayNameErr = validateDisplayName(cleanDisplayName, language);
+    if (displayNameErr) {
+      setError(displayNameErr);
+      return;
+    }
+
+    const cleanUsername = sanitizeUsernameInput(setupUsernameInput);
+    const usernameErr = validateUsername(cleanUsername, language);
+    if (usernameErr) {
+      setError(usernameErr);
+      return;
+    }
+
+    if (pendingSetupNeedsPassword) {
+      const pwdCheck = evaluatePasswordStrength(setupPasswordInput, language);
+      if (!pwdCheck.isValid) {
+        setError(pwdCheck.error || 'Mật khẩu chưa đạt yêu cầu bảo mật.');
+        return;
+      }
+      if (setupPasswordInput !== setupConfirmPasswordInput) {
+        setError(language === 'vi' ? 'Xác nhận mật khẩu chưa khớp.' : 'Passwords do not match.');
+        return;
+      }
+    }
+
+    setHasScrolledSetupPolicyToEnd(false);
+    setAcceptedTerms(false);
+    setSetupStep(2);
+  };
+
+  const handleCompleteCredentialSetup = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!pendingCredentialUser) return;
     setError(null);
 
@@ -1215,11 +1541,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
     }
 
-    if (!acceptedTerms) {
+    if (!hasScrolledSetupPolicyToEnd && !acceptedTerms) {
       setError(
         language === 'vi'
-          ? 'Vui lòng đồng ý với Điều khoản sử dụng & Chính sách tài khoản trước khi tiếp tục.'
-          : 'Please agree to the Terms of Use & Account Policy before continuing.'
+          ? 'Vui lòng lướt đọc hết Điều khoản sử dụng & Chính sách tài khoản trước khi lưu.'
+          : 'Please scroll through and read the Terms of Use & Account Policy before saving.'
       );
       return;
     }
@@ -1327,28 +1653,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[135] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-[420px] bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative transition-all duration-200 max-h-[92vh] overflow-y-auto no-scrollbar">
+      <div className="w-full max-w-[420px] bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative transition-all duration-200 max-h-[92vh] overflow-y-auto no-scrollbar">
         {/* Close Button (hidden when mandatory setup/Google link is active) */}
         {!pendingCredentialUser && !pendingLinkGoogleUser && (
           <button
             onClick={handleModalClose}
             aria-label="Close"
-            className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="absolute top-3.5 right-3.5 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         )}
 
         {/* Brand Header */}
-        <div className="text-center mb-5">
+        <div className="flex items-center justify-center gap-2 mb-4">
           <SpytifyBrandLogo
             accentColor={effectiveAccent}
-            className="w-11 h-11 rounded-2xl mx-auto mb-3"
+            themeMode={themeMode}
+            className="w-7 h-7 rounded-lg shrink-0"
           />
-          <h2 className="text-[17px] font-semibold tracking-tight text-white flex items-center justify-center gap-1.5">
-            {isSpyJamOnly ? 'Spy Jam Account' : 'Spytify Account'}
+          <h2 className="text-[15px] font-semibold tracking-tight text-white">
+            {isSpyJamOnly ? 'Welcome to Spy Jam' : 'Welcome to Spytify'}
           </h2>
-          <p className="text-xs font-sans text-zinc-500 mt-0.5">{t('sqliteStatus')}</p>
         </div>
 
         {/* 0A. MÀN HÌNH BẮT BUỘC HOÀN THIỆN HỒ SƠ (Email/Google, Tên hiển thị, @Username, Mật khẩu) */}
@@ -1357,48 +1683,68 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           const setupPwdEval = evaluatePasswordStrength(setupPasswordInput, language);
           const setupUsernameValid = isValidUsername(setupUsernameInput);
           const setupDisplayNameValid = isValidDisplayName(setupDisplayNameInput);
-          const canSubmitSetup =
+          const canAdvanceStep1 =
             !loading &&
             !googleLoading &&
             !setupNeedsEmail &&
             setupDisplayNameValid &&
             setupUsernameValid &&
-            acceptedTerms &&
             (!pendingSetupNeedsPassword ||
               (setupPwdEval.isValid && setupPasswordInput === setupConfirmPasswordInput));
+          const setupPolicyCopy = language === 'vi' ? ACCOUNT_POLICY_COPY.vi : ACCOUNT_POLICY_COPY.en;
 
           return (
-            <div className="space-y-4 animate-in fade-in duration-200">
-              <div className="p-3.5 bg-[#111115] rounded-xl border border-white/[0.08] text-center space-y-2">
-                <div className="w-11 h-11 rounded-full overflow-hidden bg-zinc-800 border border-white/15 flex items-center justify-center mx-auto text-zinc-200 font-bold relative">
-                  <span>{(pendingCredentialUser.display_name || pendingCredentialUser.username || 'U').charAt(0).toUpperCase()}</span>
-                  {pendingCredentialUser.avatar && (
-                    <img
-                      src={pendingCredentialUser.avatar}
-                      alt="avatar"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                      className="absolute inset-0 w-full h-full object-cover"
-                    />
-                  )}
-                </div>
-                <h3 className="text-xs font-bold text-white tracking-tight">
-                  {language === 'vi' ? 'Hoàn tất thiết lập tài khoản' : 'Complete Account Setup'}
-                </h3>
-                <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  {language === 'vi'
-                    ? 'Tài khoản cần đầy đủ Email xác thực, Tên hiển thị, @username ngắn gọn và mật khẩu bảo mật trước khi vào ứng dụng.'
-                    : 'Please verify your email, set a display name, a short @username, and a secure password before continuing.'}
-                </p>
-                {!setupNeedsEmail && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>{pendingCredentialUser.email}</span>
+            <div className="space-y-3 animate-in fade-in duration-200">
+              <div className="p-2.5 bg-[#111115] rounded-xl border border-white/[0.08] space-y-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-full overflow-hidden bg-zinc-800 border border-white/15 flex items-center justify-center text-zinc-200 text-xs font-bold shrink-0 relative">
+                    <span>{(pendingCredentialUser.display_name || pendingCredentialUser.username || 'U').charAt(0).toUpperCase()}</span>
+                    {pendingCredentialUser.avatar && (
+                      <img
+                        src={pendingCredentialUser.avatar}
+                        alt="avatar"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    )}
                   </div>
-                )}
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-xs font-semibold text-white truncate">
+                      {language === 'vi' ? 'Hoàn tất tài khoản' : 'Account setup'}
+                    </h3>
+                    {!setupNeedsEmail && (
+                      <div className="flex items-center gap-1 text-[11px] text-emerald-400 truncate mt-0.5">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{pendingCredentialUser.email}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] text-center">
+                  <div
+                    className={`py-1 px-2 rounded-lg border font-medium transition-colors ${
+                      setupStep === 1
+                        ? 'bg-white/[0.1] border-white/25 text-white'
+                        : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
+                    }`}
+                  >
+                    1. {language === 'vi' ? 'Thông tin' : 'Info'}
+                  </div>
+                  <div
+                    className={`py-1 px-2 rounded-lg border font-medium transition-colors ${
+                      setupStep === 2
+                        ? 'bg-white/[0.1] border-white/25 text-white'
+                        : 'bg-white/[0.02] border-white/[0.06] text-zinc-500'
+                    }`}
+                  >
+                    2. {language === 'vi' ? 'Điều khoản' : 'Terms'}
+                  </div>
+                </div>
               </div>
 
-              {setupNeedsEmail && (
+              {setupStep === 1 && setupNeedsEmail && (
                 <div className="p-3.5 rounded-xl bg-[#151310] border border-amber-500/30 space-y-2.5">
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-amber-300">
@@ -1443,181 +1789,217 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               )}
 
-              <form onSubmit={handleCompleteCredentialSetup} className="space-y-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">
-                      {language === 'vi' ? 'Tên hiển thị' : 'Display name'}
-                    </label>
-                    <span className="text-[10px] text-zinc-500">
-                      {setupDisplayNameInput.trim().length}/{DISPLAY_NAME_MAX_LENGTH}
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    maxLength={DISPLAY_NAME_MAX_LENGTH}
-                    value={setupDisplayNameInput}
-                    onChange={(e) => setSetupDisplayNameInput(e.target.value.slice(0, DISPLAY_NAME_MAX_LENGTH))}
-                    placeholder={language === 'vi' ? 'Ví dụ: Minh Triết' : 'e.g. Alex Mercer'}
-                    className="w-full px-3 py-2 bg-[#0b0b0e] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">
-                      {language === 'vi' ? 'Username (@id)' : 'Username (@id)'}
-                    </label>
-                    <span className={`text-[10px] ${setupUsernameInput.length >= USERNAME_MAX_LENGTH ? 'text-amber-300' : 'text-zinc-500'}`}>
-                      {setupUsernameInput.length}/{USERNAME_MAX_LENGTH}
-                    </span>
-                  </div>
-                  <div className="relative flex items-center">
-                    <span className="text-zinc-500 text-xs absolute left-3 pointer-events-none">@</span>
-                    <input
-                      type="text"
-                      required
-                      minLength={3}
-                      maxLength={USERNAME_MAX_LENGTH}
-                      value={setupUsernameInput}
-                      onChange={(e) => setSetupUsernameInput(sanitizeUsernameInput(e.target.value))}
-                      placeholder="minhtriet2077"
-                      className="w-full pl-7 pr-3 py-2 bg-[#0b0b0e] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
-                    />
-                  </div>
-                  <p className="text-[10px] text-zinc-500 mt-1">
-                    {language === 'vi'
-                      ? `3–${USERNAME_MAX_LENGTH} ký tự: chữ thường không dấu, số, dấu . - _`
-                      : `3–${USERNAME_MAX_LENGTH} chars: lowercase letters, numbers, . - _`}
-                  </p>
-                </div>
-
-                {pendingSetupNeedsPassword && (
-                  <>
+              {setupStep === 1 ? (
+                <form onSubmit={handleAdvanceSetupToPolicy} className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
-                        {language === 'vi'
-                          ? 'Mật khẩu (tối thiểu 8 ký tự, gồm chữ và số)'
-                          : 'Password (8+ chars, letters & numbers)'}
+                        {language === 'vi' ? 'Tên hiển thị' : 'Display name'}
                       </label>
-                      <div className="relative flex items-center">
-                        <Lock className="w-4 h-4 text-[#555] absolute left-3 pointer-events-none" />
-                        <input
-                          type={showSetupPassword ? 'text' : 'password'}
-                          required
-                          minLength={8}
-                          maxLength={64}
-                          value={setupPasswordInput}
-                          onChange={(e) => setSetupPasswordInput(e.target.value)}
-                          placeholder="Nhập mật khẩu mới..."
-                          className="w-full pl-9 pr-9 py-2 bg-[#0b0b0e] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowSetupPassword(p => !p)}
-                          className="absolute right-2.5 text-zinc-500 hover:text-white cursor-pointer"
-                          title={showSetupPassword ? 'Ẩn mật khẩu' : 'Xem mật khẩu'}
-                        >
-                          {showSetupPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
-                      <PasswordStrengthMeter password={setupPasswordInput} language={language} />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
-                        {language === 'vi' ? 'Xác nhận mật khẩu' : 'Confirm password'}
-                      </label>
-                      <div className="relative flex items-center">
-                        <Lock className="w-4 h-4 text-[#555] absolute left-3 pointer-events-none" />
-                        <input
-                          type={showSetupPassword ? 'text' : 'password'}
-                          required
-                          minLength={8}
-                          maxLength={64}
-                          value={setupConfirmPasswordInput}
-                          onChange={(e) => setSetupConfirmPasswordInput(e.target.value)}
-                          placeholder="Nhập lại mật khẩu..."
-                          className="w-full pl-9 pr-3 py-2 bg-[#0b0b0e] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
-                        />
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 cursor-pointer select-none group">
                       <input
-                        type="checkbox"
-                        checked={setupRememberPassword}
-                        onChange={(e) => setSetupRememberPassword(e.target.checked)}
-                        className="w-3.5 h-3.5 rounded border border-white/20 bg-[#121218] focus:ring-0 cursor-pointer accent-white"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={DISPLAY_NAME_MAX_LENGTH}
+                        value={setupDisplayNameInput}
+                        onChange={(e) => setSetupDisplayNameInput(e.target.value.slice(0, DISPLAY_NAME_MAX_LENGTH))}
+                        placeholder={language === 'vi' ? 'VD: Minh Triết' : 'e.g. Alex'}
+                        className="w-full px-3 py-2 bg-[#09090c] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
                       />
-                      <span className="text-[11px] text-zinc-400 group-hover:text-white transition-colors">
-                        Lưu mật khẩu trên thiết bị này để đăng nhập nhanh (tùy chọn)
-                      </span>
-                    </label>
-                  </>
-                )}
+                    </div>
 
-                <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={acceptedTerms}
-                    onChange={(e) => {
-                      setAcceptedTerms(e.target.checked);
-                      if (e.target.checked) setError(null);
-                    }}
-                    className="mt-0.5 w-3.5 h-3.5 rounded border border-white/25 bg-[#121218] focus:ring-0 cursor-pointer accent-white shrink-0"
-                  />
-                  <span className="text-[11px] text-zinc-400 leading-relaxed">
-                    {language === 'vi' ? 'Tôi đồng ý với ' : 'I agree to the '}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                        Username
+                      </label>
+                      <div className="relative flex items-center">
+                        <span className="text-zinc-500 text-xs absolute left-3 pointer-events-none">@</span>
+                        <input
+                          type="text"
+                          required
+                          minLength={3}
+                          maxLength={USERNAME_MAX_LENGTH}
+                          value={setupUsernameInput}
+                          onChange={(e) => setSetupUsernameInput(sanitizeUsernameInput(e.target.value))}
+                          placeholder="username"
+                          className="w-full pl-7 pr-3 py-2 bg-[#09090c] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {pendingSetupNeedsPassword && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                          {language === 'vi' ? 'Mật khẩu' : 'Password'}
+                        </label>
+                        <div className="relative flex items-center">
+                          <Lock className="w-4 h-4 text-[#555] absolute left-3 pointer-events-none" />
+                          <input
+                            type={showSetupPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            maxLength={64}
+                            value={setupPasswordInput}
+                            onChange={(e) => setSetupPasswordInput(e.target.value)}
+                            placeholder={language === 'vi' ? 'Tối thiểu 8 ký tự (chữ & số)...' : 'Minimum 8 chars (letters & numbers)...'}
+                            className="w-full pl-9 pr-9 py-2 bg-[#09090c] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowSetupPassword(p => !p)}
+                            className="absolute right-2.5 text-zinc-500 hover:text-white cursor-pointer"
+                            title={showSetupPassword ? 'Ẩn mật khẩu' : 'Xem mật khẩu'}
+                          >
+                            {showSetupPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                        <PasswordStrengthMeter password={setupPasswordInput} language={language} compact />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                          {language === 'vi' ? 'Xác nhận mật khẩu' : 'Confirm password'}
+                        </label>
+                        <div className="relative flex items-center">
+                          <Lock className="w-4 h-4 text-[#555] absolute left-3 pointer-events-none" />
+                          <input
+                            type={showSetupPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            maxLength={64}
+                            value={setupConfirmPasswordInput}
+                            onChange={(e) => setSetupConfirmPasswordInput(e.target.value)}
+                            placeholder={language === 'vi' ? 'Nhập lại mật khẩu...' : 'Re-enter password...'}
+                            className="w-full pl-9 pr-3 py-2 bg-[#09090c] text-white text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
+                          />
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2 cursor-pointer select-none group">
+                        <input
+                          type="checkbox"
+                          checked={setupRememberPassword}
+                          onChange={(e) => setSetupRememberPassword(e.target.checked)}
+                          className="w-3.5 h-3.5 rounded border border-white/20 bg-[#121218] focus:ring-0 cursor-pointer accent-white"
+                        />
+                        <span className="text-[11px] text-zinc-400 group-hover:text-white transition-colors">
+                          {language === 'vi' ? 'Lưu mật khẩu trên máy' : 'Remember password'}
+                        </span>
+                      </label>
+                    </>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={!canAdvanceStep1}
+                    className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[13px] rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <span>
+                      {language === 'vi' ? 'Tiếp tục' : 'Continue'}
+                    </span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  {(onLogoutForcedSetup || !setupCredentialsUser) && (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setShowPolicyModal(true);
+                      disabled={loading}
+                      onClick={() => {
+                        setPendingCredentialUser(null);
+                        setSetupStep(1);
+                        setError(null);
+                        if (onLogoutForcedSetup) {
+                          onLogoutForcedSetup();
+                        }
                       }}
-                      className="text-white underline decoration-zinc-500 hover:decoration-white font-medium cursor-pointer"
+                      className="w-full py-1.5 rounded-xl text-[11px] text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                     >
-                      {language === 'vi'
-                        ? 'Điều khoản sử dụng & Chính sách tài khoản'
-                        : 'Terms of Use & Account Policy'}
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Dùng tài khoản khác' : 'Use another account'}</span>
                     </button>
-                    {language === 'vi' ? ' của Spytify.' : ' of Spytify.'}
-                  </span>
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={!canSubmitSetup}
-                  className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[13px] rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {loading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <span>{language === 'vi' ? 'Lưu thông tin & Vào ứng dụng' : 'Save & Continue'}</span>
                   )}
-                </button>
+                </form>
+              ) : (
+                <form onSubmit={handleCompleteCredentialSetup} className="space-y-3 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => {
+                        setSetupStep(1);
+                        setError(null);
+                      }}
+                      className="text-xs text-zinc-400 hover:text-white flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>{language === 'vi' ? 'Quay lại' : 'Back'}</span>
+                    </button>
+                    <span className="text-[11px] text-zinc-500">{setupPolicyCopy.updatedAt}</span>
+                  </div>
 
-                {(onLogoutForcedSetup || !setupCredentialsUser) && (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => {
-                      setPendingCredentialUser(null);
-                      setError(null);
-                      if (onLogoutForcedSetup) {
-                        onLogoutForcedSetup();
+                  <div
+                    ref={setupPolicyScrollRef}
+                    onScroll={(e) => {
+                      if (isScrolledToBottom(e.currentTarget)) {
+                        setHasScrolledSetupPolicyToEnd(true);
+                        setAcceptedTerms(true);
+                        setError(null);
                       }
                     }}
-                    className="w-full py-2 rounded-xl text-[11px] text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    className="max-h-[260px] overflow-y-auto pr-2 space-y-3.5 rounded-xl bg-white/[0.025] border border-white/[0.08] p-3.5 text-xs text-zinc-300 leading-relaxed"
                   >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Đăng xuất / Dùng tài khoản khác</span>
+                    <div>
+                      <h4 className="text-[13px] font-semibold text-white">{setupPolicyCopy.title}</h4>
+                      <p className="text-[11px] text-zinc-400 mt-1">{setupPolicyCopy.intro}</p>
+                    </div>
+                    {setupPolicyCopy.sections.map((section) => (
+                      <div key={section.title} className="space-y-1">
+                        <h5 className="text-xs font-semibold text-white">{section.title}</h5>
+                        <ul className="list-disc pl-4 space-y-1 text-[11px] text-zinc-400">
+                          {section.items.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className={`text-[11px] flex items-center gap-1.5 ${hasScrolledSetupPolicyToEnd ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {hasScrolledSetupPolicyToEnd ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {language === 'vi'
+                            ? 'Đã đọc hết điều khoản.'
+                            : 'Finished reading terms.'}
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {language === 'vi'
+                          ? 'Lướt xuống cuối để đồng ý và lưu.'
+                          : 'Scroll to bottom to unlock saving.'}
+                      </span>
+                    )}
+                  </p>
+
+                  <button
+                    type="submit"
+                    disabled={!hasScrolledSetupPolicyToEnd || loading || googleLoading}
+                    className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[13px] rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {loading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <span>
+                        {language === 'vi' ? 'Đồng ý & Lưu' : 'Agree & Save'}
+                      </span>
+                    )}
                   </button>
-                )}
-              </form>
+                </form>
+              )}
             </div>
           );
         })() : pendingLinkGoogleUser ? (
@@ -1731,6 +2113,336 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </button>
             </form>
           </div>
+        ) : activeTab === 'register' ? (
+          /* 2A. TẠO TÀI KHOẢN MỚI BẰNG EMAIL + MÃ OTP (KHÔNG BẮT BUỘC GOOGLE) */
+          <div className="space-y-3 animate-in fade-in duration-200">
+            <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setSuccessMsg(null);
+                    if (registerStep === 'otp') {
+                      setRegisterStep('policy');
+                      setRegisterOtpInput('');
+                    } else if (registerStep === 'policy') {
+                      setRegisterStep('form');
+                    } else {
+                      setActiveTab('login');
+                    }
+                  }}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                  title={language === 'vi' ? 'Quay lại' : 'Back'}
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <h3 className="text-[13px] font-semibold text-white">
+                  {language === 'vi' ? 'Tạo tài khoản' : 'Create account'}
+                </h3>
+              </div>
+              <span className="text-[11px] font-medium text-zinc-500">
+                {registerStep === 'form'
+                  ? (language === 'vi' ? 'Bước 1/3' : 'Step 1/3')
+                  : registerStep === 'policy'
+                  ? (language === 'vi' ? 'Bước 2/3' : 'Step 2/3')
+                  : (language === 'vi' ? 'Bước 3/3' : 'Step 3/3')}
+              </span>
+            </div>
+
+            {error && (
+              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-400 text-xs flex items-start gap-1.5">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {successMsg && (
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs flex items-start gap-1.5">
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+
+            {registerStep === 'form' ? (
+              <form onSubmit={handleAdvanceRegisterToPolicy} className="space-y-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                    Email
+                  </label>
+                  <div className="relative flex items-center">
+                    <Mail className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
+                    <input
+                      type="email"
+                      required
+                      value={registerEmail}
+                      onChange={(e) => setRegisterEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      autoFocus
+                      className="w-full pl-9 pr-3 py-2 bg-[#09090c] text-white placeholder:text-zinc-500 text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors font-sans"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                      {language === 'vi' ? 'Tên hiển thị' : 'Display name'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={DISPLAY_NAME_MAX_LENGTH}
+                      value={registerDisplayName}
+                      onChange={(e) => setRegisterDisplayName(e.target.value)}
+                      placeholder={language === 'vi' ? 'VD: Minh Triết' : 'e.g. Alex'}
+                      className="w-full px-3 py-2 bg-[#09090c] text-white placeholder:text-zinc-500 text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                      Username
+                    </label>
+                    <div className="relative flex items-center">
+                      <span className="text-zinc-500 text-xs font-mono absolute left-3 pointer-events-none">@</span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={USERNAME_MAX_LENGTH}
+                        value={registerUsername}
+                        onChange={(e) => setRegisterUsername(sanitizeUsernameInput(e.target.value))}
+                        placeholder="username"
+                        className="w-full pl-7 pr-3 py-2 bg-[#09090c] text-white placeholder:text-zinc-500 text-xs font-mono rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                    {language === 'vi' ? 'Mật khẩu' : 'Password'}
+                  </label>
+                  <div className="relative flex items-center">
+                    <Lock className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
+                    <input
+                      type={showRegisterPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      maxLength={64}
+                      value={registerPassword}
+                      onChange={(e) => setRegisterPassword(e.target.value)}
+                      placeholder={language === 'vi' ? 'Tối thiểu 8 ký tự (chữ & số)...' : 'Minimum 8 chars (letters & numbers)...'}
+                      className="w-full pl-9 pr-9 py-2 bg-[#09090c] text-white placeholder:text-zinc-500 text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegisterPassword(p => !p)}
+                      className="absolute right-2.5 text-zinc-500 hover:text-white cursor-pointer"
+                      title={showRegisterPassword ? 'Ẩn mật khẩu' : 'Xem mật khẩu'}
+                    >
+                      {showRegisterPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <PasswordStrengthMeter password={registerPassword} language={language} compact />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                    {language === 'vi' ? 'Xác nhận mật khẩu' : 'Confirm password'}
+                  </label>
+                  <div className="relative flex items-center">
+                    <Lock className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
+                    <input
+                      type={showRegisterPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      maxLength={64}
+                      value={registerConfirmPassword}
+                      onChange={(e) => setRegisterConfirmPassword(e.target.value)}
+                      placeholder={language === 'vi' ? 'Nhập lại mật khẩu...' : 'Re-enter password...'}
+                      className="w-full pl-9 pr-3 py-2 bg-[#09090c] text-white placeholder:text-zinc-500 text-xs rounded-xl border border-white/[0.08] focus:border-white/30 outline-none transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer select-none group">
+                  <input
+                    type="checkbox"
+                    checked={registerRememberPassword}
+                    onChange={(e) => setRegisterRememberPassword(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded border border-white/20 bg-[#121218] focus:ring-0 cursor-pointer accent-white"
+                  />
+                  <span className="text-[11px] text-zinc-400 group-hover:text-white transition-colors">
+                    {language === 'vi' ? 'Lưu mật khẩu trên máy' : 'Remember password'}
+                  </span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[13px] rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {loading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <>
+                      <span>{language === 'vi' ? 'Tiếp tục' : 'Continue'}</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+            ) : registerStep === 'policy' ? (() => {
+              const regPolicyCopy = language === 'vi' ? ACCOUNT_POLICY_COPY.vi : ACCOUNT_POLICY_COPY.en;
+              return (
+                <form onSubmit={handleSendRegisterOtp} className="space-y-3 animate-in fade-in duration-150">
+                  <div
+                    ref={registerPolicyScrollRef}
+                    onScroll={(e) => {
+                      if (isScrolledToBottom(e.currentTarget)) {
+                        setHasScrolledRegisterPolicyToEnd(true);
+                        setRegisterAcceptedTerms(true);
+                        setError(null);
+                      }
+                    }}
+                    className="max-h-[260px] overflow-y-auto pr-2 space-y-3.5 rounded-xl bg-white/[0.025] border border-white/[0.08] p-3.5 text-xs text-zinc-300 leading-relaxed"
+                  >
+                    <div>
+                      <h4 className="text-[13px] font-semibold text-white">{regPolicyCopy.title}</h4>
+                      <p className="text-[11px] text-zinc-400 mt-1">{regPolicyCopy.intro}</p>
+                    </div>
+                    {regPolicyCopy.sections.map((section) => (
+                      <div key={section.title} className="space-y-1">
+                        <h5 className="text-xs font-semibold text-white">{section.title}</h5>
+                        <ul className="list-disc pl-4 space-y-1 text-[11px] text-zinc-400">
+                          {section.items.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className={`text-[11px] flex items-center gap-1.5 ${hasScrolledRegisterPolicyToEnd ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {hasScrolledRegisterPolicyToEnd ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {language === 'vi'
+                            ? 'Đã đọc hết điều khoản.'
+                            : 'Finished reading terms.'}
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {language === 'vi'
+                          ? 'Lướt xuống cuối để nhận mã OTP.'
+                          : 'Scroll to bottom to request your OTP.'}
+                      </span>
+                    )}
+                  </p>
+
+                  <button
+                    type="submit"
+                    disabled={!hasScrolledRegisterPolicyToEnd || loading}
+                    className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[13px] rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {loading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <span>{language === 'vi' ? 'Đồng ý & Gửi OTP' : 'Agree & Send OTP'}</span>
+                    )}
+                  </button>
+                </form>
+              );
+            })() : (
+              <form onSubmit={handleConfirmRegisterOtp} className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-zinc-200 text-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold flex items-center gap-1.5 text-emerald-400">
+                      <Mail className="w-4 h-4 text-emerald-400" />
+                      <span>{language === 'vi' ? 'Xác thực Email' : 'Verify Email'}</span>
+                    </span>
+                    <span className="text-[10px] font-medium text-emerald-400/90 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+                      Email OTP
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-300 leading-relaxed">
+                    {language === 'vi' ? 'Mã xác thực đã được gửi tới ' : 'A verification code was sent to '}
+                    <strong className="text-white">{registerEmail.trim().toLowerCase()}</strong>
+                    {language === 'vi'
+                      ? ' cho tài khoản '
+                      : ' for account '}
+                    <strong className="text-white">@{sanitizeUsernameInput(registerUsername)}</strong>.
+                  </p>
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07]">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={async () => {
+                        setError(null);
+                        setSuccessMsg(null);
+                        setLoading(true);
+                        try {
+                          await sendEmailRecoveryOtp(registerEmail.trim().toLowerCase());
+                          setSuccessMsg(t('resetCodeSent'));
+                        } catch (err: any) {
+                          setError(err?.message || (language === 'vi' ? 'Không thể gửi lại mã OTP.' : 'Failed to resend OTP.'));
+                        } finally {
+                          setLoading(false);
+                        }
+                      }}
+                      className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {language === 'vi' ? 'Gửi lại mã OTP' : 'Resend OTP'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegisterStep('form');
+                        setRegisterOtpInput('');
+                        setError(null);
+                        setSuccessMsg(null);
+                      }}
+                      className="text-[11px] text-zinc-400 hover:text-white cursor-pointer transition-colors"
+                    >
+                      ← {language === 'vi' ? 'Đổi email' : 'Change email'}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+                    {t('enterResetCode')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={registerOtpInput}
+                    onChange={(e) => setRegisterOtpInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    placeholder="000000"
+                    autoFocus
+                    className="w-full py-2.5 px-3 text-center tracking-[0.3em] font-mono font-bold text-lg bg-[#09090c] text-white rounded-xl border border-white/[0.1] focus:border-white/35 outline-none transition-colors"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading || registerOtpInput.trim().length < 6}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[13px] rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {loading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <span>{language === 'vi' ? 'Xác minh & Tạo tài khoản' : 'Verify & Create Account'}</span>
+                  )}
+                </button>
+              </form>
+            )}
+          </div>
         ) : activeTab === 'forgot_password' ? (
           /* 2. MÀN HÌNH QUÊN MẬT KHẨU (Tài khoản Email cũ) */
           <div className="space-y-4 animate-in fade-in duration-200">
@@ -1786,10 +2498,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             {!codeSentStep ? (
               <div className="space-y-3">
-                {/* Cách khôi phục nhanh nhất: Đăng nhập lại bằng Google để vào app xem hoặc đổi mật khẩu */}
+                {/* Cách khôi phục nhanh nhất: Đăng nhập lại bằng Google để vào app đổi mật khẩu */}
                 <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-2.5">
                   <p className="text-[11px] text-zinc-300 leading-relaxed">
-                    <strong className="text-white">Khuyên dùng:</strong> Đăng nhập lại bằng <strong className="text-white">Google</strong> đã liên kết để vào thẳng app, sau đó mở <span className="text-white font-medium">Hồ sơ → Bảo mật</span> để <strong>xem mật khẩu</strong> hoặc <strong>đổi mật khẩu mới</strong>.
+                    <strong className="text-white">Khuyên dùng:</strong> Đăng nhập lại bằng <strong className="text-white">Google</strong> đã liên kết để vào thẳng app, sau đó mở <span className="text-white font-medium">Hồ sơ → Bảo mật</span> để <strong>đổi mật khẩu mới</strong>.
                   </p>
                   <button
                     type="button"
@@ -1806,7 +2518,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
                       <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                     </svg>
-                    <span>Đăng nhập bằng Google để xem / đổi mật khẩu</span>
+                    <span>Đăng nhập bằng Google để đổi mật khẩu</span>
                   </button>
                 </div>
 
@@ -2248,61 +2960,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               ) : (
                 <div className="p-5 rounded-xl bg-white/[0.025] border border-white/[0.07] text-center space-y-3">
                   <p className="text-xs text-zinc-400">Chưa có tài khoản nào được lưu trên thiết bị này.</p>
-                  <button
-                    type="button"
-                    onClick={() => setLoginModeTab('other')}
-                    className="px-4 py-2 rounded-xl bg-white text-[#09090b] text-xs font-semibold cursor-pointer hover:bg-zinc-200 transition-colors"
-                  >
-                    Đăng nhập bằng tài khoản khác
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setLoginModeTab('other')}
+                      className="px-4 py-2 rounded-xl bg-white text-[#09090b] text-xs font-semibold cursor-pointer hover:bg-zinc-200 transition-colors"
+                    >
+                      Đăng nhập bằng tài khoản khác
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenRegister}
+                      className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-white text-xs font-medium cursor-pointer transition-colors"
+                    >
+                      {language === 'vi' ? 'Tạo tài khoản bằng Email' : 'Create account with Email'}
+                    </button>
+                  </div>
                 </div>
               )
             ) : (
               /* TAB 2: ĐĂNG NHẬP BẰNG TÀI KHOẢN KHÁC (GOOGLE Ở TRÊN + USERNAME & MẬT KHẨU BÊN DƯỚI) */
               <div className="space-y-3.5 animate-in fade-in duration-150">
                 {/* GOOGLE OAUTH2 ĐẶT LÊN TRÊN */}
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={handleGoogleOAuthLogin}
-                    disabled={googleLoading || loading}
-                    className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 active:scale-[0.99] text-[#09090b] font-semibold text-[13px] rounded-xl transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
-                  >
-                    {googleLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-black" />
-                    ) : (
-                      <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
-                        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                      </svg>
-                    )}
-                    <span>
-                      {googleLoading
-                        ? (language === 'vi' ? 'Đang chờ xác thực trên trình duyệt...' : 'Waiting for browser sign-in...')
-                        : t('googleLogin')}
-                    </span>
-                  </button>
-
-                  <p className="text-[11px] text-zinc-500 text-center leading-relaxed px-1">
-                    Mỗi tài khoản bắt buộc gắn Google. Lần đầu đăng nhập sẽ đặt Username & Mật khẩu; quên mật khẩu có thể đăng nhập lại Google để xem hoặc đổi.
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleGoogleOAuthLogin}
+                  disabled={googleLoading || loading}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-zinc-200 active:scale-[0.99] text-[#09090b] font-semibold text-[13px] rounded-xl transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                >
+                  {googleLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-black" />
+                  ) : (
+                    <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                    </svg>
+                  )}
+                  <span>
+                    {googleLoading
+                      ? (language === 'vi' ? 'Đang chờ Google...' : 'Waiting for Google...')
+                      : t('googleLogin')}
+                  </span>
+                </button>
 
                 {/* ĐƯỜNG PHÂN CÁCH */}
                 <div className="flex items-center gap-3 text-[11px] font-sans text-zinc-500">
                   <div className="flex-1 h-px bg-white/[0.07]" />
-                  <span>{language === 'vi' ? 'hoặc đăng nhập bằng mật khẩu' : 'or sign in with password'}</span>
+                  <span>{language === 'vi' ? 'hoặc' : 'or'}</span>
                   <div className="flex-1 h-px bg-white/[0.07]" />
                 </div>
 
                 {/* ĐĂNG NHẬP BẰNG USERNAME & MẬT KHẨU */}
-                <form onSubmit={handleSubmit} className="p-4 rounded-xl bg-white/[0.025] border border-white/[0.07] space-y-3">
+                <form onSubmit={handleSubmit} className="p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.07] space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
                       <UserIcon className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>{language === 'vi' ? 'Username hoặc Email & Mật khẩu' : 'Username or Email & Password'}</span>
+                      <span>{language === 'vi' ? 'Đăng nhập' : 'Sign in'}</span>
                     </span>
                     <button
                       type="button"
@@ -2379,8 +3094,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     disabled={loading || googleLoading}
                     className="w-full py-2.5 px-4 bg-white/[0.09] hover:bg-white/[0.15] border border-white/[0.1] text-white font-semibold text-[13px] rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
-                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Đăng nhập bằng Username</span>}
+                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>{language === 'vi' ? 'Đăng nhập' : 'Sign in'}</span>}
                   </button>
+
+                  <div className="pt-2 border-t border-white/[0.07] flex items-center justify-center gap-1.5 text-xs text-zinc-400">
+                    <span>{language === 'vi' ? 'Chưa có tài khoản?' : "Don't have an account?"}</span>
+                    <button
+                      type="button"
+                      onClick={handleOpenRegister}
+                      className="text-white font-semibold underline underline-offset-2 decoration-zinc-500 hover:decoration-white cursor-pointer transition-colors"
+                    >
+                      {language === 'vi' ? 'Tạo tài khoản' : 'Sign up'}
+                    </button>
+                  </div>
                 </form>
               </div>
             )}
@@ -2402,18 +3128,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         )}
 
-        <p className="text-[11px] text-zinc-500 text-center mt-5 leading-relaxed">
-          {t('sqliteFooter')}
-        </p>
-        <div className="mt-2 text-center">
+        <div className="mt-3.5 text-center">
           <button
             type="button"
             onClick={() => setShowPolicyModal(true)}
             className="text-[11px] text-zinc-400 hover:text-white underline decoration-zinc-600 hover:decoration-white transition-colors cursor-pointer"
           >
             {language === 'vi'
-              ? 'Điều khoản sử dụng & Chính sách tài khoản'
-              : 'Terms of Use & Account Policy'}
+              ? 'Điều khoản & Chính sách'
+              : 'Terms & Policy'}
           </button>
         </div>
       </div>

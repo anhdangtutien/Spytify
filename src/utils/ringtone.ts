@@ -1,14 +1,23 @@
-// Synthesizes a pleasant, looping Discord-style melodic ringtone for incoming & outgoing Spy Jam calls.
-// Uses Web Audio API so zero external MP3/WAV assets or extra network requests are required.
+// Plays Spytify's bundled custom call ringtone MP3 for incoming & outgoing Spy Jam calls,
+// falling back to synthesized Web Audio chimes if HTMLAudioElement playback is unavailable.
+import callRingtoneUrl from '../assets/call-ringtone.mp3';
+
+export const CALL_RINGTONE_URL = callRingtoneUrl;
 
 export type RingtoneVariant = 'dm' | 'voice' | 'outgoing';
 
+let activeAudio: HTMLAudioElement | null = null;
+let isRinging = false;
 let activeCtx: AudioContext | null = null;
 let activeTimer: ReturnType<typeof setInterval> | null = null;
 let activeVariant: RingtoneVariant | null = null;
 let activeOwner: string | null = null;
-let activeNodes: Set<{ osc: OscillatorNode; gain: GainNode }> = new Set();
+const activeNodes: Set<{ osc: OscillatorNode; gain: GainNode }> = new Set();
 let unlockAttached = false;
+
+function getVolumeForVariant(variant: RingtoneVariant): number {
+  return variant === 'outgoing' ? 0.55 : 0.85;
+}
 
 function getAudioContextConstructor(): typeof AudioContext | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -18,10 +27,25 @@ function getAudioContextConstructor(): typeof AudioContext | undefined {
   );
 }
 
+function ensureRingtoneAudio(): HTMLAudioElement | null {
+  if (typeof Audio === 'undefined') return null;
+  if (!activeAudio) {
+    activeAudio = new Audio(callRingtoneUrl);
+    activeAudio.loop = true;
+    activeAudio.preload = 'auto';
+  }
+  return activeAudio;
+}
+
 function attachUnlockListeners(): void {
-  if (typeof window === 'undefined' || unlockAttached) return;
+  if (typeof window === 'undefined' || unlockAttached || typeof window.addEventListener !== 'function') {
+    return;
+  }
   unlockAttached = true;
   const unlock = () => {
+    if (isRinging && activeAudio && activeAudio.paused) {
+      activeAudio.play().catch(() => {});
+    }
     const AudioCtx = getAudioContextConstructor();
     if (!AudioCtx) return;
     if (!activeCtx || activeCtx.state === 'closed') {
@@ -50,7 +74,7 @@ function ensureAudioContext(): AudioContext | null {
 }
 
 function scheduleBurstNotes(ctx: AudioContext, variant: RingtoneVariant): void {
-  // Gentle major-9th / pentatonic arpeggio for incoming, soft dual-frequency tone for outgoing ringback
+  // Fallback synthesized chime if the MP3 audio element fails to decode
   const notes =
     variant === 'outgoing'
       ? [
@@ -142,15 +166,8 @@ function playMelodicBurst(variant: RingtoneVariant, owner: string): void {
   scheduleBurstNotes(ctx, variant);
 }
 
-export function startIncomingRingtone(variant: RingtoneVariant = 'dm', owner = 'default'): void {
-  if (typeof window === 'undefined') return;
-  if (activeTimer && activeVariant === variant && activeOwner === owner) {
-    ensureAudioContext()?.resume().catch(() => {});
-    return;
-  }
-  stopIncomingRingtone();
-  activeVariant = variant;
-  activeOwner = owner;
+function startSynthFallback(variant: RingtoneVariant, owner: string): void {
+  if (activeTimer) return;
   const intervalMs = variant === 'outgoing' ? 3000 : 2600;
   activeTimer = setInterval(() => {
     playMelodicBurst(variant, owner);
@@ -158,16 +175,71 @@ export function startIncomingRingtone(variant: RingtoneVariant = 'dm', owner = '
   playMelodicBurst(variant, owner);
 }
 
+export function startIncomingRingtone(variant: RingtoneVariant = 'dm', owner = 'default'): void {
+  if (typeof window === 'undefined') return;
+  attachUnlockListeners();
+
+  if (isRinging && activeVariant === variant && activeOwner === owner) {
+    if (activeAudio && activeAudio.paused) {
+      activeAudio.play().catch(() => {});
+    }
+    if (activeTimer) {
+      ensureAudioContext()?.resume().catch(() => {});
+    }
+    return;
+  }
+
+  stopIncomingRingtone();
+  isRinging = true;
+  activeVariant = variant;
+  activeOwner = owner;
+
+  const audio = ensureRingtoneAudio();
+  if (audio) {
+    audio.loop = true;
+    audio.volume = getVolumeForVariant(variant);
+    try {
+      audio.currentTime = 0;
+    } catch {}
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err: unknown) => {
+        if (!isRinging || activeVariant !== variant || activeOwner !== owner) return;
+        const errName = (err as { name?: string } | null)?.name;
+        if (errName === 'NotAllowedError') {
+          // Wait for pointerdown/keydown unlock listener while keeping isRinging = true
+          return;
+        }
+        startSynthFallback(variant, owner);
+      });
+    }
+    return;
+  }
+
+  startSynthFallback(variant, owner);
+}
+
 export function stopIncomingRingtone(owner?: string): void {
   if (owner && activeOwner !== null && activeOwner !== owner) {
     return;
   }
+  isRinging = false;
+  activeVariant = null;
+  activeOwner = null;
+
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio.currentTime = 0;
+    } catch {}
+  }
+
   if (activeTimer) {
     clearInterval(activeTimer);
     activeTimer = null;
   }
-  activeVariant = null;
-  activeOwner = null;
+
   activeNodes.forEach(({ osc, gain }) => {
     try {
       gain.gain.setValueAtTime(0.0001, activeCtx?.currentTime || 0);

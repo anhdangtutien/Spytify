@@ -26,22 +26,27 @@ export const PasswordStrengthMeter: React.FC<PasswordStrengthMeterProps> = ({
     {
       key: 'letter',
       met: checks.hasLetter,
-      text: language === 'vi' ? 'Có chữ cái' : 'Letters',
+      text: compact
+        ? (language === 'vi' ? 'Chữ' : 'Letters')
+        : (language === 'vi' ? 'Có chữ cái' : 'Letters'),
       optional: false,
     },
     {
       key: 'number',
       met: checks.hasNumber,
-      text: language === 'vi' ? 'Có chữ số' : 'Numbers',
+      text: compact
+        ? (language === 'vi' ? 'Số' : 'Numbers')
+        : (language === 'vi' ? 'Có chữ số' : 'Numbers'),
       optional: false,
     },
     {
       key: 'special',
       met: checks.hasSpecial,
-      text:
-        language === 'vi'
-          ? 'Ký tự đặc biệt (!@#$...) · gợi ý'
-          : 'Special char (!@#$...) · optional',
+      text: compact
+        ? (language === 'vi' ? 'Ký tự đặc biệt' : 'Symbol')
+        : language === 'vi'
+        ? 'Ký tự đặc biệt (!@#$...) · gợi ý'
+        : 'Special char (!@#$...) · optional',
       optional: true,
     },
   ];
@@ -69,7 +74,7 @@ export const PasswordStrengthMeter: React.FC<PasswordStrengthMeterProps> = ({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+      <div className={compact ? 'flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10.5px]' : 'flex flex-wrap gap-x-3 gap-y-1 text-[11px]'}>
         {items.map((item) => {
           const dotColor = item.met
             ? 'bg-emerald-400'

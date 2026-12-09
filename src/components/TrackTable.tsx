@@ -347,7 +347,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   }
 
   return (
-    <div ref={containerRef} data-tour="tracktable" className="w-full text-xs select-none pb-28 sm:pb-32">
+    <div ref={containerRef} data-tour="tracktable" className="w-full text-xs select-none pb-0">
       {/* Top Fast Filter & Status Bar */}
       {tracks.length > 0 && (
         <div data-tour="tracktable-toolbar" className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 mb-2 bg-zinc-900/40 rounded-xl border border-white/5">

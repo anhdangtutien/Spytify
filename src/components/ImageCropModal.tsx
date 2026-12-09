@@ -5,9 +5,10 @@ import {
   clampCropPan,
   computeInteractiveCropRect,
   normalizeProfileImageWithCrop,
+  cropBannerNativeResolution,
 } from '../utils/profileImage';
 import { getContrastTextColor } from '../utils/trackUtils';
-import { LanguageCode } from '../locales/i18n';
+import { LanguageCode, pickLang } from '../locales/i18n';
 
 interface ImageCropModalProps {
   isOpen: boolean;
@@ -17,7 +18,7 @@ interface ImageCropModalProps {
   language?: LanguageCode;
   accentColor?: string;
   onCancel: () => void;
-  onApply: (dataUrl: string) => void;
+  onApply: (dataUrl: string, localFullResDataUrl?: string) => void;
 }
 
 const VIEWPORT_SPECS: Record<
@@ -38,7 +39,6 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   onCancel,
   onApply,
 }) => {
-  const isVi = language === 'vi';
   const spec = VIEWPORT_SPECS[kind];
 
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
@@ -146,16 +146,34 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         pan.y
       );
       const dataUrl = await normalizeProfileImageWithCrop(imageFile || imageSrc, kind, rect);
-      onApply(dataUrl);
+      if (kind === 'banner') {
+        let localFullResDataUrl: string | undefined;
+        try {
+          localFullResDataUrl = await cropBannerNativeResolution(imageFile || imageSrc, rect);
+        } catch {
+          localFullResDataUrl = dataUrl;
+        }
+        onApply(dataUrl, localFullResDataUrl);
+      } else {
+        onApply(dataUrl);
+      }
     } catch (err: any) {
       const msg =
         err?.name === 'SecurityError' || String(err?.message || '').toLowerCase().includes('tainted')
-          ? isVi
-            ? 'Ảnh từ nguồn ngoài chặn quyền cắt trực tiếp. Hãy tải ảnh về máy rồi chọn tải lên.'
-            : 'This external image blocks canvas cropping (CORS). Please save it locally and upload the file.'
-          : isVi
-          ? 'Không thể xử lý ảnh sau khi cắt. Vui lòng thử ảnh khác.'
-          : 'Could not crop this image. Please try another file.';
+          ? pickLang(language, {
+              vi: 'Ảnh từ nguồn ngoài chặn quyền cắt trực tiếp. Hãy tải ảnh về máy rồi chọn tải lên.',
+              en: 'This external image blocks canvas cropping (CORS). Please save it locally and upload the file.',
+              ja: '外部画像のため直接切り抜きできません (CORS)。画像を保存してからアップロードしてください。',
+              zh: '该外部图片禁止直接裁剪（CORS）。请先保存到本地再上传。',
+              ko: '외부 이미지는 직접 자르기가 차단되어 있습니다(CORS). 기기에 저장한 후 업로드해 주세요.',
+            })
+          : pickLang(language, {
+              vi: 'Không thể xử lý ảnh sau khi cắt. Vui lòng thử ảnh khác.',
+              en: 'Could not crop this image. Please try another file.',
+              ja: '切り抜き後の画像を処理できませんでした。別のファイルをお試しください。',
+              zh: '无法处理裁剪后的图片，请尝试其他文件。',
+              ko: '자른 이미지를 처리할 수 없습니다. 다른 파일을 사용해 보세요.',
+            });
       setCropError(msg);
       setIsApplying(false);
     }
@@ -190,17 +208,29 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-white truncate">
                 {kind === 'avatar'
-                  ? isVi
-                    ? 'Căn chỉnh ảnh đại diện'
-                    : 'Adjust Avatar Crop'
-                  : isVi
-                  ? 'Căn chỉnh ảnh nền hồ sơ'
-                  : 'Adjust Banner Crop'}
+                  ? pickLang(language, {
+                      vi: 'Căn chỉnh ảnh đại diện',
+                      en: 'Adjust Avatar Crop',
+                      ja: 'アバターの切り抜き調整',
+                      zh: '调整头像裁剪',
+                      ko: '아바타 자르기 조정',
+                    })
+                  : pickLang(language, {
+                      vi: 'Căn chỉnh ảnh nền hồ sơ',
+                      en: 'Adjust Banner Crop',
+                      ja: 'バナーの切り抜き調整',
+                      zh: '调整横幅裁剪',
+                      ko: '배너 자르기 조정',
+                    })}
               </h3>
               <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
-                {isVi
-                  ? 'Kéo ảnh để di chuyển • Cuộn hoặc kéo thanh để thu phóng'
-                  : 'Drag to reposition • Scroll or slide to zoom'}
+                {pickLang(language, {
+                  vi: 'Kéo ảnh để di chuyển • Cuộn hoặc kéo thanh để thu phóng',
+                  en: 'Drag to reposition • Scroll or slide to zoom',
+                  ja: 'ドラッグで位置調整 • スクロールまたはスライダーで拡大縮小',
+                  zh: '拖动调整位置 • 滚轮或滑块缩放',
+                  ko: '드래그하여 위치 이동 • 스크롤 또는 슬라이더로 확대/축소',
+                })}
               </p>
             </div>
           </div>
@@ -209,7 +239,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             disabled={isApplying}
             onClick={onCancel}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-40"
-            title={isVi ? 'Đóng' : 'Close'}
+            title={pickLang(language, { vi: 'Đóng', en: 'Close', ja: '閉じる', zh: '关闭', ko: '닫기' })}
           >
             <X className="w-4 h-4" />
           </button>
@@ -285,7 +315,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
               disabled={isApplying || zoom <= 1}
               onClick={() => updateZoom(zoom - 0.15)}
               className="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:opacity-35"
-              title={isVi ? 'Thu nhỏ' : 'Zoom out'}
+              title={pickLang(language, { vi: 'Thu nhỏ', en: 'Zoom out', ja: '縮小', zh: '缩小', ko: '축소' })}
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -305,7 +335,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
               disabled={isApplying || zoom >= 3}
               onClick={() => updateZoom(zoom + 0.15)}
               className="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:opacity-35"
-              title={isVi ? 'Phóng to' : 'Zoom in'}
+              title={pickLang(language, { vi: 'Phóng to', en: 'Zoom in', ja: '拡大', zh: '放大', ko: '확대' })}
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -330,7 +360,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>{isVi ? 'Đặt lại' : 'Reset'}</span>
+            <span>{pickLang(language, { vi: 'Đặt lại', en: 'Reset', ja: 'リセット', zh: '重置', ko: '초기화' })}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -340,7 +370,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
               onClick={onCancel}
               className="px-4 py-1.5 rounded-lg text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
             >
-              {isVi ? 'Hủy' : 'Cancel'}
+              {pickLang(language, { vi: 'Hủy', en: 'Cancel', ja: 'キャンセル', zh: '取消', ko: '취소' })}
             </button>
             <button
               type="button"
@@ -357,7 +387,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
               ) : (
                 <Check className="w-3.5 h-3.5" />
               )}
-              <span>{isVi ? 'Áp dụng' : 'Apply'}</span>
+              <span>{pickLang(language, { vi: 'Áp dụng', en: 'Apply', ja: '適用', zh: '应用', ko: '적용' })}</span>
             </button>
           </div>
         </div>

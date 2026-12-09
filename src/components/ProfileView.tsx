@@ -4,16 +4,16 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { User, UserStats, HistoryItem, Track, UserAlbum } from '../types';
 import { 
   User as UserIcon, LogOut, Clock, Heart, Headphones, 
-  Music, RefreshCw, Disc, Palette, Camera, Upload, Trash2, 
+  Music, RefreshCw, Disc, Palette, Camera, Trash2, 
   Check, Sparkles, Shield, Sun, Moon, Download, Database, HardDriveDownload,
   Cloud, CloudLightning, Key, ChevronDown, ChevronUp, Globe,
   Folder, FolderOpen, FolderDown, Copy, CheckCheck, ExternalLink, Zap, Power,
   Volume2, Sliders, RotateCcw, Search, Edit3,
   ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
   KeyRound, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff, X, Compass, Crop
+  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine
 } from 'lucide-react';
-import { getContrastTextColor } from '../utils/trackUtils';
+import { getContrastTextColor, getReadableAccentColor } from '../utils/trackUtils';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { 
   getStoredSupabaseConfig, getCustomSupabaseConfig, saveStoredSupabaseConfig, resetToDefaultSupabase,
@@ -23,7 +23,6 @@ import {
   cloudSetTwoFactor,
   cloudSetTwoFactorScope,
   cloudResetUserPassword,
-  cloudGetAccountSecurityStatus,
   cloudFetchProfilesBasicByIds,
   extractGoogleAvatarFromSessionUser,
   getSupabaseClient,
@@ -31,9 +30,21 @@ import {
   isRealPasswordHash
 } from '../services/supabase';
 import { generateTotpSecret, getOtpAuthUrl, getQrCodeImageUrl, verifyTotp } from '../services/totp';
-import { checkStartupUpdatePolicy, CURRENT_VERSION, UpdateInfo } from '../services/updater';
+import {
+  checkStartupUpdatePolicy,
+  CURRENT_VERSION,
+  isStartupUpdateNotifyEnabled,
+  setStartupUpdateNotifyEnabled,
+  UpdateInfo,
+} from '../services/updater';
 import { openWebsite, getWebsiteUrl, setWebsiteUrl, DEFAULT_WEBSITE_URL } from '../services/website';
-import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation } from '../locales/i18n';
+import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, pickLang } from '../locales/i18n';
+import {
+  getSpyAvatars,
+  getSpyAvatarPresetId,
+  resolveThemedPresetAvatar,
+  SPY_AVATARS,
+} from '../utils/spyAvatars';
 import { evaluatePasswordStrength } from '../utils/authValidation';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 import { ImageCropModal } from './ImageCropModal';
@@ -42,6 +53,7 @@ import {
   deleteAccountLifecycle,
   matchesDeleteConfirmation,
 } from '../services/accountLifecycle';
+import { clearAppCache } from '../services/cacheCleanup';
 import {
   resolveWebOAuthRedirectUrl,
   WEB_OAUTH_PENDING_KEY,
@@ -53,9 +65,17 @@ interface ProfileViewProps {
   currentUser: User | null;
   accentColor: string;
   themeMode: 'dark' | 'light';
+  seasonalTheme?: 'none' | 'christmas';
+  christmasSnowEnabled?: boolean;
+  christmasSnowMeltEnabled?: boolean;
   onUpdateAccentColor: (color: string) => void;
   onToggleThemeMode: () => void;
+  onSelectStandardTheme?: (mode: 'dark' | 'light') => void;
+  onSelectChristmasTheme?: (subMode?: 'dark' | 'light') => void;
+  onToggleChristmasSnow?: () => void;
+  onToggleChristmasSnowMelt?: () => void;
   onUpdateAvatar: (avatarBase64: string) => void;
+  onUpdateBanner?: (banner: string | null, bannerColor?: string | null, localFullResBanner?: string | null) => void;
   onUpdateDisplayName?: (displayName: string) => void;
   onUpdateBio: (bio: string) => void;
   onLogout: () => void;
@@ -95,47 +115,23 @@ export const THEME_PALETTE = [
   { key: 'blue', name: 'Cobalt Blue', hex: '#3B82F6', desc: 'Tình báo Biển sâu' },
 ];
 
-// 6 Secret Agent SVG Preset Avatars
-export const SPY_AVATARS = [
-  {
-    id: '007',
-    name: 'Cyber Agent 007',
-    svg: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%230c0c10" rx="20"/><ellipse cx="50" cy="40" rx="35" ry="7" fill="%23ff2a55"/><path d="M28 40 C28 20 72 20 72 40 Z" fill="%23ffffff"/><path d="M28 36 C35 34 65 34 72 36" stroke="%23ff2a55" stroke-width="3" fill="none"/><rect x="30" y="47" width="17" height="10" rx="3" fill="%23111" stroke="%23fff" stroke-width="1.5"/><rect x="53" y="47" width="17" height="10" rx="3" fill="%23111" stroke="%23fff" stroke-width="1.5"/><line x1="47" y1="50" x2="53" y2="50" stroke="%23fff" stroke-width="2"/><polygon points="50,68 35,95 65,95" fill="%23ffffff"/><polygon points="50,75 42,95 58,95" fill="%23000000"/><circle cx="50" cy="74" r="3" fill="%23ff2a55"/></svg>`
-  },
-  {
-    id: 'cyber',
-    name: 'Cyber Hacker',
-    svg: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%23050a0a" rx="20"/><circle cx="50" cy="45" r="24" fill="%230f1717" stroke="%2300e5ff" stroke-width="2"/><path d="M30 42 C35 39 65 39 70 42 L68 52 C60 55 40 55 32 52 Z" fill="%2300e5ff"/><line x1="20" y1="75" x2="80" y2="75" stroke="%2300e5ff" stroke-width="1" stroke-dasharray="3,3"/><path d="M25 90 C25 72 75 72 75 90 Z" fill="%230a1919" stroke="%2300e5ff" stroke-width="1.5"/><circle cx="50" cy="47" r="2" fill="%23fff"/></svg>`
-  },
-  {
-    id: 'gold',
-    name: 'Golden Eye',
-    svg: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%23121006" rx="20"/><circle cx="50" cy="50" r="32" fill="none" stroke="%23ffe600" stroke-width="2" stroke-dasharray="6,4"/><circle cx="50" cy="50" r="20" fill="%231c1808" stroke="%23ffe600" stroke-width="3"/><circle cx="50" cy="50" r="10" fill="%23ffe600"/><circle cx="47" cy="47" r="3" fill="%23ffffff"/><line x1="12" y1="50" x2="88" y2="50" stroke="%23ffe600" stroke-width="1.5"/><line x1="50" y1="12" x2="50" y2="88" stroke="%23ffe600" stroke-width="1.5"/></svg>`
-  },
-  {
-    id: 'ninja',
-    name: 'Phantom Shadow',
-    svg: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%230e0a14" rx="20"/><path d="M22 90 C22 30 78 30 78 90 Z" fill="%23191224" stroke="%23a855f7" stroke-width="2"/><path d="M32 46 C35 43 65 43 68 46 L66 56 C60 58 40 58 34 56 Z" fill="%2307050a"/><polygon points="36,50 44,48 43,52" fill="%23a855f7"/><polygon points="64,50 56,48 57,52" fill="%23a855f7"/><circle cx="40" cy="50" r="1.5" fill="%23fff"/><circle cx="60" cy="50" r="1.5" fill="%23fff"/></svg>`
-  },
-  {
-    id: 'dj',
-    name: 'Covert DJ',
-    svg: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%230a120d" rx="20"/><path d="M25 45 A 25 25 0 0 1 75 45" fill="none" stroke="%2310b981" stroke-width="5" stroke-linecap="round"/><rect x="20" y="40" width="10" height="22" rx="5" fill="%2310b981"/><rect x="70" y="40" width="10" height="22" rx="5" fill="%2310b981"/><circle cx="50" cy="50" r="18" fill="%23122419"/><path d="M37 50 L42 46 L47 54 L52 45 L57 53 L63 50" fill="none" stroke="%2310b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-  },
-  {
-    id: 'viper',
-    name: 'Viper Spec-Ops',
-    svg: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%23120c08" rx="20"/><polygon points="50,22 76,36 76,68 50,86 24,68 24,36" fill="%231f1610" stroke="%23ff6b00" stroke-width="2.5"/><line x1="32" y1="48" x2="68" y2="48" stroke="%23ff6b00" stroke-width="3"/><line x1="38" y1="56" x2="62" y2="56" stroke="%23ff6b00" stroke-width="2"/><circle cx="50" cy="48" r="4" fill="%23ffffff"/><circle cx="50" cy="48" r="8" fill="none" stroke="%23ff6b00" stroke-width="1.5" stroke-dasharray="2,2"/></svg>`
-  }
-];
+export { SPY_AVATARS };
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
-  accentColor,
+  accentColor: rawAccentColor,
   themeMode,
+  seasonalTheme = 'christmas',
+  christmasSnowEnabled = true,
+  christmasSnowMeltEnabled = true,
   onUpdateAccentColor,
   onToggleThemeMode,
+  onSelectStandardTheme,
+  onSelectChristmasTheme,
+  onToggleChristmasSnow,
+  onToggleChristmasSnowMelt,
   onUpdateAvatar,
+  onUpdateBanner,
   onUpdateDisplayName,
   onUpdateBio,
   onLogout,
@@ -160,6 +156,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   showOnboardingOnStartup = false,
   onToggleShowOnboardingOnStartup,
 }) => {
+  const accentColor = getReadableAccentColor(rawAccentColor, themeMode);
+  const themedPresets = getSpyAvatars(themeMode);
+  const activePresetId = getSpyAvatarPresetId(currentUser?.avatar);
+  const resolvedUserAvatar = resolveThemedPresetAvatar(currentUser?.avatar, themeMode) || '';
   const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
   const [displayNameInput, setDisplayNameInput] = useState(currentUser?.display_name || '');
   useEffect(() => {
@@ -189,6 +189,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bannerFileInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const albumsStorageKey = currentUser
     ? `spytify_user_albums_${currentUser.id}`
@@ -210,10 +211,155 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [launchStartupMsg, setLaunchStartupMsg] = useState<string | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [notifyUpdateOnStartup, setNotifyUpdateOnStartup] = useState<boolean>(() =>
+    isStartupUpdateNotifyEnabled()
+  );
   const [accountActionModal, setAccountActionModal] = useState<'pause' | 'delete' | null>(null);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
   const [accountActionLoading, setAccountActionLoading] = useState(false);
   const [accountActionError, setAccountActionError] = useState<string | null>(null);
+  const [showClearCacheModal, setShowClearCacheModal] = useState(false);
+  const [isClearingCache, setIsClearingCache] = useState(false);
+  const [clearCacheStatusMsg, setClearCacheStatusMsg] = useState<string | null>(null);
+
+  const handleConfirmClearCache = async () => {
+    if (isClearingCache) return;
+    setIsClearingCache(true);
+    try {
+      const summary = await clearAppCache();
+      const totalItems =
+        summary.clearedStorageKeys + summary.clearedCacheBuckets + summary.clearedDesktopItems;
+      setClearCacheStatusMsg(
+        totalItems > 0
+          ? pickLang(language, {
+              vi: `Đã dọn ${totalItems} mục bộ nhớ đệm tạm thời.`,
+              en: `Cleared ${totalItems} temporary cache items.`,
+              ja: `一時キャッシュを${totalItems}件削除しました。`,
+              zh: `已清理 ${totalItems} 项临时缓存。`,
+              ko: `임시 캐시 ${totalItems}개 항목을 정리했습니다.`,
+            })
+          : pickLang(language, {
+              vi: 'Bộ nhớ đệm hiện đã sạch.',
+              en: 'App cache is already clean.',
+              ja: 'キャッシュはすでに空です。',
+              zh: '应用缓存已清空。',
+              ko: '앱 캐시가 이미 비어 있습니다.',
+            })
+      );
+      setShowClearCacheModal(false);
+    } finally {
+      setIsClearingCache(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!clearCacheStatusMsg) return;
+    const timer = setTimeout(() => setClearCacheStatusMsg(null), 6000);
+    return () => clearTimeout(timer);
+  }, [clearCacheStatusMsg]);
+
+  const renderClearCacheSection = (variant: 'card' | 'row' | 'mobile') => {
+    const title = pickLang(language, {
+      vi: 'Bộ nhớ đệm (App Cache)',
+      en: 'App Cache',
+      ja: 'アプリキャッシュ (App Cache)',
+      zh: '应用缓存 (App Cache)',
+      ko: '앱 캐시 (App Cache)',
+    });
+    const desc = pickLang(language, {
+      vi: 'Xóa dữ liệu đệm tạm thời (cache tìm kiếm, avatar, file cập nhật tạm). Không xóa tài khoản, album hay nhạc đã tải.',
+      en: 'Clear temporary search, avatar, and updater caches. Preserves accounts, albums, settings, and offline music.',
+      ja: '検索・アバター・更新用の一時キャッシュを削除します。アカウント、アルバム、設定、オフライン音楽は保持されます。',
+      zh: '清理临时搜索、头像和更新缓存。不会影响账号、专辑、设置或已下载的离线音乐。',
+      ko: '검색, 아바타, 업데이트 임시 캐시를 정리합니다. 계정, 앨범, 설정 및 오프라인 음악은 유지됩니다.',
+    });
+    const btnLabel = pickLang(language, {
+      vi: 'Dọn cache',
+      en: 'Clear Cache',
+      ja: 'キャッシュを削除',
+      zh: '清理缓存',
+      ko: '캐시 지우기',
+    });
+
+    if (variant === 'mobile') {
+      return (
+        <div className="pt-2 border-t border-white/5 space-y-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className={themeMode === 'light' ? 'text-slate-800 font-semibold' : 'text-zinc-200 font-semibold'}>
+                {title}
+              </p>
+              <p className="text-[11px] text-zinc-400 leading-tight mt-0.5">
+                {pickLang(language, {
+                  vi: 'Dọn dữ liệu đệm tạm thời',
+                  en: 'Remove temporary cache files',
+                  ja: '一時キャッシュファイルを削除',
+                  zh: '清除临时缓存文件',
+                  ko: '임시 캐시 파일 삭제',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowClearCacheModal(true)}
+              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-white flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-zinc-400" />
+              <span>{btnLabel}</span>
+            </button>
+          </div>
+          {clearCacheStatusMsg && (
+            <p className="text-[11px] text-emerald-400">{clearCacheStatusMsg}</p>
+          )}
+        </div>
+      );
+    }
+
+    const inner = (
+      <>
+        <div className="flex items-center gap-3 min-w-0">
+          {variant === 'card' && (
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                isLight ? 'bg-slate-100 text-slate-700' : 'bg-white/[0.05] text-zinc-300'
+              }`}
+            >
+              <Trash2 className="w-4 h-4" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              {title}
+            </p>
+            <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+              {desc}
+            </p>
+            {clearCacheStatusMsg && (
+              <p className="text-xs text-emerald-400 mt-1">{clearCacheStatusMsg}</p>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowClearCacheModal(true)}
+          className={`${btnSecondaryCls} flex items-center gap-1.5 self-start sm:self-center shrink-0`}
+        >
+          <Trash2 className="w-3.5 h-3.5 text-zinc-400" />
+          <span>{btnLabel}</span>
+        </button>
+      </>
+    );
+
+    return variant === 'card' ? (
+      <div className={`${cardCls} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+        {inner}
+      </div>
+    ) : (
+      <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {inner}
+      </div>
+    );
+  };
 
   const openAccountActionModal = (mode: 'pause' | 'delete') => {
     setAccountActionModal(mode);
@@ -226,9 +372,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     if (!currentUser || !accountActionModal || accountActionLoading) return;
     if (accountActionModal === 'delete' && !matchesDeleteConfirmation(deleteConfirmInput, currentUser.username)) {
       setAccountActionError(
-        language === 'vi'
-          ? `Vui lòng nhập chính xác "@${currentUser.username}" để xác nhận.`
-          : `Please type "@${currentUser.username}" to confirm.`
+        pickLang(language, {
+          vi: `Vui lòng nhập chính xác "@${currentUser.username}" để xác nhận.`,
+          en: `Please type "@${currentUser.username}" to confirm.`,
+          ja: `確認のため「@${currentUser.username}」を正確に入力してください。`,
+          zh: `请输入“@${currentUser.username}”以确认删除。`,
+          ko: `확인을 위해 "@${currentUser.username}"을(를) 정확히 입력해 주세요.`,
+        })
       );
       return;
     }
@@ -247,7 +397,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     } catch (err: any) {
       setAccountActionError(
         err?.message ||
-          (language === 'vi' ? 'Không thể thực hiện thao tác lúc này.' : 'Unable to complete this action right now.')
+          pickLang(language, {
+            vi: 'Không thể thực hiện thao tác lúc này.',
+            en: 'Unable to complete this action right now.',
+            ja: '現在この操作を完了できません。',
+            zh: '暂时无法完成此操作。',
+            ko: '지금은 이 작업을 완료할 수 없습니다.',
+          })
       );
     } finally {
       setAccountActionLoading(false);
@@ -353,7 +509,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   // Popup xác nhận hủy 2FA
   const [showDisable2FaConfirmModal, setShowDisable2FaConfirmModal] = useState(false);
 
-  // Popup Đổi / Reset Mật Khẩu & Xem mật khẩu hiện tại
+  // Popup Đổi / Reset Mật Khẩu
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [changePasswordVerifyMode, setChangePasswordVerifyMode] = useState<'google_linked' | 'password' | 'authenticator'>('password');
   const [currentPasswordInput, setCurrentPasswordInput] = useState('');
@@ -363,55 +519,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [changePasswordLoading, setChangePasswordLoading] = useState(false);
   const [changePasswordError, setChangePasswordError] = useState<string | null>(null);
   const [changePasswordSuccess, setChangePasswordSuccess] = useState<string | null>(null);
-  const [recoverablePassword, setRecoverablePassword] = useState<string | null>(null);
-  const [showCurrentPasswordPlain, setShowCurrentPasswordPlain] = useState(false);
-  const [copiedCurrentPassword, setCopiedCurrentPassword] = useState(false);
   const [showNewPasswordPlain, setShowNewPasswordPlain] = useState(false);
-
-  // Load recoverable password from SQLite cipher, Quick Login cache, or Cloud
-  useEffect(() => {
-    setShowCurrentPasswordPlain(false);
-    setCopiedCurrentPassword(false);
-    if (!currentUser?.id) {
-      setRecoverablePassword(null);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      let found: string | null = null;
-      try {
-        found = await invoke<string | null>('auth_get_recoverable_password', { userId: currentUser.id });
-      } catch {}
-      if (!found) {
-        try {
-          const raw = localStorage.getItem('spytify_saved_account_profiles');
-          if (raw) {
-            const list = JSON.parse(raw);
-            if (Array.isArray(list)) {
-              const matched = list.find(
-                (a: any) =>
-                  a?.id === currentUser.id ||
-                  (currentUser.username && a?.username?.toLowerCase() === currentUser.username.toLowerCase())
-              );
-              if (matched?.savedPassword) found = matched.savedPassword;
-            }
-          }
-        } catch {}
-      }
-      if (!found && isSupabaseConfigured()) {
-        try {
-          const status = await cloudGetAccountSecurityStatus(currentUser.id);
-          if (status?.recoverablePassword) found = status.recoverablePassword;
-        } catch {}
-      }
-      if (!cancelled) {
-        setRecoverablePassword(found || null);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentUser?.id, currentUser?.username]);
 
   // Sync 2FA state from SQLite on component mount
   useEffect(() => {
@@ -639,8 +747,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         await cloudResetUserPassword(currentUser.id, newHash, newSalt, pwdCipher);
       }
 
-      // 4. Cập nhật bản xem mật khẩu & bộ nhớ Đăng nhập nhanh (chỉ cập nhật nếu tài khoản này đã bật lưu mật khẩu trước đó)
-      setRecoverablePassword(newPasswordInput);
+      // 4. Cập nhật bộ nhớ Đăng nhập nhanh (chỉ cập nhật nếu tài khoản này đã bật lưu mật khẩu trước đó)
       try {
         const raw = localStorage.getItem('spytify_saved_account_profiles');
         if (raw) {
@@ -827,6 +934,123 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     onUpdateAvatar('');
   };
 
+  const profileBanner =
+    currentUser?.banner ??
+    (currentUser?.id ? localStorage.getItem(`spytify_user_banner_${currentUser.id}`) : null);
+  const profileBannerColor =
+    currentUser?.banner_color ??
+    (currentUser?.id ? localStorage.getItem(`spytify_user_banner_color_${currentUser.id}`) : null);
+
+  const [pendingBannerCrop, setPendingBannerCrop] = useState<{
+    src: string;
+    file?: File;
+    isObjectUrl: boolean;
+  } | null>(null);
+
+  const closePendingBannerCrop = () => {
+    setPendingBannerCrop((prev) => {
+      if (prev?.isObjectUrl && prev.src) {
+        try {
+          URL.revokeObjectURL(prev.src);
+        } catch {}
+      }
+      return null;
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pendingBannerCrop?.isObjectUrl && pendingBannerCrop.src) {
+        try {
+          URL.revokeObjectURL(pendingBannerCrop.src);
+        } catch {}
+      }
+    };
+  }, [pendingBannerCrop]);
+
+  const handleBannerFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const objectUrl = URL.createObjectURL(file);
+    setPendingBannerCrop({
+      src: objectUrl,
+      file,
+      isObjectUrl: true,
+    });
+  };
+
+  const handleClearBanner = () => {
+    onUpdateBanner?.(null);
+  };
+
+  const [showEditMediaModal, setShowEditMediaModal] = useState(false);
+  const [showAvatarDeleteChoices, setShowAvatarDeleteChoices] = useState(false);
+
+  const openEditMediaModal = () => {
+    if (!currentUser) {
+      onOpenAuth();
+      return;
+    }
+    setShowAvatarDeleteChoices(false);
+    setShowEditMediaModal(true);
+  };
+
+  const closeEditMediaModal = () => {
+    setShowAvatarDeleteChoices(false);
+    setShowEditMediaModal(false);
+  };
+
+  const renderProfileBannerCard = (compact = false) => (
+    <div
+      data-keep-dark="true"
+      role="button"
+      tabIndex={0}
+      onClick={() => (currentUser ? bannerFileInputRef.current?.click() : onOpenAuth())}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (currentUser) bannerFileInputRef.current?.click();
+          else onOpenAuth();
+        }
+      }}
+      title={pickLang(language, {
+        vi: 'Đổi ảnh bìa (3:1)',
+        en: 'Change Banner (3:1)',
+        ja: 'バナー変更 (3:1)',
+        zh: '更换横幅 (3:1)',
+        ko: '배너 변경 (3:1)',
+      })}
+      className={
+        compact
+          ? 'relative w-full aspect-[3/1] overflow-hidden border-b border-black/10 cursor-pointer group/banner select-none'
+          : `relative w-full aspect-[3/1] rounded-2xl overflow-hidden border shadow-sm cursor-pointer group/banner select-none ${
+              isLight ? 'border-black/10' : 'border-white/[0.08]'
+            }`
+      }
+      style={{
+        background: profileBanner
+          ? '#0c0d12'
+          : profileBannerColor || `linear-gradient(125deg, ${accentColor}38 0%, #1c1e26 52%, #0c0d12 100%)`,
+      }}
+    >
+      {profileBanner && (
+        <img
+          src={profileBanner}
+          alt="Profile banner"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-center"
+        />
+      )}
+      <div className="absolute inset-0 bg-black/45 opacity-0 group-hover/banner:opacity-100 flex items-center justify-center transition-opacity pointer-events-none">
+        <span className="w-11 h-11 rounded-full bg-black/65 border border-white/20 backdrop-blur-md flex items-center justify-center text-white shadow-lg">
+          <Camera className="w-5 h-5" />
+        </span>
+      </div>
+    </div>
+  );
+
   // ──────────────── SUPABASE CLOUD SYNC ACTIONS ────────────────
   const [copiedSql, setCopiedSql] = useState(false);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
@@ -902,7 +1126,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         if (cloudData.avatar && !currentUser.avatar) {
           onUpdateAvatar(cloudData.avatar);
         }
-        if (cloudData.accentColor && cloudData.accentColor !== accentColor) {
+        if (cloudData.accentColor && cloudData.accentColor !== rawAccentColor) {
           onUpdateAccentColor(cloudData.accentColor);
         }
       }
@@ -936,7 +1160,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       await cloudSyncPush(currentUser.id, {
         albums: localAlbums,
         avatar: currentUser.avatar || '',
-        accentColor: accentColor,
+        accentColor: rawAccentColor,
         themeMode: themeMode,
         language: language,
         history: history.slice(0, 30),
@@ -1004,7 +1228,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         exported_at: new Date().toISOString(),
         user: currentUser,
         avatar: currentUser?.avatar || localStorage.getItem('spytify_guest_avatar') || '',
-        accentColor: accentColor,
+        accentColor: rawAccentColor,
         themeMode: themeMode,
         albums: albumsData,
         history: history.slice(0, 30),
@@ -1094,7 +1318,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     | 'language'
     | 'activity_history';
 
-  const [activeTab, setActiveTab] = useState<SettingsSectionKey>('account');
+  const [activeTab, setActiveTab] = useState<SettingsSectionKey>('profile_appearance');
   const [searchFilter, setSearchFilter] = useState('');
   const settingsScrollRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Partial<Record<SettingsSectionKey, HTMLElement | null>>>({});
@@ -1134,8 +1358,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const container = settingsScrollRef.current;
     if (!container) return;
     const visibleKeys: SettingsSectionKey[] = [
-      'account',
       'profile_appearance',
+      'account',
       'account_status',
       'playback',
       ...(isStandaloneWebMode ? [] : (['download_storage'] as const)),
@@ -1173,6 +1397,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         className="hidden" 
       />
       <input 
+        ref={bannerFileInputRef} 
+        type="file" 
+        accept="image/*" 
+        onChange={handleBannerFileChange} 
+        className="hidden" 
+      />
+      <input 
         ref={backupInputRef} 
         type="file" 
         accept=".json" 
@@ -1181,15 +1412,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       />
 
       {/* ──────── MOBILE SETTINGS VIEW (CLEAN, MINIMAL & STREAMLINED) ──────── */}
-      <div className="md:hidden flex-1 overflow-y-auto p-4 space-y-4 pb-28">
+      <div className="md:hidden flex-1 overflow-y-auto p-4 pb-6 space-y-4">
         {/* Mobile Header */}
         <div className="flex items-center justify-between pb-2 border-b border-white/10">
           <div>
             <h1 className={`text-lg font-black tracking-tight ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-              {language === 'vi' ? 'Cài đặt' : 'Settings'}
+              {pickLang(language, { vi: 'Cài đặt', en: 'Settings', ja: '設定', zh: '设置', ko: '설정' })}
             </h1>
             <p className="text-[11px] text-zinc-400 font-medium">
-              {language === 'vi' ? 'Tùy chỉnh Spytify cho điện thoại' : 'Personalize Spytify for mobile'}
+              {pickLang(language, {
+                vi: 'Tùy chỉnh Spytify cho điện thoại',
+                en: 'Personalize Spytify for mobile',
+                ja: 'モバイル向け Spytify をカスタマイズ',
+                zh: '为移动端个性化定制 Spytify',
+                ko: '모바일용 Spytify 맞춤 설정',
+              })}
             </p>
           </div>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 border border-white/10">
@@ -1198,17 +1435,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* 1. Account Card */}
-        <div className={`p-4 rounded-2xl border ${themeMode === 'light' ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#111115] border-white/10'}`}>
+        <div className={`rounded-2xl border overflow-hidden ${themeMode === 'light' ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#111115] border-white/10'}`}>
+          {renderProfileBannerCard(true)}
+          <div className="p-4">
           <div className="flex items-center gap-3">
             <div 
               onClick={() => fileInputRef.current?.click()}
               className="relative w-14 h-14 rounded-2xl overflow-hidden border-2 border-white/20 flex items-center justify-center text-white font-bold text-lg shadow-md flex-shrink-0 cursor-pointer"
               style={{ 
-                background: currentUser?.avatar ? 'transparent' : `linear-gradient(135deg, ${accentColor} 0%, #000000 100%)`,
+                background: resolvedUserAvatar ? 'transparent' : `linear-gradient(135deg, ${accentColor} 0%, #000000 100%)`,
               }}
             >
-              {currentUser?.avatar ? (
-                <img src={currentUser.avatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+              {resolvedUserAvatar ? (
+                <img src={resolvedUserAvatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               ) : (
                 <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
               )}
@@ -1220,25 +1459,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className={`text-sm font-bold truncate ${themeMode === 'light' ? 'text-slate-900' : 'text-white'}`}>
-                  {currentUser ? currentUser.display_name : (language === 'vi' ? 'Khách chưa đăng nhập' : 'Guest')}
+                  {currentUser ? currentUser.display_name : pickLang(language, { vi: 'Khách chưa đăng nhập', en: 'Guest', ja: 'ゲスト', zh: '未登录访客', ko: '게스트' })}
                 </h2>
                 {currentUser && (
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
                 )}
               </div>
               <p className="text-xs text-zinc-400 truncate mt-0.5">
-                {currentUser?.email || (language === 'vi' ? 'Chế độ ngoại tuyến / Offline' : 'Offline Mode')}
+                {currentUser?.email || pickLang(language, { vi: 'Chế độ ngoại tuyến / Offline', en: 'Offline Mode', ja: 'オフラインモード', zh: '离线模式', ko: '오프라인 모드' })}
               </p>
             </div>
 
             {currentUser ? (
-              <button
-                type="button"
-                onClick={onLogout}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20 active:scale-95 transition-all cursor-pointer"
-              >
-                {language === 'vi' ? 'Đăng xuất' : 'Logout'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={openEditMediaModal}
+                  title={pickLang(language, { vi: 'Chỉnh sửa ảnh hồ sơ', en: 'Edit Profile Media', ja: 'プロフィール画像を編集', zh: '编辑个人资料图片', ko: '프로필 이미지 편집' })}
+                  className={`p-1.5 rounded-xl border active:scale-95 transition-all cursor-pointer ${
+                    themeMode === 'light'
+                      ? 'bg-slate-100 border-slate-200 text-slate-700'
+                      : 'bg-white/5 border-white/10 text-zinc-200'
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20 active:scale-95 transition-all cursor-pointer"
+                >
+                  {pickLang(language, { vi: 'Đăng xuất', en: 'Logout', ja: 'ログアウト', zh: '退出登录', ko: '로그아웃' })}
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -1246,9 +1499,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-black active:scale-95 transition-all shadow-md cursor-pointer"
                 style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
               >
-                {language === 'vi' ? 'Đăng nhập' : 'Sign in'}
+                {pickLang(language, { vi: 'Đăng nhập', en: 'Sign in', ja: 'ログイン', zh: '登录', ko: '로그인' })}
               </button>
             )}
+          </div>
           </div>
         </div>
 
@@ -1256,17 +1510,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className={`p-4 rounded-2xl border space-y-3.5 ${themeMode === 'light' ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#111115] border-white/10'}`}>
           <div className="flex items-center gap-2 text-xs font-bold text-zinc-300">
             <Headphones className="w-4 h-4" style={{ color: accentColor }} />
-            <span>{language === 'vi' ? 'Phát nhạc & Âm thanh' : 'Playback & Audio'}</span>
+            <span>{pickLang(language, { vi: 'Phát nhạc & Âm thanh', en: 'Playback & Audio', ja: '再生とオーディオ', zh: '播放与音频', ko: '재생 및 오디오' })}</span>
           </div>
 
           {/* Background Play Switch */}
           <div className="flex items-center justify-between pt-1">
             <div className="pr-2">
               <p className={`text-xs font-semibold ${themeMode === 'light' ? 'text-slate-800' : 'text-white'}`}>
-                {language === 'vi' ? 'Phát nhạc khi tắt màn hình' : 'Background Playback'}
+                {pickLang(language, { vi: 'Phát nhạc khi tắt màn hình', en: 'Background Playback', ja: 'バックグラウンド再生', zh: '后台播放', ko: '백그라운드 재생' })}
               </p>
               <p className="text-[11px] text-zinc-400 leading-tight mt-0.5">
-                {language === 'vi' ? 'Giữ nhạc phát liên tục khi khoá màn hình iOS / Android' : 'Keep playing when screen is locked'}
+                {pickLang(language, {
+                  vi: 'Giữ nhạc phát liên tục khi khoá màn hình iOS / Android',
+                  en: 'Keep playing when screen is locked',
+                  ja: '画面ロック中も音楽を再生し続けます',
+                  zh: '锁屏或切换后台时保持音乐播放',
+                  ko: '화면이 잠겨도 음악을 계속 재생합니다',
+                })}
               </p>
             </div>
             <button
@@ -1288,10 +1548,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="pt-2 border-t border-white/5 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className={`font-semibold ${themeMode === 'light' ? 'text-slate-800' : 'text-white'}`}>
-                {language === 'vi' ? 'Chuyển bài chéo (Crossfade)' : 'Crossfade'}
+                {pickLang(language, { vi: 'Chuyển bài chéo (Crossfade)', en: 'Crossfade', ja: 'クロスフェード', zh: '淡入淡出过渡', ko: '크로스페이드' })}
               </span>
               <span className="font-mono text-zinc-400">
-                {(crossfadeDuration || 0) === 0 ? (language === 'vi' ? 'Tắt' : 'Off') : `${crossfadeDuration}s`}
+                {(crossfadeDuration || 0) === 0 ? pickLang(language, { vi: 'Tắt', en: 'Off', ja: 'オフ', zh: '关闭', ko: '끔' }) : `${crossfadeDuration}s`}
               </span>
             </div>
             <div className="grid grid-cols-4 gap-2 pt-1">
@@ -1311,7 +1571,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       : undefined
                   }
                 >
-                  {sec === 0 ? (language === 'vi' ? 'Tắt' : 'Off') : `${sec}s`}
+                  {sec === 0 ? pickLang(language, { vi: 'Tắt', en: 'Off', ja: 'オフ', zh: '关闭', ko: '끔' }) : `${sec}s`}
                 </button>
               ))}
             </div>
@@ -1322,28 +1582,118 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className={`p-4 rounded-2xl border space-y-3.5 ${themeMode === 'light' ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#111115] border-white/10'}`}>
           <div className="flex items-center gap-2 text-xs font-bold text-zinc-300">
             <Sparkles className="w-4 h-4" style={{ color: accentColor }} />
-            <span>{language === 'vi' ? 'Giao diện & Màu chủ đạo' : 'Appearance & Theme'}</span>
+            <span>{pickLang(language, { vi: 'Giao diện & Màu chủ đạo', en: 'Appearance & Theme', ja: '外観とテーマ', zh: '外观与主题', ko: '테마 및 색상' })}</span>
           </div>
 
-          {/* Dark / Light Toggle */}
-          <div className="flex items-center justify-between">
-            <span className={`text-xs font-semibold ${themeMode === 'light' ? 'text-slate-800' : 'text-white'}`}>
-              {language === 'vi' ? 'Chế độ hiển thị' : 'Theme Mode'}
-            </span>
-            <button
-              type="button"
-              onClick={onToggleThemeMode}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 border border-white/10 text-zinc-300 flex items-center gap-1.5 cursor-pointer"
-            >
-              {themeMode === 'light' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-300" />}
-              <span>{themeMode === 'light' ? (language === 'vi' ? 'Sáng' : 'Light') : (language === 'vi' ? 'Tối' : 'Dark')}</span>
-            </button>
+          {/* Theme Mode Picker (Dark / Light / Christmas) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-xs font-semibold ${themeMode === 'light' ? 'text-slate-800' : 'text-white'}`}>
+                {pickLang(language, { vi: 'Chế độ hiển thị', en: 'Theme Mode', ja: '表示モード', zh: '显示模式', ko: '화면 모드' })}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('dark') : (themeMode === 'light' && onToggleThemeMode()))}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${
+                    seasonalTheme !== 'christmas' && themeMode === 'dark'
+                      ? isLight ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-black border-white'
+                      : isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-zinc-300'
+                  }`}
+                >
+                  <Moon className="w-3 h-3" />
+                  <span>{pickLang(language, { vi: 'Tối', en: 'Dark', ja: 'ダーク', zh: '深色', ko: '다크' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('light') : (themeMode === 'dark' && onToggleThemeMode()))}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${
+                    seasonalTheme !== 'christmas' && themeMode === 'light'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-zinc-300'
+                  }`}
+                >
+                  <Sun className="w-3 h-3" />
+                  <span>{pickLang(language, { vi: 'Sáng', en: 'Light', ja: 'ライト', zh: '浅色', ko: '라이트' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectChristmasTheme?.()}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${
+                    seasonalTheme === 'christmas'
+                      ? 'bg-emerald-700 text-white border-emerald-500'
+                      : isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-zinc-300'
+                  }`}
+                >
+                  <Snowflake className="w-3 h-3" />
+                  <span>Noel</span>
+                </button>
+              </div>
+            </div>
+
+            {seasonalTheme === 'christmas' && (
+              <div className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-white/[0.04] border-white/10 text-zinc-200'
+              }`}>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectChristmasTheme?.('dark')}
+                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                      themeMode === 'dark' ? 'bg-emerald-600 text-white' : 'opacity-75'
+                    }`}
+                  >
+                    {pickLang(language, { vi: 'Đêm Noel', en: 'Silent Night', ja: '聖夜 (ダーク)', zh: '圣诞夜 (深色)', ko: '성야 (다크)' })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectChristmasTheme?.('light')}
+                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                      themeMode === 'light' ? 'bg-slate-900 text-white' : 'opacity-75'
+                    }`}
+                  >
+                    {pickLang(language, { vi: 'Tuyết Trắng', en: 'Winter Frost', ja: '雪景色 (ライト)', zh: '冬雪 (浅色)', ko: '눈꽃 (라이트)' })}
+                  </button>
+                </div>
+                {onToggleChristmasSnow && (
+                  <button
+                    type="button"
+                    onClick={onToggleChristmasSnow}
+                    className={`px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 cursor-pointer border ${
+                      christmasSnowEnabled
+                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-400'
+                        : 'border-transparent opacity-60'
+                    }`}
+                  >
+                    <Snowflake className="w-3 h-3" />
+                    <span>{pickLang(language, { vi: 'Tuyết rơi', en: 'Snow', ja: '降雪', zh: '飘雪', ko: '눈 효과' })}</span>
+                  </button>
+                )}
+                {onToggleChristmasSnowMelt && (
+                  <button
+                    type="button"
+                    disabled={!christmasSnowEnabled}
+                    onClick={onToggleChristmasSnowMelt}
+                    className={`px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 border ${
+                      !christmasSnowEnabled
+                        ? 'border-transparent opacity-40 cursor-not-allowed'
+                        : christmasSnowMeltEnabled
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400 cursor-pointer'
+                        : 'border-transparent opacity-60 cursor-pointer'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>{pickLang(language, { vi: 'Tan tuyết', en: 'Melt', ja: '雪解け', zh: '融雪', ko: '눈 녹기' })}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Accent Color Swatches */}
           <div className="pt-2 border-t border-white/5 space-y-2">
             <p className={`text-xs font-semibold ${themeMode === 'light' ? 'text-slate-800' : 'text-white'}`}>
-              {language === 'vi' ? 'Màu chủ đạo' : 'Accent Color'}
+              {pickLang(language, { vi: 'Màu chủ đạo', en: 'Accent Color', ja: 'アクセントカラー', zh: '强调色', ko: '강조 색상' })}
             </p>
             <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
               {THEME_PALETTE.map((pal) => (
@@ -1352,13 +1702,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   type="button"
                   onClick={() => onUpdateAccentColor(pal.hex)}
                   className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-transform cursor-pointer ${
-                    accentColor.toLowerCase() === pal.hex.toLowerCase()
+                    rawAccentColor.toLowerCase() === pal.hex.toLowerCase()
                       ? 'scale-110 border-white'
                       : 'border-transparent opacity-70'
                   }`}
                   style={{ backgroundColor: pal.hex }}
                 >
-                  {accentColor.toLowerCase() === pal.hex.toLowerCase() && (
+                  {rawAccentColor.toLowerCase() === pal.hex.toLowerCase() && (
                     <CheckCircle2 className="w-4 h-4 text-black drop-shadow" />
                   )}
                 </button>
@@ -1371,7 +1721,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className={`p-4 rounded-2xl border space-y-3 ${themeMode === 'light' ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#111115] border-white/10'}`}>
           <div className="flex items-center gap-2 text-xs font-bold text-zinc-300">
             <Globe className="w-4 h-4" style={{ color: accentColor }} />
-            <span>{language === 'vi' ? 'Ngôn ngữ' : 'Language'}</span>
+            <span>{pickLang(language, { vi: 'Ngôn ngữ', en: 'Language', ja: '言語', zh: '语言', ko: '언어' })}</span>
           </div>
           <div className="grid grid-cols-2 gap-2 pt-1">
             {SUPPORTED_LANGUAGES.map((l) => (
@@ -1397,7 +1747,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="flex items-center justify-between">
             <div>
               <span className={`text-xs font-semibold ${themeMode === 'light' ? 'text-slate-800' : 'text-white'}`}>
-                {language === 'vi' ? 'Đồng bộ Cloud' : 'Cloud Sync'}
+                {pickLang(language, { vi: 'Đồng bộ Cloud', en: 'Cloud Sync', ja: 'クラウド同期', zh: '云同步', ko: '클라우드 동기화' })}
               </span>
               {cloudStatusMsg && (
                 <p className="text-[10px] text-zinc-400 truncate">{cloudStatusMsg}</p>
@@ -1410,7 +1760,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 border border-white/10 text-zinc-200 hover:text-white flex items-center gap-1.5 active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
-              <span>{isCloudSyncing ? (language === 'vi' ? 'Đang đồng bộ...' : 'Syncing...') : (language === 'vi' ? 'Đồng bộ ngay' : 'Sync Now')}</span>
+              <span>
+                {isCloudSyncing
+                  ? pickLang(language, { vi: 'Đang đồng bộ...', en: 'Syncing...', ja: '同期中...', zh: '同步中...', ko: '동기화 중...' })
+                  : pickLang(language, { vi: 'Đồng bộ ngay', en: 'Sync Now', ja: '今すぐ同期', zh: '立即同步', ko: '지금 동기화' })}
+              </span>
             </button>
           </div>
 
@@ -1428,7 +1782,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           {onStartOnboarding && (
             <div className="pt-2 border-t border-white/5 flex items-center justify-between gap-2 flex-wrap text-xs">
               <span className={themeMode === 'light' ? 'text-slate-700 font-medium' : 'text-zinc-300 font-medium'}>
-                {language === 'vi' ? 'Hướng dẫn sử dụng' : 'Interactive App Guide'}
+                {pickLang(language, { vi: 'Hướng dẫn sử dụng', en: 'Interactive App Guide', ja: '操作ガイド', zh: '交互式使用指南', ko: '앱 사용 가이드' })}
               </span>
               <div className="flex items-center gap-1.5">
                 {onStartSpyJamOnboarding && (
@@ -1438,7 +1792,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-white flex items-center gap-1 cursor-pointer transition-colors"
                   >
                     <Headphones className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                    <span>{language === 'vi' ? 'Spy Jam' : 'Spy Jam'}</span>
+                    <span>Spy Jam</span>
                   </button>
                 )}
                 <button
@@ -1447,11 +1801,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className="px-3 py-1 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-white flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Compass className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                  <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
+                  <span>{pickLang(language, { vi: 'Mở hướng dẫn', en: 'Start Guide', ja: 'ガイドを開始', zh: '开始引导', ko: '가이드 시작' })}</span>
                 </button>
               </div>
             </div>
           )}
+
+          {renderClearCacheSection('mobile')}
         </div>
       </div>
 
@@ -1473,11 +1829,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div
               className="w-9 h-9 rounded-full overflow-hidden border border-white/15 flex items-center justify-center text-white font-semibold text-sm flex-shrink-0"
               style={{
-                background: currentUser?.avatar ? 'transparent' : `linear-gradient(135deg, ${accentColor} 0%, #111115 100%)`,
+                background: resolvedUserAvatar ? 'transparent' : `linear-gradient(135deg, ${accentColor} 0%, #111115 100%)`,
               }}
             >
-              {currentUser?.avatar ? (
-                <img src={currentUser.avatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+              {resolvedUserAvatar ? (
+                <img src={resolvedUserAvatar} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               ) : (
                 <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
               )}
@@ -1512,7 +1868,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 type="button"
                 onClick={() => setSearchFilter('')}
                 className="absolute right-2 top-2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
-                title={language === 'vi' ? 'Xóa tìm kiếm' : 'Clear search'}
+                title={pickLang(language, { vi: 'Xóa tìm kiếm', en: 'Clear search', ja: '検索をクリア', zh: '清除搜索', ko: '검색 지우기' })}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1525,15 +1881,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {
                 groupLabel: getTranslation(language, 'settings.userGroup'),
                 items: [
-                  { key: 'account' as SettingsSectionKey, label: getTranslation(language, 'settings.navAccount'), icon: UserIcon },
                   { key: 'profile_appearance' as SettingsSectionKey, label: getTranslation(language, 'settings.navAppearance'), icon: Palette },
+                  { key: 'account' as SettingsSectionKey, label: getTranslation(language, 'settings.navAccount'), icon: UserIcon },
                   { key: 'account_status' as SettingsSectionKey, label: getTranslation(language, 'settings.navAccountStatus'), icon: ShieldCheck },
                 ],
               },
               {
                 groupLabel: getTranslation(language, 'settings.appGroup'),
                 items: [
-                  { key: 'playback' as SettingsSectionKey, label: language === 'vi' ? 'Phát nhạc & Âm thanh' : 'Playback', icon: Headphones },
+                  { key: 'playback' as SettingsSectionKey, label: pickLang(language, { vi: 'Phát nhạc & Âm thanh', en: 'Playback', ja: '再生とオーディオ', zh: '播放与音频', ko: '재생 및 오디오' }), icon: Headphones },
                   { key: 'download_storage' as SettingsSectionKey, label: getTranslation(language, 'settings.navDownloads'), icon: FolderDown },
                   { key: 'cloud_sync' as SettingsSectionKey, label: getTranslation(language, 'settings.navCloud'), icon: Cloud },
                   { key: 'system' as SettingsSectionKey, label: getTranslation(language, 'settings.navSystem'), icon: Zap },
@@ -1617,8 +1973,527 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         onScroll={handleSettingsScroll}
         className="hidden md:block flex-1 md:overflow-y-auto scroll-smooth"
       >
-        <div className="w-full max-w-3xl mx-auto px-6 sm:px-8 py-7 space-y-10 pb-28">
-          {/* ─── SECTION 1: ACCOUNT ─── */}
+        <div className="w-full max-w-3xl mx-auto px-6 sm:px-8 py-6 space-y-10">
+          {/* ─── SECTION 1: PROFILE & APPEARANCE ─── */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.profile_appearance = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
+            <div>
+              <h2 className={headingCls}>{getTranslation(language, 'settings.navAppearance')}</h2>
+              <p className={subtextCls}>{getTranslation(language, 'settings.appearanceDescription')}</p>
+            </div>
+
+            {/* Unified Profile Hero Studio Card (3:1 Banner + Avatar + Display Name) */}
+            <div className={`${cardCls} overflow-hidden`}>
+              {renderProfileBannerCard(true)}
+
+              <div className="px-5 pb-4">
+                <div className="flex items-end justify-between gap-3 flex-wrap">
+                  <div className="flex items-end gap-3.5 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => (currentUser ? fileInputRef.current?.click() : onOpenAuth())}
+                      title={getTranslation(language, 'profile.uploadAvatar')}
+                      className={`relative w-20 h-20 rounded-full -mt-10 z-10 overflow-hidden shrink-0 cursor-pointer group/avatar ring-4 shadow-lg flex items-center justify-center text-white font-bold text-2xl transition-transform active:scale-95 ${
+                        isLight ? 'ring-white' : 'ring-[#111115]'
+                      }`}
+                      style={{
+                        background: resolvedUserAvatar
+                          ? isLight
+                            ? '#ffffff'
+                            : '#111115'
+                          : `linear-gradient(135deg, ${accentColor} 0%, #111115 100%)`,
+                      }}
+                    >
+                      {resolvedUserAvatar ? (
+                        <img
+                          src={resolvedUserAvatar}
+                          alt="Avatar"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
+                      )}
+                      <span className="absolute inset-0 bg-black/55 opacity-0 group-hover/avatar:opacity-100 flex items-center justify-center transition-opacity">
+                        <Camera className="w-5 h-5 text-white" />
+                      </span>
+                    </button>
+
+                    <div className="min-w-0 flex-1 pt-2">
+                      <h3 className={`text-base font-bold truncate leading-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {currentUser ? currentUser.display_name : getTranslation(language, 'profile.guest')}
+                      </h3>
+                      <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        @{currentUser ? currentUser.username : 'guest'}
+                        {userBio ? ` • ${userBio}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 pt-2">
+                    <button
+                      type="button"
+                      onClick={openEditMediaModal}
+                      className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>{pickLang(language, { vi: 'Chỉnh sửa', en: 'Edit', ja: '編集', zh: '编辑', ko: '편집' })}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Circular Spy Preset Avatars Strip */}
+              <div className={`px-5 py-3.5 border-t ${dividerCls} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                <div className="min-w-0">
+                  <p className={`text-xs font-semibold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                    {pickLang(language, {
+                      vi: 'Avatar đặc nhiệm có sẵn',
+                      en: 'Preset Spy Avatars',
+                      ja: 'プリセット Spy アバター',
+                      zh: '预设特工头像',
+                      ko: '기본 스파이 아바타',
+                    })}
+                  </p>
+                  <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {pickLang(language, {
+                      vi: 'Chọn nhanh 1 chạm hoặc tải ảnh riêng bên trên',
+                      en: 'Quick 1-tap select or upload your own above',
+                      ja: 'ワンタップで選択、または上で画像をアップロード',
+                      zh: '一键快速选择，或在上方上传自定义头像',
+                      ko: '원탭으로 빠르게 선택하거나 위에서 직접 업로드',
+                    })}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {themedPresets.map((preset) => {
+                    const isSelected = activePresetId === preset.id || currentUser?.avatar === preset.svg;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onUpdateAvatar(preset.svg)}
+                        title={preset.name}
+                        className={`w-10 h-10 rounded-full overflow-hidden border transition-all cursor-pointer shrink-0 ${
+                          isSelected
+                            ? isLight
+                              ? 'ring-2 ring-slate-900 ring-offset-2 ring-offset-white scale-105 border-slate-900'
+                              : 'ring-2 ring-white ring-offset-2 ring-offset-[#111115] scale-105 border-white'
+                            : isLight
+                            ? 'border-slate-200 hover:scale-105 opacity-95 hover:opacity-100 shadow-xs'
+                            : 'border-white/15 hover:scale-105 opacity-85 hover:opacity-100'
+                        }`}
+                      >
+                        <img src={preset.svg} alt={preset.name} className="w-full h-full object-cover" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Inline Display Name */}
+              {currentUser && onUpdateDisplayName && (
+                <div className={`px-5 py-3.5 border-t ${dividerCls} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                  <div className="min-w-0">
+                    <h3 className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {pickLang(language, { vi: 'Tên hiển thị', en: 'Display Name', ja: '表示名', zh: '显示名称', ko: '표시 이름' })}
+                    </h3>
+                    <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {pickLang(language, {
+                        vi: 'Hiển thị trên Spy Jam & Hồ sơ',
+                        en: 'Shown across Spy Jam & Profile',
+                        ja: 'Spy Jam とプロフィールに表示',
+                        zh: '显示在 Spy Jam 和个人资料中',
+                        ko: 'Spy Jam 및 프로필에 표시됨',
+                      })}
+                    </p>
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (displayNameInput.trim()) {
+                        onUpdateDisplayName(displayNameInput.trim());
+                      }
+                    }}
+                    className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[280px]"
+                  >
+                    <input
+                      type="text"
+                      maxLength={32}
+                      value={displayNameInput}
+                      onChange={(e) => setDisplayNameInput(e.target.value)}
+                      placeholder={pickLang(language, {
+                        vi: 'Nhập tên hiển thị...',
+                        en: 'Enter display name...',
+                        ja: '表示名を入力...',
+                        zh: '输入显示名称...',
+                        ko: '표시 이름 입력...',
+                      })}
+                      className={`flex-1 px-3 py-1.5 rounded-lg text-xs border outline-none ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!displayNameInput.trim() || displayNameInput.trim() === currentUser.display_name}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                        isLight
+                          ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                          : 'bg-white hover:bg-zinc-200 text-black'
+                      }`}
+                    >
+                      {getTranslation(language, 'settings.save')}
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+
+            {/* Theme Mode & Accent Color */}
+            <div className={`${cardCls} p-4 space-y-5`}>
+              <div>
+                <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  {getTranslation(language, 'profile.themeMode')}
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    data-keep-dark="true"
+                    onClick={() => onSelectChristmasTheme?.()}
+                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-[#0a1c15] ${
+                      seasonalTheme === 'christmas'
+                        ? 'border-emerald-400/70 ring-1 ring-emerald-400/35 shadow-md'
+                        : 'border-[#1d3c2e] hover:border-emerald-500/50 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-gradient-to-br from-red-500/25 via-emerald-500/20 to-amber-400/15 border border-emerald-400/30">
+                        <TreePine className="w-4 h-4 text-emerald-300" />
+                      </div>
+                      <div className="overflow-hidden">
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-semibold truncate text-white">
+                            {pickLang(language, {
+                              vi: 'Giáng sinh',
+                              en: 'Christmas',
+                              ja: 'クリスマス',
+                              zh: '圣诞节',
+                              ko: '크리스마스',
+                            })}
+                          </p>
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 flex-shrink-0">
+                            {pickLang(language, {
+                              vi: 'Mặc định',
+                              en: 'Default',
+                              ja: 'デフォルト',
+                              zh: '默认',
+                              ko: '기본',
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-[11px] truncate text-emerald-200/75">
+                          {pickLang(language, {
+                            vi: 'Đêm Noel & Tuyết rơi',
+                            en: 'Festive Pine & Snow',
+                            ja: '聖夜と雪景色',
+                            zh: '圣诞夜与飘雪',
+                            ko: '크리스마스 밤 & 눈',
+                          })}
+                        </p>
+                      </div>
+                    </div>
+                    {seasonalTheme === 'christmas' && (
+                      <div
+                        className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                      >
+                        <Check className="w-3 h-3" />
+                      </div>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-keep-dark="true"
+                    onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('dark') : (themeMode === 'light' && onToggleThemeMode()))}
+                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-[#09090b] ${
+                      seasonalTheme !== 'christmas' && themeMode === 'dark'
+                        ? 'border-white/40 ring-1 ring-white/20'
+                        : 'border-[#27272a] hover:border-zinc-500 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-[#161620] border border-white/10">
+                        <Moon className="w-4 h-4 text-zinc-200" />
+                      </div>
+                      <div className="overflow-hidden">
+                        <p className="text-xs font-semibold truncate text-white">
+                          {getTranslation(language, 'profile.darkStealth')}
+                        </p>
+                        <p className="text-[11px] truncate text-zinc-400">
+                          {getTranslation(language, 'profile.darkStealthDesc')}
+                        </p>
+                      </div>
+                    </div>
+                    {seasonalTheme !== 'christmas' && themeMode === 'dark' && (
+                      <div
+                        className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                      >
+                        <Check className="w-3 h-3" />
+                      </div>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('light') : (themeMode === 'dark' && onToggleThemeMode()))}
+                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-white ${
+                      seasonalTheme !== 'christmas' && themeMode === 'light'
+                        ? 'border-slate-900 ring-1 ring-slate-900/20'
+                        : 'border-slate-300 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-amber-50 border border-amber-200">
+                        <Sun className="w-4 h-4 text-amber-500" />
+                      </div>
+                      <div className="overflow-hidden">
+                        <p className="text-xs font-semibold truncate text-slate-900">
+                          {getTranslation(language, 'profile.lightDossier')}
+                        </p>
+                        <p className="text-[11px] truncate text-slate-500">
+                          {getTranslation(language, 'profile.lightDossierDesc')}
+                        </p>
+                      </div>
+                    </div>
+                    {seasonalTheme !== 'christmas' && themeMode === 'light' && (
+                      <div
+                        className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                      >
+                        <Check className="w-3 h-3" />
+                      </div>
+                    )}
+                  </button>
+                </div>
+
+                {seasonalTheme === 'christmas' && (
+                  <div className={`mt-3 p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
+                  }`}>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`text-[11px] font-semibold mr-1 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                        {pickLang(language, {
+                          vi: 'Sắc thái Noel:',
+                          en: 'Christmas Tone:',
+                          ja: 'クリスマストーン:',
+                          zh: '圣诞色调：',
+                          ko: '크리스마스 톤:',
+                        })}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onSelectChristmasTheme?.('dark')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1 ${
+                          themeMode === 'dark'
+                            ? 'bg-emerald-600 text-white border-emerald-500'
+                            : isLight
+                            ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <Moon className="w-3 h-3" />
+                        <span>
+                          {pickLang(language, {
+                            vi: 'Đêm Noel (Tối)',
+                            en: 'Silent Night (Dark)',
+                            ja: 'サイレントナイト（ダーク）',
+                            zh: '圣诞夜（深色）',
+                            ko: '사일런트 나이트 (다크)',
+                          })}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectChristmasTheme?.('light')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1 ${
+                          themeMode === 'light'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : isLight
+                            ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <Snowflake className="w-3 h-3" />
+                        <span>
+                          {pickLang(language, {
+                            vi: 'Tuyết Trắng (Sáng)',
+                            en: 'Winter Frost (Light)',
+                            ja: 'ウィンターフロスト（ライト）',
+                            zh: '冬日霜雪（浅色）',
+                            ko: '윈터 프로스트 (라이트)',
+                          })}
+                        </span>
+                      </button>
+                    </div>
+
+                    {onToggleChristmasSnow && (
+                      <button
+                        type="button"
+                        onClick={onToggleChristmasSnow}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1.5 ${
+                          christmasSnowEnabled
+                            ? isLight
+                              ? 'bg-sky-100 border-sky-300 text-sky-900'
+                              : 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                            : isLight
+                            ? 'bg-white border-slate-200 text-slate-500'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-400'
+                        }`}
+                      >
+                        <Snowflake className="w-3.5 h-3.5" />
+                        <span>
+                          {christmasSnowEnabled
+                            ? pickLang(language, {
+                                vi: 'Hiệu ứng tuyết: Bật',
+                                en: 'Snowfall: On',
+                                ja: '降雪エフェクト：オン',
+                                zh: '飘雪特效：开启',
+                                ko: '눈 효과: 켜짐',
+                              })
+                            : pickLang(language, {
+                                vi: 'Hiệu ứng tuyết: Tắt',
+                                en: 'Snowfall: Off',
+                                ja: '降雪エフェクト：オフ',
+                                zh: '飘雪特效：关闭',
+                                ko: '눈 효과: 꺼짐',
+                              })}
+                        </span>
+                      </button>
+                    )}
+
+                    {onToggleChristmasSnowMelt && (
+                      <button
+                        type="button"
+                        disabled={!christmasSnowEnabled}
+                        onClick={onToggleChristmasSnowMelt}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors flex items-center gap-1.5 ${
+                          !christmasSnowEnabled
+                            ? isLight
+                              ? 'bg-white/60 border-slate-200 text-slate-400 opacity-50 cursor-not-allowed'
+                              : 'bg-white/[0.02] border-white/5 text-zinc-500 opacity-50 cursor-not-allowed'
+                            : christmasSnowMeltEnabled
+                            ? isLight
+                              ? 'bg-emerald-100 border-emerald-300 text-emerald-900 cursor-pointer'
+                              : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 cursor-pointer'
+                            : isLight
+                            ? 'bg-white border-slate-200 text-slate-500 cursor-pointer'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-400 cursor-pointer'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>
+                          {christmasSnowMeltEnabled
+                            ? pickLang(language, {
+                                vi: 'Tan tuyết: Bật',
+                                en: 'Snow Melt: On',
+                                ja: '雪解け：オン',
+                                zh: '融雪效果：开启',
+                                ko: '눈 녹기: 켜짐',
+                              })
+                            : pickLang(language, {
+                                vi: 'Tan tuyết: Tắt',
+                                en: 'Snow Melt: Off',
+                                ja: '雪解け：オフ',
+                                zh: '融雪效果：关闭',
+                                ko: '눈 녹기: 꺼짐',
+                              })}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className={`pt-4 border-t ${dividerCls}`}>
+                <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  {getTranslation(language, 'profile.accentColor')}
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {THEME_PALETTE.map((theme) => {
+                    const isSelected = rawAccentColor.toUpperCase() === theme.hex.toUpperCase();
+                    return (
+                      <button
+                        key={theme.hex}
+                        type="button"
+                        onClick={() => onUpdateAccentColor(theme.hex)}
+                        className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                          isSelected
+                            ? isLight
+                              ? 'bg-slate-100 border-slate-900'
+                              : 'bg-white/[0.08] border-white/35'
+                            : isLight
+                            ? 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                            : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <div
+                          className={`w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 border ${
+                            isLight ? 'border-black/15' : 'border-white/10'
+                          }`}
+                          style={{ backgroundColor: theme.hex }}
+                        >
+                          {isSelected && (
+                            <Check className={`w-3.5 h-3.5 ${theme.hex === '#FFFFFF' || theme.hex === '#FFE600' ? 'text-black' : 'text-white'}`} />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                            {theme.name}
+                          </p>
+                          <p className={`text-[10px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                            {getTranslation(language, `palette.${theme.key}`) || theme.desc}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className={`mt-3 flex items-center gap-3 p-3 ${subCardCls}`}>
+                  <input
+                    type="color"
+                    value={rawAccentColor}
+                    onChange={(e) => onUpdateAccentColor(e.target.value)}
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border-0 outline-none shrink-0"
+                    title={getTranslation(language, 'profile.customHex')}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {getTranslation(language, 'profile.customHex')}
+                    </p>
+                    <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {getTranslation(language, 'profile.customHexDesc')}
+                    </p>
+                  </div>
+                  <span className={`text-xs font-mono font-medium px-2.5 py-1 rounded-md border ${
+                    isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                  }`}>
+                    {rawAccentColor.toUpperCase()}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ─── SECTION 2: ACCOUNT ─── */}
           <section
             ref={(el) => {
               sectionRefs.current.account = el;
@@ -1769,24 +2644,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      {language === 'vi' ? 'Tài khoản Google bảo vệ & khôi phục' : 'Linked Google Recovery Account'}
+                      {pickLang(language, {
+                        vi: 'Tài khoản Google bảo vệ & khôi phục',
+                        en: 'Linked Google Recovery Account',
+                        ja: '連携済み Google リカバリーアカウント',
+                        zh: '已绑定的 Google 恢复账号',
+                        ko: '연결된 Google 복구 계정',
+                      })}
                     </p>
                     <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                       {currentUser?.email
                         ? currentUser.email
-                        : language === 'vi'
-                        ? 'Chưa liên kết Google (hãy đăng nhập Google để gắn)'
-                        : 'Not linked (sign in with Google to connect)'}
+                        : pickLang(language, {
+                            vi: 'Chưa liên kết Google (hãy đăng nhập Google để gắn)',
+                            en: 'Not linked (sign in with Google to connect)',
+                            ja: '未連携（Google でログインして接続してください）',
+                            zh: '未绑定（请使用 Google 登录以关联）',
+                            ko: '연결되지 않음 (Google 로그인으로 연결)',
+                          })}
                     </p>
                   </div>
                   {currentUser?.email ? (
                     <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 font-medium shrink-0 flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>{language === 'vi' ? 'Đã gắn Google' : 'Google Linked'}</span>
+                      <span>{pickLang(language, { vi: 'Đã gắn Google', en: 'Google Linked', ja: 'Google 連携済み', zh: '已绑定 Google', ko: 'Google 연결됨' })}</span>
                     </span>
                   ) : (
                     <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 font-medium shrink-0">
-                      {language === 'vi' ? 'Chưa liên kết' : 'Not linked'}
+                      {pickLang(language, { vi: 'Chưa liên kết', en: 'Not linked', ja: '未連携', zh: '未绑定', ko: '미연결' })}
                     </span>
                   )}
                 </div>
@@ -1796,53 +2681,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                       {getTranslation(language, 'settings.password')}
                     </p>
-                    <p className={`text-xs font-mono mt-0.5 break-all ${
-                      showCurrentPasswordPlain && recoverablePassword
-                        ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
-                        : (isLight ? 'text-slate-500' : 'text-zinc-400')
-                    }`}>
-                      {showCurrentPasswordPlain
-                        ? (recoverablePassword || (language === 'vi' ? 'Chưa lưu bản xem trước — bấm Đổi mật khẩu để đặt mật khẩu mới' : 'No preview saved — click Change Password to set a new one'))
-                        : '••••••••••••'}
+                    <p className={`text-xs font-mono mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      ••••••••••••
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => setShowCurrentPasswordPlain(p => !p)}
-                      className={`${btnSecondaryCls} flex items-center gap-1.5`}
-                    >
-                      {showCurrentPasswordPlain ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      <span>
-                        {showCurrentPasswordPlain
-                          ? language === 'vi'
-                            ? 'Ẩn'
-                            : 'Hide'
-                          : language === 'vi'
-                          ? 'Xem mật khẩu'
-                          : 'Show Password'}
-                      </span>
-                    </button>
-                    {showCurrentPasswordPlain && recoverablePassword && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(recoverablePassword);
-                          setCopiedCurrentPassword(true);
-                          setTimeout(() => setCopiedCurrentPassword(false), 2000);
-                        }}
-                        className={`${btnSecondaryCls} flex items-center gap-1.5`}
-                      >
-                        {copiedCurrentPassword ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedCurrentPassword ? (language === 'vi' ? 'Đã chép' : 'Copied') : 'Copy'}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
                       onClick={handleOpenChangePasswordModal}
                       className={btnSecondaryCls}
                     >
-                      {language === 'vi' ? 'Đổi mật khẩu' : 'Change Password'}
+                      {pickLang(language, { vi: 'Đổi mật khẩu', en: 'Change Password', ja: 'パスワード変更', zh: '修改密码', ko: '비밀번호 변경' })}
                     </button>
                   </div>
                 </div>
@@ -1861,9 +2710,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </span>
                       </div>
                       <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        {language === 'vi'
-                          ? 'Bảo mật tài khoản bằng mã xác thực 6 số (RFC 6238 TOTP)'
-                          : 'Protect your account with 6-digit verification codes (RFC 6238 TOTP)'}
+                        {pickLang(language, {
+                          vi: 'Bảo mật tài khoản bằng mã xác thực 6 số (RFC 6238 TOTP)',
+                          en: 'Protect your account with 6-digit verification codes (RFC 6238 TOTP)',
+                          ja: '6桁の確認コード (RFC 6238 TOTP) でアカウントを保護します',
+                          zh: '使用 6 位动态验证码（RFC 6238 TOTP）保护您的账号安全',
+                          ko: '6자리 인증 코드(RFC 6238 TOTP)로 계정을 보호합니다',
+                        })}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
@@ -1878,7 +2731,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             onClick={() => setShowDisable2FaConfirmModal(true)}
                             className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-colors cursor-pointer border border-red-500/20"
                           >
-                            {language === 'vi' ? 'Tắt 2FA' : 'Disable 2FA'}
+                            {pickLang(language, { vi: 'Tắt 2FA', en: 'Disable 2FA', ja: '2FA を無効化', zh: '关闭 2FA', ko: '2FA 비활성화' })}
                           </button>
                         </>
                       ) : (
@@ -1892,7 +2745,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           }}
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>{language === 'vi' ? 'Kích hoạt 2FA' : 'Enable 2FA'}</span>
+                          <span>{pickLang(language, { vi: 'Kích hoạt 2FA', en: 'Enable 2FA', ja: '2FA を有効化', zh: '启用 2FA', ko: '2FA 활성화' })}</span>
                         </button>
                       )}
                     </div>
@@ -1901,24 +2754,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {twoFactorEnabled && (
                     <div className={`pt-3 border-t ${dividerCls} space-y-2`}>
                       <span className={`text-[11px] font-medium block ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
-                        {language === 'vi' ? 'Áp dụng xác thực 2FA khi:' : 'Require 2FA verification on:'}
+                        {pickLang(language, {
+                          vi: 'Áp dụng xác thực 2FA khi:',
+                          en: 'Require 2FA verification on:',
+                          ja: '2FA 認証を要求するタイミング:',
+                          zh: '要求 2FA 验证的场景：',
+                          ko: '2FA 인증 요구 시점:',
+                        })}
                       </span>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {([
                           {
                             id: 'both' as const,
-                            title: language === 'vi' ? 'Cả hai (Khuyên dùng)' : 'Both (Recommended)',
-                            desc: language === 'vi' ? 'Đăng nhập & Đặt lại mật khẩu' : 'Sign in & Password reset',
+                            title: pickLang(language, { vi: 'Cả hai (Khuyên dùng)', en: 'Both (Recommended)', ja: '両方（推奨）', zh: '两者均需（推荐）', ko: '모두 (권장)' }),
+                            desc: pickLang(language, { vi: 'Đăng nhập & Đặt lại mật khẩu', en: 'Sign in & Password reset', ja: 'ログインとパスワードリセット', zh: '登录和重置密码', ko: '로그인 및 비밀번호 재설정' }),
                           },
                           {
                             id: 'login' as const,
-                            title: language === 'vi' ? 'Chỉ khi đăng nhập' : 'Sign in only',
-                            desc: language === 'vi' ? 'Reset pass dùng mã Email' : 'Use Email code for reset',
+                            title: pickLang(language, { vi: 'Chỉ khi đăng nhập', en: 'Sign in only', ja: 'ログイン時のみ', zh: '仅登录时', ko: '로그인 시에만' }),
+                            desc: pickLang(language, { vi: 'Reset pass dùng mã Email', en: 'Use Email code for reset', ja: 'リセット時はメールコードを使用', zh: '重置密码使用邮箱验证码', ko: '재설정 시 이메일 코드 사용' }),
                           },
                           {
                             id: 'reset_password' as const,
-                            title: language === 'vi' ? 'Chỉ khi đặt lại mật khẩu' : 'Password reset only',
-                            desc: language === 'vi' ? 'Đăng nhập bằng pass thường' : 'Sign in with password only',
+                            title: pickLang(language, { vi: 'Chỉ khi đặt lại mật khẩu', en: 'Password reset only', ja: 'パスワードリセット時のみ', zh: '仅重置密码时', ko: '비밀번호 재설정 시에만' }),
+                            desc: pickLang(language, { vi: 'Đăng nhập bằng pass thường', en: 'Sign in with password only', ja: '通常はパスワードのみでログイン', zh: '平时仅使用密码登录', ko: '일반 로그인 시 비밀번호만 사용' }),
                           },
                         ]).map(item => {
                           const isSelected = twoFactorScope === item.id;
@@ -1964,373 +2823,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <span className={`text-xs font-medium flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: accentColor }} />
                     {getTranslation(language, 'settings.currentDevice')}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Account Management: Pause & Delete Account */}
-            {currentUser && (
-              <div className="space-y-2.5 pt-2">
-                <h3 className={`text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                  {language === 'vi' ? 'Quản lý tài khoản' : 'Account Management'}
-                </h3>
-                <div className={`${cardCls} divide-y ${dividerCls}`}>
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                        {language === 'vi' ? 'Tạm dừng tài khoản' : 'Pause Account'}
-                      </p>
-                      <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        {language === 'vi'
-                          ? 'Tạm ẩn và đăng xuất tài khoản khỏi thiết bị này. Toàn bộ album, lịch sử và máy chủ được giữ nguyên; đăng nhập lại bất cứ lúc nào để mở lại.'
-                          : 'Temporarily pause and sign out on this device. Your albums, history, and servers stay intact; sign back in anytime to reactivate.'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openAccountActionModal('pause')}
-                      className={`${btnSecondaryCls} shrink-0 self-start sm:self-center`}
-                    >
-                      {language === 'vi' ? 'Tạm dừng' : 'Pause'}
-                    </button>
-                  </div>
-
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className={`text-xs font-semibold ${isLight ? 'text-rose-700' : 'text-rose-400'}`}>
-                        {language === 'vi' ? 'Xóa tài khoản vĩnh viễn' : 'Delete Account'}
-                      </p>
-                      <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        {language === 'vi'
-                          ? 'Xóa vĩnh viễn hồ sơ, album, danh sách yêu thích, lịch sử nghe và dữ liệu đồng bộ. Không thể hoàn tác.'
-                          : 'Permanently delete your profile, albums, favorites, listening history, and synced cloud data. This cannot be undone.'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openAccountActionModal('delete')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 self-start sm:self-center inline-flex items-center gap-1.5 ${
-                        isLight
-                          ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
-                          : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/25 text-rose-400'
-                      }`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Xóa tài khoản' : 'Delete Account'}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* ─── SECTION 2: PROFILE & APPEARANCE ─── */}
-          <section
-            ref={(el) => {
-              sectionRefs.current.profile_appearance = el;
-            }}
-            className="space-y-4 scroll-mt-6"
-          >
-            <div>
-              <h2 className={headingCls}>{getTranslation(language, 'settings.navAppearance')}</h2>
-              <p className={subtextCls}>{getTranslation(language, 'settings.appearanceDescription')}</p>
-            </div>
-
-            {currentUser && onUpdateDisplayName && (
-              <div className={`${cardCls} p-4 space-y-3`}>
-                <div>
-                  <h3 className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                    {language === 'vi' ? 'Tên hiển thị (Spy Jam & Hồ sơ)' : 'Display Name (Spy Jam & Profile)'}
-                  </h3>
-                  <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                    @{currentUser.username}
-                  </p>
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (displayNameInput.trim()) {
-                      onUpdateDisplayName(displayNameInput.trim());
-                    }
-                  }}
-                  className="flex flex-col sm:flex-row gap-2.5"
-                >
-                  <input
-                    type="text"
-                    maxLength={32}
-                    value={displayNameInput}
-                    onChange={(e) => setDisplayNameInput(e.target.value)}
-                    placeholder={language === 'vi' ? 'Nhập tên hiển thị...' : 'Enter display name...'}
-                    className={`flex-1 px-3 py-2 rounded-lg text-xs border outline-none ${
-                      isLight
-                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
-                        : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
-                    }`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={!displayNameInput.trim() || displayNameInput.trim() === currentUser.display_name}
-                    className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
-                      isLight
-                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                        : 'bg-white hover:bg-zinc-200 text-black'
-                    }`}
-                  >
-                    {language === 'vi' ? 'Lưu tên hiển thị' : 'Save Name'}
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {/* Avatar Section */}
-            <div className={`${cardCls} p-4 space-y-4`}>
-              <div className="flex items-center justify-between gap-2">
-                <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                  {getTranslation(language, 'profile.avatar')}
-                </span>
-                <div className="flex items-center gap-3">
-                  {currentUser?.avatar && !currentUser.avatar.startsWith('data:image/svg+xml') && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingAvatarCrop({
-                          src: currentUser.avatar || '',
-                          isObjectUrl: false,
-                        })
-                      }
-                      className={`text-xs flex items-center gap-1 cursor-pointer transition-colors ${
-                        isLight ? 'text-slate-700 hover:text-slate-900' : 'text-zinc-300 hover:text-white'
-                      }`}
-                    >
-                      <Crop className="w-3.5 h-3.5" />
-                      <span>{language === 'vi' ? 'Cắt ảnh' : 'Crop'}</span>
-                    </button>
-                  )}
-                  {currentUser?.avatar && (
-                    <button
-                      type="button"
-                      onClick={handleClearAvatar}
-                      className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>{getTranslation(language, 'profile.deleteAvatar')}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`py-2.5 px-4 rounded-lg border border-dashed flex items-center justify-center gap-2 text-xs font-medium cursor-pointer transition-colors ${
-                    isLight
-                      ? 'border-slate-300 hover:border-slate-500 bg-slate-50 hover:bg-slate-100 text-slate-800'
-                      : 'border-white/[0.15] hover:border-white/35 bg-white/[0.02] hover:bg-white/[0.05] text-zinc-200'
-                  }`}
-                >
-                  <Upload className="w-4 h-4 text-zinc-400" />
-                  <span>{getTranslation(language, 'profile.uploadAvatar')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSyncGoogleAvatar}
-                  disabled={isSyncingGoogleAvatar}
-                  className={`py-2.5 px-4 rounded-lg border flex items-center justify-center gap-2 text-xs font-medium cursor-pointer transition-colors disabled:opacity-60 ${
-                    isLight
-                      ? 'border-slate-200 hover:bg-slate-100 bg-slate-50 text-slate-800'
-                      : 'border-white/[0.08] hover:border-white/25 bg-white/[0.03] hover:bg-white/[0.06] text-zinc-200'
-                  }`}
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${isSyncingGoogleAvatar ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isSyncingGoogleAvatar
-                      ? language === 'vi'
-                        ? 'Đang lấy ảnh Google...'
-                        : 'Fetching Google photo...'
-                      : language === 'vi'
-                      ? 'Lấy Avatar từ Google'
-                      : 'Sync Google Avatar'}
-                  </span>
-                </button>
-              </div>
-
-              <div>
-                <p className={`text-xs mb-2.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                  {getTranslation(language, 'settings.avatarPresetPrompt')}
-                </p>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                  {SPY_AVATARS.map((preset) => {
-                    const isSelected = currentUser?.avatar === preset.svg;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => onUpdateAvatar(preset.svg)}
-                        title={preset.name}
-                        className={`p-2 rounded-xl border text-center flex flex-col items-center gap-1.5 transition-colors cursor-pointer ${
-                          isSelected
-                            ? isLight
-                              ? 'bg-slate-100 border-slate-900'
-                              : 'bg-white/[0.08] border-white/40'
-                            : isLight
-                            ? 'bg-white border-slate-200 hover:bg-slate-50'
-                            : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05] hover:border-white/15'
-                        }`}
-                      >
-                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10">
-                          <img src={preset.svg} alt={preset.name} className="w-full h-full object-cover" />
-                        </div>
-                        <span className={`text-[10px] font-medium truncate w-full ${
-                          isSelected ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-slate-600' : 'text-zinc-400')
-                        }`}>
-                          {preset.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Theme Mode & Accent Color */}
-            <div className={`${cardCls} p-4 space-y-5`}>
-              <div>
-                <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                  {getTranslation(language, 'profile.themeMode')}
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => themeMode === 'light' && onToggleThemeMode()}
-                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-[#09090b] ${
-                      themeMode === 'dark'
-                        ? 'border-white/40 ring-1 ring-white/20'
-                        : 'border-white/[0.08] opacity-80 hover:opacity-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 overflow-hidden">
-                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-[#161620] border border-white/10">
-                        <Moon className="w-4 h-4 text-zinc-200" />
-                      </div>
-                      <div className="overflow-hidden">
-                        <p className="text-xs font-semibold truncate text-white">
-                          {getTranslation(language, 'profile.darkStealth')}
-                        </p>
-                        <p className="text-[11px] truncate text-zinc-400">
-                          {getTranslation(language, 'profile.darkStealthDesc')}
-                        </p>
-                      </div>
-                    </div>
-                    {themeMode === 'dark' && (
-                      <div
-                        className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
-                      >
-                        <Check className="w-3 h-3" />
-                      </div>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => themeMode === 'dark' && onToggleThemeMode()}
-                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-white ${
-                      themeMode === 'light'
-                        ? 'border-slate-900 ring-1 ring-slate-900/20'
-                        : 'border-slate-300 opacity-85 hover:opacity-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 overflow-hidden">
-                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-amber-50 border border-amber-200">
-                        <Sun className="w-4 h-4 text-amber-500" />
-                      </div>
-                      <div className="overflow-hidden">
-                        <p className="text-xs font-semibold truncate text-slate-900">
-                          {getTranslation(language, 'profile.lightDossier')}
-                        </p>
-                        <p className="text-[11px] truncate text-slate-500">
-                          {getTranslation(language, 'profile.lightDossierDesc')}
-                        </p>
-                      </div>
-                    </div>
-                    {themeMode === 'light' && (
-                      <div
-                        className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
-                      >
-                        <Check className="w-3 h-3" />
-                      </div>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className={`pt-4 border-t ${dividerCls}`}>
-                <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                  {getTranslation(language, 'profile.accentColor')}
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {THEME_PALETTE.map((theme) => {
-                    const isSelected = accentColor.toUpperCase() === theme.hex.toUpperCase();
-                    return (
-                      <button
-                        key={theme.hex}
-                        type="button"
-                        onClick={() => onUpdateAccentColor(theme.hex)}
-                        className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
-                          isSelected
-                            ? isLight
-                              ? 'bg-slate-100 border-slate-900'
-                              : 'bg-white/[0.08] border-white/35'
-                            : isLight
-                            ? 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                            : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]'
-                        }`}
-                      >
-                        <div
-                          className="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 border border-white/10"
-                          style={{ backgroundColor: theme.hex }}
-                        >
-                          {isSelected && (
-                            <Check className={`w-3.5 h-3.5 ${theme.hex === '#FFFFFF' || theme.hex === '#FFE600' ? 'text-black' : 'text-white'}`} />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                            {theme.name}
-                          </p>
-                          <p className={`text-[10px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                            {getTranslation(language, `palette.${theme.key}`) || theme.desc}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className={`mt-3 flex items-center gap-3 p-3 ${subCardCls}`}>
-                  <input
-                    type="color"
-                    value={accentColor}
-                    onChange={(e) => onUpdateAccentColor(e.target.value)}
-                    className="w-7 h-7 rounded cursor-pointer bg-transparent border-0 outline-none shrink-0"
-                    title={getTranslation(language, 'profile.customHex')}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      {getTranslation(language, 'profile.customHex')}
-                    </p>
-                    <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                      {getTranslation(language, 'profile.customHexDesc')}
-                    </p>
-                  </div>
-                  <span className={`text-xs font-mono font-medium px-2.5 py-1 rounded-md border ${
-                    isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
-                  }`}>
-                    {accentColor.toUpperCase()}
                   </span>
                 </div>
               </div>
@@ -2416,6 +2908,69 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </span>
               </div>
             </div>
+
+            {/* Account Management: Pause & Delete Account */}
+            {currentUser && (
+              <div className="space-y-2.5 pt-2">
+                <h3 className={`text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  {pickLang(language, { vi: 'Quản lý tài khoản', en: 'Account Management', ja: 'アカウント管理', zh: '账号管理', ko: '계정 관리' })}
+                </h3>
+                <div className={`${cardCls} divide-y ${dividerCls}`}>
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {pickLang(language, { vi: 'Tạm dừng tài khoản', en: 'Pause Account', ja: 'アカウントを一時停止', zh: '停用账号', ko: '계정 일시중지' })}
+                      </p>
+                      <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {pickLang(language, {
+                          vi: 'Tạm ẩn và đăng xuất tài khoản khỏi thiết bị này. Toàn bộ album, lịch sử và máy chủ được giữ nguyên; đăng nhập lại bất cứ lúc nào để mở lại.',
+                          en: 'Temporarily pause and sign out on this device. Your albums, history, and servers stay intact; sign back in anytime to reactivate.',
+                          ja: 'このデバイスから一時的にサインアウトします。アルバム、履歴、サーバーはすべて保持され、いつでも再ログインして再開できます。',
+                          zh: '在此设备上临时停用并退出登录。您的专辑、历史记录和服务器都将保留，随时重新登录即可恢复。',
+                          ko: '이 기기에서 일시적으로 로그아웃합니다. 앨범, 기록 및 서버는 그대로 유지되며 언제든 다시 로그인해 복구할 수 있습니다.',
+                        })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openAccountActionModal('pause')}
+                      className={`${btnSecondaryCls} shrink-0 self-start sm:self-center`}
+                    >
+                      {pickLang(language, { vi: 'Tạm dừng', en: 'Pause', ja: '一時停止', zh: '停用', ko: '일시중지' })}
+                    </button>
+                  </div>
+
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-rose-700' : 'text-rose-400'}`}>
+                        {pickLang(language, { vi: 'Xóa tài khoản vĩnh viễn', en: 'Delete Account', ja: 'アカウントを完全に削除', zh: '永久删除账号', ko: '계정 영구 삭제' })}
+                      </p>
+                      <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {pickLang(language, {
+                          vi: 'Xóa vĩnh viễn hồ sơ, album, danh sách yêu thích, lịch sử nghe và dữ liệu đồng bộ. Không thể hoàn tác.',
+                          en: 'Permanently delete your profile, albums, favorites, listening history, and synced cloud data. This cannot be undone.',
+                          ja: 'プロフィール、アルバム、お気に入り、再生履歴、同期データを完全に削除します。この操作は取り消せません。',
+                          zh: '永久删除您的个人资料、专辑、收藏、收听历史和云同步数据。此操作不可撤销。',
+                          ko: '프로필, 앨범, 즐겨찾기, 청취 기록 및 클라우드 동기화 데이터를 영구적으로 삭제합니다. 되돌릴 수 없습니다.',
+                        })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openAccountActionModal('delete')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 self-start sm:self-center inline-flex items-center gap-1.5 ${
+                        isLight
+                          ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
+                          : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/25 text-rose-400'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{pickLang(language, { vi: 'Xóa tài khoản', en: 'Delete Account', ja: 'アカウント削除', zh: '删除账号', ko: '계정 삭제' })}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* ─── SECTION 4: PLAYBACK & MUSIC AUDIO (NO SPY JAM VOICE/VIDEO) ─── */}
@@ -2427,12 +2982,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           >
             <div>
               <h2 className={headingCls}>
-                {language === 'vi' ? 'Phát nhạc & Âm thanh' : 'Playback & Audio'}
+                {pickLang(language, { vi: 'Phát nhạc & Âm thanh', en: 'Playback & Audio', ja: '再生とオーディオ', zh: '播放与音频', ko: '재생 및 오디오' })}
               </h2>
               <p className={subtextCls}>
-                {language === 'vi'
-                  ? 'Điều chỉnh âm lượng phát nhạc chính, chuyển bài mượt (Crossfade) và phát nền.'
-                  : 'Configure master music volume, smooth crossfade transitions, and background playback.'}
+                {pickLang(language, {
+                  vi: 'Điều chỉnh âm lượng phát nhạc chính, chuyển bài mượt (Crossfade) và phát nền.',
+                  en: 'Configure master music volume, smooth crossfade transitions, and background playback.',
+                  ja: 'マスター音量、クロスフェード、バックグラウンド再生を設定します。',
+                  zh: '调节主音量、无缝淡入淡出过渡及后台播放设置。',
+                  ko: '마스터 음량, 크로스페이드 전환 및 백그라운드 재생을 설정합니다.',
+                })}
               </p>
             </div>
 
@@ -2444,7 +3003,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="flex items-center gap-2">
                       <Volume2 className="w-4 h-4 text-zinc-400" />
                       <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                        {language === 'vi' ? 'Âm lượng phát nhạc chính (Master)' : 'Master Playback Volume'}
+                        {pickLang(language, {
+                          vi: 'Âm lượng phát nhạc chính (Master)',
+                          en: 'Master Playback Volume',
+                          ja: 'マスター再生音量',
+                          zh: '主播放音量',
+                          ko: '마스터 재생 음량',
+                        })}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -2476,7 +3041,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer ${isLight ? 'bg-slate-200' : 'bg-white/10'}`}
                   />
                   <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
-                    {language === 'vi' ? '0% – 100% · Đồng bộ trực tiếp với thanh phát nhạc' : '0% – 100% · Synced directly with PlayerBar'}
+                    {pickLang(language, {
+                      vi: '0% – 100% · Đồng bộ trực tiếp với thanh phát nhạc',
+                      en: '0% – 100% · Synced directly with PlayerBar',
+                      ja: '0% – 100% · 再生バーとリアルタイム同期',
+                      zh: '0% – 100% · 与播放栏实时同步',
+                      ko: '0% – 100% · 플레이어 바와 실시간 동기화',
+                    })}
                   </p>
                 </div>
               )}
@@ -2551,18 +3122,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="p-4 flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      {language === 'vi'
-                        ? 'Phát nhạc nền khi tắt màn hình'
-                        : 'Background Audio Playback'}
+                      {pickLang(language, {
+                        vi: 'Phát nhạc nền khi tắt màn hình',
+                        en: 'Background Audio Playback',
+                        ja: 'バックグラウンド音声再生',
+                        zh: '锁屏后台播放音频',
+                        ko: '백그라운드 오디오 재생',
+                      })}
                     </p>
                     <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                       {isBackgroundPlayEnabled
-                        ? language === 'vi'
-                          ? 'Giữ nhạc phát & tự chuyển bài khi thu gọn hoặc khóa màn hình'
-                          : 'Keep music playing when minimized or locked'
-                        : language === 'vi'
-                        ? 'Trình duyệt có thể tạm dừng nhạc khi khóa màn hình'
-                        : 'Browser may pause playback when locked'}
+                        ? pickLang(language, {
+                            vi: 'Giữ nhạc phát & tự chuyển bài khi thu gọn hoặc khóa màn hình',
+                            en: 'Keep music playing when minimized or locked',
+                            ja: '最小化や画面ロック中も音楽を継続・自動再生',
+                            zh: '最小化或锁屏时保持播放并自动切歌',
+                            ko: '최소화 또는 화면 잠금 중에도 음악 재생 및 다음 곡 자동 전환',
+                          })
+                        : pickLang(language, {
+                            vi: 'Trình duyệt có thể tạm dừng nhạc khi khóa màn hình',
+                            en: 'Browser may pause playback when locked',
+                            ja: '画面ロック時にブラウザが再生を一時停止する場合があります',
+                            zh: '锁屏时浏览器可能会暂停播放',
+                            ko: '화면 잠금 시 브라우저가 재생을 일시중지할 수 있습니다',
+                          })}
                     </p>
                   </div>
                   <button
@@ -2643,6 +3226,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {renderClearCacheSection('card')}
             </section>
           )}
 
@@ -2894,16 +3479,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                          {language === 'vi' ? 'Phiên bản Web PWA' : 'Web PWA Version'}
+                          {pickLang(language, {
+                            vi: 'Phiên bản Web PWA',
+                            en: 'Web PWA Version',
+                            ja: 'Web PWA バージョン',
+                            zh: 'Web PWA 版本',
+                            ko: '웹 PWA 버전',
+                          })}
                         </p>
                         <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
-                          {language === 'vi' ? 'Tự động đồng bộ GitHub' : 'Auto-synced'}
+                          {pickLang(language, {
+                            vi: 'Tự động đồng bộ GitHub',
+                            en: 'Auto-synced',
+                            ja: '自動同期',
+                            zh: '自动同步',
+                            ko: '자동 동기화',
+                          })}
                         </span>
                       </div>
                       <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        {language === 'vi'
-                          ? 'Bản Web luôn cập nhật trực tiếp từ GitHub Cloud.'
-                          : 'Web app updates automatically from GitHub Cloud.'}
+                        {pickLang(language, {
+                          vi: 'Bản Web luôn cập nhật trực tiếp từ GitHub Cloud.',
+                          en: 'Web app updates automatically from GitHub Cloud.',
+                          ja: 'Web 版は GitHub Cloud から直接自動更新されます。',
+                          zh: 'Web 版直接从 GitHub Cloud 自动更新。',
+                          ko: '웹 버전은 GitHub Cloud에서 직접 자동 업데이트됩니다.',
+                        })}
                       </p>
                     </div>
                   </div>
@@ -2969,38 +3570,90 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
 
                   {/* Version updater */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                          {getTranslation(language, 'settings.updateApp')}
+                  <div className="p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                            {getTranslation(language, 'settings.updateApp')}
+                          </p>
+                          <span className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                            isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                          }`}>
+                            v{CURRENT_VERSION}
+                          </span>
+                        </div>
+                        <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                          {getTranslation(language, 'settings.updateDescription')}
                         </p>
-                        <span className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
-                          isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
-                        }`}>
-                          v{CURRENT_VERSION}
-                        </span>
+                        {updateStatusMsg && (
+                          <p className="text-xs text-emerald-400 mt-1">{updateStatusMsg}</p>
+                        )}
                       </div>
-                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        {getTranslation(language, 'settings.updateDescription')}
-                      </p>
-                      {updateStatusMsg && (
-                        <p className="text-xs text-emerald-400 mt-1">{updateStatusMsg}</p>
-                      )}
+                      <button
+                        type="button"
+                        onClick={handleManualCheckUpdate}
+                        disabled={isCheckingUpdate}
+                        className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50 self-start sm:self-auto shrink-0`}
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
+                        <span>
+                          {isCheckingUpdate
+                            ? getTranslation(language, 'settings.checking')
+                            : getTranslation(language, 'settings.checkUpdate')}
+                        </span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleManualCheckUpdate}
-                      disabled={isCheckingUpdate}
-                      className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50 self-start sm:self-auto shrink-0`}
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
-                      <span>
-                        {isCheckingUpdate
-                          ? getTranslation(language, 'settings.checking')
-                          : getTranslation(language, 'settings.checkUpdate')}
-                      </span>
-                    </button>
+
+                    <div className={`pt-2.5 border-t ${dividerCls} flex items-center justify-between gap-4`}>
+                      <div className="min-w-0">
+                        <p className={`text-xs font-medium ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                          {pickLang(language, {
+                            vi: 'Thông báo cập nhật khi vào ứng dụng',
+                            en: 'Notify about updates on startup',
+                            ja: '起動時にアップデートを通知',
+                            zh: '启动应用时通知更新',
+                            ko: '앱 시작 시 업데이트 알림',
+                          })}
+                        </p>
+                        <p className={`text-[11px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                          {notifyUpdateOnStartup
+                            ? pickLang(language, {
+                                vi: 'Tự động kiểm tra và nhắc khi có phiên bản Spytify mới để tránh bỏ lỡ bản sửa lỗi',
+                                en: 'Automatically remind you when a new Spytify version is available',
+                                ja: '新しいバージョンが利用可能な場合に自動で通知します',
+                                zh: '有新版本时自动检查并提醒，避免错过修复更新',
+                                ko: '새 버전이 출시되면 놓치지 않도록 자동으로 알려줍니다',
+                              })
+                            : pickLang(language, {
+                                vi: 'Đã tắt nhắc tự động (vẫn có thể bấm Kiểm tra cập nhật thủ công bất cứ lúc nào)',
+                                en: 'Auto-reminders paused (you can still check manually anytime)',
+                                ja: '自動通知はオフです（いつでも手動で更新を確認できます）',
+                                zh: '已暂停自动提醒（仍可随时手动点击检查更新）',
+                                ko: '자동 알림이 꺼져 있습니다 (언제든 수동으로 업데이트 확인 가능)',
+                              })}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={notifyUpdateOnStartup}
+                        onClick={() => {
+                          const next = !notifyUpdateOnStartup;
+                          setNotifyUpdateOnStartup(next);
+                          setStartupUpdateNotifyEnabled(next);
+                        }}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
+                          notifyUpdateOnStartup ? 'bg-emerald-500' : 'bg-zinc-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            notifyUpdateOnStartup ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -3013,13 +3666,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <div className="flex items-center gap-2">
                         <Compass className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
                         <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                          {language === 'vi' ? 'Hướng dẫn sử dụng tương tác' : 'Interactive App Guide'}
+                          {pickLang(language, {
+                            vi: 'Hướng dẫn sử dụng tương tác',
+                            en: 'Interactive App Guide',
+                            ja: 'インタラクティブ操作ガイド',
+                            zh: '交互式使用指南',
+                            ko: '대화형 앱 사용 가이드',
+                          })}
                         </p>
                       </div>
                       <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        {language === 'vi'
-                          ? 'Xem hướng dẫn từng bước cách dùng Bảng bài hát (TrackTable), tìm kiếm đa nguồn, Album và Hàng chờ.'
-                          : 'Walk through TrackTable filtering/sorting, multi-source search, Vinyl Albums, and Queue controls.'}
+                        {pickLang(language, {
+                          vi: 'Xem hướng dẫn từng bước cách dùng Bảng bài hát (TrackTable), tìm kiếm đa nguồn, Album và Hàng chờ.',
+                          en: 'Walk through TrackTable filtering/sorting, multi-source search, Vinyl Albums, and Queue controls.',
+                          ja: 'トラック一覧の検索・並び替え、マルチソース検索、アルバム、キュー操作をステップ形式で案内します。',
+                          zh: '逐步了解曲目列表筛选排序、多源搜索、黑胶专辑及播放队列操作。',
+                          ko: '트랙 목록 필터/정렬, 다중 소스 검색, 앨범 및 재생목록 사용법을 단계별로 안내합니다.',
+                        })}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
@@ -3030,7 +3693,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           className={`${btnSecondaryCls} flex items-center gap-1.5`}
                         >
                           <Headphones className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                          <span>{language === 'vi' ? 'Hướng dẫn Spy Jam' : 'Spy Jam Guide'}</span>
+                          <span>
+                            {pickLang(language, {
+                              vi: 'Hướng dẫn Spy Jam',
+                              en: 'Spy Jam Guide',
+                              ja: 'Spy Jam ガイド',
+                              zh: 'Spy Jam 指南',
+                              ko: 'Spy Jam 가이드',
+                            })}
+                          </span>
                         </button>
                       )}
                       <button
@@ -3040,7 +3711,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         className="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity shadow-sm"
                       >
                         <Compass className="w-3.5 h-3.5" />
-                        <span>{language === 'vi' ? 'Mở hướng dẫn' : 'Start Guide'}</span>
+                        <span>
+                          {pickLang(language, {
+                            vi: 'Mở hướng dẫn',
+                            en: 'Start Guide',
+                            ja: 'ガイドを開始',
+                            zh: '开始引导',
+                            ko: '가이드 시작',
+                          })}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -3049,14 +3728,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-4">
                       <div>
                         <p className={`text-xs font-medium ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
-                          {language === 'vi'
-                            ? 'Hiện hướng dẫn khi mở ứng dụng'
-                            : 'Show guide when app starts'}
+                          {pickLang(language, {
+                            vi: 'Hiện hướng dẫn khi mở ứng dụng',
+                            en: 'Show guide when app starts',
+                            ja: 'アプリ起動時にガイドを表示',
+                            zh: '启动应用时显示引导',
+                            ko: '앱 시작 시 가이드 표시',
+                          })}
                         </p>
                         <p className={`text-[11px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
-                          {language === 'vi'
-                            ? 'Tự động hiện hướng dẫn tương tác sau mỗi bản cập nhật mới (có thể bấm Bỏ qua bất cứ lúc nào)'
-                            : 'Automatically show interactive guide after each app update (can be skipped anytime)'}
+                          {pickLang(language, {
+                            vi: 'Tự động hiện hướng dẫn tương tác sau mỗi bản cập nhật mới (có thể bấm Bỏ qua bất cứ lúc nào)',
+                            en: 'Automatically show interactive guide after each app update (can be skipped anytime)',
+                            ja: 'アップデートのたびに操作ガイドを自動表示します（いつでもスキップ可能）',
+                            zh: '每次版本更新后自动显示使用引导（可随时跳过）',
+                            ko: '업데이트 후 대화형 가이드를 자동으로 표시합니다 (언제든 건너뛰기 가능)',
+                          })}
                         </p>
                       </div>
                       <button
@@ -3077,19 +3764,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               )}
 
+              {/* Clear Cache row for standalone web mode */}
+              {isStandaloneWebMode && renderClearCacheSection('row')}
+
               {/* Spytify Website Card */}
               <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      {getTranslation(language, 'website.title')}
-                    </p>
-                    <span className={`text-[10px] px-2 py-0.5 rounded border ${
-                      isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
-                    }`}>
-                      Vercel Live
-                    </span>
-                  </div>
+                  <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    {getTranslation(language, 'website.title')}
+                  </p>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className={`text-xs font-mono truncate max-w-[280px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                       {siteUrl}
@@ -3104,7 +3787,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         }}
                         className="text-[11px] text-zinc-500 hover:text-zinc-300 underline cursor-pointer"
                       >
-                        {language === 'vi' ? 'Đặt lại mặc định' : 'Reset to default'}
+                        {pickLang(language, {
+                          vi: 'Đặt lại mặc định',
+                          en: 'Reset to default',
+                          ja: 'デフォルトに戻す',
+                          zh: '恢复默认',
+                          ko: '기본값으로 재설정',
+                        })}
                       </button>
                     )}
                   </div>
@@ -3352,10 +4041,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-[15px] font-semibold">
-                    {language === 'vi' ? 'Thiết lập Google Authenticator (2FA)' : 'Set Up Google Authenticator (2FA)'}
+                    {pickLang(language, {
+                      vi: 'Thiết lập Google Authenticator (2FA)',
+                      en: 'Set Up Google Authenticator (2FA)',
+                      ja: 'Google 認証システム (2FA) を設定',
+                      zh: '设置 Google Authenticator (2FA)',
+                      ko: 'Google Authenticator (2FA) 설정',
+                    })}
                   </h3>
                   <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                    {language === 'vi' ? 'Bảo vệ tài khoản' : 'Protect account'} @{currentUser.username}
+                    {pickLang(language, {
+                      vi: 'Bảo vệ tài khoản',
+                      en: 'Protect account',
+                      ja: 'アカウント保護',
+                      zh: '保护账号',
+                      ko: '계정 보호',
+                    })}{' '}
+                    @{currentUser.username}
                   </p>
                 </div>
               </div>
@@ -3380,18 +4082,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}>
                     1
                   </span>
-                  <span>{language === 'vi' ? 'Tải app Authenticator' : 'Install Authenticator App'}</span>
+                  <span>
+                    {pickLang(language, {
+                      vi: 'Tải app Authenticator',
+                      en: 'Install Authenticator App',
+                      ja: '認証アプリをインストール',
+                      zh: '安装身份验证器应用',
+                      ko: '인증 앱 설치',
+                    })}
+                  </span>
                 </p>
                 <p className={`text-[11px] pl-6 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                  {language === 'vi' ? (
-                    <>
-                      Tải <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong> hoặc <strong className={isLight ? 'text-slate-900' : 'text-white'}>Microsoft Authenticator</strong> từ App Store / Google Play về điện thoại.
-                    </>
-                  ) : (
-                    <>
-                      Download <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong> or <strong className={isLight ? 'text-slate-900' : 'text-white'}>Microsoft Authenticator</strong> from the App Store / Google Play.
-                    </>
-                  )}
+                  {pickLang(language, {
+                    vi: 'Tải Google Authenticator hoặc Microsoft Authenticator từ App Store / Google Play về điện thoại.',
+                    en: 'Download Google Authenticator or Microsoft Authenticator from the App Store / Google Play.',
+                    ja: 'App Store または Google Play から Google Authenticator / Microsoft Authenticator をダウンロードしてください。',
+                    zh: '从 App Store 或 Google Play 下载 Google Authenticator 或 Microsoft Authenticator。',
+                    ko: 'App Store 또는 Google Play에서 Google Authenticator 또는 Microsoft Authenticator를 다운로드하세요.',
+                  })}
                 </p>
               </div>
 
@@ -3404,7 +4112,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}>
                     2
                   </span>
-                  <span>{language === 'vi' ? 'Quét mã QR hoặc nhập khóa thủ công' : 'Scan QR code or enter key manually'}</span>
+                  <span>
+                    {pickLang(language, {
+                      vi: 'Quét mã QR hoặc nhập khóa thủ công',
+                      en: 'Scan QR code or enter key manually',
+                      ja: 'QR コードをスキャン、またはキーを手動入力',
+                      zh: '扫描二维码或手动输入密钥',
+                      ko: 'QR 코드 스캔 또는 수동으로 키 입력',
+                    })}
+                  </span>
                 </p>
 
                 {/* QR Code */}
@@ -3420,7 +4136,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                 <div className="space-y-1">
                   <span className={`text-[11px] block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                    {language === 'vi' ? 'Khóa bí mật (Secret Key) để nhập thủ công:' : 'Secret Key for manual entry:'}
+                    {pickLang(language, {
+                      vi: 'Khóa bí mật (Secret Key) để nhập thủ công:',
+                      en: 'Secret Key for manual entry:',
+                      ja: '手動入力用のシークレットキー:',
+                      zh: '用于手动输入的密钥 (Secret Key)：',
+                      ko: '수동 입력용 시크릿 키:',
+                    })}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <input
@@ -3445,12 +4167,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       {copiedSecret ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>
                         {copiedSecret
-                          ? language === 'vi'
-                            ? 'Đã sao chép'
-                            : 'Copied'
-                          : language === 'vi'
-                          ? 'Sao chép'
-                          : 'Copy'}
+                          ? pickLang(language, { vi: 'Đã sao chép', en: 'Copied', ja: 'コピー済み', zh: '已复制', ko: '복사됨' })
+                          : pickLang(language, { vi: 'Sao chép', en: 'Copy', ja: 'コピー', zh: '复制', ko: '복사' })}
                       </span>
                     </button>
                   </div>
@@ -3469,7 +4187,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       3
                     </span>
                     <span>
-                      {language === 'vi' ? 'Nhập mã 6 chữ số từ app để xác nhận' : 'Enter 6-digit code from the app to verify'}
+                      {pickLang(language, {
+                        vi: 'Nhập mã 6 chữ số từ app để xác nhận',
+                        en: 'Enter 6-digit code from the app to verify',
+                        ja: 'アプリの6桁コードを入力して確認',
+                        zh: '输入应用中的 6 位验证码以确认',
+                        ko: '앱의 6자리 코드를 입력하여 확인',
+                      })}
                     </span>
                   </label>
                   <input
@@ -3513,12 +4237,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     }`}
                   >
                     {twoFactorLoading
-                      ? language === 'vi'
-                        ? 'Đang kiểm tra...'
-                        : 'Verifying...'
-                      : language === 'vi'
-                      ? 'Xác nhận & Kích hoạt'
-                      : 'Verify & Enable'}
+                      ? pickLang(language, {
+                          vi: 'Đang kiểm tra...',
+                          en: 'Verifying...',
+                          ja: '確認中...',
+                          zh: '验证中...',
+                          ko: '확인 중...',
+                        })
+                      : pickLang(language, {
+                          vi: 'Xác nhận & Kích hoạt',
+                          en: 'Verify & Enable',
+                          ja: '確認して有効化',
+                          zh: '验证并启用',
+                          ko: '확인 및 활성화',
+                        })}
                   </button>
                 </div>
               </form>
@@ -3539,10 +4271,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
               <div>
                 <h3 className="text-[15px] font-semibold">
-                  {language === 'vi' ? 'Tắt xác thực 2 lớp (2FA)?' : 'Disable Two-Factor Auth (2FA)?'}
+                  {pickLang(language, {
+                    vi: 'Tắt xác thực 2 lớp (2FA)?',
+                    en: 'Disable Two-Factor Auth (2FA)?',
+                    ja: '2段階認証 (2FA) を無効にしますか？',
+                    zh: '关闭两步验证 (2FA)？',
+                    ko: '2단계 인증(2FA)을 비활성화할까요?',
+                  })}
                 </h3>
                 <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                  {language === 'vi' ? 'Tài khoản' : 'Account'} @{currentUser.username}
+                  {pickLang(language, { vi: 'Tài khoản', en: 'Account', ja: 'アカウント', zh: '账号', ko: '계정' })} @{currentUser.username}
                 </p>
               </div>
             </div>
@@ -3550,15 +4288,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <p className={`text-xs leading-relaxed p-3 rounded-xl border ${
               isLight ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-white/[0.025] border-white/[0.07] text-zinc-300'
             }`}>
-              {language === 'vi' ? (
-                <>
-                  Khi tắt xác thực 2 lớp, tài khoản của bạn sẽ không còn được bảo vệ bởi mã từ ứng dụng <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong>. Bất kỳ ai có mật khẩu đều có thể đăng nhập hoặc đặt lại mật khẩu trực tiếp.
-                </>
-              ) : (
-                <>
-                  Disabling 2FA removes verification codes from <strong className={isLight ? 'text-slate-900' : 'text-white'}>Google Authenticator</strong>. Anyone with your password will be able to sign in or reset your password directly.
-                </>
-              )}
+              {pickLang(language, {
+                vi: 'Khi tắt xác thực 2 lớp, tài khoản của bạn sẽ không còn được bảo vệ bởi mã từ ứng dụng Google Authenticator. Bất kỳ ai có mật khẩu đều có thể đăng nhập hoặc đặt lại mật khẩu trực tiếp.',
+                en: 'Disabling 2FA removes verification codes from Google Authenticator. Anyone with your password will be able to sign in or reset your password directly.',
+                ja: '2FA を無効にすると、Google Authenticator の確認コードによる保護が解除され、パスワードのみでログインやリセットが可能になります。',
+                zh: '关闭两步验证后，您的账号将不再受 Google Authenticator 验证码保护，任何拥有您密码的人都可以直接登录或重置密码。',
+                ko: '2FA를 비활성화하면 Google Authenticator 인증 코드 보호가 해제되어 비밀번호만으로 로그인하거나 비밀번호를 재설정할 수 있습니다.',
+              })}
             </p>
 
             <div className={`flex items-center justify-end gap-2 pt-2 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
@@ -3569,14 +4305,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                 }`}
               >
-                {language === 'vi' ? 'Giữ lại 2FA' : 'Keep 2FA'}
+                {pickLang(language, { vi: 'Giữ lại 2FA', en: 'Keep 2FA', ja: '2FA を維持', zh: '保留 2FA', ko: '2FA 유지' })}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDisable2Fa}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-500 transition-colors cursor-pointer"
               >
-                {language === 'vi' ? 'Xác nhận tắt 2FA' : 'Disable 2FA'}
+                {pickLang(language, { vi: 'Xác nhận tắt 2FA', en: 'Disable 2FA', ja: '2FA を無効化', zh: '确认关闭 2FA', ko: '2FA 비활성화 확인' })}
               </button>
             </div>
           </div>
@@ -3600,7 +4336,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-[15px] font-semibold">
-                    {language === 'vi' ? 'Đổi mật khẩu tài khoản' : 'Change Account Password'}
+                    {pickLang(language, {
+                      vi: 'Đổi mật khẩu tài khoản',
+                      en: 'Change Account Password',
+                      ja: 'アカウントパスワードを変更',
+                      zh: '修改账号密码',
+                      ko: '계정 비밀번호 변경',
+                    })}
                   </h3>
                   <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                     @{currentUser.username}
@@ -3637,7 +4379,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {(twoFactorEnabled || hasLinkedGoogle) && (
                 <div className="space-y-1.5">
                   <label className={`text-xs font-medium block ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    {language === 'vi' ? 'Phương thức xác minh danh tính' : 'Identity Verification Method'}
+                    {pickLang(language, {
+                      vi: 'Phương thức xác minh danh tính',
+                      en: 'Identity Verification Method',
+                      ja: '本人確認方法',
+                      zh: '身份验证方式',
+                      ko: '본인 인증 방식',
+                    })}
                   </label>
                   <div className={`grid gap-2 ${twoFactorEnabled && hasLinkedGoogle ? 'grid-cols-3' : 'grid-cols-2'}`}>
                     {hasLinkedGoogle && !requires2FaForReset && (
@@ -3651,7 +4399,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         }`}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{language === 'vi' ? 'Google liên kết' : 'Linked Google'}</span>
+                        <span className="truncate">
+                          {pickLang(language, {
+                            vi: 'Google liên kết',
+                            en: 'Linked Google',
+                            ja: '連携 Google',
+                            zh: '已绑定的 Google',
+                            ko: '연결된 Google',
+                          })}
+                        </span>
                       </button>
                     )}
                     {twoFactorEnabled && (
@@ -3679,7 +4435,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         }`}
                       >
                         <Lock className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{language === 'vi' ? 'Mật khẩu cũ' : 'Current Password'}</span>
+                        <span className="truncate">
+                          {pickLang(language, {
+                            vi: 'Mật khẩu cũ',
+                            en: 'Current Password',
+                            ja: '現在のパスワード',
+                            zh: '当前密码',
+                            ko: '현재 비밀번호',
+                          })}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -3690,7 +4454,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {requires2FaForReset || changePasswordVerifyMode === 'authenticator' ? (
                 <div>
                   <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    {language === 'vi' ? 'Mã xác thực Google Authenticator (6 chữ số)' : 'Google Authenticator Code (6 digits)'}
+                    {pickLang(language, {
+                      vi: 'Mã xác thực Google Authenticator (6 chữ số)',
+                      en: 'Google Authenticator Code (6 digits)',
+                      ja: 'Google 認証コード（6桁）',
+                      zh: 'Google Authenticator 验证码（6 位）',
+                      ko: 'Google Authenticator 인증 코드 (6자리)',
+                    })}
                   </label>
                   <input
                     type="text"
@@ -3711,21 +4481,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs leading-relaxed flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
                   <span>
-                    {language === 'vi' ? (
-                      <>
-                        Đã xác minh qua tài khoản Google liên kết (<strong className={isLight ? 'text-slate-900' : 'text-white'}>{currentUser?.email}</strong>) — bạn có thể đặt mật khẩu mới ngay mà không cần nhớ mật khẩu cũ.
-                      </>
-                    ) : (
-                      <>
-                        Verified via linked Google account (<strong className={isLight ? 'text-slate-900' : 'text-white'}>{currentUser?.email}</strong>) — you can set a new password right away.
-                      </>
-                    )}
+                    {pickLang(language, {
+                      vi: `Đã xác minh qua tài khoản Google liên kết (${currentUser?.email || ''}) — bạn có thể đặt mật khẩu mới ngay mà không cần nhớ mật khẩu cũ.`,
+                      en: `Verified via linked Google account (${currentUser?.email || ''}) — you can set a new password right away.`,
+                      ja: `連携済み Google アカウント（${currentUser?.email || ''}）で確認されました — すぐに新しいパスワードを設定できます。`,
+                      zh: `已通过关联的 Google 账号（${currentUser?.email || ''}）完成验证，您现在可以直接设置新密码。`,
+                      ko: `연결된 Google 계정(${currentUser?.email || ''})으로 인증되었습니다. 바로 새 비밀번호를 설정할 수 있습니다.`,
+                    })}
                   </span>
                 </div>
               ) : (
                 <div>
                   <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    {language === 'vi' ? 'Mật khẩu hiện tại' : 'Current Password'}
+                    {pickLang(language, {
+                      vi: 'Mật khẩu hiện tại',
+                      en: 'Current Password',
+                      ja: '現在のパスワード',
+                      zh: '当前密码',
+                      ko: '현재 비밀번호',
+                    })}
                   </label>
                   <input
                     type="password"
@@ -3746,7 +4520,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className={`block text-xs font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                    {language === 'vi' ? 'Mật khẩu mới (8+ ký tự, gồm chữ và số)' : 'New Password (8+ chars, letters & numbers)'}
+                    {pickLang(language, {
+                      vi: 'Mật khẩu mới (8+ ký tự, gồm chữ và số)',
+                      en: 'New Password (8+ chars, letters & numbers)',
+                      ja: '新しいパスワード（8文字以上・英数字）',
+                      zh: '新密码（至少 8 位，需包含字母和数字）',
+                      ko: '새 비밀번호 (영문·숫자 포함 8자 이상)',
+                    })}
                   </label>
                   <button
                     type="button"
@@ -3758,12 +4538,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {showNewPasswordPlain ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                     <span>
                       {showNewPasswordPlain
-                        ? language === 'vi'
-                          ? 'Ẩn'
-                          : 'Hide'
-                        : language === 'vi'
-                        ? 'Hiện mật khẩu'
-                        : 'Show password'}
+                        ? pickLang(language, { vi: 'Ẩn', en: 'Hide', ja: '非表示', zh: '隐藏', ko: '숨기기' })
+                        : pickLang(language, { vi: 'Hiện mật khẩu', en: 'Show password', ja: 'パスワードを表示', zh: '显示密码', ko: '비밀번호 표시' })}
                     </span>
                   </button>
                 </div>
@@ -3774,7 +4550,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   maxLength={64}
                   value={newPasswordInput}
                   onChange={(e) => setNewPasswordInput(e.target.value)}
-                  placeholder={language === 'vi' ? 'Nhập mật khẩu mới...' : 'Enter new password...'}
+                  placeholder={pickLang(language, {
+                    vi: 'Nhập mật khẩu mới...',
+                    en: 'Enter new password...',
+                    ja: '新しいパスワードを入力...',
+                    zh: '输入新密码...',
+                    ko: '새 비밀번호 입력...',
+                  })}
                   className={`w-full px-3.5 py-2.5 text-xs rounded-xl border outline-none transition-colors ${
                     isLight
                       ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
@@ -3787,7 +4569,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {/* Xác nhận mật khẩu mới */}
               <div>
                 <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                  {language === 'vi' ? 'Nhập lại mật khẩu mới' : 'Confirm New Password'}
+                  {pickLang(language, {
+                    vi: 'Nhập lại mật khẩu mới',
+                    en: 'Confirm New Password',
+                    ja: '新しいパスワードを再入力',
+                    zh: '再次输入新密码',
+                    ko: '새 비밀번호 확인',
+                  })}
                 </label>
                 <input
                   type={showNewPasswordPlain ? 'text' : 'password'}
@@ -3796,7 +4584,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   maxLength={64}
                   value={confirmNewPasswordInput}
                   onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
-                  placeholder={language === 'vi' ? 'Xác nhận mật khẩu mới...' : 'Confirm new password...'}
+                  placeholder={pickLang(language, {
+                    vi: 'Xác nhận mật khẩu mới...',
+                    en: 'Confirm new password...',
+                    ja: '新しいパスワードを確認...',
+                    zh: '确认新密码...',
+                    ko: '새 비밀번호 다시 입력...',
+                  })}
                   className={`w-full px-3.5 py-2.5 text-xs rounded-xl border outline-none transition-colors ${
                     isLight
                       ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
@@ -3823,12 +4617,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}
                 >
                   {changePasswordLoading
-                    ? language === 'vi'
-                      ? 'Đang cập nhật...'
-                      : 'Updating...'
-                    : language === 'vi'
-                    ? 'Cập nhật mật khẩu'
-                    : 'Update Password'}
+                    ? pickLang(language, {
+                        vi: 'Đang cập nhật...',
+                        en: 'Updating...',
+                        ja: '更新中...',
+                        zh: '正在更新...',
+                        ko: '업데이트 중...',
+                      })
+                    : pickLang(language, {
+                        vi: 'Cập nhật mật khẩu',
+                        en: 'Update Password',
+                        ja: 'パスワードを更新',
+                        zh: '更新密码',
+                        ko: '비밀번호 업데이트',
+                      })}
                 </button>
               </div>
             </form>
@@ -3849,6 +4651,420 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           closePendingAvatarCrop();
         }}
       />
+
+      <ImageCropModal
+        isOpen={Boolean(pendingBannerCrop)}
+        imageSrc={pendingBannerCrop?.src || null}
+        imageFile={pendingBannerCrop?.file || null}
+        kind="banner"
+        language={language}
+        accentColor={accentColor}
+        onCancel={closePendingBannerCrop}
+        onApply={(croppedDataUrl, localFullResDataUrl) => {
+          onUpdateBanner?.(croppedDataUrl, undefined, localFullResDataUrl);
+          closePendingBannerCrop();
+        }}
+      />
+
+      {showEditMediaModal && currentUser && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          onClick={closeEditMediaModal}
+        >
+          <div
+            className={`w-full max-w-[440px] rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 ${
+              isLight
+                ? 'bg-[#f4f2ec] border-black/[0.08] text-[#1c1917]'
+                : 'bg-[#111114] border-white/[0.1] text-white'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
+                    isLight
+                      ? 'bg-black/[0.04] border-black/[0.08] text-[#1c1917]'
+                      : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                  }`}
+                >
+                  <Edit3 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">
+                    {pickLang(language, {
+                      vi: 'Chỉnh sửa ảnh hồ sơ',
+                      en: 'Edit Profile Media',
+                      ja: 'プロフィール画像を編集',
+                      zh: '编辑个人资料图片',
+                      ko: '프로필 이미지 편집',
+                    })}
+                  </h3>
+                  <p className={`text-xs ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                    {pickLang(language, {
+                      vi: 'Cắt hoặc xóa ảnh đại diện & ảnh bìa',
+                      en: 'Crop or remove your avatar & banner',
+                      ja: 'アバターとバナーの切り抜き・削除',
+                      zh: '裁剪或移除头像和横幅',
+                      ko: '아바타 및 배너 자르기 또는 삭제',
+                    })}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeEditMediaModal}
+                aria-label="Close"
+                className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'text-stone-500 hover:bg-black/[0.05]' : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Avatar Crop & Delete Section */}
+            <div
+              className={`rounded-xl border p-3.5 space-y-3 ${
+                isLight
+                  ? 'bg-black/[0.03] border-black/[0.08]'
+                  : 'bg-white/[0.03] border-white/[0.08]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-12 h-12 rounded-full overflow-hidden shrink-0 ring-2 flex items-center justify-center text-white font-bold text-lg ${
+                      isLight ? 'ring-white' : 'ring-white/15'
+                    }`}
+                    style={{
+                      background: resolvedUserAvatar
+                        ? '#111115'
+                        : `linear-gradient(135deg, ${accentColor} 0%, #111115 100%)`,
+                    }}
+                  >
+                    {resolvedUserAvatar ? (
+                      <img src={resolvedUserAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                    ) : (
+                      <span>{currentUser.display_name.charAt(0).toUpperCase()}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold">
+                      {pickLang(language, { vi: 'Ảnh đại diện', en: 'Avatar', ja: 'アバター', zh: '头像', ko: '아바타' })}
+                    </p>
+                    <p className={`text-[11px] truncate ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                      {pickLang(language, {
+                        vi: 'Di chuột vào ảnh đại diện để tải ảnh mới',
+                        en: 'Hover avatar to upload a new photo',
+                        ja: 'アバターにカーソルを合わせて変更',
+                        zh: '悬停头像即可上传新图片',
+                        ko: '아바타에 마우스를 올려 새 사진 업로드',
+                      })}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!currentUser.avatar || currentUser.avatar.startsWith('data:image/svg+xml')}
+                  onClick={() => {
+                    const src = currentUser.avatar || '';
+                    if (!src) return;
+                    closeEditMediaModal();
+                    setPendingAvatarCrop({ src, isObjectUrl: false });
+                  }}
+                  className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed`}
+                >
+                  <Crop className="w-3.5 h-3.5" />
+                  <span>{pickLang(language, { vi: 'Cắt ảnh', en: 'Crop', ja: '切り抜き', zh: '裁剪', ko: '자르기' })}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAvatarDeleteChoices((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isLight
+                      ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
+                      : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/25 text-rose-400'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{pickLang(language, { vi: 'Xóa', en: 'Remove', ja: '削除', zh: '删除', ko: '삭제' })}</span>
+                </button>
+              </div>
+
+              {showAvatarDeleteChoices && (
+                <div className={`pt-2.5 border-t space-y-2 ${dividerCls}`}>
+                  <p className={`text-[11px] font-medium ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                    {pickLang(language, {
+                      vi: 'Chọn ảnh đại diện thay thế:',
+                      en: 'Choose replacement avatar:',
+                      ja: '削除後のアバターを選択:',
+                      zh: '选择替代头像:',
+                      ko: '대체 아바타 선택:',
+                    })}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClearAvatar();
+                        closeEditMediaModal();
+                      }}
+                      className={`${btnSecondaryCls} flex items-center gap-2 justify-start text-left`}
+                    >
+                      <span
+                        className="w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-[10px] font-bold text-white"
+                        style={{ backgroundColor: accentColor }}
+                      >
+                        {currentUser.display_name.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="truncate">
+                        {pickLang(language, {
+                          vi: 'Avatar chữ mặc định',
+                          en: 'Letter Avatar',
+                          ja: '文字アバター',
+                          zh: '默认文字头像',
+                          ko: '기본 글자 아바타',
+                        })}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSyncingGoogleAvatar}
+                      onClick={async () => {
+                        await handleSyncGoogleAvatar();
+                        closeEditMediaModal();
+                      }}
+                      className={`${btnSecondaryCls} flex items-center gap-2 justify-start text-left disabled:opacity-60`}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncingGoogleAvatar ? 'animate-spin' : ''}`} />
+                      <span className="truncate">
+                        {isSyncingGoogleAvatar
+                          ? pickLang(language, { vi: 'Đang lấy...', en: 'Fetching...', ja: '取得中...', zh: '获取中...', ko: '가져오는 중...' })
+                          : pickLang(language, {
+                              vi: 'Dùng ảnh Google',
+                              en: 'Use Google Photo',
+                              ja: 'Google写真を使う',
+                              zh: '使用 Google 头像',
+                              ko: 'Google 사진 사용',
+                            })}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Banner Crop & Delete Section */}
+            <div
+              className={`rounded-xl border p-3.5 space-y-3 ${
+                isLight
+                  ? 'bg-black/[0.03] border-black/[0.08]'
+                  : 'bg-white/[0.03] border-white/[0.08]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold">
+                    {pickLang(language, { vi: 'Ảnh bìa (3:1)', en: 'Banner (3:1)', ja: 'バナー (3:1)', zh: '横幅 (3:1)', ko: '배너 (3:1)' })}
+                  </p>
+                  <p className={`text-[11px] ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                    {profileBanner
+                      ? pickLang(language, {
+                          vi: 'Cắt lại vùng hiển thị hoặc gỡ ảnh bìa',
+                          en: 'Adjust crop area or remove banner image',
+                          ja: '表示範囲の調整またはバナーの削除',
+                          zh: '调整裁剪区域或移除横幅图片',
+                          ko: '표시 영역 자르기 또는 배너 삭제',
+                        })
+                      : pickLang(language, {
+                          vi: 'Chưa có ảnh bìa — di chuột vào ảnh bìa để tải lên',
+                          en: 'No banner yet — hover the banner to upload one',
+                          ja: 'バナー未設定 — バナーにカーソルを合わせてアップロード',
+                          zh: '暂无横幅 — 悬停横幅即可上传',
+                          ko: '배너 없음 — 배너에 마우스를 올려 업로드',
+                        })}
+                  </p>
+                </div>
+              </div>
+
+              {profileBanner && (
+                <div className="w-full aspect-[3/1] rounded-lg overflow-hidden border border-black/10 bg-[#0c0d12]">
+                  <img src={profileBanner} alt="Banner preview" className="w-full h-full object-cover" />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!profileBanner}
+                  onClick={() => {
+                    if (!profileBanner) return;
+                    closeEditMediaModal();
+                    setPendingBannerCrop({ src: profileBanner, isObjectUrl: false });
+                  }}
+                  className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed`}
+                >
+                  <Crop className="w-3.5 h-3.5" />
+                  <span>{pickLang(language, { vi: 'Cắt ảnh bìa', en: 'Crop Banner', ja: 'バナーを切り抜き', zh: '裁剪横幅', ko: '배너 자르기' })}</span>
+                </button>
+
+                {profileBanner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClearBanner();
+                      closeEditMediaModal();
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isLight
+                        ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
+                        : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/25 text-rose-400'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{pickLang(language, { vi: 'Xóa ảnh bìa', en: 'Remove Banner', ja: 'バナーを削除', zh: '删除横幅', ko: '배너 삭제' })}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showClearCacheModal && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          onClick={() => {
+            if (!isClearingCache) setShowClearCacheModal(false);
+          }}
+        >
+          <div
+            className={`w-full max-w-[400px] rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 ${
+              isLight
+                ? 'bg-[#f4f2ec] border-black/[0.08] text-[#1c1917]'
+                : 'bg-[#111114] border-white/[0.1] text-white'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
+                    isLight
+                      ? 'bg-black/[0.04] border-black/[0.08] text-[#1c1917]'
+                      : 'bg-white/[0.05] border-white/[0.08] text-zinc-200'
+                  }`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">
+                    {pickLang(language, {
+                      vi: 'Xác nhận dọn cache',
+                      en: 'Confirm Clear Cache',
+                      ja: 'キャッシュ削除の確認',
+                      zh: '确认清理缓存',
+                      ko: '캐시 지우기 확인',
+                    })}
+                  </h3>
+                  <p className={`text-xs ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
+                    {pickLang(language, {
+                      vi: 'Giải phóng bộ nhớ đệm tạm thời',
+                      en: 'Free temporary app cache',
+                      ja: '一時アプリキャッシュを解放',
+                      zh: '释放临时应用缓存空间',
+                      ko: '임시 앱 캐시 공간 확보',
+                    })}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isClearingCache}
+                onClick={() => setShowClearCacheModal(false)}
+                aria-label="Close"
+                className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'text-stone-500 hover:bg-black/[0.05]' : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div
+              className={`rounded-xl border p-3.5 text-xs leading-relaxed space-y-1.5 ${
+                isLight
+                  ? 'bg-black/[0.03] border-black/[0.08] text-[#44403c]'
+                  : 'bg-white/[0.03] border-white/[0.08] text-zinc-300'
+              }`}
+            >
+              <p>
+                {pickLang(language, {
+                  vi: 'Hệ thống sẽ xóa dữ liệu đệm tạm thời (cache ảnh đại diện, gợi ý/tìm kiếm và tệp cập nhật cũ).',
+                  en: 'This will remove temporary cache entries (avatar cache, search/stream hints, and old update files).',
+                  ja: 'アバターキャッシュ、検索・再生ヒント、古い更新ファイルなどの一時キャッシュを削除します。',
+                  zh: '系统将删除临时缓存数据（头像缓存、搜索/播放缓存及旧更新文件）。',
+                  ko: '아바타 캐시, 검색/스트리밍 힌트, 오래된 업데이트 파일 등 임시 캐시를 삭제합니다.',
+                })}
+              </p>
+              <p className="font-medium">
+                {pickLang(language, {
+                  vi: 'Không ảnh hưởng đến tài khoản, album, bài hát yêu thích, cài đặt hay nhạc đã tải xuống.',
+                  en: 'Your accounts, albums, favorites, settings, and downloaded offline music will NOT be affected.',
+                  ja: 'アカウント、アルバム、お気に入り、設定、オフライン保存した音楽には一切影響しません。',
+                  zh: '不会影响您的账号、专辑、收藏歌曲、应用设置或已下载的本地音乐。',
+                  ko: '계정, 앨범, 즐겨찾기, 설정 및 오프라인 저장 음악에는 영향을 주지 않습니다.',
+                })}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isClearingCache}
+                onClick={() => setShowClearCacheModal(false)}
+                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                  isLight
+                    ? 'bg-black/[0.06] hover:bg-black/[0.1] text-[#1c1917]'
+                    : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                }`}
+              >
+                {getTranslation(language, 'common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={isClearingCache}
+                onClick={handleConfirmClearCache}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50 ${
+                  isLight ? 'bg-[#1c1917] hover:bg-[#292524] text-[#f4f2ec]' : 'bg-white hover:bg-zinc-200 text-[#09090b]'
+                }`}
+              >
+                {isClearingCache
+                  ? pickLang(language, {
+                      vi: 'Đang dọn...',
+                      en: 'Clearing...',
+                      ja: '削除中...',
+                      zh: '正在清理...',
+                      ko: '정리 중...',
+                    })
+                  : pickLang(language, {
+                      vi: 'Dọn cache ngay',
+                      en: 'Clear Cache',
+                      ja: 'キャッシュを削除',
+                      zh: '立即清理',
+                      ko: '캐시 지우기',
+                    })}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {accountActionModal && currentUser && (
         <div
@@ -3887,12 +5103,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div>
                   <h3 className="text-sm font-semibold">
                     {accountActionModal === 'pause'
-                      ? language === 'vi'
-                        ? 'Tạm dừng tài khoản'
-                        : 'Pause Account'
-                      : language === 'vi'
-                      ? 'Xóa tài khoản vĩnh viễn'
-                      : 'Delete Account Permanently'}
+                      ? pickLang(language, {
+                          vi: 'Tạm dừng tài khoản',
+                          en: 'Pause Account',
+                          ja: 'アカウントを一時停止',
+                          zh: '停用账号',
+                          ko: '계정 일시중지',
+                        })
+                      : pickLang(language, {
+                          vi: 'Xóa tài khoản vĩnh viễn',
+                          en: 'Delete Account Permanently',
+                          ja: 'アカウントを完全に削除',
+                          zh: '永久删除账号',
+                          ko: '계정 영구 삭제',
+                        })}
                   </h3>
                   <p className={`text-xs ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
                     @{currentUser.username}
@@ -3915,28 +5139,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {accountActionModal === 'pause' ? (
               <ul className={`text-xs space-y-1.5 pl-4 list-disc leading-relaxed ${isLight ? 'text-[#44403c]' : 'text-zinc-300'}`}>
                 <li>
-                  {language === 'vi'
-                    ? 'Đăng xuất và xóa mật khẩu lưu nhanh khỏi thiết bị này để đảm bảo riêng tư.'
-                    : 'Signs out and clears any quick-login password saved on this device.'}
+                  {pickLang(language, {
+                    vi: 'Đăng xuất và xóa mật khẩu lưu nhanh khỏi thiết bị này để đảm bảo riêng tư.',
+                    en: 'Signs out and clears any quick-login password saved on this device.',
+                    ja: 'このデバイスからサインアウトし、保存されたクイックログイン用パスワードを消去します。',
+                    zh: '退出登录并清除保存在此设备上的快捷登录密码，保护隐私安全。',
+                    ko: '이 기기에서 로그아웃하고 저장된 빠른 로그인 비밀번호를 삭제합니다.',
+                  })}
                 </li>
                 <li>
-                  {language === 'vi'
-                    ? 'Giữ nguyên toàn bộ album, yêu thích và máy chủ; đăng nhập lại bằng Google hoặc mật khẩu để mở lại.'
-                    : 'Keeps all albums, favorites, and servers safe; sign in again with Google or your password to reactivate.'}
+                  {pickLang(language, {
+                    vi: 'Giữ nguyên toàn bộ album, yêu thích và máy chủ; đăng nhập lại bằng Google hoặc mật khẩu để mở lại.',
+                    en: 'Keeps all albums, favorites, and servers safe; sign in again with Google or your password to reactivate.',
+                    ja: 'アルバム、お気に入り、サーバーはすべて保護され、Google またはパスワードで再ログインすれば復元できます。',
+                    zh: '保留所有专辑、收藏和服务器；随时使用 Google 或密码重新登录即可恢复。',
+                    ko: '모든 앨범, 즐겨찾기, 서버가 안전하게 유지되며 Google 또는 비밀번호로 다시 로그인해 복구할 수 있습니다.',
+                  })}
                 </li>
               </ul>
             ) : (
               <div className="space-y-3">
                 <p className={`text-xs leading-relaxed ${isLight ? 'text-[#44403c]' : 'text-zinc-300'}`}>
-                  {language === 'vi'
-                    ? 'Hành động này sẽ xóa vĩnh viễn hồ sơ, album, danh sách yêu thích, lịch sử nghe và dữ liệu đồng bộ trên Cloud lẫn thiết bị này.'
-                    : 'This will permanently erase your profile, albums, favorites, listening history, and synced data on both Cloud and this device.'}
+                  {pickLang(language, {
+                    vi: 'Hành động này sẽ xóa vĩnh viễn hồ sơ, album, danh sách yêu thích, lịch sử nghe và dữ liệu đồng bộ trên Cloud lẫn thiết bị này.',
+                    en: 'This will permanently erase your profile, albums, favorites, listening history, and synced data on both Cloud and this device.',
+                    ja: 'プロフィール、アルバム、お気に入り、再生履歴、クラウドおよび本デバイス上の同期データがすべて永久に削除されます。',
+                    zh: '此操作将永久清除云端和本设备上的个人资料、专辑、收藏、收听历史及同步数据。',
+                    ko: '이 작업은 클라우드와 이 기기에서 프로필, 앨범, 즐겨찾기, 청취 기록 및 동기화 데이터를 영구적으로 삭제합니다.',
+                  })}
                 </p>
                 <div>
                   <label className={`block text-[11px] font-medium mb-1.5 ${isLight ? 'text-[#57534e]' : 'text-zinc-400'}`}>
-                    {language === 'vi'
-                      ? `Nhập "${currentUser.username}" để xác nhận xóa:`
-                      : `Type "${currentUser.username}" to confirm deletion:`}
+                    {pickLang(language, {
+                      vi: `Nhập "${currentUser.username}" để xác nhận xóa:`,
+                      en: `Type "${currentUser.username}" to confirm deletion:`,
+                      ja: `削除を確認するには「${currentUser.username}」と入力してください:`,
+                      zh: `输入“${currentUser.username}”以确认删除：`,
+                      ko: `삭제를 확인하려면 "${currentUser.username}"을(를) 입력하세요:`,
+                    })}
                   </label>
                   <input
                     type="text"
@@ -3986,12 +5226,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}
                 >
                   {accountActionLoading
-                    ? language === 'vi'
-                      ? 'Đang xử lý...'
-                      : 'Pausing...'
-                    : language === 'vi'
-                    ? 'Xác nhận tạm dừng'
-                    : 'Confirm Pause'}
+                    ? pickLang(language, {
+                        vi: 'Đang xử lý...',
+                        en: 'Pausing...',
+                        ja: '処理中...',
+                        zh: '正在处理...',
+                        ko: '처리 중...',
+                      })
+                    : pickLang(language, {
+                        vi: 'Xác nhận tạm dừng',
+                        en: 'Confirm Pause',
+                        ja: '一時停止を確認',
+                        zh: '确认停用',
+                        ko: '일시중지 확인',
+                      })}
                 </button>
               ) : (
                 <button
@@ -4000,12 +5248,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {accountActionLoading
-                    ? language === 'vi'
-                      ? 'Đang xóa...'
-                      : 'Deleting...'
-                    : language === 'vi'
-                    ? 'Xóa vĩnh viễn'
-                    : 'Delete Permanently'}
+                    ? pickLang(language, {
+                        vi: 'Đang xóa...',
+                        en: 'Deleting...',
+                        ja: '削除中...',
+                        zh: '正在删除...',
+                        ko: '삭제 중...',
+                      })
+                    : pickLang(language, {
+                        vi: 'Xóa vĩnh viễn',
+                        en: 'Delete Permanently',
+                        ja: '完全に削除',
+                        zh: '永久删除',
+                        ko: '영구 삭제',
+                      })}
                 </button>
               )}
             </form>

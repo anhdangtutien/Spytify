@@ -9,6 +9,7 @@ import {
   isValidDisplayName,
   hasValidEmail,
 } from '../utils/authValidation';
+import { uploadImageToR2 } from './r2Storage';
 
 const DEFAULT_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggfbbmdyughnhrmyrwea.supabase.co';
 const DEFAULT_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
@@ -320,11 +321,100 @@ DROP POLICY IF EXISTS "Spytify chat files upload" ON storage.objects;
 CREATE POLICY "Spytify chat files upload" ON storage.objects
 FOR INSERT TO anon, authenticated
 WITH CHECK (bucket_id = 'spytify-chat-files');
+
+-- Public cached storage for compressed images shared in chat/DM (maximum 512 KiB per image)
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('spytify-chat-images', 'spytify-chat-images', true, 524288)
+ON CONFLICT (id) DO UPDATE SET public = true, file_size_limit = 524288;
+
+DROP POLICY IF EXISTS "Spytify chat images read" ON storage.objects;
+CREATE POLICY "Spytify chat images read" ON storage.objects
+FOR SELECT TO anon, authenticated
+USING (bucket_id = 'spytify-chat-images');
+
+DROP POLICY IF EXISTS "Spytify chat images upload" ON storage.objects;
+CREATE POLICY "Spytify chat images upload" ON storage.objects
+FOR INSERT TO anon, authenticated
+WITH CHECK (bucket_id = 'spytify-chat-images');
 `;
 
 export const MAX_CHAT_FILE_SIZE = 1024 * 1024;
 const CHAT_FILES_BUCKET = 'spytify-chat-files';
+const CHAT_IMAGES_BUCKET = 'spytify-chat-images';
+let chatImagesBucketUnavailable = false;
 const FILE_ATTACHMENT_CONTENT_PREFIX = '\u001fspytify-file-v1:';
+
+export async function uploadChatImage(
+  scopeId: string,
+  channelId: string,
+  dataUrl: string
+): Promise<string> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+    return dataUrl;
+  }
+
+  const r2Url = await uploadImageToR2(
+    'chat',
+    `${scopeId || 'general'}/${channelId || 'room'}`,
+    dataUrl
+  );
+  if (r2Url) {
+    return r2Url;
+  }
+
+  if (chatImagesBucketUnavailable) {
+    return dataUrl;
+  }
+  const client = getSupabaseClient();
+  if (!client) return dataUrl;
+
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(dataUrl);
+  if (!match) return dataUrl;
+
+  const mimeType = match[1].toLowerCase();
+  const base64Data = match[2];
+  const ext =
+    mimeType.includes('webp')
+      ? 'webp'
+      : mimeType.includes('png')
+      ? 'png'
+      : mimeType.includes('gif')
+      ? 'gif'
+      : 'jpg';
+
+  try {
+    const binaryStr = atob(base64Data);
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i += 1) {
+      bytes[i] = binaryStr.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mimeType });
+    const id =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const storagePath = `${encodeURIComponent(scopeId || 'general')}/${encodeURIComponent(channelId || 'room')}/${id}.${ext}`;
+
+    const { error } = await client.storage.from(CHAT_IMAGES_BUCKET).upload(storagePath, blob, {
+      contentType: mimeType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+    if (error) {
+      if (/bucket not found|not found|row-level security|violates/i.test(error.message)) {
+        chatImagesBucketUnavailable = true;
+      }
+      console.warn('Chat image Storage upload fell back to inline payload:', error.message);
+      return dataUrl;
+    }
+
+    const { data } = client.storage.from(CHAT_IMAGES_BUCKET).getPublicUrl(storagePath);
+    return data?.publicUrl || dataUrl;
+  } catch (err) {
+    console.warn('Chat image upload exception; keeping inline payload:', err);
+    return dataUrl;
+  }
+}
 
 export async function uploadChatFile(
   serverId: string,
@@ -1485,6 +1575,18 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
   if (!client || !userId) return false;
 
   try {
+    let resolvedAvatar = data.avatar;
+    if (typeof resolvedAvatar === 'string' && resolvedAvatar.startsWith('data:image/')) {
+      const r2AvatarUrl = await uploadImageToR2('avatars', userId, resolvedAvatar);
+      if (r2AvatarUrl) resolvedAvatar = r2AvatarUrl;
+    }
+
+    let resolvedBanner = data.banner;
+    if (typeof resolvedBanner === 'string' && resolvedBanner.startsWith('data:image/')) {
+      const r2BannerUrl = await uploadImageToR2('banners', userId, resolvedBanner);
+      if (r2BannerUrl) resolvedBanner = r2BannerUrl;
+    }
+
     // 1. Sync User Profile / Settings
     const profilePayload: Record<string, any> = {
       id: userId,
@@ -1493,8 +1595,8 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
     if (data.username) profilePayload.username = data.username;
     if (data.displayName) profilePayload.display_name = data.displayName;
     if (data.email) profilePayload.email = data.email;
-    if (data.avatar !== undefined) profilePayload.avatar = data.avatar;
-    if (data.banner !== undefined) profilePayload.banner = data.banner;
+    if (resolvedAvatar !== undefined) profilePayload.avatar = resolvedAvatar;
+    if (resolvedBanner !== undefined) profilePayload.banner = resolvedBanner;
     if (data.bannerColor !== undefined) profilePayload.banner_color = data.bannerColor;
     if (data.bio !== undefined) profilePayload.bio = data.bio;
     if (data.thought !== undefined) profilePayload.thought = data.thought;
@@ -1550,8 +1652,14 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
               id: userId,
               username: data.username,
               display_name: data.displayName,
-              avatar: data.avatar,
-              banner: data.banner,
+              avatar:
+                typeof resolvedAvatar === 'string' && resolvedAvatar.startsWith('data:')
+                  ? undefined
+                  : resolvedAvatar,
+              banner:
+                typeof resolvedBanner === 'string' && resolvedBanner.startsWith('data:')
+                  ? undefined
+                  : resolvedBanner,
               banner_color: data.bannerColor,
               bio: data.bio,
               thought: data.thought,
@@ -1749,6 +1857,48 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
   }
 }
 
+/**
+ * Lightweight pull of only a member's albums and favorites (no profile avatars/banners or history)
+ * for Listen Along / auto-advance queue lookups.
+ */
+export async function fetchCloudMemberMusicLists(
+  userId: string
+): Promise<{ albums: UserAlbum[]; favorites: Track[] } | null> {
+  const client = getSupabaseClient();
+  if (!client || !userId) return null;
+
+  try {
+    const [albumsRes, favsRes] = await Promise.all([
+      client.from('spytify_albums').select('id, title, description, tracks, created_at').eq('user_id', userId),
+      client.from('spytify_favorites').select('track_json').eq('user_id', userId),
+    ]);
+
+    if (albumsRes.error && favsRes.error) {
+      return null;
+    }
+
+    const deletedIds = getDeletedAlbumIds(userId);
+    const albums: UserAlbum[] = (albumsRes.data || [])
+      .filter((row: any) => row && (!row.id || !deletedIds.has(row.id)))
+      .map((row: any) => ({
+        id: row.id,
+        title: row.title,
+        description: row.description || '',
+        tracks: row.tracks || [],
+        created_at: row.created_at || new Date().toISOString(),
+      }));
+
+    const favorites: Track[] = (favsRes.data || [])
+      .map((row: any) => row.track_json as Track)
+      .filter(Boolean);
+
+    return { albums, favorites };
+  } catch (err) {
+    console.warn('Lightweight member music list fetch failed:', err);
+    return null;
+  }
+}
+
 export const MAX_CHAT_MESSAGES_LIMIT = 80;
 
 export interface CloudDirectMessageRow {
@@ -1808,6 +1958,24 @@ function decodeCloudMessage(row: CloudDirectMessageRow): CloudDirectMessageRow {
   }
 }
 
+function mapCommunityRowToDirectRow(row: any, roomId: string): CloudDirectMessageRow {
+  return {
+    id: row.id,
+    room_id: roomId,
+    sender_id: row.sender_id,
+    receiver_id: row.channel_id,
+    sender_username: row.sender_username || 'operative',
+    sender_display_name: row.sender_display_name || row.sender_username || 'Operative',
+    sender_avatar: row.sender_avatar || null,
+    content: row.content,
+    track_embed: row.track_embed || null,
+    image_url: row.image_url || null,
+    file_attachment: row.file_attachment || null,
+    created_at: row.created_at || '',
+    sent_at: row.sent_at || undefined,
+  };
+}
+
 /**
  * Fetches up to the latest 80 direct messages for a 1-on-1 room from Supabase Cloud (if table exists)
  */
@@ -1815,6 +1983,37 @@ export async function fetchCloudDirectMessages(roomId: string): Promise<CloudDir
   const client = getSupabaseClient();
   if (!client || !roomId) return [];
   try {
+    const serverId = getServerIdFromChatRoom(roomId);
+    if (!serverId) {
+      const { data: legacyData, error: legacyError } = await client
+        .from('spytify_direct_messages')
+        .select('id, room_id, sender_id, receiver_id, sender_username, sender_display_name, content, track_embed, image_url, created_at, sent_at')
+        .eq('room_id', roomId)
+        .order('sent_at', { ascending: false })
+        .limit(MAX_CHAT_MESSAGES_LIMIT);
+      if (legacyError) {
+        console.warn('Direct chat history fetch failed:', legacyError);
+      }
+      return ((legacyData || []) as CloudDirectMessageRow[]).map(decodeCloudMessage).reverse();
+    }
+
+    const { data: communityData, error: communityError } = await client
+      .from('spytify_community_messages')
+      .select('id, server_id, channel_id, sender_id, sender_username, sender_display_name, content, track_embed, image_url, file_attachment, created_at, sent_at')
+      .eq('server_id', serverId)
+      .order('sent_at', { ascending: false })
+      .limit(MAX_CHAT_MESSAGES_LIMIT);
+    if (communityError) {
+      console.warn('Community cloud chat history fetch failed; falling back to legacy messages:', communityError);
+    }
+
+    const communityRows = (communityData || []).map((row: any) => mapCommunityRowToDirectRow(row, roomId));
+    if (!communityError && communityRows.length > 0) {
+      return communityRows
+        .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
+        .slice(-MAX_CHAT_MESSAGES_LIMIT);
+    }
+
     const { data: legacyData, error: legacyError } = await client
       .from('spytify_direct_messages')
       .select('id, room_id, sender_id, receiver_id, sender_username, sender_display_name, content, track_embed, image_url, created_at, sent_at')
@@ -1824,45 +2023,15 @@ export async function fetchCloudDirectMessages(roomId: string): Promise<CloudDir
     if (legacyError) {
       console.warn('Legacy cloud chat history fetch failed:', legacyError);
     }
-
     const legacyRows = ((legacyData || []) as CloudDirectMessageRow[]).map(decodeCloudMessage);
-    const serverId = getServerIdFromChatRoom(roomId);
-    if (!serverId) return legacyRows.reverse();
-
-    const { data: communityData, error: communityError } = await client
-      .from('spytify_community_messages')
-      .select('id, server_id, channel_id, sender_id, sender_username, sender_display_name, content, track_embed, image_url, file_attachment, created_at, sent_at')
-      .eq('server_id', serverId)
-      .order('sent_at', { ascending: false })
-      .limit(MAX_CHAT_MESSAGES_LIMIT);
-    if (communityError) {
-      console.warn('Community cloud chat history fetch failed; using legacy messages:', communityError);
-    }
 
     const mergedById = new Map<string, CloudDirectMessageRow>();
     legacyRows.forEach(row => mergedById.set(row.id, row));
-    (communityData || []).forEach((row: any) => {
-      mergedById.set(row.id, {
-        id: row.id,
-        room_id: roomId,
-        sender_id: row.sender_id,
-        receiver_id: row.channel_id,
-        sender_username: row.sender_username || 'operative',
-        sender_display_name: row.sender_display_name || row.sender_username || 'Operative',
-        sender_avatar: row.sender_avatar || null,
-        content: row.content,
-        track_embed: row.track_embed || null,
-        image_url: row.image_url || null,
-        file_attachment: row.file_attachment || null,
-        created_at: row.created_at || '',
-        sent_at: row.sent_at || undefined,
-      });
-    });
+    communityRows.forEach(row => mergedById.set(row.id, row));
 
-    const rows = Array.from(mergedById.values())
+    return Array.from(mergedById.values())
       .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
       .slice(-MAX_CHAT_MESSAGES_LIMIT);
-    return rows;
   } catch {
     return [];
   }
@@ -1879,20 +2048,19 @@ export async function fetchCloudDirectMessagesAuthoritative(
   const client = getSupabaseClient();
   if (!client || !roomId) return { ok: false, rows: [] };
   try {
-    const { data: legacyData, error: legacyError } = await client
-      .from('spytify_direct_messages')
-      .select('id, room_id, sender_id, receiver_id, sender_username, sender_display_name, content, track_embed, image_url, created_at, sent_at')
-      .eq('room_id', roomId)
-      .order('sent_at', { ascending: false })
-      .limit(MAX_CHAT_MESSAGES_LIMIT);
-
-    const legacyRows = ((legacyData || []) as CloudDirectMessageRow[]).map(decodeCloudMessage);
     const serverId = getServerIdFromChatRoom(roomId);
     if (!serverId) {
+      const { data: legacyData, error: legacyError } = await client
+        .from('spytify_direct_messages')
+        .select('id, room_id, sender_id, receiver_id, sender_username, sender_display_name, content, track_embed, image_url, created_at, sent_at')
+        .eq('room_id', roomId)
+        .order('sent_at', { ascending: false })
+        .limit(MAX_CHAT_MESSAGES_LIMIT);
       if (legacyError) {
         console.warn('Authoritative DM fetch failed:', legacyError);
         return { ok: false, rows: [] };
       }
+      const legacyRows = ((legacyData || []) as CloudDirectMessageRow[]).map(decodeCloudMessage);
       return { ok: true, rows: legacyRows.reverse() };
     }
 
@@ -1903,30 +2071,30 @@ export async function fetchCloudDirectMessagesAuthoritative(
       .order('sent_at', { ascending: false })
       .limit(MAX_CHAT_MESSAGES_LIMIT);
 
+    const communityRows = (communityData || []).map((row: any) => mapCommunityRowToDirectRow(row, roomId));
+    if (!communityError && communityRows.length > 0) {
+      const rows = communityRows
+        .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
+        .slice(-MAX_CHAT_MESSAGES_LIMIT);
+      return { ok: true, rows };
+    }
+
+    const { data: legacyData, error: legacyError } = await client
+      .from('spytify_direct_messages')
+      .select('id, room_id, sender_id, receiver_id, sender_username, sender_display_name, content, track_embed, image_url, created_at, sent_at')
+      .eq('room_id', roomId)
+      .order('sent_at', { ascending: false })
+      .limit(MAX_CHAT_MESSAGES_LIMIT);
+
     if (legacyError && communityError) {
       console.warn('Authoritative server chat fetch failed:', legacyError, communityError);
       return { ok: false, rows: [] };
     }
 
+    const legacyRows = ((legacyData || []) as CloudDirectMessageRow[]).map(decodeCloudMessage);
     const mergedById = new Map<string, CloudDirectMessageRow>();
     legacyRows.forEach(row => mergedById.set(row.id, row));
-    (communityData || []).forEach((row: any) => {
-      mergedById.set(row.id, {
-        id: row.id,
-        room_id: roomId,
-        sender_id: row.sender_id,
-        receiver_id: row.channel_id,
-        sender_username: row.sender_username || 'operative',
-        sender_display_name: row.sender_display_name || row.sender_username || 'Operative',
-        sender_avatar: row.sender_avatar || null,
-        content: row.content,
-        track_embed: row.track_embed || null,
-        image_url: row.image_url || null,
-        file_attachment: row.file_attachment || null,
-        created_at: row.created_at || '',
-        sent_at: row.sent_at || undefined,
-      });
-    });
+    communityRows.forEach(row => mergedById.set(row.id, row));
 
     const rows = Array.from(mergedById.values())
       .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
@@ -2130,14 +2298,23 @@ export interface CloudPublicProfile {
   banner_color?: string | null;
   bio: string | null;
   thought?: string | null;
+  updated_at?: string | null;
 }
 
 export interface CloudProfileUpdate extends CloudPublicProfile {
   updated_at: string;
 }
 
+export interface CloudProfileMedia {
+  id: string;
+  avatar: string | null;
+  banner?: string | null;
+  banner_color?: string | null;
+  updated_at?: string | null;
+}
+
 /**
- * Fetches profile metadata without avatar blobs to keep periodic cloud sync egress small.
+ * Fetches lightweight profile metadata without heavy avatar/banner blobs to keep cloud sync egress small.
  */
 export async function fetchAllCloudProfiles(): Promise<CloudPublicProfile[]> {
   const client = getSupabaseClient();
@@ -2145,14 +2322,14 @@ export async function fetchAllCloudProfiles(): Promise<CloudPublicProfile[]> {
   try {
     const primaryRes = await client
       .from('spytify_profiles')
-      .select('id, username, display_name, avatar, banner, banner_color, bio, thought')
+      .select('id, username, display_name, banner_color, bio, thought, updated_at')
       .limit(500);
     let data: any[] | null = primaryRes.data;
     let error: any = primaryRes.error;
     if (error && isMissingBannerColumnError(error)) {
       const fallbackRes = await client
         .from('spytify_profiles')
-        .select('id, username, display_name, avatar, bio, thought')
+        .select('id, username, display_name, bio, thought, updated_at')
         .limit(500);
       data = fallbackRes.data;
       error = fallbackRes.error;
@@ -2162,15 +2339,52 @@ export async function fetchAllCloudProfiles(): Promise<CloudPublicProfile[]> {
       id: row.id,
       username: row.username || 'operative',
       display_name: row.display_name || row.username || 'Operative',
-      avatar: row.avatar || null,
-      banner: row.banner ?? null,
+      avatar: null,
+      banner: undefined,
       banner_color: row.banner_color ?? null,
       bio: row.bio || null,
       thought: row.thought || null,
+      updated_at: row.updated_at || null,
     }));
   } catch {
     return [];
   }
+}
+
+export async function fetchCloudProfileMediaByIds(userIds: string[]): Promise<CloudProfileMedia[]> {
+  const client = getSupabaseClient();
+  const ids = Array.from(new Set(userIds.filter(id => id && !id.startsWith('usr_custom_') && id !== 'usr_me')));
+  if (!client || ids.length === 0) return [];
+
+  const results: CloudProfileMedia[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const primaryRes = await client
+      .from('spytify_profiles')
+      .select('id, avatar, banner, banner_color, updated_at')
+      .in('id', chunk);
+    let data: any[] | null = primaryRes.data;
+    let error: any = primaryRes.error;
+    if (error && isMissingBannerColumnError(error)) {
+      const fallbackRes = await client
+        .from('spytify_profiles')
+        .select('id, avatar, updated_at')
+        .in('id', chunk);
+      data = fallbackRes.data;
+      error = fallbackRes.error;
+    }
+    if (error || !data) continue;
+    data.forEach((row: any) => {
+      results.push({
+        id: row.id,
+        avatar: row.avatar || null,
+        banner: row.banner ?? null,
+        banner_color: row.banner_color ?? null,
+        updated_at: row.updated_at || null,
+      });
+    });
+  }
+  return results;
 }
 
 export async function fetchCloudProfilesByIds(userIds: string[]): Promise<CloudPublicProfile[]> {
@@ -2415,8 +2629,14 @@ export async function pushCloudServer(server: any): Promise<boolean> {
     const cleanModeratorIds = Array.isArray(server.moderator_ids)
       ? Array.from(new Set(server.moderator_ids.filter((id: string) => id && id !== 'usr_me')))
       : [];
+    let resolvedIcon = server.icon;
+    if (typeof resolvedIcon === 'string' && resolvedIcon.startsWith('data:image/')) {
+      const r2IconUrl = await uploadImageToR2('servers', server.id, resolvedIcon);
+      if (r2IconUrl) resolvedIcon = r2IconUrl;
+    }
     const cleanServer = {
       ...server,
+      icon: resolvedIcon,
       member_ids: cleanMemberIds,
       moderator_ids: cleanModeratorIds,
     };
@@ -2586,26 +2806,33 @@ export async function fetchCloudServerMembershipAudit(
     let communityQuery = client
       .from('spytify_community_servers')
       .select('id, server_data, deleted, updated_at');
-    let legacyQuery = client
-      .from('spytify_direct_messages')
-      .select('content, sent_at')
-      .eq('room_id', SERVERS_REGISTRY_ROOM_ID);
     if (since) {
       communityQuery = communityQuery.gt('updated_at', since);
-      legacyQuery = legacyQuery.gt('sent_at', since);
     }
 
-    const [communityResult, legacyResult] = await Promise.all([
-      communityQuery.order('updated_at', { ascending: true }),
-      legacyQuery.order('sent_at', { ascending: true }),
-    ]);
+    const communityResult = await communityQuery.order('updated_at', { ascending: true });
     if (communityResult.error) {
       console.warn('Dedicated community server registry fetch failed:', communityResult.error);
     }
-    if (legacyResult.error) {
-      console.warn('Legacy community server registry fetch failed:', legacyResult.error);
+
+    let legacyResult: { data: any[] | null; error: any } = { data: null, error: null };
+    const shouldQueryLegacy =
+      Boolean(communityResult.error) || (!since && (!communityResult.data || communityResult.data.length === 0));
+    if (shouldQueryLegacy) {
+      let legacyQuery = client
+        .from('spytify_direct_messages')
+        .select('content, sent_at')
+        .eq('room_id', SERVERS_REGISTRY_ROOM_ID);
+      if (since) {
+        legacyQuery = legacyQuery.gt('sent_at', since);
+      }
+      legacyResult = await legacyQuery.order('sent_at', { ascending: true });
+      if (legacyResult.error) {
+        console.warn('Legacy community server registry fetch failed:', legacyResult.error);
+      }
     }
-    const queryOk = !communityResult.error || !legacyResult.error;
+
+    const queryOk = !communityResult.error || (shouldQueryLegacy && !legacyResult.error);
     if (!queryOk) {
       return { activeServers: [], removedServerIds: [], ok: false };
     }

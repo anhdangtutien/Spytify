@@ -79,6 +79,110 @@ export function getContrastTextColor(hexColor?: string): '#000000' | '#ffffff' {
   return '#ffffff';
 }
 
+function srgbToLinear(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function getRelativeLuminance(r: number, g: number, b: number): number {
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+function hueToRgb(p: number, q: number, t: number): number {
+  let nt = t;
+  if (nt < 0) nt += 1;
+  if (nt > 1) nt -= 1;
+  if (nt < 1 / 6) return p + (q - p) * 6 * nt;
+  if (nt < 1 / 2) return q;
+  if (nt < 2 / 3) return p + (q - p) * (2 / 3 - nt) * 6;
+  return p;
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  if (s === 0) return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [hueToRgb(p, q, h + 1 / 3), hueToRgb(p, q, h), hueToRgb(p, q, h - 1 / 3)];
+}
+
+/**
+ * Ensures any accent color has crisp visual contrast on soft warm Light Mode
+ * surfaces (#ece9e2 / #f4f2ec) while leaving Dark Mode colors untouched.
+ */
+export function getReadableAccentColor(
+  hexColor?: string,
+  themeMode: 'dark' | 'light' = 'dark'
+): string {
+  if (!hexColor) return '#ff2a55';
+  if (themeMode !== 'light') return hexColor;
+
+  let clean = hexColor.trim();
+  if (clean.toLowerCase() === 'white') clean = '#ffffff';
+  if (clean.startsWith('#')) clean = clean.slice(1);
+  if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
+    clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return hexColor;
+
+  const r = parseInt(clean.substring(0, 2), 16) / 255;
+  const g = parseInt(clean.substring(2, 4), 16) / 255;
+  const b = parseInt(clean.substring(4, 6), 16) / 255;
+  const lum = getRelativeLuminance(r, g, b);
+  const [h, s, l] = rgbToHsl(r, g, b);
+
+  // Near-white or low-saturation pale grays blend into cream paper backgrounds
+  if (s < 0.14 && lum > 0.35) {
+    return '#1f242d';
+  }
+  if (lum <= 0.28) {
+    return `#${clean.toLowerCase()}`;
+  }
+
+  const sat = Math.min(1, Math.max(s, 0.72));
+  let low = 0.08;
+  let high = l;
+  for (let i = 0; i < 16; i++) {
+    const mid = (low + high) / 2;
+    const [mr, mg, mb] = hslToRgb(h, sat, mid);
+    if (getRelativeLuminance(mr, mg, mb) <= 0.20) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+
+  const [fr, fg, fb] = hslToRgb(h, sat, low);
+  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0');
+  return `#${toHex(fr)}${toHex(fg)}${toHex(fb)}`;
+}
+
+/**
+ * Strips leading emoji / pictographic / playback symbol prefixes from notification strings
+ * so toasts stay clean, text-only, and minimal across the app.
+ */
+export function formatCleanNotificationText(message: string): string {
+  if (!message) return '';
+  return message
+    .replace(
+      /^(?:[\p{Extended_Pictographic}\p{Emoji_Presentation}\u25B6\u23F9\u23ED\u23EE\u26A0\u26A1\u2705\u274C\u2728\u2601\u2139\uFE0E\uFE0F\u200D]+\s*)+/gu,
+      ''
+    )
+    .trim();
+}
+
 /**
  * Optimizes thumbnail image URLs (e.g. YouTube maxresdefault -> mqdefault)
  * and rewrites blocked googleusercontent URLs when a YouTube video ID is available.

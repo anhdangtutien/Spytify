@@ -754,7 +754,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             title={isPlaying ? getTranslation(language, 'player.pause') : getTranslation(language, 'player.play')}
             className={`${isCompact ? 'w-8 h-8' : 'w-10 h-10'} rounded-full flex items-center justify-center transition-transform shadow-md ${
               currentTrack
-                ? 'bg-white text-black hover:scale-105 active:scale-95 cursor-pointer'
+                ? 'spytify-play-btn bg-white text-black hover:scale-105 active:scale-95 cursor-pointer'
                 : 'bg-zinc-800 text-zinc-500 cursor-not-allowed opacity-50'
             }`}
           >
@@ -1421,7 +1421,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               disabled={!currentTrack}
               className={`w-16 h-16 rounded-full flex items-center justify-center shadow-xl active:scale-95 transition-transform ${
                 currentTrack
-                  ? 'bg-white text-black hover:scale-105 cursor-pointer'
+                  ? 'spytify-play-btn bg-white text-black hover:scale-105 cursor-pointer'
                   : 'bg-zinc-800 text-zinc-500 cursor-not-allowed opacity-50'
               }`}
             >

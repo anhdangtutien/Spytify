@@ -26,6 +26,9 @@ src-tauri/gen/schemas/
 
 # Audio & test media files
 *.mp3
+!src/assets/call-ringtone.mp3
+!website/app/assets/call-ringtone-*.mp3
+!website/assets/call-ringtone-*.mp3
 *.flac
 *.wav
 *.aac

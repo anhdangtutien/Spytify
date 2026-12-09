@@ -1387,7 +1387,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
   const currentCategoryLabel = currentCategory ? currentCategory.label : 'Top Hits';
 
   return (
-    <div data-tour="home-smartdj" className="flex-1 w-full pb-16 space-y-7 select-none">
+    <div data-tour="home-smartdj" className="flex-1 w-full pb-0 space-y-7 select-none">
       {/* ─── HOME & SMART DJ HEADER (UNIFIED) ───────────────────────────────── */}
       <div className="flex items-center justify-between border-b border-white/5 pb-4">
         <div>
@@ -1420,7 +1420,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
       {/* ─── HERO SHOWCASE BILLBOARD: CHỌN NGHỆ SĨ TỪ DANH SÁCH ĐỀ XUẤT ──── */}
       {heroArtists.length > 0 && (
         <div 
-          className="relative w-full h-[175px] sm:h-[260px] md:h-[290px] rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-[#09090e] group select-none"
+          className="relative w-full h-[192px] sm:h-[268px] md:h-[300px] rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-[#09090e] group select-none"
           onMouseEnter={() => setIsHeroPaused(true)}
           onMouseLeave={() => setIsHeroPaused(false)}
         >
@@ -1449,7 +1449,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                 </div>
 
                 {/* Left Column: Information & Actions */}
-                <div className={`relative z-10 flex-1 min-w-0 pr-2 flex flex-col justify-center space-y-1.5 sm:space-y-4 transition-all duration-700 ease-out ${
+                <div className={`relative z-10 flex-1 min-w-0 pr-3 sm:pr-6 flex flex-col justify-center space-y-1.5 sm:space-y-4 transition-all duration-700 ease-out ${
                   isActive ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-3'
                 }`}>
                   <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
@@ -1469,19 +1469,25 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                     </span>
                   </div>
 
-                  <div>
-                    <h2 className="text-xl sm:text-4xl md:text-5xl font-black text-white tracking-tight drop-shadow-xl truncate">
+                  <div className="min-w-0 w-full">
+                    <h2
+                      title={artist.artist}
+                      className="text-xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-[1.24] pt-0.5 pb-1.5 -mb-1 drop-shadow-xl truncate"
+                    >
                       {artist.artist}
                     </h2>
-                    <div className="flex items-center gap-2 sm:gap-3 mt-0.5 sm:mt-1.5 text-[11px] sm:text-sm text-zinc-300 font-medium">
-                      <span className="flex items-center gap-1 sm:gap-1.5 text-zinc-300">
-                        <Headphones className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-400" />
+                    <div className="flex flex-col items-start sm:flex-row sm:items-center gap-0.5 sm:gap-3 mt-0.5 sm:mt-1.5 text-[11px] sm:text-sm text-zinc-300 font-medium min-w-0">
+                      <span className="flex items-center gap-1 sm:gap-1.5 text-zinc-300 shrink-0 whitespace-nowrap">
+                        <Headphones className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-400 shrink-0" />
                         <strong className="text-white">{artist.count}</strong> {language === 'vi' ? 'lượt nghe gần đây' : 'recent plays'}
                       </span>
                       {artist.topTrackTitle && (
                         <>
-                          <span className="text-zinc-600">•</span>
-                          <span className="text-zinc-400 line-clamp-1 italic max-w-[120px] sm:max-w-xs">
+                          <span className="hidden sm:inline text-zinc-600 shrink-0">•</span>
+                          <span
+                            title={artist.topTrackTitle}
+                            className="text-zinc-400 italic w-full sm:w-auto sm:flex-1 min-w-0 truncate leading-normal py-0.5"
+                          >
                             {artist.topTrackTitle}
                           </span>
                         </>
@@ -1666,7 +1672,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                         title={getTranslation(language, 'home.playAllMix')}
                       >
                         {isLoadingThis ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-black" />
+                          <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
                           <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                         )}
@@ -1686,8 +1692,8 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                   </div>
 
                   <p 
-                    className="w-full text-xs font-bold truncate transition-colors"
-                    style={{ color: isSelected ? accentColor : '#ffffff' }}
+                    className="w-full text-xs font-bold truncate transition-colors text-white"
+                    style={isSelected ? { color: accentColor } : undefined}
                   >
                     {artistItem.artist}
                   </p>
