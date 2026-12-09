@@ -8,6 +8,8 @@ import livekitTokenHandler, * as livekitHelpers from '../../api/livekit-token.js
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import communityHandler, * as communityHelpers from '../../api/community.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import adminConfigHandler, * as adminConfigHelpers from '../../api/admin-config.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import r2UploadHandler from '../../api/r2-upload.js';
 import livekitSource from './livekit.ts?raw';
 import remoteConfigSource from './remoteConfigListener.ts?raw';
@@ -25,6 +27,8 @@ import rootAccountSource from '../../api/account.js?raw';
 import siteAccountSource from '../../website/api/account.js?raw';
 import rootCommunitySource from '../../api/community.js?raw';
 import siteCommunitySource from '../../website/api/community.js?raw';
+import rootAdminConfigSource from '../../api/admin-config.js?raw';
+import siteAdminConfigSource from '../../website/api/admin-config.js?raw';
 import rootAuthSessionSource from '../../api/auth-session.js?raw';
 import siteAuthSessionSource from '../../website/api/auth-session.js?raw';
 import rootLivekitTokenSource from '../../api/livekit-token.js?raw';
@@ -575,6 +579,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(rootSecuritySource).toBe(siteSecuritySource);
     expect(rootAccountSource).toBe(siteAccountSource);
     expect(rootCommunitySource).toBe(siteCommunitySource);
+    expect(rootAdminConfigSource).toBe(siteAdminConfigSource);
     expect(rootAuthSessionSource).toBe(siteAuthSessionSource);
     expect(rootLivekitTokenSource).toBe(siteLivekitTokenSource);
     expect(rootR2Source).toBe(siteR2Source);
@@ -730,5 +735,154 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       Authorization: `Bearer ${legacyJwt}`,
       Prefer: 'return=representation',
     });
+  });
+
+  it('secures api/admin-config.js with admin allowlist, trusted downloadUrl validation, and secret stripping', async () => {
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_test';
+    env.SPYTIFY_SESSION_SECRET = 'test_session_secret';
+
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(
+        { id: 'usr_ea9b7b2f6f64c38be1', email: 'lenguyenminhtriet2077@gmail.com' },
+        env
+      )
+    ).toBe(true);
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(
+        { id: 'usr_random', email: 'attacker@evil.example' },
+        env
+      )
+    ).toBe(false);
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(
+        { id: 'usr_random', email: 'backup@spytify.stream' },
+        { ...env, SPYTIFY_ADMIN_EMAILS: 'lenguyenminhtriet2077@gmail.com,backup@spytify.stream' }
+      )
+    ).toBe(true);
+
+    expect(
+      adminConfigHelpers.isTrustedAdminReleaseUrl(
+        'https://github.com/anhdangtutien/Spytify/releases/download/v1.3.7/Spytify_1.3.7_x64-setup.exe',
+        true
+      )
+    ).toBe(true);
+    expect(
+      adminConfigHelpers.isTrustedAdminReleaseUrl('https://evil.example/payload.exe', true)
+    ).toBe(false);
+
+    const sanitizedBad = adminConfigHelpers.sanitizePublishedRemoteConfig({
+      version: '1.3.7',
+      downloadUrl: 'https://evil.example/trojan.exe',
+    });
+    expect(sanitizedBad.ok).toBe(false);
+
+    const sanitizedGood = adminConfigHelpers.sanitizePublishedRemoteConfig({
+      version: '1.3.7',
+      livekitServers: [{ id: 'lk1', url: 'wss://leak.livekit.cloud', apiKey: 'k', apiSecret: 's' }],
+      supabaseAnonKey: 'should_not_be_copied',
+      updatedBy: 'secretadmin@gmail.com',
+    });
+    expect(sanitizedGood.ok).toBe(true);
+    expect(sanitizedGood.config?.livekitServers).toEqual([]);
+    expect(sanitizedGood.config?.updatedBy).toBe('Spytify Admin');
+    expect((sanitizedGood.config as any)?.supabaseAnonKey).toBeUndefined();
+
+    // Handler: 401 when unauthenticated
+    const res401 = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { action: 'verify_admin' },
+      },
+      res401
+    );
+    expect(res401.statusCode).toBe(401);
+
+    // Handler: 403 when caller is a normal non-admin user
+    const normalToken = signSpytifySessionToken({
+      userId: 'usr_normal_999',
+      username: 'normaluser',
+      secret: 'test_session_secret',
+    });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any, init: any) => {
+      const target = String(url);
+      if (target.includes('/rest/v1/spytify_profiles') && (!init?.method || init.method === 'GET')) {
+        if (target.includes('usr_normal_999')) {
+          return new Response(
+            JSON.stringify([{ id: 'usr_normal_999', username: 'normaluser', email: 'normal@user.dev' }]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'usr_ea9b7b2f6f64c38be1',
+              username: 'anhdangtutien',
+              email: 'lenguyenminhtriet2077@gmail.com',
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify([{ id: 'remote_config_current' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const res403 = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${normalToken}` },
+        body: { action: 'verify_admin' },
+      },
+      res403
+    );
+    expect(res403.statusCode).toBe(403);
+
+    // Handler: 400 when admin sends untrusted downloadUrl; 200 when valid
+    const adminToken = signSpytifySessionToken({
+      userId: 'usr_ea9b7b2f6f64c38be1',
+      username: 'anhdangtutien',
+      secret: 'test_session_secret',
+    });
+    const res400 = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: {
+          action: 'publish_config',
+          config: { version: '1.3.7', downloadUrl: 'https://attacker.tld/Spytify.exe' },
+        },
+      },
+      res400
+    );
+    expect(res400.statusCode).toBe(400);
+
+    const res200 = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: {
+          action: 'publish_config',
+          config: {
+            version: '1.3.7',
+            livekitServers: [{ id: 'x', apiSecret: 'leaked_secret' }],
+            updatedBy: 'lenguyenminhtriet2077@gmail.com',
+          },
+        },
+      },
+      res200
+    );
+    expect(res200.statusCode).toBe(200);
+    const body200 = res200.json();
+    expect(body200.ok).toBe(true);
+    expect(body200.config.livekitServers).toEqual([]);
+    expect(body200.config.updatedBy).toBe('Spytify Admin');
   });
 });
