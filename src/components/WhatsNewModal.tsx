@@ -26,7 +26,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
     {
       icon: <ShieldCheck className="w-5 h-5 text-emerald-400" />,
       tag: pickLang(language, {
-        vi: 'Bảo mật toàn diện • v1.3.7',
+        vi: 'Bảo mật & Đồng bộ • v1.3.8',
         en: 'Full Security Hardening',
         ja: '全面セキュリティ強化',
         zh: '全面安全加固',
@@ -40,8 +40,8 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         ko: '신뢰 OTA·LAN 프록시 인증·커뮤니티 API 및 입력 필터 강화',
       }),
       desc: pickLang(language, {
-        vi: 'Ghìm tải cập nhật từ GitHub Releases chính thức, xác thực token proxy LAN + chặn SSRF, siết quyền LiveKit & /api/community chống leo thang admin/giả danh, chặn argument injection yt-dlp và lọc payload crash UI.',
-        en: 'Pins OTA updates to official GitHub Releases, secures LAN proxy routes with session tokens & SSRF filtering, enforces membership & role checks on /api/livekit-token and /api/community, hardens yt-dlp arguments, and sanitizes Realtime chat payloads.',
+        vi: 'Ghìm tải cập nhật từ GitHub Releases chính thức, xác thực token proxy LAN + chặn SSRF, siết quyền LiveKit & /api/community chống leo thang admin/giả danh, chặn argument injection yt-dlp, lọc payload crash UI, đồng bộ khôi phục danh sách server tự động, API theo dõi mới và sửa lỗi 502 khi gửi ảnh/tin nhắn.',
+        en: 'Pins OTA updates to official GitHub Releases, secures LAN proxy routes with session tokens & SSRF filtering, enforces membership & role checks on /api/livekit-token and /api/community, hardens yt-dlp arguments, sanitizes Realtime chat payloads, and fixes self-healing server sync, follow-graph APIs, and 502 message/image send errors.',
         ja: '公式 GitHub Releases への更新固定、LAN プロキシ認証と SSRF 防止、/api/livekit-token・/api/community の権限検証、yt-dlp 引数保護、チャットペイロードのサニタイズを一括実装。',
         zh: '锁定官方 GitHub Releases 更新源，为局域网代理启用令牌鉴权与 SSRF 拦截，在 /api/livekit-token 与 /api/community 校验身份与权限，加固 yt-dlp 参数并过滤异常消息载荷。',
         ko: '공식 GitHub Releases 업데이트 검증, LAN 프록시 토큰 및 SSRF 차단, /api/livekit-token·/api/community 권한 검증, yt-dlp 인자 보호 및 채팅 페이로드 필터링을 적용했습니다.',
