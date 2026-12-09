@@ -2921,6 +2921,31 @@ export function recordDeletedServerId(serverId: string, userId?: string | null):
   } catch {}
 }
 
+export function clearDeletedServerId(serverId: string, userId?: string | null): void {
+  if (!serverId || serverId === 'srv_none') return;
+  try {
+    const stripIdFromKey = (storageKey: string) => {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+      const next = parsed.filter(id => id !== serverId);
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    };
+    stripIdFromKey(GLOBAL_DELETED_SERVERS_KEY);
+    if (userId) {
+      stripIdFromKey(`spytify_deleted_server_ids_${userId}`);
+    } else {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('spytify_deleted_server_ids_')) {
+          stripIdFromKey(key);
+        }
+      }
+    }
+  } catch {}
+}
+
 export function isServerDeleted(serverId: string, userId?: string | null): boolean {
   if (!serverId || serverId === 'srv_none') return false;
   return getDeletedServerIds(userId).has(serverId);
@@ -3099,10 +3124,11 @@ export async function deleteCloudServer(serverId: string, userId?: string | null
 export async function fetchCloudServerById(serverId: string): Promise<any | null> {
   if (!serverId) return null;
   const cleanId = serverId.trim().replace(/^spytify:\/\/station\/join\//i, '').trim();
-  if (isServerDeleted(cleanId)) return null;
   const apiRes = await callCommunityApi('fetch_server_by_id', { serverId: cleanId });
   if (apiRes.status === 200 && apiRes.data?.ok) {
-    return apiRes.data.server ? sanitizeCloudServer(apiRes.data.server) : null;
+    if (!apiRes.data.server) return null;
+    clearDeletedServerId(cleanId);
+    return sanitizeCloudServer(apiRes.data.server);
   }
 
   const client = getSupabaseClient();
@@ -3125,6 +3151,7 @@ export async function fetchCloudServerById(serverId: string): Promise<any | null
         typeof communityRow.server_data === 'string'
           ? JSON.parse(communityRow.server_data)
           : communityRow.server_data;
+      if (server?.id) clearDeletedServerId(cleanId);
       return server?.id ? sanitizeCloudServer(server) : null;
     }
 
@@ -3139,6 +3166,7 @@ export async function fetchCloudServerById(serverId: string): Promise<any | null
       recordDeletedServerId(cleanId);
       return null;
     }
+    clearDeletedServerId(cleanId);
     return sanitizeCloudServer(server);
   } catch {
     return null;
@@ -3242,10 +3270,13 @@ export async function fetchCloudServerMembershipAudit(
     for (const [serverId, record] of serversById) {
       const { server, timestamp, deleted } = record;
       if (timestamp && (!syncCursor || timestamp > syncCursor)) syncCursor = timestamp;
-      if (deleted || server.deleted || isServerDeleted(serverId, userId)) {
+      if (deleted || server.deleted) {
         recordDeletedServerId(serverId, userId);
         removedServerIds.push(serverId);
         continue;
+      }
+      if (isServerDeleted(serverId, userId)) {
+        clearDeletedServerId(serverId, userId);
       }
       // Tuyệt đối không dùng 'usr_me' làm điều kiện thành viên vì mọi server cũ đều có 'usr_me'
       const isOwner = server.owner_id === userId;

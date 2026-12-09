@@ -13290,13 +13290,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           if (rejoined) cloudSrv = rejoined;
         }
       } else {
-        // Nếu server này đã bị xóa hoặc không còn tồn tại trên Cloud -> Trục xuất và dọn dẹp ngay
-        if (!cloudSrv || isServerDeleted(currentSrvId, currentUser.id)) {
-          recordDeletedServerId(currentSrvId, currentUser.id);
-          evictSelfFromKickedServerRef.current(
-            currentSrvId,
-            'Máy chủ này đã bị xóa hoặc không còn tồn tại.'
-          );
+        // Chỉ trục xuất khi đã xác nhận server bị xóa rõ ràng; tránh đánh dấu xóa nhầm khi rớt mạng/lỗi 401
+        if (!cloudSrv) {
+          if (isServerDeleted(currentSrvId, currentUser.id)) {
+            evictSelfFromKickedServerRef.current(
+              currentSrvId,
+              'Máy chủ này đã bị xóa hoặc không còn tồn tại.'
+            );
+          }
           return;
         }
 
