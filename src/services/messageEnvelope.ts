@@ -21,7 +21,7 @@ export interface MessageEnvelopePayload {
   album_embed?: SharedAlbumEmbed | null;
 }
 
-function sanitizeReactions(
+export function sanitizeReactions(
   raw?: Record<string, string[]> | null
 ): Record<string, string[]> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -42,7 +42,7 @@ function sanitizeReactions(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-function sanitizeReplyRef(raw?: MessageReplyRef | null): MessageReplyRef | undefined {
+export function sanitizeReplyRef(raw?: MessageReplyRef | null): MessageReplyRef | undefined {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return undefined;
   return {
     id: raw.id.slice(0, 128),
@@ -55,23 +55,53 @@ function sanitizeReplyRef(raw?: MessageReplyRef | null): MessageReplyRef | undef
   };
 }
 
+function isSafeSharedTrackPathOrUrl(rawPath: unknown, source: Track['source']): string | null {
+  if (typeof rawPath !== 'string') return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.startsWith('-') || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return null;
+  }
+  if (source === 'soundcloud' || source === 'audius') {
+    if (/\s/.test(trimmed) || !/^https:\/\//i.test(trimmed)) return null;
+    return trimmed.slice(0, 1024);
+  }
+  if (source === 'youtube') {
+    if (/^https:\/\//i.test(trimmed)) {
+      return /\s/.test(trimmed) ? null : trimmed.slice(0, 1024);
+    }
+    return /^(?:yt_)?[A-Za-z0-9_-]{6,32}$/.test(trimmed) ? trimmed : null;
+  }
+  return trimmed.slice(0, 1024);
+}
+
 function sanitizeSharedAlbum(raw?: SharedAlbumEmbed | null): SharedAlbumEmbed | undefined {
-  if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string' || !Array.isArray(raw.tracks)) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.name !== 'string' || !Array.isArray(raw.tracks)) {
     return undefined;
   }
-  const safeTracks: Track[] = raw.tracks.slice(0, MAX_SHARED_ALBUM_TRACKS).map(t => ({
-    id: String(t.id || ''),
-    title: String(t.title || 'Unknown Track').slice(0, 160),
-    artist: String(t.artist || 'Unknown Artist').slice(0, 120),
-    album: typeof t.album === 'string' ? t.album.slice(0, 120) : '',
-    duration_secs: typeof t.duration_secs === 'number' ? t.duration_secs : 0,
-    path_or_url: String(t.path_or_url || ''),
-    source: t.source || 'youtube',
-    cover_art:
-      typeof t.cover_art === 'string' && !t.cover_art.startsWith('data:')
-        ? t.cover_art.slice(0, 512)
-        : null,
-  }));
+  const safeTracks: Track[] = raw.tracks
+    .filter((t): t is Track => Boolean(t && typeof t === 'object' && !Array.isArray(t)))
+    .slice(0, MAX_SHARED_ALBUM_TRACKS)
+    .flatMap(t => {
+      const source: Track['source'] =
+        t.source === 'local' || t.source === 'soundcloud' || t.source === 'audius' ? t.source : 'youtube';
+      const safePath = isSafeSharedTrackPathOrUrl(t.path_or_url, source);
+      if (!safePath) return [];
+      return [
+        {
+          id: typeof t.id === 'string' ? t.id.slice(0, 160) : '',
+          title: typeof t.title === 'string' && t.title.trim() ? t.title.slice(0, 160) : 'Unknown Track',
+          artist: typeof t.artist === 'string' && t.artist.trim() ? t.artist.slice(0, 120) : 'Unknown Artist',
+          album: typeof t.album === 'string' ? t.album.slice(0, 120) : '',
+          duration_secs: typeof t.duration_secs === 'number' && Number.isFinite(t.duration_secs) ? t.duration_secs : 0,
+          path_or_url: safePath,
+          source,
+          cover_art:
+            typeof t.cover_art === 'string' && !t.cover_art.startsWith('data:')
+              ? t.cover_art.slice(0, 512)
+              : null,
+        },
+      ];
+    });
 
   const safeCover =
     typeof raw.cover_image === 'string' &&
@@ -147,6 +177,7 @@ export function decodeMessageEnvelope(
   album_embed: SharedAlbumEmbed | null;
 } {
   const text = typeof rawContent === 'string' ? rawContent : '';
+  const safeExistingFile = isValidFileAttachment(existingFile) ? existingFile : null;
 
   if (text.startsWith(MESSAGE_ENVELOPE_V2_PREFIX)) {
     try {
@@ -156,7 +187,7 @@ export function decodeMessageEnvelope(
           content: payload.content,
           file_attachment: isValidFileAttachment(payload.file_attachment)
             ? payload.file_attachment
-            : existingFile || null,
+            : safeExistingFile,
           reply_to: sanitizeReplyRef(payload.reply_to) || null,
           reactions: sanitizeReactions(payload.reactions),
           album_embed: sanitizeSharedAlbum(payload.album_embed) || null,
@@ -165,7 +196,7 @@ export function decodeMessageEnvelope(
     } catch {
       return {
         content: text,
-        file_attachment: existingFile || null,
+        file_attachment: safeExistingFile,
         reply_to: null,
         reactions: undefined,
         album_embed: null,
@@ -190,7 +221,7 @@ export function decodeMessageEnvelope(
 
   return {
     content: text,
-    file_attachment: existingFile || null,
+    file_attachment: safeExistingFile,
     reply_to: null,
     reactions: undefined,
     album_embed: null,

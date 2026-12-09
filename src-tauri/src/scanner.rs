@@ -18,6 +18,7 @@ pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
     if !path.exists() || !path.is_dir() {
         return Vec::new();
     }
+    crate::proxy::register_allowed_audio_root(path);
 
     // Step 1: Collect all audio candidate file paths using walkdir
     let audio_files: Vec<PathBuf> = WalkDir::new(path)

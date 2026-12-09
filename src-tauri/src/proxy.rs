@@ -1,10 +1,213 @@
 use base64::Engine;
+use std::collections::HashSet;
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 static PROXY_RUNNING: AtomicBool = AtomicBool::new(false);
 pub const PROXY_PORT: u16 = 45455;
+
+static PROXY_TOKEN: OnceLock<String> = OnceLock::new();
+static ALLOWED_AUDIO_ROOTS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+static ALLOWED_AUDIO_FILES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+
+pub fn get_proxy_token() -> &'static str {
+    PROXY_TOKEN
+        .get_or_init(|| {
+            format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            )
+        })
+        .as_str()
+}
+
+fn roots_store() -> &'static Mutex<Vec<PathBuf>> {
+    ALLOWED_AUDIO_ROOTS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn files_store() -> &'static Mutex<HashSet<PathBuf>> {
+    ALLOWED_AUDIO_FILES.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub fn register_allowed_audio_root<P: AsRef<Path>>(dir: P) {
+    let p = dir.as_ref();
+    if let Ok(canon) = std::fs::canonicalize(p) {
+        if canon.is_dir() {
+            if let Ok(mut list) = roots_store().lock() {
+                if !list.contains(&canon) {
+                    list.push(canon);
+                }
+            }
+        }
+    }
+}
+
+pub fn register_allowed_audio_file<P: AsRef<Path>>(file: P) {
+    let p = file.as_ref();
+    if !is_allowed_audio_extension(p) {
+        return;
+    }
+    if let Ok(canon) = std::fs::canonicalize(p) {
+        if canon.is_file() {
+            if let Ok(mut set) = files_store().lock() {
+                set.insert(canon.clone());
+            }
+            if let Some(parent) = canon.parent() {
+                register_allowed_audio_root(parent);
+            }
+        }
+    }
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() || ab.is_empty() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn is_allowed_audio_extension(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mp3" | "flac" | "wav" | "m4a" | "ogg" | "aac" | "opus" | "wma" | "webm" | "mp4"
+    )
+}
+
+fn is_allowed_local_audio_path(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return None;
+    }
+    let candidate = Path::new(trimmed);
+    if !is_allowed_audio_extension(candidate) {
+        return None;
+    }
+    let canon = std::fs::canonicalize(candidate).ok()?;
+    if !canon.is_file() || !is_allowed_audio_extension(&canon) {
+        return None;
+    }
+
+    if let Ok(set) = files_store().lock() {
+        if set.contains(&canon) {
+            return Some(canon);
+        }
+    }
+    if let Ok(roots) = roots_store().lock() {
+        if roots.iter().any(|root| canon.starts_with(root)) {
+            return Some(canon);
+        }
+    }
+    None
+}
+
+pub fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+pub fn extract_and_verify_token<'a>(
+    uri: &'a str,
+    header_token: Option<&str>,
+    expected_token: &str,
+) -> Option<String> {
+    // 1. Path-prefix token: /t/<token>/local?... or /t/<token>/stream?...
+    if let Some(after_prefix) = uri.strip_prefix("/t/") {
+        if let Some(slash_idx) = after_prefix.find('/') {
+            let token_part = &after_prefix[..slash_idx];
+            let stripped_uri = &after_prefix[slash_idx..];
+            if constant_time_eq(token_part, expected_token) {
+                return Some(stripped_uri.to_string());
+            }
+        }
+    }
+
+    // 2. X-Spytify-Token HTTP header
+    if let Some(htok) = header_token {
+        if constant_time_eq(htok.trim(), expected_token) {
+            return Some(uri.to_string());
+        }
+    }
+
+    // 3. Query param token=<token>
+    if let Some(q_idx) = uri.find('?') {
+        let query = &uri[q_idx + 1..];
+        for param in query.split('&') {
+            if let Some(eq_idx) = param.find('=') {
+                if &param[..eq_idx] == "token" && constant_time_eq(&param[eq_idx + 1..], expected_token) {
+                    return Some(uri.to_string());
+                }
+            }
+        }
+    }
+
+    None
+}
+
+pub fn is_allowed_upstream_stream_url(raw: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let lower = host.to_ascii_lowercase();
+    if lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+        || lower.parse::<IpAddr>().is_ok()
+    {
+        return false;
+    }
+
+    // Must be a multi-label public domain
+    let labels: Vec<&str> = lower.split('.').collect();
+    if labels.len() < 2 || labels.iter().any(|l| l.is_empty()) {
+        return false;
+    }
+    let tld = labels.last().copied().unwrap_or("");
+    if tld.len() < 2 || tld.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+
+    true
+}
 
 /// Returns the machine's primary local LAN IP address (e.g. 192.168.1.15).
 pub fn get_local_ip() -> Option<String> {
@@ -13,10 +216,10 @@ pub fn get_local_ip() -> Option<String> {
     socket.local_addr().ok().map(|addr| addr.ip().to_string())
 }
 
-/// Starts the lightweight LAN & Local Audio Streaming Server on `0.0.0.0:45455`.
-/// Allows both WebView2 on Desktop and mobile devices (iPhone/Safari) on the same Wi-Fi
-/// to stream audio directly over standard HTTP with full CORS and Range support.
+/// Starts the authenticated LAN & Local Audio Streaming Server on `0.0.0.0:45455`.
+/// Requires the per-session cryptographic token and restricts `/local` strictly to scanned/loaded audio files.
 pub fn start_audio_proxy() {
+    let _ = get_proxy_token();
     if PROXY_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -26,7 +229,10 @@ pub fn start_audio_proxy() {
         let listener = match TcpListener::bind(&addr).await {
             Ok(l) => {
                 let local_ip = get_local_ip().unwrap_or_else(|| "127.0.0.1".to_string());
-                println!("[Spytify Server] HTTP Audio Stream Server ready at http://{}:{}", local_ip, PROXY_PORT);
+                println!(
+                    "[Spytify Server] Authenticated HTTP Audio Stream Server ready at http://{}:{}",
+                    local_ip, PROXY_PORT
+                );
                 l
             }
             Err(e) => {
@@ -57,17 +263,26 @@ pub fn start_audio_proxy() {
     });
 }
 
-/// Formats a direct stream URL into a CORS-safe local proxy URL.
+/// Formats a direct stream URL into a CORS-safe local proxy URL scoped with the session token.
 pub fn get_cors_proxy_url(direct_url: &str) -> String {
+    let token = get_proxy_token();
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(direct_url.as_bytes());
-    format!("http://127.0.0.1:{}/stream?b64={}", PROXY_PORT, b64)
+    format!("http://127.0.0.1:{}/t/{}/stream?b64={}", PROXY_PORT, token, b64)
 }
 
-/// Formats a stream URL suitable for LAN streaming to iPhone.
+/// Formats a stream URL suitable for LAN streaming to paired mobile devices.
 pub fn get_lan_stream_url(direct_url: &str) -> String {
     let ip = get_local_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    let token = get_proxy_token();
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(direct_url.as_bytes());
-    format!("http://{}:{}/stream?b64={}", ip, PROXY_PORT, b64)
+    format!("http://{}:{}/t/{}/stream?b64={}", ip, PROXY_PORT, token, b64)
+}
+
+/// Base LAN stream URL embedding the per-session proxy token so paired devices can append `/local?path=...`.
+pub fn get_lan_stream_base_url() -> Option<String> {
+    let ip = get_local_ip()?;
+    let token = get_proxy_token();
+    Some(format!("http://{}:{}/t/{}", ip, PROXY_PORT, token))
 }
 
 async fn handle_socket(
@@ -93,7 +308,7 @@ async fn handle_socket(
     }
 
     let method = parts[0];
-    let uri = parts[1];
+    let raw_uri = parts[1];
 
     // Handle CORS preflight
     if method == "OPTIONS" {
@@ -115,19 +330,38 @@ async fn handle_socket(
         return Ok(());
     }
 
-    // Extract Range header if present
     let mut range_header: Option<String> = None;
+    let mut header_token: Option<String> = None;
     for line in lines {
-        if line.to_lowercase().starts_with("range:") {
+        let lower = line.to_lowercase();
+        if lower.starts_with("range:") {
             if let Some(idx) = line.find(':') {
                 range_header = Some(line[idx + 1..].trim().to_string());
+            }
+        } else if lower.starts_with("x-spytify-token:") {
+            if let Some(idx) = line.find(':') {
+                header_token = Some(line[idx + 1..].trim().to_string());
             }
         }
     }
 
-    // Route 1: Serve local files from disk (/local?path=... or /local?b64=...)
+    // Require valid per-session token on EVERY request (blocks unauthenticated LAN sniffing/downloads)
+    let uri = match extract_and_verify_token(raw_uri, header_token.as_deref(), get_proxy_token()) {
+        Some(clean_uri) => clean_uri,
+        None => {
+            let response = "HTTP/1.1 401 Unauthorized\r\n\
+                Access-Control-Allow-Origin: *\r\n\
+                Content-Type: text/plain\r\n\
+                Connection: close\r\n\r\n\
+                Unauthorized Spytify LAN proxy access";
+            socket.write_all(response.as_bytes()).await?;
+            return Ok(());
+        }
+    };
+
+    // Route 1: Serve registered local audio files from disk (/local?path=... or /local?b64=...)
     if uri.starts_with("/local") {
-        return handle_local_file(socket, uri, range_header, method == "HEAD").await;
+        return handle_local_file(socket, &uri, range_header, method == "HEAD").await;
     }
 
     // Route 2: Upstream proxy for YouTube / external audio streams (/stream?b64=...)
@@ -152,7 +386,7 @@ async fn handle_socket(
                         }
                     }
                 } else if key == "url" {
-                    resolved = Some(val.to_string());
+                    resolved = Some(percent_decode(val));
                     break;
                 }
             }
@@ -163,7 +397,16 @@ async fn handle_socket(
     };
 
     let target_url = match target_url {
-        Some(u) => u,
+        Some(u) if is_allowed_upstream_stream_url(&u) => u,
+        Some(_) => {
+            let response = "HTTP/1.1 403 Forbidden\r\n\
+                Access-Control-Allow-Origin: *\r\n\
+                Content-Type: text/plain\r\n\
+                Connection: close\r\n\r\n\
+                Upstream stream target blocked";
+            socket.write_all(response.as_bytes()).await?;
+            return Ok(());
+        }
         None => {
             let response = "HTTP/1.1 400 Bad Request\r\n\
                 Access-Control-Allow-Origin: *\r\n\
@@ -255,7 +498,7 @@ async fn handle_local_file(
     range_header: Option<String>,
     is_head: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let file_path = if let Some(q_idx) = uri.find('?') {
+    let raw_file_path = if let Some(q_idx) = uri.find('?') {
         let query = &uri[q_idx + 1..];
         let mut path_opt: Option<String> = None;
         for param in query.split('&') {
@@ -270,7 +513,7 @@ async fn handle_local_file(
                         }
                     }
                 } else if key == "path" {
-                    path_opt = Some(val.to_string());
+                    path_opt = Some(percent_decode(val));
                     break;
                 }
             }
@@ -280,7 +523,7 @@ async fn handle_local_file(
         None
     };
 
-    let file_path = match file_path {
+    let raw_file_path = match raw_file_path {
         Some(p) => p,
         None => {
             let res = "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nMissing file path";
@@ -289,7 +532,17 @@ async fn handle_local_file(
         }
     };
 
-    let mut file = match tokio::fs::File::open(&file_path).await {
+    // Enforce audio-only extension + registered music root/file allowlist (never serve arbitrary files!)
+    let allowed_path = match is_allowed_local_audio_path(&raw_file_path) {
+        Some(p) => p,
+        None => {
+            let res = "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\nFile path is not an authorized audio file";
+            socket.write_all(res.as_bytes()).await?;
+            return Ok(());
+        }
+    };
+
+    let mut file = match tokio::fs::File::open(&allowed_path).await {
         Ok(f) => f,
         Err(_) => {
             let res = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\nFile not found";
@@ -301,13 +554,14 @@ async fn handle_local_file(
     let metadata = file.metadata().await?;
     let total_size = metadata.len();
 
-    let mime = if file_path.ends_with(".flac") {
+    let lower_path = allowed_path.to_string_lossy().to_ascii_lowercase();
+    let mime = if lower_path.ends_with(".flac") {
         "audio/flac"
-    } else if file_path.ends_with(".ogg") {
+    } else if lower_path.ends_with(".ogg") {
         "audio/ogg"
-    } else if file_path.ends_with(".m4a") || file_path.ends_with(".mp4") {
+    } else if lower_path.ends_with(".m4a") || lower_path.ends_with(".mp4") {
         "audio/mp4"
-    } else if file_path.ends_with(".wav") {
+    } else if lower_path.ends_with(".wav") {
         "audio/wav"
     } else {
         "audio/mpeg"
@@ -375,4 +629,51 @@ async fn handle_local_file(
 
     let _ = socket.flush().await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_extension_allowlist_blocks_sensitive_files() {
+        assert!(is_allowed_audio_extension(Path::new("song.mp3")));
+        assert!(is_allowed_audio_extension(Path::new("track.FLAC")));
+        assert!(is_allowed_audio_extension(Path::new("clip.m4a")));
+        assert!(!is_allowed_audio_extension(Path::new("spytify.db")));
+        assert!(!is_allowed_audio_extension(Path::new("secrets.env")));
+        assert!(!is_allowed_audio_extension(Path::new("notes.txt")));
+        assert!(!is_allowed_audio_extension(Path::new("payload.exe")));
+        assert!(!is_allowed_audio_extension(Path::new("id_rsa")));
+    }
+
+    #[test]
+    fn upstream_stream_ssrf_guard_blocks_internal_targets() {
+        assert!(!is_allowed_upstream_stream_url("http://127.0.0.1:8080/secret"));
+        assert!(!is_allowed_upstream_stream_url("https://192.168.1.1/admin"));
+        assert!(!is_allowed_upstream_stream_url("http://169.254.169.254/latest/meta-data/"));
+        assert!(!is_allowed_upstream_stream_url("https://localhost/config"));
+        assert!(!is_allowed_upstream_stream_url("file:///C:/Users/secret.txt"));
+        assert!(is_allowed_upstream_stream_url("https://rr1---sn.googlevideo.com/videoplayback?id=1"));
+        assert!(is_allowed_upstream_stream_url("https://discoveryprovider.audius.co/v1/tracks/1/stream"));
+    }
+
+    #[test]
+    fn token_extraction_rejects_missing_or_wrong_tokens() {
+        let secret = "test_secret_token_value_123456";
+        assert_eq!(extract_and_verify_token("/local?path=song.mp3", None, secret), None);
+        assert_eq!(extract_and_verify_token("/t/wrong/local?path=song.mp3", None, secret), None);
+        assert_eq!(
+            extract_and_verify_token("/t/test_secret_token_value_123456/local?path=song.mp3", None, secret),
+            Some("/local?path=song.mp3".to_string())
+        );
+        assert_eq!(
+            extract_and_verify_token("/local?path=song.mp3", Some("test_secret_token_value_123456"), secret),
+            Some("/local?path=song.mp3".to_string())
+        );
+        assert_eq!(
+            extract_and_verify_token("/local?path=song.mp3&token=test_secret_token_value_123456", None, secret),
+            Some("/local?path=song.mp3&token=test_secret_token_value_123456".to_string())
+        );
+    }
 }

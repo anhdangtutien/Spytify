@@ -76,7 +76,7 @@ export async function syncDiscordRpcPresence(
       clientId: getDiscordRpcClientId(),
       details: track.title || 'Spytify',
       state: track.artist ? `by ${track.artist}` : 'Spytify Music',
-      largeText: track.album || 'Spytify v1.3.6',
+      largeText: track.album || 'Spytify v1.3.7',
       isPlaying,
       remainingSecs: remaining,
     });

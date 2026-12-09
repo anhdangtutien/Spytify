@@ -55,7 +55,8 @@ export async function createLiveKitToken(
   roomName: string,
   participantId: string,
   participantName?: string,
-  poolOffset: number = 0
+  poolOffset: number = 0,
+  serverId?: string
 ): Promise<{ token: string; serverUrl: string; poolCount: number; poolIndex: number }> {
   const authToken = await getApiAuthToken().catch(() => null);
   if (!authToken) {
@@ -85,6 +86,7 @@ export async function createLiveKitToken(
         participantId,
         participantName: participantName || participantId,
         poolOffset,
+        ...(serverId ? { serverId } : {}),
       }),
       signal: controller?.signal,
     });
@@ -204,6 +206,7 @@ export class LiveKitVoiceEngine {
       noiseSuppression?: boolean;
       echoCancellation?: boolean;
       micTrack?: MediaStreamTrack | null;
+      serverId?: string;
     }
   ): Promise<boolean> {
     await this.leaveRoom();
@@ -220,7 +223,8 @@ export class LiveKitVoiceEngine {
             roomName,
             participantId,
             participantName,
-            attempt
+            attempt,
+            options?.serverId
           );
           maxAttempts = Math.max(1, Math.min(3, poolCount));
           console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Weekly Pool #${poolIndex + 1})...`);

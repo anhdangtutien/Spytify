@@ -1,5 +1,5 @@
 import { getSupabaseClient } from './supabase';
-import { updateDynamicLiveKitConfigs, LiveKitConfig } from './livekit';
+import { isTrustedReleaseDownloadUrl } from './updater';
 
 export interface RemoteBroadcastNotification {
   id: string;
@@ -58,20 +58,36 @@ export function getLatestRemoteConfig(): RemoteConfigPayload | null {
   return currentRemoteConfig;
 }
 
-function applyRemoteConfig(config: RemoteConfigPayload) {
-  if (!config) return;
+function isTrustedRemoteUrl(raw?: string | null, prefixes: string[] = []): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return prefixes.some((p) => trimmed.startsWith(p)) ? trimmed : undefined;
+}
+
+function applyRemoteConfig(rawConfig: RemoteConfigPayload) {
+  if (!rawConfig || typeof rawConfig !== 'object') return;
+  const sanitizedBroadcast =
+    rawConfig.broadcast && rawConfig.broadcast.active && typeof rawConfig.broadcast.title === 'string' && typeof rawConfig.broadcast.content === 'string'
+      ? {
+          ...rawConfig.broadcast,
+          actionUrl: isTrustedRemoteUrl(rawConfig.broadcast.actionUrl, [
+            'https://www.spytify.stream/',
+            'https://github.com/anhdangtutien/Spytify/',
+          ]),
+        }
+      : null;
+
+  const config: RemoteConfigPayload = {
+    ...rawConfig,
+    downloadUrl: isTrustedReleaseDownloadUrl(rawConfig.downloadUrl) ? rawConfig.downloadUrl?.trim() : undefined,
+    releaseUrl: isTrustedRemoteUrl(rawConfig.releaseUrl, ['https://github.com/anhdangtutien/Spytify/']),
+    livekitServers: [],
+    broadcast: sanitizedBroadcast,
+  };
   currentRemoteConfig = config;
 
-  // 1. Update LiveKit Pool
-  if (Array.isArray(config.livekitServers) && config.livekitServers.length > 0) {
-    const sorted = [...config.livekitServers].sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
-    const livekitConfigs: LiveKitConfig[] = sorted.map((s) => ({
-      url: s.url,
-      apiKey: s.apiKey,
-      apiSecret: s.apiSecret,
-    }));
-    updateDynamicLiveKitConfigs(livekitConfigs);
-  }
+  // LiveKit credentials stay strictly on the serverless backend (/api/livekit-token) and cannot be overridden remotely.
 
   // 2. Broadcast banner (only dispatch event if broadcast state/content changed)
   if (config.broadcast && config.broadcast.active) {
@@ -165,11 +181,9 @@ export async function initRemoteConfigSync() {
     // 2. Subscribe to Realtime Broadcast channel + Postgres DB changes on spytify_direct_messages
     const channel = supabase.channel('spytify_system_remote_config');
     channel
-      .on('broadcast', { event: 'config_updated' }, (message) => {
-        if (message.payload) {
-          console.log('[RemoteConfig] Received real-time broadcast config from Admin:', message.payload);
-          applyRemoteConfig(message.payload as RemoteConfigPayload);
-        }
+      .on('broadcast', { event: 'config_updated' }, () => {
+        // Never trust unauthenticated Realtime broadcast payloads directly — re-fetch authoritative DB row instead.
+        fetchLatestRemoteConfig().catch(() => {});
       })
       .on(
         'postgres_changes',

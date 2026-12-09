@@ -31,12 +31,33 @@ export const CURRENT_BUILD_DATE =
   typeof __SPYTIFY_BUILD_DATE__ !== 'undefined' && typeof __SPYTIFY_BUILD_DATE__ === 'string' && __SPYTIFY_BUILD_DATE__
     ? __SPYTIFY_BUILD_DATE__
     : '2026-12-09T04:40:00Z';
-export const CURRENT_VERSION = '1.3.6';
+export const CURRENT_VERSION = '1.3.7';
 
 function isMacOSPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = `${navigator.userAgent || ''} ${navigator.platform || ''}`.toLowerCase();
   return ua.includes('mac') && !ua.includes('iphone') && !ua.includes('ipad');
+}
+
+export function isTrustedReleaseDownloadUrl(rawUrl?: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\') || /\s/.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'github.com') {
+      return false;
+    }
+    if (!parsed.pathname.startsWith('/anhdangtutien/Spytify/releases/download/')) {
+      return false;
+    }
+    const lowerPath = parsed.pathname.toLowerCase();
+    return lowerPath.endsWith('.exe') || lowerPath.endsWith('.msi') || lowerPath.endsWith('.dmg');
+  } catch {
+    return false;
+  }
 }
 
 export function resolveDirectInstallerUrl(rawUrl: string | undefined, version: string): string {
@@ -47,6 +68,9 @@ export function resolveDirectInstallerUrl(rawUrl: string | undefined, version: s
     : `https://github.com/anhdangtutien/Spytify/releases/download/v${cleanVer}/Spytify_${cleanVer}_x64-setup.exe`;
   if (!rawUrl || !rawUrl.trim()) return fallbackUrl;
   const trimmed = rawUrl.trim();
+  if (!isTrustedReleaseDownloadUrl(trimmed)) {
+    return fallbackUrl;
+  }
   const lower = trimmed.toLowerCase();
 
   // If rawUrl explicitly points to a different version, enforce the target version installer

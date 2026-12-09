@@ -4,20 +4,27 @@ import * as sec from '../../api/_security.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import accountHandler, * as accountHelpers from '../../api/account.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
-import livekitTokenHandler from '../../api/livekit-token.js';
+import livekitTokenHandler, * as livekitHelpers from '../../api/livekit-token.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import communityHandler, * as communityHelpers from '../../api/community.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import r2UploadHandler from '../../api/r2-upload.js';
 import livekitSource from './livekit.ts?raw';
+import remoteConfigSource from './remoteConfigListener.ts?raw';
+import { isTrustedReleaseDownloadUrl } from './updater';
 import supabaseSource from './supabase.ts?raw';
 import tauriWebShimSource from './tauriWebShim.ts?raw';
 import authModalSource from '../components/AuthModal.tsx?raw';
 import profileViewSource from '../components/ProfileView.tsx?raw';
 import dbRsSource from '../../src-tauri/src/db.rs?raw';
 import hardeningSqlSource from '../../supabase_security_hardening.sql?raw';
+import hardeningPhase3SqlSource from '../../supabase_security_hardening_phase3.sql?raw';
 import rootSecuritySource from '../../api/_security.js?raw';
 import siteSecuritySource from '../../website/api/_security.js?raw';
 import rootAccountSource from '../../api/account.js?raw';
 import siteAccountSource from '../../website/api/account.js?raw';
+import rootCommunitySource from '../../api/community.js?raw';
+import siteCommunitySource from '../../website/api/community.js?raw';
 import rootAuthSessionSource from '../../api/auth-session.js?raw';
 import siteAuthSessionSource from '../../website/api/auth-session.js?raw';
 import rootLivekitTokenSource from '../../api/livekit-token.js?raw';
@@ -310,7 +317,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
           origin: 'https://www.spytify.stream',
           authorization: `Bearer ${sessionToken}`,
         },
-        body: { roomName: 'spytify_srv_main_vc1' },
+        body: { roomName: 'spytify_dm_dm_voice_dm_usr_other_usr_real_owner' },
       },
       res503
     );
@@ -319,6 +326,26 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     env.LIVEKIT_URL = 'wss://primary.livekit.cloud';
     env.LIVEKIT_API_KEY = 'API_SERVER_KEY';
     env.LIVEKIT_API_SECRET = 'API_SERVER_SECRET';
+
+    // Intruder trying to join someone else's DM voice room is rejected with 403
+    const resDm403 = createMockRes();
+    await livekitTokenHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${sessionToken}`,
+        },
+        body: {
+          roomName: 'spytify_dm_dm_voice_dm_usr_victim1_usr_victim2',
+          participantId: 'usr_victim1',
+        },
+      },
+      resDm403
+    );
+    expect(resDm403.statusCode).toBe(403);
+
+    // Authorized DM participant gets 200 with server-verified identity
     const res200 = createMockRes();
     await livekitTokenHandler(
       {
@@ -328,7 +355,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
           authorization: `Bearer ${sessionToken}`,
         },
         body: {
-          roomName: 'spytify_srv_main_vc1',
+          roomName: 'spytify_dm_dm_voice_dm_usr_other_usr_real_owner',
           participantId: 'usr_spoofed_victim',
           participantName: 'Real User',
         },
@@ -342,6 +369,38 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(body.identity).toBe('usr_real_owner');
     const claims = JSON.parse(decodeBase64Url(body.token.split('.')[1]));
     expect(claims.sub).toBe('usr_real_owner');
+
+    // Private server voice authorization rejects non-members & kicked users and admits members
+    const privSrv = {
+      id: 'srv_priv1',
+      owner_id: 'usr_owner',
+      member_ids: ['usr_owner', 'usr_member1'],
+      moderator_ids: [],
+      kicked_ids: ['usr_banned'],
+    };
+    const nonMemberCheck = await livekitHelpers.authorizeLiveKitRoomAccess({
+      roomName: 'spytify_srv_srv_priv1_ch_vc1',
+      userId: 'usr_stranger',
+      serverId: 'srv_priv1',
+      fetchServerRecord: async () => privSrv,
+    });
+    expect(nonMemberCheck.ok).toBe(false);
+
+    const kickedCheck = await livekitHelpers.authorizeLiveKitRoomAccess({
+      roomName: 'spytify_srv_srv_priv1_ch_vc1',
+      userId: 'usr_banned',
+      serverId: 'srv_priv1',
+      fetchServerRecord: async () => privSrv,
+    });
+    expect(kickedCheck.ok).toBe(false);
+
+    const memberCheck = await livekitHelpers.authorizeLiveKitRoomAccess({
+      roomName: 'spytify_srv_srv_priv1_ch_vc1',
+      userId: 'usr_member1',
+      serverId: 'srv_priv1',
+      fetchServerRecord: async () => privSrv,
+    });
+    expect(memberCheck.ok).toBe(true);
   });
 
   it('enforces CORS, caller auth, and user-bound avatar scope in api/r2-upload.js', async () => {
@@ -515,6 +574,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
   it('keeps api/* mirrored to website/api/* and removes reversible password storage and secret leaks', () => {
     expect(rootSecuritySource).toBe(siteSecuritySource);
     expect(rootAccountSource).toBe(siteAccountSource);
+    expect(rootCommunitySource).toBe(siteCommunitySource);
     expect(rootAuthSessionSource).toBe(siteAuthSessionSource);
     expect(rootLivekitTokenSource).toBe(siteLivekitTokenSource);
     expect(rootR2Source).toBe(siteR2Source);
@@ -522,8 +582,8 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(rootYtStreamSource).toBe(siteYtStreamSource);
 
     expect(livekitSource).not.toContain('livekit-server-sdk');
-    expect(livekitSource).not.toContain('JdDETGRD4Z35tCZ21UtPeCLaTzgLjkyn8u02ole8M9w');
-    expect(livekitSource).not.toContain('Ch8AZB63snYS9P23rvG97VNnBq8ZmuLwaaIm9vWrcOI');
+    expect(livekitSource).not.toMatch(/apiSecret\s*[:=]\s*['"`][A-Za-z0-9_-]{16,}['"`]/);
+    expect(livekitSource).not.toContain('.livekit.cloud');
     expect(livekitSource).not.toContain('VITE_LIVEKIT_API_SECRET');
 
     expect(supabaseSource).not.toContain('encryptPasswordForUser');
@@ -539,9 +599,114 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(hardeningSqlSource).toContain('DROP COLUMN IF EXISTS password_cipher');
     expect(hardeningSqlSource).toContain('REVOKE ALL ON public.spytify_profiles FROM anon, authenticated');
     expect(hardeningSqlSource).toContain('GRANT SELECT (');
+    expect(hardeningPhase3SqlSource).toContain('ENABLE ROW LEVEL SECURITY');
+    expect(hardeningPhase3SqlSource).toContain('Public read remote config only');
 
     expect(rootVercelJson).not.toContain('Access-Control-Allow-Origin');
     expect(websiteVercelJson).not.toContain('Access-Control-Allow-Origin');
+  });
+
+  it('blocks server admin role escalation, DM impersonation, poison pills, and fake OTA URLs', async () => {
+    const existingServer = {
+      id: 'srv_room_1',
+      name: 'Spy HQ',
+      owner_id: 'usr_owner',
+      member_ids: ['usr_owner', 'usr_member'],
+      moderator_ids: ['usr_mod'],
+      kicked_ids: ['usr_banned'],
+      channels: [{ id: 'ch_1', name: 'general', type: 'text' }],
+    };
+
+    // Member attempting to promote self to moderator/admin or hijack owner_id fails with 403
+    const escalateMod = communityHelpers.validateServerMutation({
+      existingServer,
+      incomingServer: { ...existingServer, moderator_ids: ['usr_mod', 'usr_member'] },
+      actorId: 'usr_member',
+    });
+    expect(escalateMod.ok).toBe(false);
+    expect(escalateMod.status).toBe(403);
+
+    const hijackOwner = communityHelpers.validateServerMutation({
+      existingServer,
+      incomingServer: { ...existingServer, owner_id: 'usr_member' },
+      actorId: 'usr_member',
+    });
+    expect(hijackOwner.ok).toBe(false);
+    expect(hijackOwner.status).toBe(403);
+
+    // Moderator attempting to edit moderator_ids is rejected with 403
+    const modEscalation = communityHelpers.validateServerMutation({
+      existingServer,
+      incomingServer: { ...existingServer, moderator_ids: ['usr_mod', 'usr_member'] },
+      actorId: 'usr_mod',
+    });
+    expect(modEscalation.ok).toBe(false);
+    expect(modEscalation.status).toBe(403);
+
+    // Kicked user attempting self-rejoin is rejected with 403
+    const kickedRejoin = communityHelpers.validateServerMutation({
+      existingServer,
+      incomingServer: { ...existingServer, member_ids: ['usr_owner', 'usr_member', 'usr_banned'] },
+      actorId: 'usr_banned',
+    });
+    expect(kickedRejoin.ok).toBe(false);
+    expect(kickedRejoin.status).toBe(403);
+
+    // Regular member self-leave keeps admin roles & server metadata untouched
+    const selfLeave = communityHelpers.validateServerMutation({
+      existingServer,
+      incomingServer: { ...existingServer, member_ids: ['usr_owner'] },
+      actorId: 'usr_member',
+    });
+    expect(selfLeave.ok).toBe(true);
+    expect(selfLeave.mergedServer.moderator_ids).toEqual(['usr_mod']);
+    expect(selfLeave.mergedServer.member_ids).toEqual(['usr_owner']);
+
+    // api/community.js rejects reserved system rooms, DM outsiders, and enforces sender_id = verifiedUserId
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.SPYTIFY_SESSION_SECRET = 'comm-secret';
+    const memberToken = signSpytifySessionToken({
+      userId: 'usr_attacker',
+      username: 'attacker',
+      secret: 'comm-secret',
+    });
+
+    const reservedRes = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${memberToken}` },
+        body: { action: 'send_message', message: { id: 'remote_config_current', room_id: 'spytify_system_remote_config', content: '{}' } },
+      },
+      reservedRes
+    );
+    expect(reservedRes.statusCode).toBe(403);
+
+    const dmOutsiderRes = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${memberToken}` },
+        body: { action: 'send_message', message: { id: 'm1', room_id: 'dm_usr_a_usr_b', sender_id: 'usr_a', content: 'spoofed' } },
+      },
+      dmOutsiderRes
+    );
+    expect(dmOutsiderRes.statusCode).toBe(403);
+
+    // Verify official OTA URL validator & remoteConfig hardening
+    expect(isTrustedReleaseDownloadUrl('https://github.com/anhdangtutien/Spytify/releases/download/v1.3.7/Spytify_1.3.7_x64-setup.exe')).toBe(true);
+    expect(isTrustedReleaseDownloadUrl('https://evil.example/Spytify_1.3.7_x64-setup.exe')).toBe(false);
+    expect(isTrustedReleaseDownloadUrl('http://github.com/anhdangtutien/Spytify/releases/download/v1.3.7/Spytify_1.3.7_x64-setup.exe')).toBe(false);
+    expect(isTrustedReleaseDownloadUrl('https://github.com/attacker/Spytify/releases/download/v1.3.7/Spytify_1.3.7_x64-setup.exe')).toBe(false);
+    expect(remoteConfigSource).not.toContain('updateDynamicLiveKitConfigs(');
+    expect(remoteConfigSource).not.toContain('applyRemoteConfig(message.payload');
+
+    // Verify yt-dlp argument injection protection on shared SoundCloud/YouTube track embeds
+    expect(communityHelpers.sanitizeServerTrackEmbed({ title: 'Pwn', source: 'soundcloud', path_or_url: '--exec=calc.exe' })).toBeNull();
+    expect(communityHelpers.sanitizeServerTrackEmbed({ title: 'Pwn', source: 'soundcloud', path_or_url: '--config-locations=\\\\evil\\pwn.conf' })).toBeNull();
+    expect(communityHelpers.sanitizeServerTrackEmbed({ title: 'Legit', source: 'soundcloud', path_or_url: 'https://soundcloud.com/artist/song' })?.path_or_url).toBe('https://soundcloud.com/artist/song');
+    expect(communityHelpers.sanitizeServerTrackEmbed({ title: 'Legit YT', source: 'youtube', path_or_url: 'dQw4w9WgXcQ' })?.path_or_url).toBe('dQw4w9WgXcQ');
   });
 
   it('builds Supabase REST headers without Authorization Bearer for sb_secret_/sb_publishable_ keys while keeping JWT Bearer for legacy keys', () => {

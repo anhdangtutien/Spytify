@@ -16,6 +16,10 @@ import {
 } from 'lucide-react';
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, MessageReplyRef, SharedAlbumEmbed, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
+  sanitizeRealtimeCommunityMessage,
+  sanitizeCloudServer,
+} from '../utils/communitySanitizer';
+import {
   getSupabaseClient,
   cloudSyncPush,
   fetchCloudMemberMusicLists,
@@ -12715,9 +12719,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     socialCh.on('broadcast', { event: 'server_updated' }, ({ payload }) => {
-      if (!payload || !payload.id || !currentUser) return;
-      if (isServerDeleted(payload.id, currentUser.id)) return;
-      const upd: CommunityServer = payload;
+      const safeUpd = sanitizeCloudServer(payload);
+      if (!safeUpd || !safeUpd.id || safeUpd.deleted || !currentUser) return;
+      if (isServerDeleted(safeUpd.id, currentUser.id)) return;
+      const upd: CommunityServer = safeUpd;
       const isOfficialPayload = upd.id === OFFICIAL_COMMUNITY_SERVER_ID;
       const isRemovedOfficial =
         isOfficialPayload &&
@@ -13545,8 +13550,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // 0. Nhận cập nhật cấu hình Server real-time (đổi tên, phân quyền Mod, nhượng quyền Chủ Server, thêm phòng...)
     channel.on('broadcast', { event: 'server_updated' }, ({ payload }) => {
-      if (payload && payload.id === selectedServer.id) {
-        const upd: CommunityServer = payload;
+      const safeUpd = sanitizeCloudServer(payload);
+      if (safeUpd && !safeUpd.deleted && safeUpd.id === selectedServer.id) {
+        const upd: CommunityServer = safeUpd;
         // Kiểm tra xem người dùng hiện tại có bị loại hoặc kick khỏi server không
         const isOfficialChannelUpd = upd.id === OFFICIAL_COMMUNITY_SERVER_ID;
         const shouldEvictOfficial =
@@ -13612,38 +13618,39 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // 1. Nhận tin nhắn chat mới từ mọi máy khác trong cùng server (giới hạn 80 tin nhắn gần nhất)
     channel.on('broadcast', { event: 'new_message' }, ({ payload }) => {
-      if (payload && payload.id) {
-        notifyForMessageMentions(payload);
-        if (payload.user_id && String(payload.id).startsWith('msg_leave_')) {
-          removeDepartedMemberFromServerRef.current(payload.server_id || selectedServer.id, payload.user_id);
-        } else if (payload.user_id) {
+      const safePayload = sanitizeRealtimeCommunityMessage(payload);
+      if (safePayload) {
+        notifyForMessageMentions(safePayload);
+        if (safePayload.user_id && String(safePayload.id).startsWith('msg_leave_')) {
+          removeDepartedMemberFromServerRef.current(safePayload.server_id || selectedServer.id, safePayload.user_id);
+        } else if (safePayload.user_id) {
           ensureMemberSyncedToServer(
             {
-              id: payload.user_id,
-              username: payload.username || 'operative',
-              display_name: payload.display_name || payload.username || 'Operative',
-              avatar: payload.avatar || null,
+              id: safePayload.user_id,
+              username: safePayload.username || 'operative',
+              display_name: safePayload.display_name || safePayload.username || 'Operative',
+              avatar: safePayload.avatar || null,
             },
-            payload.server_id || selectedServer.id,
-            String(payload.id).startsWith('msg_welcome_')
+            safePayload.server_id || selectedServer.id,
+            String(safePayload.id).startsWith('msg_welcome_')
           );
         }
 
-        appendServerMessage(payload);
+        appendServerMessage(safePayload);
 
         const isViewingCh =
           !viewStateRef.current.isFriendsTabActive &&
-          viewStateRef.current.selectedServerId === payload.server_id &&
-          viewStateRef.current.selectedChannelId === payload.channel_id &&
+          viewStateRef.current.selectedServerId === safePayload.server_id &&
+          viewStateRef.current.selectedChannelId === safePayload.channel_id &&
           isChatAtBottomRef.current;
 
         if (isViewingCh) {
-          seenMessageIdsRef.current.add(payload.id);
+          seenMessageIdsRef.current.add(safePayload.id);
           persistSeenMessageIds();
-        } else if (payload.user_id !== currentUser?.id && !seenMessageIdsRef.current.has(payload.id)) {
-          seenMessageIdsRef.current.add(payload.id);
+        } else if (safePayload.user_id !== currentUser?.id && !seenMessageIdsRef.current.has(safePayload.id)) {
+          seenMessageIdsRef.current.add(safePayload.id);
           persistSeenMessageIds();
-          trackUnreadServerMessage(payload.server_id || selectedServer.id, payload);
+          trackUnreadServerMessage(safePayload.server_id || selectedServer.id, safePayload);
         }
       }
     });
@@ -14217,6 +14224,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           noiseSuppression: noiseSuppressionRef.current,
           echoCancellation: echoCancellationRef.current,
           micTrack: outboundDest.stream.getAudioTracks()[0] || null,
+          serverId: targetServerId,
         }
       ).then(ok => {
         if (ok) {
@@ -14306,7 +14314,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         lkSrvRoom,
         myId,
         myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Spy',
-        { micEnabled: false, cameraEnabled: hasLiveCamera }
+        { micEnabled: false, cameraEnabled: hasLiveCamera, serverId: targetServerId }
       ).then(ok => {
         if (ok) {
           if (myVoiceParticipantRef.current) {
@@ -15698,17 +15706,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     dmChannel.on('broadcast', { event: 'new_dm_message' }, ({ payload }) => {
-      if (payload && payload.id) {
-        seenMessageIdsRef.current.add(payload.id);
+      const safePayload = sanitizeRealtimeCommunityMessage(payload);
+      if (safePayload) {
+        seenMessageIdsRef.current.add(safePayload.id);
         persistSeenMessageIds();
         const hours = currentDmAutoDeleteHoursRef.current;
         const curThresholdMs = hours > 0 ? Date.now() - hours * 3600 * 1000 : 0;
-        if (curThresholdMs && parseMsgTimestamp(payload.created_at, payload.id) < curThresholdMs) {
+        if (curThresholdMs && parseMsgTimestamp(safePayload.created_at, safePayload.id) < curThresholdMs) {
           return;
         }
         setDmMessages(prev => {
-          if (prev.some(m => m.id === payload.id)) return prev;
-          const next = [...prev, payload].slice(-MAX_CHAT_MESSAGES_LIMIT);
+          if (prev.some(m => m.id === safePayload.id)) return prev;
+          const next = [...prev, safePayload].slice(-MAX_CHAT_MESSAGES_LIMIT);
           try {
             localStorage.setItem(storageKey, JSON.stringify(next));
           } catch {}

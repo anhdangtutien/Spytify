@@ -23,21 +23,58 @@ impl Downloader {
     }
 
     pub fn sanitize_filename(name: &str) -> String {
-        let forbidden = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
+        let forbidden = ['\\', '/', ':', '*', '?', '"', '<', '>', '|', '%'];
         let mut clean = String::new();
         for c in name.chars() {
-            if forbidden.contains(&c) {
+            if c.is_control() || forbidden.contains(&c) {
                 clean.push('_');
             } else {
                 clean.push(c);
             }
         }
-        let trimmed = clean.trim().to_string();
+        let trimmed = clean.trim().trim_start_matches(['.', '-']).trim().to_string();
         if trimmed.is_empty() {
             "track".to_string()
         } else {
             trimmed
         }
+    }
+
+    pub fn is_valid_youtube_video_id(id: &str) -> bool {
+        (6..=32).contains(&id.len())
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }
+
+    pub fn is_safe_soundcloud_url(raw: &str) -> bool {
+        let s = raw.trim();
+        if s.is_empty()
+            || s.starts_with('-')
+            || s.contains("..")
+            || s.contains('@')
+            || s.chars().any(|c| c.is_whitespace() || c.is_control())
+            || !s.starts_with("https://")
+        {
+            return false;
+        }
+        let rest = &s["https://".len()..];
+        let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let host = rest[..host_end].to_ascii_lowercase();
+        if host.is_empty() || host.contains(':') {
+            return false;
+        }
+        matches!(
+            host.as_str(),
+            "soundcloud.com"
+                | "www.soundcloud.com"
+                | "m.soundcloud.com"
+                | "on.soundcloud.com"
+                | "api.soundcloud.com"
+                | "api-v2.soundcloud.com"
+                | "sndcdn.com"
+        ) || host.ends_with(".soundcloud.com")
+            || host.ends_with(".sndcdn.com")
     }
 
     pub fn find_node_bin() -> Option<PathBuf> {
@@ -282,6 +319,9 @@ impl Downloader {
 
         match track.source {
             TrackSource::Audius => {
+                if !crate::proxy::is_allowed_upstream_stream_url(&track.path_or_url) {
+                    return Err("URL Audius không hợp lệ.".to_string());
+                }
                 // Audius provides direct 320kbps MP3 stream URL
                 let dest_file = target_dir.join(format!("{}.mp3", base_filename));
                 Self::download_http_stream(&track.path_or_url, &dest_file).await?;
@@ -295,6 +335,9 @@ impl Downloader {
                 } else {
                     &track.path_or_url
                 };
+                if !Self::is_valid_youtube_video_id(video_id) {
+                    return Err("ID YouTube không hợp lệ.".to_string());
+                }
 
                 // Fast Path 1: Resolve direct audio/mp4 stream via YouTube Music + VISIONOS API (no yt-dlp needed!)
                 if let Ok(resolved) = crate::sources::youtube::resolve_youtube_music_stream(
@@ -337,6 +380,7 @@ impl Downloader {
                     args.push(format!("node:{}", node_path.to_string_lossy()));
                 }
 
+                args.push("--".to_string());
                 args.push(yt_url);
 
                 let mut cmd = AsyncCommand::new(&ytdlp);
@@ -372,6 +416,9 @@ impl Downloader {
                 Err("Không tìm thấy file sau khi tải về hoàn tất.".to_string())
             }
             TrackSource::SoundCloud => {
+                if !Self::is_safe_soundcloud_url(&track.path_or_url) {
+                    return Err("URL SoundCloud không hợp lệ.".to_string());
+                }
                 if let Some(ytdlp) = Self::find_ytdlp_bin() {
                     let out_template = target_dir.join(format!("{}.%(ext)s", base_filename));
                     let out_template_str = out_template.to_string_lossy().to_string();
@@ -385,6 +432,7 @@ impl Downloader {
                         "--no-warnings",
                         "--no-cache-dir",
                         "-o", &out_template_str,
+                        "--",
                         &track.path_or_url,
                     ]);
                     cmd.stdin(std::process::Stdio::null());
@@ -560,4 +608,38 @@ fn dirs_fallback_music() -> Option<PathBuf> {
     std::env::var("USERPROFILE")
         .ok()
         .map(|p| PathBuf::from(p).join("Music"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Downloader;
+
+    #[test]
+    fn soundcloud_url_validator_blocks_argument_injection_and_untrusted_hosts() {
+        assert!(!Downloader::is_safe_soundcloud_url("--config-locations=\\\\attacker\\share\\evil.conf"));
+        assert!(!Downloader::is_safe_soundcloud_url("--exec=calc.exe"));
+        assert!(!Downloader::is_safe_soundcloud_url("http://soundcloud.com/a/b"));
+        assert!(!Downloader::is_safe_soundcloud_url("https://evil.com/soundcloud.com/a"));
+        assert!(Downloader::is_safe_soundcloud_url("https://soundcloud.com/artist/track"));
+        assert!(Downloader::is_safe_soundcloud_url("https://on.soundcloud.com/xyz123"));
+    }
+
+    #[test]
+    fn youtube_id_validator_blocks_flags_and_shell_metacharacters() {
+        assert!(Downloader::is_valid_youtube_video_id("dQw4w9WgXcQ"));
+        assert!(Downloader::is_valid_youtube_video_id("-tKVN2mAKRI"));
+        assert!(!Downloader::is_valid_youtube_video_id("--exec calc"));
+        assert!(!Downloader::is_valid_youtube_video_id("abc;whoami"));
+        assert!(!Downloader::is_valid_youtube_video_id("short"));
+    }
+
+    #[test]
+    fn sanitize_filename_strips_ytdlp_template_and_leading_dot_dash() {
+        let cleaned = Downloader::sanitize_filename("..--%(title)s/evil\\track");
+        assert!(!cleaned.contains('%'));
+        assert!(!cleaned.contains('/'));
+        assert!(!cleaned.contains('\\'));
+        assert!(!cleaned.starts_with('.'));
+        assert!(!cleaned.starts_with('-'));
+    }
 }

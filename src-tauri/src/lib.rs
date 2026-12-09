@@ -313,7 +313,7 @@ async fn import_external_playlist(
 
 #[tauri::command]
 fn get_lan_stream_info() -> Option<String> {
-    proxy::get_local_ip().map(|ip| format!("http://{}:{}", ip, proxy::PROXY_PORT))
+    proxy::get_lan_stream_base_url()
 }
 
 #[tauri::command]
@@ -346,6 +346,9 @@ fn scan_music_folder(folder_path: String) -> Result<Vec<Track>, String> {
 
 #[tauri::command]
 fn play_track(track: Track, state: State<'_, AudioPlayerManager>) -> Result<(), String> {
+    if matches!(track.source, models::TrackSource::Local) {
+        proxy::register_allowed_audio_file(&track.path_or_url);
+    }
     state.play(track)
 }
 
@@ -354,6 +357,9 @@ async fn play_track_verified(
     track: Track,
     state: State<'_, AudioPlayerManager>,
 ) -> Result<(), String> {
+    if matches!(track.source, models::TrackSource::Local) {
+        proxy::register_allowed_audio_file(&track.path_or_url);
+    }
     let mgr = state.inner().clone();
     tokio::task::spawn_blocking(move || mgr.play_checked(track))
         .await
@@ -1539,7 +1545,9 @@ fn get_default_download_directory() -> Result<String, String> {
 
 #[tauri::command]
 async fn download_track(track: Track, target_dir: Option<String>) -> Result<Track, String> {
-    downloader::Downloader::download(&track, target_dir).await
+    let downloaded = downloader::Downloader::download(&track, target_dir).await?;
+    proxy::register_allowed_audio_file(&downloaded.path_or_url);
+    Ok(downloaded)
 }
 
 #[tauri::command]
@@ -1978,6 +1986,29 @@ struct UpdateProgressPayload {
     total_mb: String,
 }
 
+fn is_trusted_update_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || !trimmed.starts_with("https://github.com/anhdangtutien/Spytify/releases/download/")
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.contains('@')
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let path_only = trimmed.split(&['?', '#'][..]).next().unwrap_or("");
+    let lower = path_only.to_lowercase();
+    lower.ends_with(".exe") || lower.ends_with(".msi") || lower.ends_with(".dmg")
+}
+
+fn is_trusted_redirect_host(host: &str) -> bool {
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "github.com" | "objects.githubusercontent.com" | "release-assets.githubusercontent.com"
+    )
+}
+
 #[tauri::command]
 async fn download_and_install_update(
     app: tauri::AppHandle,
@@ -1991,13 +2022,12 @@ async fn download_and_install_update(
     }
 
     let client = reqwest::Client::builder()
-        .user_agent("Spytify-Desktop-App/1.1.4")
+        .user_agent("Spytify-Desktop-App/1.3.7")
         .timeout(std::time::Duration::from_secs(600))
         .build()
         .map_err(|e| e.to_string())?;
 
-    // If download_url is a GitHub releases webpage or wrong-OS extension,
-    // resolve the direct platform installer (.dmg on macOS, .exe/.msi on Windows) via GitHub API
+    // Only accept official GitHub Releases binaries from anhdangtutien/Spytify.
     let is_macos = cfg!(target_os = "macos");
     let mut resolved_url = download_url.trim().to_string();
     let lower_url = resolved_url.to_lowercase();
@@ -2006,7 +2036,7 @@ async fn download_and_install_update(
     } else {
         lower_url.ends_with(".exe") || lower_url.ends_with(".msi")
     };
-    if !matches_platform {
+    if !is_trusted_update_url(&resolved_url) || !matches_platform {
         if let Ok(api_res) = client
             .get("https://api.github.com/repos/anhdangtutien/Spytify/releases/latest")
             .header("Accept", "application/vnd.github.v3+json")
@@ -2048,6 +2078,10 @@ async fn download_and_install_update(
         }
     }
 
+    if !is_trusted_update_url(&resolved_url) {
+        return Err("Nguồn tải bản cập nhật không hợp lệ — chỉ chấp nhận bản phát hành chính thức từ GitHub Spytify.".to_string());
+    }
+
     let mut res = client
         .get(&resolved_url)
         .header("Accept", "application/octet-stream")
@@ -2056,6 +2090,11 @@ async fn download_and_install_update(
         .send()
         .await
         .map_err(|e| format!("Không thể kết nối tải bản cập nhật: {}", e))?;
+
+    let final_url = res.url();
+    if final_url.scheme() != "https" || !final_url.host_str().map(is_trusted_redirect_host).unwrap_or(false) {
+        return Err("Chuyển hướng tải cập nhật không hợp lệ và đã bị chặn vì lý do bảo mật.".to_string());
+    }
 
     if !res.status().is_success() {
         return Err(format!("Lỗi máy chủ tải file (HTTP {})", res.status()));
@@ -2301,7 +2340,8 @@ pub fn run() {
             }
         }))
         .setup(|app| {
-            // Start local audio CORS streaming proxy for Web Audio & WebRTC broadcast
+            // Start authenticated audio CORS streaming proxy & register default downloads directory
+            proxy::register_allowed_audio_root(downloader::Downloader::get_default_download_dir());
             proxy::start_audio_proxy();
 
             if let Some(window) = app.get_webview_window("main") {

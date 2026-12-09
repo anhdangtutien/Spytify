@@ -1,0 +1,1031 @@
+import {
+  applyCors,
+  authenticateApiCaller,
+  buildSupabaseRestHeaders,
+  checkRateLimit,
+  getSupabaseServerConfig,
+  readJsonBody,
+  resolveVerifiedSpytifyUserId,
+  sendJson,
+} from './_security.js';
+
+const MAX_BODY_BYTES = 256 * 1024;
+const MAX_CHAT_MESSAGES_LIMIT = 80;
+const MAX_CONTENT_LEN = 24_000;
+const OFFICIAL_SERVER_ID = 'srv_spytify_official';
+const SERVER_CHAT_ROOM_PREFIX = 'spytify_srv_chat_';
+const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry_v1';
+const SERVER_INVITES_ROOM_ID = 'spytify_server_invites_v1';
+
+const RESERVED_ROOM_IDS = new Set([
+  'spytify_system_remote_config',
+  'remote_config_current',
+  SERVERS_REGISTRY_ROOM_ID,
+  SERVER_INVITES_ROOM_ID,
+  'spytify_account_status',
+]);
+
+export function isReservedSystemRoom(roomId) {
+  if (typeof roomId !== 'string') return true;
+  const clean = roomId.trim();
+  if (!clean) return true;
+  if (RESERVED_ROOM_IDS.has(clean)) return true;
+  if (clean.startsWith('settings_')) return true;
+  if (clean.startsWith('account_status_')) return true;
+  if (clean.startsWith('srv_reg_') || clean.startsWith('srv_inv_')) return true;
+  return false;
+}
+
+export function isUserInDmRoom(roomId, userId) {
+  if (typeof roomId !== 'string' || typeof userId !== 'string') return false;
+  const cleanRoom = roomId.trim();
+  const cleanUser = userId.trim();
+  if (!cleanUser || !cleanRoom.startsWith('dm_')) return false;
+  const rest = cleanRoom.slice(3);
+  return rest.startsWith(`${cleanUser}_`) || rest.endsWith(`_${cleanUser}`);
+}
+
+export function sanitizeServerSafeUrl(raw, allowDataImage = false) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 400_000) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('https://') || lower.startsWith('http://')) {
+    return trimmed;
+  }
+  if (allowDataImage && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
+function sanitizeServerTrackPathOrUrl(rawPath, source) {
+  if (typeof rawPath !== 'string') return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.startsWith('-') || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return null;
+  }
+  if (source === 'soundcloud' || source === 'audius') {
+    if (/\s/.test(trimmed) || !/^https:\/\//i.test(trimmed)) return null;
+    return trimmed.slice(0, 1024);
+  }
+  if (source === 'youtube') {
+    if (/^https:\/\//i.test(trimmed)) {
+      return /\s/.test(trimmed) ? null : trimmed.slice(0, 1024);
+    }
+    return /^(?:yt_)?[A-Za-z0-9_-]{6,32}$/.test(trimmed) ? trimmed : null;
+  }
+  return trimmed.slice(0, 1024);
+}
+
+export function sanitizeServerTrackEmbed(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (typeof raw.title !== 'string' || !raw.title.trim()) return null;
+  const allowedSources = new Set(['local', 'youtube', 'soundcloud', 'audius']);
+  const source = allowedSources.has(raw.source) ? raw.source : 'youtube';
+  const safePathOrUrl = sanitizeServerTrackPathOrUrl(raw.path_or_url, source);
+  if (!safePathOrUrl) return null;
+  const dur =
+    typeof raw.duration_secs === 'number' && Number.isFinite(raw.duration_secs) && raw.duration_secs >= 0
+      ? Math.min(raw.duration_secs, 86400 * 7)
+      : 0;
+  return {
+    id: typeof raw.id === 'string' ? raw.id.slice(0, 160) : `tr_${Date.now()}`,
+    title: raw.title.slice(0, 200),
+    artist: typeof raw.artist === 'string' && raw.artist.trim() ? raw.artist.slice(0, 140) : 'Unknown Artist',
+    album: typeof raw.album === 'string' ? raw.album.slice(0, 140) : '',
+    duration_secs: dur,
+    path_or_url: safePathOrUrl,
+    cover_art: sanitizeServerSafeUrl(raw.cover_art, false),
+    source,
+    is_downloaded: Boolean(raw.is_downloaded),
+  };
+}
+
+export function sanitizeServerFileAttachment(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (
+    typeof raw.name !== 'string' ||
+    !raw.name.trim() ||
+    typeof raw.mime_type !== 'string' ||
+    typeof raw.storage_path !== 'string' ||
+    !raw.storage_path.trim()
+  ) {
+    return null;
+  }
+  if (typeof raw.size !== 'number' || !Number.isFinite(raw.size) || raw.size < 0 || raw.size > 10 * 1024 * 1024) {
+    return null;
+  }
+  const safeUrl = sanitizeServerSafeUrl(raw.url, false);
+  const safePublicUrl = sanitizeServerSafeUrl(raw.public_url, false);
+  return {
+    name: raw.name.slice(0, 255),
+    mime_type: raw.mime_type.slice(0, 128),
+    size: raw.size,
+    storage_path: raw.storage_path.slice(0, 512),
+    ...(safeUrl ? { url: safeUrl } : {}),
+    ...(safePublicUrl ? { public_url: safePublicUrl } : {}),
+  };
+}
+
+function normalizeIdList(arr) {
+  if (!Array.isArray(arr)) return [];
+  return Array.from(
+    new Set(
+      arr
+        .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.trim() !== 'usr_me')
+        .map((id) => id.trim().slice(0, 160))
+    )
+  ).slice(0, 500);
+}
+
+function sameIdSet(a, b) {
+  const sa = new Set(normalizeIdList(a));
+  const sb = new Set(normalizeIdList(b));
+  if (sa.size !== sb.size) return false;
+  for (const x of sa) {
+    if (!sb.has(x)) return false;
+  }
+  return true;
+}
+
+function sanitizeServerChannels(channels) {
+  if (!Array.isArray(channels)) return [];
+  return channels
+    .filter((ch) => ch && typeof ch === 'object' && !Array.isArray(ch) && typeof ch.id === 'string' && typeof ch.name === 'string')
+    .slice(0, 100)
+    .map((ch) => ({
+      ...ch,
+      id: ch.id.trim().slice(0, 160),
+      name: ch.name.trim().slice(0, 80),
+      type: ch.type === 'voice' || ch.type === 'stage' ? ch.type : 'text',
+    }));
+}
+
+export function validateServerMutation({ existingServer, incomingServer, actorId }) {
+  const cleanActor = String(actorId || '').trim();
+  if (!cleanActor || !incomingServer || typeof incomingServer !== 'object' || Array.isArray(incomingServer)) {
+    return { ok: false, status: 400, error: 'Invalid server payload' };
+  }
+  const serverId = typeof incomingServer.id === 'string' ? incomingServer.id.trim().slice(0, 160) : '';
+  if (!serverId || serverId === 'srv_none') {
+    return { ok: false, status: 400, error: 'Invalid server ID' };
+  }
+
+  // Creating a brand-new server: enforce owner_id = actorId
+  if (!existingServer || existingServer.deleted) {
+    const serverName = typeof incomingServer.name === 'string' ? incomingServer.name.trim().slice(0, 100) : '';
+    if (!serverName) {
+      return { ok: false, status: 400, error: 'Server name is required' };
+    }
+    const members = normalizeIdList(incomingServer.member_ids);
+    if (!members.includes(cleanActor)) members.push(cleanActor);
+    const mergedServer = {
+      ...incomingServer,
+      id: serverId,
+      name: serverName,
+      owner_id: cleanActor,
+      member_ids: members,
+      moderator_ids: [],
+      kicked_ids: [],
+      channels: sanitizeServerChannels(incomingServer.channels),
+      icon: sanitizeServerSafeUrl(incomingServer.icon, true) || (typeof incomingServer.icon === 'string' ? incomingServer.icon.slice(0, 24) : '🎧'),
+      banner: sanitizeServerSafeUrl(incomingServer.banner, true) || undefined,
+    };
+    return { ok: true, mergedServer };
+  }
+
+  const isOwner = existingServer.owner_id === cleanActor;
+  const existingMods = normalizeIdList(existingServer.moderator_ids);
+  const existingMembers = normalizeIdList(existingServer.member_ids);
+  const existingKicked = normalizeIdList(existingServer.kicked_ids);
+  const existingOptedOut = normalizeIdList(existingServer.opted_out_ids);
+  const isMod = !isOwner && existingMods.includes(cleanActor);
+  const isKicked = !isOwner && existingKicked.includes(cleanActor);
+
+  if (isOwner) {
+    const nextOwner =
+      typeof incomingServer.owner_id === 'string' && incomingServer.owner_id.trim()
+        ? incomingServer.owner_id.trim().slice(0, 160)
+        : existingServer.owner_id;
+    const nextMembers = normalizeIdList(incomingServer.member_ids);
+    if (!nextMembers.includes(nextOwner)) nextMembers.push(nextOwner);
+    const mergedServer = {
+      ...existingServer,
+      ...incomingServer,
+      id: serverId,
+      name: typeof incomingServer.name === 'string' && incomingServer.name.trim() ? incomingServer.name.trim().slice(0, 100) : existingServer.name,
+      owner_id: nextOwner,
+      member_ids: nextMembers,
+      moderator_ids: normalizeIdList(incomingServer.moderator_ids).filter((id) => id !== nextOwner),
+      kicked_ids: normalizeIdList(incomingServer.kicked_ids).filter((id) => id !== nextOwner),
+      channels: Array.isArray(incomingServer.channels) ? sanitizeServerChannels(incomingServer.channels) : sanitizeServerChannels(existingServer.channels),
+      icon: sanitizeServerSafeUrl(incomingServer.icon, true) || (typeof incomingServer.icon === 'string' ? incomingServer.icon.slice(0, 24) : existingServer.icon),
+      banner: incomingServer.banner === null ? undefined : (sanitizeServerSafeUrl(incomingServer.banner, true) || existingServer.banner),
+    };
+    return { ok: true, mergedServer };
+  }
+
+  if (isMod) {
+    // Moderators cannot transfer ownership or edit moderator roles
+    if (
+      (typeof incomingServer.owner_id === 'string' && incomingServer.owner_id.trim() && incomingServer.owner_id.trim() !== existingServer.owner_id) ||
+      (Array.isArray(incomingServer.moderator_ids) && !sameIdSet(incomingServer.moderator_ids, existingMods))
+    ) {
+      return { ok: false, status: 403, error: 'Only server owner can modify admin roles or ownership' };
+    }
+    const nextKicked = normalizeIdList(incomingServer.kicked_ids).filter(
+      (id) => id !== existingServer.owner_id && !existingMods.includes(id)
+    );
+    const nextMembers = normalizeIdList(incomingServer.member_ids);
+    if (existingServer.owner_id && !nextMembers.includes(existingServer.owner_id)) {
+      nextMembers.push(existingServer.owner_id);
+    }
+    const mergedServer = {
+      ...existingServer,
+      ...incomingServer,
+      id: serverId,
+      name: typeof incomingServer.name === 'string' && incomingServer.name.trim() ? incomingServer.name.trim().slice(0, 100) : existingServer.name,
+      owner_id: existingServer.owner_id,
+      moderator_ids: existingMods,
+      kicked_ids: nextKicked,
+      member_ids: nextMembers,
+      channels: Array.isArray(incomingServer.channels) ? sanitizeServerChannels(incomingServer.channels) : sanitizeServerChannels(existingServer.channels),
+    };
+    return { ok: true, mergedServer };
+  }
+
+  // Regular member / joining user: ONLY self-join or self-leave is allowed!
+  if (isKicked) {
+    return { ok: false, status: 403, error: 'You are banned or kicked from this server' };
+  }
+
+  if (
+    (typeof incomingServer.owner_id === 'string' && incomingServer.owner_id.trim() && incomingServer.owner_id.trim() !== existingServer.owner_id) ||
+    (Array.isArray(incomingServer.moderator_ids) && !sameIdSet(incomingServer.moderator_ids, existingMods)) ||
+    (Array.isArray(incomingServer.kicked_ids) && !sameIdSet(incomingServer.kicked_ids, existingKicked)) ||
+    (typeof incomingServer.name === 'string' && incomingServer.name.trim() && incomingServer.name.trim() !== String(existingServer.name || '').trim())
+  ) {
+    return { ok: false, status: 403, error: 'Forbidden: insufficient permissions to modify server settings or roles' };
+  }
+
+  const incomingMembers = normalizeIdList(incomingServer.member_ids);
+  const actorInIncoming = incomingMembers.includes(cleanActor);
+  const nextMembers = existingMembers.filter((id) => id !== cleanActor);
+  if (actorInIncoming) {
+    nextMembers.push(cleanActor);
+  }
+  if (existingServer.owner_id && existingServer.owner_id !== 'usr_me' && !nextMembers.includes(existingServer.owner_id)) {
+    nextMembers.push(existingServer.owner_id);
+  }
+
+  const nextOptedOut =
+    serverId === OFFICIAL_SERVER_ID
+      ? (() => {
+          const incOpted = normalizeIdList(incomingServer.opted_out_ids);
+          const filtered = existingOptedOut.filter((id) => id !== cleanActor);
+          if (incOpted.includes(cleanActor)) filtered.push(cleanActor);
+          return filtered;
+        })()
+      : existingOptedOut;
+
+  const mergedServer = {
+    ...existingServer,
+    member_ids: nextMembers,
+    ...(serverId === OFFICIAL_SERVER_ID ? { opted_out_ids: nextOptedOut } : {}),
+  };
+
+  return { ok: true, mergedServer };
+}
+
+async function supabaseServiceFetch(path, { method = 'GET', body, prefer } = {}) {
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const { url } = getSupabaseServerConfig();
+  if (!serviceRoleKey || !url) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is missing');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const headers = buildSupabaseRestHeaders(serviceRoleKey, {
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {}),
+    });
+    const res = await fetch(`${url}/rest/v1/${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    const text = await res.text().catch(() => '');
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {}
+    return { ok: res.ok, status: res.status, data: json, rawText: text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchProfileBasic(userId) {
+  const res = await supabaseServiceFetch(
+    `spytify_profiles?select=id,username,display_name&id=eq.${encodeURIComponent(userId)}&limit=1`
+  );
+  if (!res.ok || !Array.isArray(res.data)) return null;
+  return res.data[0] || null;
+}
+
+async function fetchServerByIdService(serverId) {
+  const cleanId = String(serverId || '').trim();
+  if (!cleanId) return null;
+
+  const commRes = await supabaseServiceFetch(
+    `spytify_community_servers?select=id,owner_id,server_data,deleted,updated_at&id=eq.${encodeURIComponent(cleanId)}&limit=1`
+  );
+  if (commRes.ok && Array.isArray(commRes.data) && commRes.data[0]) {
+    const row = commRes.data[0];
+    if (row.deleted) return { id: cleanId, deleted: true };
+    const parsed = typeof row.server_data === 'string' ? JSON.parse(row.server_data) : row.server_data;
+    if (parsed?.id) return parsed;
+  }
+
+  const legRes = await supabaseServiceFetch(
+    `spytify_direct_messages?select=content&id=eq.${encodeURIComponent(`srv_reg_${cleanId}`)}&limit=1`
+  );
+  if (legRes.ok && Array.isArray(legRes.data) && legRes.data[0]?.content) {
+    try {
+      const parsed = JSON.parse(legRes.data[0].content);
+      if (parsed?.id) return parsed;
+    } catch {}
+  }
+
+  return null;
+}
+
+function isUserInServer(server, userId) {
+  if (!server || server.deleted) return false;
+  if (server.owner_id === userId) return true;
+  if (Array.isArray(server.kicked_ids) && server.kicked_ids.includes(userId)) return false;
+  if (server.id === OFFICIAL_SERVER_ID) return true;
+  return (
+    (Array.isArray(server.member_ids) && server.member_ids.includes(userId)) ||
+    (Array.isArray(server.moderator_ids) && server.moderator_ids.includes(userId))
+  );
+}
+
+function isUserServerManager(server, userId) {
+  if (!server || server.deleted) return false;
+  return server.owner_id === userId || (Array.isArray(server.moderator_ids) && server.moderator_ids.includes(userId));
+}
+
+export default async function handler(req, res) {
+  const cors = applyCors(req, res, {
+    methods: 'POST, OPTIONS',
+    allowHeaders: 'Content-Type, Authorization',
+  });
+  if (cors.handled) return;
+
+  if (req.method !== 'POST') {
+    return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+    return sendJson(res, 503, {
+      ok: false,
+      configured: false,
+      error: 'Community service requires SUPABASE_SERVICE_ROLE_KEY',
+    });
+  }
+
+  if (!checkRateLimit(req, res, { bucket: 'comm_ip', limit: 120, windowMs: 60_000 })) {
+    return;
+  }
+
+  const auth = await authenticateApiCaller(req);
+  if (!auth.ok) {
+    return sendJson(res, auth.status || 401, { ok: false, error: auth.error || 'Unauthorized' });
+  }
+
+  const verifiedUserId = await resolveVerifiedSpytifyUserId(auth);
+  if (!verifiedUserId) {
+    return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    const isTooLarge = err?.message === 'Payload too large';
+    return sendJson(res, isTooLarge ? 413 : 400, {
+      ok: false,
+      error: isTooLarge ? 'Request body too large' : 'Invalid JSON body',
+    });
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  const action = typeof body?.action === 'string' ? body.action.trim() : '';
+
+  try {
+    if (action === 'send_message') {
+      const msg = body?.message;
+      const roomId = typeof msg?.room_id === 'string' ? msg.room_id.trim() : '';
+      if (!roomId || isReservedSystemRoom(roomId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden room target' });
+      }
+
+      const serverId = roomId.startsWith(SERVER_CHAT_ROOM_PREFIX)
+        ? roomId.slice(SERVER_CHAT_ROOM_PREFIX.length)
+        : null;
+
+      if (serverId) {
+        const srv = await fetchServerByIdService(serverId);
+        if (srv) {
+          if (!isUserInServer(srv, verifiedUserId)) {
+            return sendJson(res, 403, { ok: false, error: 'You are not a member of this server' });
+          }
+        } else if (serverId !== OFFICIAL_SERVER_ID) {
+          return sendJson(res, 403, { ok: false, error: 'Server not found' });
+        }
+      } else if (!isUserInDmRoom(roomId, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'You are not a participant of this DM room' });
+      }
+
+      if (safeMsgId === 'msg_spytify_official_welcome_v1' && serverId === OFFICIAL_SERVER_ID) {
+        const existingWelcome = await supabaseServiceFetch(
+          'spytify_community_messages?select=id&id=eq.msg_spytify_official_welcome_v1&limit=1'
+        );
+        if (existingWelcome.ok && Array.isArray(existingWelcome.data) && existingWelcome.data.length > 0) {
+          return sendJson(res, 200, { ok: true, id: safeMsgId, senderId: 'spytify_official_team' });
+        }
+      }
+
+      const isOfficialWelcomeSeed =
+        safeMsgId === 'msg_spytify_official_welcome_v1' && serverId === OFFICIAL_SERVER_ID;
+      const effectiveSenderId = isOfficialWelcomeSeed ? 'spytify_official_team' : verifiedUserId;
+      const profile = isOfficialWelcomeSeed ? null : await fetchProfileBasic(verifiedUserId);
+      const safeUsername = isOfficialWelcomeSeed
+        ? 'spytify'
+        : String(profile?.username || msg?.sender_username || 'operative').slice(0, 80);
+      const safeDisplayName = isOfficialWelcomeSeed
+        ? 'Spytify Official'
+        : String(profile?.display_name || msg?.sender_display_name || safeUsername).slice(0, 100);
+      const sentAt = typeof msg?.sent_at === 'string' ? msg.sent_at.slice(0, 64) : new Date().toISOString();
+      const rawContent = typeof body?.encodedContent === 'string'
+        ? body.encodedContent.slice(0, MAX_CONTENT_LEN)
+        : typeof msg?.content === 'string'
+        ? msg.content.slice(0, MAX_CONTENT_LEN)
+        : '';
+      const safeTrackEmbed = sanitizeServerTrackEmbed(msg?.track_embed);
+      const safeFile = sanitizeServerFileAttachment(msg?.file_attachment);
+      const safeImage = sanitizeServerSafeUrl(msg?.image_url, true);
+
+      const legacyRow = {
+        id: safeMsgId,
+        room_id: roomId,
+        sender_id: effectiveSenderId,
+        receiver_id: typeof msg?.receiver_id === 'string' ? msg.receiver_id.slice(0, 160) : '',
+        sender_username: safeUsername,
+        sender_display_name: safeDisplayName,
+        sender_avatar: null,
+        content: rawContent,
+        track_embed: safeTrackEmbed,
+        image_url: safeImage,
+        created_at: typeof msg?.created_at === 'string' ? msg.created_at.slice(0, 64) : '',
+        sent_at: sentAt,
+      };
+
+      await supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: legacyRow,
+      });
+
+      if (serverId) {
+        await supabaseServiceFetch('spytify_community_messages?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            id: safeMsgId,
+            server_id: serverId,
+            channel_id: legacyRow.receiver_id,
+            sender_id: effectiveSenderId,
+            sender_username: safeUsername,
+            sender_display_name: safeDisplayName,
+            sender_avatar: null,
+            content: rawContent,
+            track_embed: safeTrackEmbed,
+            image_url: safeImage,
+            file_attachment: safeFile,
+            created_at: legacyRow.created_at,
+            sent_at: sentAt,
+          },
+        });
+      }
+
+      // Prune beyond latest 80 messages in background
+      const oldLegacy = await supabaseServiceFetch(
+        `spytify_direct_messages?select=id&room_id=eq.${encodeURIComponent(roomId)}&order=sent_at.desc&offset=${MAX_CHAT_MESSAGES_LIMIT}&limit=100`
+      );
+      if (oldLegacy.ok && Array.isArray(oldLegacy.data) && oldLegacy.data.length > 0) {
+        const ids = oldLegacy.data.map((r) => r.id).filter(Boolean);
+        if (ids.length > 0) {
+          await supabaseServiceFetch(
+            `spytify_direct_messages?id=in.(${ids.map((id) => `"${String(id).replace(/"/g, '')}"`).join(',')})`,
+            { method: 'DELETE' }
+          );
+        }
+      }
+
+      return sendJson(res, 200, { ok: true, id: safeMsgId, senderId: effectiveSenderId });
+    }
+
+    if (action === 'fetch_messages') {
+      const roomId = typeof body?.roomId === 'string' ? body.roomId.trim() : '';
+      if (!roomId || isReservedSystemRoom(roomId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden room access' });
+      }
+      const serverId = roomId.startsWith(SERVER_CHAT_ROOM_PREFIX)
+        ? roomId.slice(SERVER_CHAT_ROOM_PREFIX.length)
+        : null;
+
+      if (serverId) {
+        const srv = await fetchServerByIdService(serverId);
+        if (srv) {
+          if (!isUserInServer(srv, verifiedUserId)) {
+            return sendJson(res, 403, { ok: false, error: 'Not a member of this server' });
+          }
+        } else if (serverId !== OFFICIAL_SERVER_ID) {
+          return sendJson(res, 200, { ok: true, rows: [] });
+        }
+
+        const [commRes, legRes] = await Promise.all([
+          supabaseServiceFetch(
+            `spytify_community_messages?select=id,server_id,channel_id,sender_id,sender_username,sender_display_name,content,track_embed,image_url,file_attachment,created_at,sent_at&server_id=eq.${encodeURIComponent(serverId)}&order=sent_at.desc&limit=${MAX_CHAT_MESSAGES_LIMIT}`
+          ),
+          supabaseServiceFetch(
+            `spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,track_embed,image_url,created_at,sent_at&room_id=eq.${encodeURIComponent(roomId)}&order=sent_at.desc&limit=${MAX_CHAT_MESSAGES_LIMIT}`
+          ),
+        ]);
+        const commRows = commRes.ok && Array.isArray(commRes.data) ? commRes.data : [];
+        const legRows = legRes.ok && Array.isArray(legRes.data) ? legRes.data : [];
+        return sendJson(res, 200, { ok: true, communityRows: commRows, legacyRows: legRows });
+      }
+
+      if (!isUserInDmRoom(roomId, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden DM access' });
+      }
+
+      const legRes = await supabaseServiceFetch(
+        `spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,track_embed,image_url,created_at,sent_at&room_id=eq.${encodeURIComponent(roomId)}&order=sent_at.desc&limit=${MAX_CHAT_MESSAGES_LIMIT}`
+      );
+      if (!legRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to load messages' });
+      }
+      return sendJson(res, 200, { ok: true, legacyRows: Array.isArray(legRes.data) ? legRes.data : [] });
+    }
+
+    if (action === 'edit_message') {
+      const messageId = typeof body?.messageId === 'string' ? body.messageId.trim() : '';
+      const content = typeof body?.content === 'string' ? body.content.slice(0, MAX_CONTENT_LEN) : null;
+      if (!messageId || content === null) {
+        return sendJson(res, 400, { ok: false, error: 'messageId and content are required' });
+      }
+
+      const [legCheck, commCheck] = await Promise.all([
+        supabaseServiceFetch(`spytify_direct_messages?select=id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+        supabaseServiceFetch(`spytify_community_messages?select=id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+      ]);
+      const existing = legCheck.data?.[0] || commCheck.data?.[0];
+      if (!existing) {
+        return sendJson(res, 404, { ok: false, error: 'Message not found' });
+      }
+      if (existing.sender_id !== verifiedUserId) {
+        return sendJson(res, 403, { ok: false, error: 'You can only edit your own messages' });
+      }
+
+      await Promise.all([
+        supabaseServiceFetch(`spytify_direct_messages?id=eq.${encodeURIComponent(messageId)}`, {
+          method: 'PATCH',
+          body: { content },
+        }),
+        supabaseServiceFetch(`spytify_community_messages?id=eq.${encodeURIComponent(messageId)}`, {
+          method: 'PATCH',
+          body: { content },
+        }),
+      ]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'delete_message') {
+      const messageId = typeof body?.messageId === 'string' ? body.messageId.trim() : '';
+      if (!messageId) {
+        return sendJson(res, 400, { ok: false, error: 'messageId is required' });
+      }
+      const [legCheck, commCheck] = await Promise.all([
+        supabaseServiceFetch(`spytify_direct_messages?select=id,room_id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+        supabaseServiceFetch(`spytify_community_messages?select=id,server_id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+      ]);
+      const existing = legCheck.data?.[0] || commCheck.data?.[0];
+      if (!existing) {
+        return sendJson(res, 200, { ok: true });
+      }
+      let canDelete = existing.sender_id === verifiedUserId;
+      if (!canDelete) {
+        const srvId =
+          existing.server_id ||
+          (typeof existing.room_id === 'string' && existing.room_id.startsWith(SERVER_CHAT_ROOM_PREFIX)
+            ? existing.room_id.slice(SERVER_CHAT_ROOM_PREFIX.length)
+            : null);
+        if (srvId) {
+          const srv = await fetchServerByIdService(srvId);
+          if (isUserServerManager(srv, verifiedUserId)) {
+            canDelete = true;
+          }
+        }
+      }
+      if (!canDelete) {
+        return sendJson(res, 403, { ok: false, error: 'Insufficient permissions to delete this message' });
+      }
+      await Promise.all([
+        supabaseServiceFetch(`spytify_direct_messages?id=eq.${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
+        supabaseServiceFetch(`spytify_community_messages?id=eq.${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
+      ]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'clear_dm') {
+      const roomId = typeof body?.roomId === 'string' ? body.roomId.trim() : '';
+      if (!isUserInDmRoom(roomId, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden DM room clear' });
+      }
+      await supabaseServiceFetch(
+        `spytify_direct_messages?room_id=eq.${encodeURIComponent(roomId)}`,
+        { method: 'DELETE' }
+      );
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'purge_expired_messages') {
+      const roomId = typeof body?.roomId === 'string' ? body.roomId.trim() : '';
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      const thresholdIso = typeof body?.thresholdIso === 'string' ? body.thresholdIso.trim() : '';
+      if (!thresholdIso) {
+        return sendJson(res, 400, { ok: false, error: 'thresholdIso is required' });
+      }
+      if (serverId) {
+        const srv = await fetchServerByIdService(serverId);
+        if (!isUserInServer(srv, verifiedUserId)) {
+          return sendJson(res, 403, { ok: false, error: 'Not a member of this server' });
+        }
+        await Promise.all([
+          supabaseServiceFetch(
+            `spytify_community_messages?server_id=eq.${encodeURIComponent(serverId)}&created_at=lt.${encodeURIComponent(thresholdIso)}`,
+            { method: 'DELETE' }
+          ),
+          supabaseServiceFetch(
+            `spytify_direct_messages?room_id=eq.${encodeURIComponent(`${SERVER_CHAT_ROOM_PREFIX}${serverId}`)}&sent_at=lt.${encodeURIComponent(thresholdIso)}`,
+            { method: 'DELETE' }
+          ),
+        ]);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (!isUserInDmRoom(roomId, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden DM purge' });
+      }
+      await supabaseServiceFetch(
+        `spytify_direct_messages?room_id=eq.${encodeURIComponent(roomId)}&sent_at=lt.${encodeURIComponent(thresholdIso)}`,
+        { method: 'DELETE' }
+      );
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'delete_channel_messages') {
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      const channelId = typeof body?.channelId === 'string' ? body.channelId.trim() : '';
+      if (!serverId || !channelId) {
+        return sendJson(res, 400, { ok: false, error: 'serverId and channelId required' });
+      }
+      const srv = await fetchServerByIdService(serverId);
+      if (!isUserServerManager(srv, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Only server managers can delete channel messages' });
+      }
+      await Promise.all([
+        supabaseServiceFetch(
+          `spytify_community_messages?server_id=eq.${encodeURIComponent(serverId)}&channel_id=eq.${encodeURIComponent(channelId)}`,
+          { method: 'DELETE' }
+        ),
+        supabaseServiceFetch(
+          `spytify_direct_messages?room_id=eq.${encodeURIComponent(`${SERVER_CHAT_ROOM_PREFIX}${serverId}`)}&receiver_id=eq.${encodeURIComponent(channelId)}`,
+          { method: 'DELETE' }
+        ),
+      ]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'set_dm_auto_delete') {
+      const roomId = typeof body?.roomId === 'string' ? body.roomId.trim() : '';
+      const hours = Number(body?.hours) || 0;
+      if (!isUserInDmRoom(roomId, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden DM settings' });
+      }
+      await supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          id: `dm_autodel_${roomId}`,
+          room_id: `settings_${roomId}`,
+          sender_id: 'system',
+          receiver_id: roomId,
+          content: JSON.stringify({ roomId, autoDeleteHours: hours }),
+          sent_at: new Date().toISOString(),
+        },
+      });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'get_dm_auto_delete') {
+      const roomId = typeof body?.roomId === 'string' ? body.roomId.trim() : '';
+      if (!isUserInDmRoom(roomId, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden DM settings' });
+      }
+      const r = await supabaseServiceFetch(
+        `spytify_direct_messages?select=content&id=eq.${encodeURIComponent(`dm_autodel_${roomId}`)}&limit=1`
+      );
+      let hours = 0;
+      if (r.ok && Array.isArray(r.data) && r.data[0]?.content) {
+        try {
+          hours = Number(JSON.parse(r.data[0].content).autoDeleteHours) || 0;
+        } catch {}
+      }
+      return sendJson(res, 200, { ok: true, hours });
+    }
+
+    if (action === 'fetch_dm_partners') {
+      const [incRes, outRes] = await Promise.all([
+        supabaseServiceFetch(
+          `spytify_direct_messages?select=sender_id&receiver_id=eq.${encodeURIComponent(verifiedUserId)}&room_id=like.dm_*&order=sent_at.desc&limit=200`
+        ),
+        supabaseServiceFetch(
+          `spytify_direct_messages?select=receiver_id&sender_id=eq.${encodeURIComponent(verifiedUserId)}&room_id=like.dm_*&order=sent_at.desc&limit=200`
+        ),
+      ]);
+      const set = new Set();
+      (incRes.data || []).forEach((r) => {
+        if (r?.sender_id && r.sender_id !== verifiedUserId) set.add(String(r.sender_id));
+      });
+      (outRes.data || []).forEach((r) => {
+        if (r?.receiver_id && r.receiver_id !== verifiedUserId) set.add(String(r.receiver_id));
+      });
+      return sendJson(res, 200, { ok: true, partnerIds: Array.from(set) });
+    }
+
+    if (action === 'fetch_incoming_dms') {
+      const since = typeof body?.since === 'string' ? body.since.trim() : '';
+      const orderClause = since ? `sent_at=gt.${encodeURIComponent(since)}&order=sent_at.asc` : 'order=sent_at.desc';
+      const r = await supabaseServiceFetch(
+        `spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,track_embed,created_at,sent_at&receiver_id=eq.${encodeURIComponent(verifiedUserId)}&room_id=like.dm_*&sender_id=neq.${encodeURIComponent(verifiedUserId)}&${orderClause}&limit=${MAX_CHAT_MESSAGES_LIMIT}`
+      );
+      return sendJson(res, 200, { ok: r.ok, rows: Array.isArray(r.data) ? r.data : [] });
+    }
+
+    if (action === 'save_server') {
+      const incoming = body?.server;
+      const serverId = typeof incoming?.id === 'string' ? incoming.id.trim() : '';
+      const existing = serverId ? await fetchServerByIdService(serverId) : null;
+      const validation = validateServerMutation({
+        existingServer: existing,
+        incomingServer: incoming,
+        actorId: verifiedUserId,
+      });
+      if (!validation.ok) {
+        return sendJson(res, validation.status || 403, { ok: false, error: validation.error });
+      }
+      const cleanServer = validation.mergedServer;
+      const sentAt = new Date().toISOString();
+
+      const [commSave, legSave] = await Promise.all([
+        supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            id: cleanServer.id,
+            owner_id: cleanServer.owner_id || verifiedUserId,
+            server_data: cleanServer,
+            deleted: false,
+            updated_at: sentAt,
+          },
+        }),
+        supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            id: `srv_reg_${cleanServer.id}`,
+            room_id: SERVERS_REGISTRY_ROOM_ID,
+            sender_id: cleanServer.owner_id || verifiedUserId,
+            receiver_id: cleanServer.id,
+            sender_username: cleanServer.name || 'Server',
+            sender_display_name: cleanServer.name || 'Server',
+            sender_avatar: cleanServer.icon || '🎧',
+            content: JSON.stringify(cleanServer),
+            created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            sent_at: sentAt,
+          },
+        }),
+      ]);
+
+      return sendJson(res, 200, {
+        ok: commSave.ok || legSave.ok,
+        server: cleanServer,
+      });
+    }
+
+    if (action === 'delete_server') {
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      if (!serverId) {
+        return sendJson(res, 400, { ok: false, error: 'serverId is required' });
+      }
+      const existing = await fetchServerByIdService(serverId);
+      if (existing && !existing.deleted && existing.owner_id !== verifiedUserId) {
+        return sendJson(res, 403, { ok: false, error: 'Only the server owner can delete this server' });
+      }
+      const updatedAt = new Date().toISOString();
+      await Promise.all([
+        supabaseServiceFetch(`spytify_community_messages?server_id=eq.${encodeURIComponent(serverId)}`, { method: 'DELETE' }),
+        supabaseServiceFetch(`spytify_direct_messages?room_id=like.${encodeURIComponent(`${SERVER_CHAT_ROOM_PREFIX}${serverId}%`)}`, { method: 'DELETE' }),
+        supabaseServiceFetch(`spytify_direct_messages?id=like.${encodeURIComponent(`srv_inv_${serverId}%`)}`, { method: 'DELETE' }),
+        supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            id: serverId,
+            owner_id: '',
+            server_data: { id: serverId, deleted: true },
+            deleted: true,
+            updated_at: updatedAt,
+          },
+        }),
+        supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            id: `srv_reg_${serverId}`,
+            room_id: SERVERS_REGISTRY_ROOM_ID,
+            sender_id: 'system',
+            receiver_id: serverId,
+            sender_username: 'System',
+            sender_display_name: 'System',
+            content: JSON.stringify({ id: serverId, deleted: true }),
+            sent_at: updatedAt,
+          },
+        }),
+      ]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'fetch_server_by_id') {
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      const server = await fetchServerByIdService(serverId);
+      if (!server || server.deleted) {
+        return sendJson(res, 200, { ok: true, server: null });
+      }
+      return sendJson(res, 200, { ok: true, server });
+    }
+
+    if (action === 'fetch_servers_audit') {
+      const since = typeof body?.since === 'string' ? body.since.trim() : '';
+      const commPath = since
+        ? `spytify_community_servers?select=id,server_data,deleted,updated_at&updated_at=gt.${encodeURIComponent(since)}&order=updated_at.asc`
+        : 'spytify_community_servers?select=id,server_data,deleted,updated_at&order=updated_at.asc';
+      const commRes = await supabaseServiceFetch(commPath);
+      const commRows = commRes.ok && Array.isArray(commRes.data) ? commRes.data : [];
+
+      let legRows = [];
+      if (!commRes.ok || (!since && commRows.length === 0)) {
+        const legPath = since
+          ? `spytify_direct_messages?select=content,sent_at&room_id=eq.${SERVERS_REGISTRY_ROOM_ID}&sent_at=gt.${encodeURIComponent(since)}&order=sent_at.asc`
+          : `spytify_direct_messages?select=content,sent_at&room_id=eq.${SERVERS_REGISTRY_ROOM_ID}&order=sent_at.asc`;
+        const legRes = await supabaseServiceFetch(legPath);
+        if (legRes.ok && Array.isArray(legRes.data)) legRows = legRes.data;
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        communityRows: commRows,
+        legacyRows: legRows,
+      });
+    }
+
+    if (action === 'send_invite') {
+      const invite = body?.invite;
+      const serverId = typeof invite?.serverId === 'string' ? invite.serverId.trim() : '';
+      const targetUserId = typeof invite?.targetUserId === 'string' ? invite.targetUserId.trim() : '';
+      if (!serverId || !targetUserId) {
+        return sendJson(res, 400, { ok: false, error: 'serverId and targetUserId are required' });
+      }
+      const srv = await fetchServerByIdService(serverId);
+      if (srv && !isUserInServer(srv, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Must be a server member to send invites' });
+      }
+      const profile = await fetchProfileBasic(verifiedUserId);
+      const rowId = `srv_inv_${serverId}_${targetUserId}`;
+      const updatedAt = new Date().toISOString();
+      const safeInvite = {
+        ...invite,
+        id: rowId,
+        serverId,
+        targetUserId,
+        inviterId: verifiedUserId,
+        inviterUsername: profile?.username || invite?.inviterUsername || 'operative',
+        inviterDisplayName: profile?.display_name || invite?.inviterDisplayName || 'Operative',
+        inviterAvatar: null,
+        createdAt: typeof invite?.createdAt === 'string' ? invite.createdAt : updatedAt,
+      };
+
+      await Promise.all([
+        supabaseServiceFetch('spytify_community_invites?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            id: rowId,
+            server_id: serverId,
+            sender_id: verifiedUserId,
+            receiver_id: targetUserId,
+            invite_data: safeInvite,
+            created_at: safeInvite.createdAt,
+            updated_at: updatedAt,
+          },
+        }),
+        supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            id: rowId,
+            room_id: SERVER_INVITES_ROOM_ID,
+            sender_id: verifiedUserId,
+            receiver_id: targetUserId,
+            sender_username: safeInvite.inviterUsername,
+            sender_display_name: safeInvite.inviterDisplayName,
+            sender_avatar: null,
+            content: JSON.stringify(safeInvite),
+            created_at: safeInvite.createdAt,
+            sent_at: updatedAt,
+          },
+        }),
+      ]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'remove_invite') {
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      const targetUserId = typeof body?.targetUserId === 'string' ? body.targetUserId.trim() : '';
+      if (!serverId || !targetUserId) {
+        return sendJson(res, 400, { ok: false, error: 'serverId and targetUserId are required' });
+      }
+      const rowId = `srv_inv_${serverId}_${targetUserId}`;
+      let allowed = targetUserId === verifiedUserId;
+      if (!allowed) {
+        const srv = await fetchServerByIdService(serverId);
+        if (isUserServerManager(srv, verifiedUserId)) {
+          allowed = true;
+        } else {
+          const check = await supabaseServiceFetch(
+            `spytify_direct_messages?select=sender_id&id=eq.${encodeURIComponent(rowId)}&limit=1`
+          );
+          if (check.data?.[0]?.sender_id === verifiedUserId) allowed = true;
+        }
+      }
+      if (!allowed) {
+        return sendJson(res, 403, { ok: false, error: 'Insufficient permissions to remove invite' });
+      }
+      await Promise.all([
+        supabaseServiceFetch(`spytify_community_invites?id=eq.${encodeURIComponent(rowId)}`, { method: 'DELETE' }),
+        supabaseServiceFetch(`spytify_direct_messages?id=eq.${encodeURIComponent(rowId)}`, { method: 'DELETE' }),
+      ]);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'fetch_invites') {
+      const [commRes, legRes] = await Promise.all([
+        supabaseServiceFetch(
+          `spytify_community_invites?select=id,sender_id,receiver_id,invite_data&or=(sender_id.eq.${encodeURIComponent(verifiedUserId)},receiver_id.eq.${encodeURIComponent(verifiedUserId)})`
+        ),
+        supabaseServiceFetch(
+          `spytify_direct_messages?select=sender_id,receiver_id,content&room_id=eq.${SERVER_INVITES_ROOM_ID}&or=(sender_id.eq.${encodeURIComponent(verifiedUserId)},receiver_id.eq.${encodeURIComponent(verifiedUserId)})`
+        ),
+      ]);
+      return sendJson(res, 200, {
+        ok: true,
+        communityRows: commRes.ok && Array.isArray(commRes.data) ? commRes.data : [],
+        legacyRows: legRes.ok && Array.isArray(legRes.data) ? legRes.data : [],
+      });
+    }
+
+    return sendJson(res, 400, { ok: false, error: 'Unknown community action' });
+  } catch (err) {
+    return sendJson(res, 502, {
+      ok: false,
+      error: err?.message || 'Community service request failed',
+    });
+  }
+}

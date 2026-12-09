@@ -1,8 +1,8 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.3.6 · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.3.7 · Christmas Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.3.6_CHRISTMAS-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.3.7_CHRISTMAS-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_STUDIO-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-NATIVE_AUDIO_&_OTA-DEA584?style=for-the-badge&logo=rust&logoColor=black)
@@ -11,40 +11,43 @@
 
 **Ultra-lightweight Hi-Fi Music Player & Real-time Spy Jam Community Hub — Holiday Christmas Edition.**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v136) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v136)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v137) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v137)
 
 </div>
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.3.6
+## 🇻🇳 Tiếng Việt — Điểm mới trong v1.3.7
 
-Spytify **v1.3.6** nâng cấp toàn diện **bảo mật API & tài khoản phía máy chủ**, tối ưu phát nhạc **không nháy khung hình**, hoàn thiện **Cài đặt Thoại & Video**, **chia sẻ màn hình** và thêm nút **Sửa ứng dụng**:
+Spytify **v1.3.7** tập trung **gia cố bảo mật toàn diện (End-to-End Security Hardening)** kế thừa toàn bộ nâng cấp mượt mà từ v1.3.6:
 
-- **🔒 Bảo mật API & Tài khoản phía máy chủ (`/api/livekit-token`, `/api/account`)**:
-  - Di dời toàn bộ việc ký token LiveKit và xác thực tài khoản lên serverless API bảo mật, hỗ trợ chuẩn khóa Supabase `sb_secret_*`, loại bỏ hoàn toàn `password_cipher`, đồng thời siết chặt CORS Allowlist & Rate Limit.
-- **🎵 Chuyển nhạc mượt không nháy & Quản lý thư viện thông minh**:
-  - Tái sử dụng iframe YouTube sạch qua `loadVideoById`, chặn gói pause thoáng qua khi chuyển bài/Crossfade, tránh nháy `LIVE 100%` và giữ vòng vẽ `AudioVisualizer` ổn định.
-  - Tự động quét và nạp toàn bộ thư mục nhạc cục bộ khi khởi động; các tab YouTube / SoundCloud / Audius chỉ lưu bài bạn thực sự đã nghe qua.
-- **🎙️ Cài đặt Thoại & Video hoạt động thật, Sửa Share màn hình & Chat**:
-  - Áp dụng trực tiếp Web Audio Noise Gate + Gain, đổi Mic/Loa và chuyển 720p/1080p • 30/60 FPS ngay trong cuộc gọi; sửa phóng to/đè khung khi share màn hình và ngăn double-click gửi trùng ảnh.
-- **🛠️ Sửa ứng dụng 1 chạm, Đồng bộ Album & Liên hệ hỗ trợ**:
-  - Thêm nút **Sửa ứng dụng** cạnh **Kiểm tra cập nhật** để tải vá cài đè tức thì, đồng bộ Album Sáng/Giáng sinh, nhớ trạng thái thu thanh phát nhạc ở Spy Jam và bổ sung mục **Giới thiệu & Liên hệ**.
+- **🛡️ Bảo mật cập nhật OTA, Proxy LAN & Bộ tải nhạc (`yt-dlp`)**:
+  - Chỉ cho phép tải bản cập nhật từ đường dẫn chính thức trên GitHub Releases (`github.com/anhdangtutien/Spytify/releases/download/...`), chặn giả mạo OTA URL & redirect độc hại.
+  - Khóa proxy phát nhạc LAN bằng token phiên ngẫu nhiên + danh sách thư mục/file nhạc hợp lệ & lọc SSRF trên `/stream`.
+  - Siết chặt đối số truyền vào `yt-dlp` (chèn `--` và kiểm tra chặt URL SoundCloud / ID YouTube / Audius) nhằm chặn hoàn toàn Argument & Output-Template Injection.
+- **🔒 Bảo mật Community API, Phòng thoại LiveKit & Chống Poison-Pill UI**:
+  - Đưa toàn bộ thao tác chat, DM, quản trị server và mời bạn bè lên `/api/community` có xác thực token phiên, chặn leo thang quyền `member` → `admin` và giả danh người gửi.
+  - Xác thực tư cách thành viên khi cấp token LiveKit trong `/api/livekit-token` (chặn người ngoài hoặc tài khoản bị kick vào phòng thoại).
+  - Bọc lớp lọc dữ liệu nghiêm ngặt cho tin nhắn/Realtime (`track_embed`, `file_attachment`, `album_embed`, `reply_to`, `reactions`, thông tin server) để chống payload gây crash giao diện.
+- **🎵 Phát nhạc & Spy Jam ổn định từ v1.3.6**:
+  - Chuyển nhạc không nháy khung hình, quét thư mục tự động, cài đặt Mic/Loa/FPS thật trong cuộc gọi, chia sẻ màn hình mượt và nút **Sửa ứng dụng** 1 chạm.
 
 ---
 
-## 🇬🇧 English — What's New in v1.3.6
+## 🇬🇧 English — What's New in v1.3.7
 
-Spytify **v1.3.6** brings **server-side security hardening**, **flicker-free track switching**, working **live Voice & Video controls**, **screen-share fixes**, and **one-click App Repair**:
+Spytify **v1.3.7** delivers **end-to-end security hardening** on top of the playback and Spy Jam upgrades from v1.3.6:
 
-- **🔒 Server-Side Security Hardening (`/api/livekit-token`, `/api/account`)**:
-  - Moves LiveKit JWT minting and account authentication to hardened serverless APIs with `sb_secret_*` key support, purges reversible `password_cipher` storage, and enforces strict CORS + sliding-window rate limits.
-- **🎵 Flicker-Free Track Switching & Smarter Library**:
-  - Reuses ready YouTube iframes seamlessly, suppresses transient switch pause packets and false `LIVE` bar flashes, stabilizes the `AudioVisualizer` animation loop, auto-loads full local folders on startup, and scopes YouTube/SoundCloud/Audius tabs to tracks you actually played.
-- **🎙️ Working Live Voice & Video Settings, Screen Share & Chat Fixes**:
-  - Activates live Web Audio Noise Gate/Gain, mid-call mic/speaker switching, and live 720p/1080p • 30/60 FPS screen-share changes; resolves fullscreen share overlaps/remote viewing issues and duplicate clipboard image sends.
-- **🛠️ One-Click App Repair, Album Theme Polish & Contact Info**:
-  - Adds a **Repair App** reinstall button beside Check for Updates, harmonizes Album View across Light & Christmas modes, remembers manual Spy Jam bar states, and adds About & Contact info.
+- **🛡️ Hardened OTA Updates, Authenticated LAN Proxy & `yt-dlp` Guard**:
+  - Strictly pins silent updates and downloads to official GitHub Release assets (`github.com/anhdangtutien/Spytify/releases/download/...`) with redirect verification.
+  - Secures the local/LAN streaming proxy with per-session cryptographic tokens, scanned audio allowlists, and strict HTTPS public-domain SSRF checks on `/stream`.
+  - Enforces `--` argument separation and strict SoundCloud/YouTube/Audius input validation before invoking `yt-dlp` to block command/flag injection.
+- **🔒 Server-Authoritative Community API, LiveKit Room Auth & Poison-Pill Protection**:
+  - Routes community chat, DMs, server administration, and invites through session-authenticated `/api/community`, preventing role escalation (`member` → `admin`) and sender spoofing.
+  - Verifies DM participants and server membership inside `/api/livekit-token` before minting room tokens.
+  - Deep-sanitizes incoming database & Realtime payloads (`track_embed`, `file_attachment`, `album_embed`, `reply_to`, `reactions`, servers) to prevent UI crash poison pills.
+- **🎵 Playback & Spy Jam Experience**:
+  - Flicker-free track switching, full startup local folder loading, live Voice & Video controls, fullscreen screen-share fixes, and one-click App Repair.
 
 ---
 
@@ -60,8 +63,8 @@ Spytify **v1.3.6** brings **server-side security hardening**, **flicker-free tra
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.3.6)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.3.6)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.3.7)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.3.7)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)
