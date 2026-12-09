@@ -604,6 +604,11 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
 
     expect(rootVercelJson).not.toContain('Access-Control-Allow-Origin');
     expect(websiteVercelJson).not.toContain('Access-Control-Allow-Origin');
+
+    expect(rootCommunitySource).toContain("const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry';");
+    expect(rootCommunitySource).toContain("const SERVER_INVITES_ROOM_ID = 'spytify_server_invites';");
+    expect(rootCommunitySource).not.toContain("const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry_v1'");
+    expect(rootCommunitySource).not.toContain("const SERVER_INVITES_ROOM_ID = 'spytify_server_invites_v1'");
   });
 
   it('blocks server admin role escalation, DM impersonation, poison pills, and fake OTA URLs', async () => {

@@ -14,14 +14,18 @@ const MAX_CHAT_MESSAGES_LIMIT = 80;
 const MAX_CONTENT_LEN = 24_000;
 const OFFICIAL_SERVER_ID = 'srv_spytify_official';
 const SERVER_CHAT_ROOM_PREFIX = 'spytify_srv_chat_';
-const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry_v1';
-const SERVER_INVITES_ROOM_ID = 'spytify_server_invites_v1';
+const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry';
+const SERVER_INVITES_ROOM_ID = 'spytify_server_invites';
+const FOLLOW_GRAPH_ROOM_ID = 'spytify_follow_graph';
 
 const RESERVED_ROOM_IDS = new Set([
   'spytify_system_remote_config',
   'remote_config_current',
   SERVERS_REGISTRY_ROOM_ID,
   SERVER_INVITES_ROOM_ID,
+  FOLLOW_GRAPH_ROOM_ID,
+  'spytify_servers_registry_v1',
+  'spytify_server_invites_v1',
   'spytify_account_status',
 ]);
 
@@ -1019,6 +1023,68 @@ export default async function handler(req, res) {
         communityRows: commRes.ok && Array.isArray(commRes.data) ? commRes.data : [],
         legacyRows: legRes.ok && Array.isArray(legRes.data) ? legRes.data : [],
       });
+    }
+
+    if (action === 'fetch_follow_graph') {
+      const r = await supabaseServiceFetch(
+        `spytify_direct_messages?select=sender_id,receiver_id,sender_username,sender_display_name,created_at&room_id=eq.${FOLLOW_GRAPH_ROOM_ID}&or=(sender_id.eq.${encodeURIComponent(verifiedUserId)},receiver_id.eq.${encodeURIComponent(verifiedUserId)})`
+      );
+      const myFollowingIds = [];
+      const followersOfMe = [];
+      if (r.ok && Array.isArray(r.data)) {
+        for (const row of r.data) {
+          if (row?.sender_id === verifiedUserId && row?.receiver_id) {
+            myFollowingIds.push(row.receiver_id);
+          } else if (row?.receiver_id === verifiedUserId && row?.sender_id) {
+            followersOfMe.push({
+              followerId: row.sender_id,
+              targetId: row.receiver_id,
+              followerUsername: row.sender_username || 'operative',
+              followerDisplayName: row.sender_display_name || row.sender_username || 'Operative',
+              followerAvatar: null,
+              createdAt: row.created_at || '',
+            });
+          }
+        }
+      }
+      return sendJson(res, 200, { ok: r.ok, myFollowingIds, followersOfMe });
+    }
+
+    if (action === 'push_follow') {
+      const targetId = typeof body?.targetId === 'string' ? body.targetId.trim() : '';
+      if (!targetId || targetId === verifiedUserId) {
+        return sendJson(res, 400, { ok: false, error: 'Valid targetId is required' });
+      }
+      const profile = await fetchProfileBasic(verifiedUserId);
+      const r = await supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          id: `follow_${verifiedUserId}_${targetId}`,
+          room_id: FOLLOW_GRAPH_ROOM_ID,
+          sender_id: verifiedUserId,
+          receiver_id: targetId,
+          sender_username: profile?.username || 'operative',
+          sender_display_name: profile?.display_name || profile?.username || 'Operative',
+          sender_avatar: null,
+          content: 'FOLLOW',
+          created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          sent_at: new Date().toISOString(),
+        },
+      });
+      return sendJson(res, r.ok ? 200 : 502, { ok: r.ok });
+    }
+
+    if (action === 'remove_follow') {
+      const targetId = typeof body?.targetId === 'string' ? body.targetId.trim() : '';
+      if (!targetId) {
+        return sendJson(res, 400, { ok: false, error: 'targetId is required' });
+      }
+      const r = await supabaseServiceFetch(
+        `spytify_direct_messages?id=eq.${encodeURIComponent(`follow_${verifiedUserId}_${targetId}`)}`,
+        { method: 'DELETE' }
+      );
+      return sendJson(res, r.ok ? 200 : 502, { ok: r.ok });
     }
 
     return sendJson(res, 400, { ok: false, error: 'Unknown community action' });

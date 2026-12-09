@@ -2777,8 +2777,19 @@ export async function fetchCloudFollowGraph(userId: string): Promise<{
   myFollowingIds: string[];
   followersOfMe: CloudFollowEdge[];
 }> {
+  if (!userId) return { myFollowingIds: [], followersOfMe: [] };
+  const apiRes = await callCommunityApi('fetch_follow_graph', {});
+  if (apiRes.status === 200 && apiRes.data?.ok) {
+    return {
+      myFollowingIds: Array.isArray(apiRes.data.myFollowingIds) ? apiRes.data.myFollowingIds : [],
+      followersOfMe: Array.isArray(apiRes.data.followersOfMe) ? apiRes.data.followersOfMe : [],
+    };
+  }
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) {
+    return { myFollowingIds: [], followersOfMe: [] };
+  }
   const client = getSupabaseClient();
-  if (!client || !userId) return { myFollowingIds: [], followersOfMe: [] };
+  if (!client) return { myFollowingIds: [], followersOfMe: [] };
   try {
     const { data, error } = await client
       .from('spytify_direct_messages')
@@ -2819,8 +2830,16 @@ export async function pushCloudFollow(
   follower: { id: string; username: string; display_name: string; avatar?: string | null },
   targetId: string
 ): Promise<void> {
+  if (!follower?.id || !targetId || follower.id === targetId) return;
+  const apiRes = await callCommunityApi('push_follow', { targetId });
+  if (apiRes.status === 200 && apiRes.data?.ok) {
+    return;
+  }
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) {
+    return;
+  }
   const client = getSupabaseClient();
-  if (!client || !follower?.id || !targetId || follower.id === targetId) return;
+  if (!client) return;
   try {
     await client.from('spytify_direct_messages').upsert(
       {
@@ -2844,8 +2863,16 @@ export async function pushCloudFollow(
  * Removes a follow / friend request edge from `followerId` to `targetId` in Supabase Cloud
  */
 export async function removeCloudFollow(followerId: string, targetId: string): Promise<void> {
+  if (!followerId || !targetId) return;
+  const apiRes = await callCommunityApi('remove_follow', { targetId });
+  if (apiRes.status === 200 && apiRes.data?.ok) {
+    return;
+  }
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) {
+    return;
+  }
   const client = getSupabaseClient();
-  if (!client || !followerId || !targetId) return;
+  if (!client) return;
   try {
     await client
       .from('spytify_direct_messages')
@@ -3171,6 +3198,13 @@ export async function fetchCloudServerMembershipAudit(
 
       const queryOk = !communityResult.error || (shouldQueryLegacy && !legacyResult.error);
       if (!queryOk) {
+        return { activeServers: [], removedServerIds: [], ok: false };
+      }
+      if (
+        apiRes.status === 401 &&
+        (communityResult.data || []).length === 0 &&
+        (legacyResult.data || []).length === 0
+      ) {
         return { activeServers: [], removedServerIds: [], ok: false };
       }
     }

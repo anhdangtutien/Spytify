@@ -12766,19 +12766,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     socialCh.on('broadcast', { event: 'server_deleted' }, ({ payload }) => {
-      if (!payload?.serverId) return;
-      const srvId = payload.serverId;
-      recordDeletedServerId(srvId, currentUser?.id);
-      setServers(prev => {
-        const next = prev.filter(s => s.id !== srvId);
-        persistServers(next);
-        return next;
-      });
-      setSelectedServer(prev => {
-        if (prev.id !== srvId) return prev;
-        return EMPTY_SERVER_FALLBACK;
-      });
-      setMessages(prev => prev.filter(m => m.server_id !== srvId));
+      if (!payload?.serverId || typeof payload.serverId !== 'string') return;
+      const srvId = payload.serverId.trim();
+      if (!srvId || srvId === OFFICIAL_COMMUNITY_SERVER_ID) return;
+      fetchCloudServerById(srvId)
+        .then(cloudSrv => {
+          if (cloudSrv !== null) return;
+          recordDeletedServerId(srvId, currentUser?.id);
+          setServers(prev => {
+            const next = prev.filter(s => s.id !== srvId);
+            persistServers(next);
+            return next;
+          });
+          setSelectedServer(prev => {
+            if (prev.id !== srvId) return prev;
+            return EMPTY_SERVER_FALLBACK;
+          });
+          setMessages(prev => prev.filter(m => m.server_id !== srvId));
+        })
+        .catch(() => {});
     });
 
     socialCh.on('broadcast', { event: 'dm_auto_delete_update' }, ({ payload }) => {
