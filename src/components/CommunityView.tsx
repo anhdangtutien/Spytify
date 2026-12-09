@@ -14507,15 +14507,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       if (!attachment.storage_path.startsWith(expectedPathPrefix)) {
         throw new Error('Tệp không thuộc kênh chat này.');
       }
-      const blob = await downloadChatFile(attachment.storage_path);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = attachment.name;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      try {
+        const blob = await downloadChatFile(attachment.storage_path, attachment.public_url);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = attachment.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } catch (err) {
+        if (attachment.public_url && /^https?:\/\//i.test(attachment.public_url)) {
+          const link = document.createElement('a');
+          link.href = attachment.public_url;
+          link.download = attachment.name;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          return;
+        }
+        throw err;
+      }
     } catch (error) {
       setChatFileError(error instanceof Error ? error.message : 'Không tải được tệp xuống.');
     }
@@ -14581,15 +14596,30 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           })
         );
       }
-      const blob = await downloadChatFile(attachment.storage_path);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = attachment.name;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      try {
+        const blob = await downloadChatFile(attachment.storage_path, attachment.public_url);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = attachment.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } catch (err) {
+        if (attachment.public_url && /^https?:\/\//i.test(attachment.public_url)) {
+          const link = document.createElement('a');
+          link.href = attachment.public_url;
+          link.download = attachment.name;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          return;
+        }
+        throw err;
+      }
     } catch (error) {
       setDmFileError(
         error instanceof Error

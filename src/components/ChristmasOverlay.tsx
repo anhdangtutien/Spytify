@@ -57,7 +57,7 @@ const FAIRY_BULB_COLORS = [
   '#60a5fa', // frost blue
 ] as const;
 
-const LEDGE_SELECTOR = '[data-tour="tracktable-toolbar"], footer[data-tour="playerbar"]';
+const LEDGE_SELECTOR = 'footer[data-tour="playerbar"]';
 
 function drawFourPointStar(
   ctx: CanvasRenderingContext2D,
@@ -178,7 +178,6 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
     let hasPlayerBarLedge = false;
     let needsRescan = true;
     let lastScanAt = 0;
-    let scrollDebounceId: number | null = null;
 
     let observedPlayerBar: Element | null = null;
     let lastPlayerBarTop: number | null = null;
@@ -307,7 +306,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
         }
       }
 
-      const deduped = dedupeSnowLedges(candidates, 2);
+      const deduped = dedupeSnowLedges(candidates, 1);
       activeLedges = deduped.map((item) => {
         const spanWidth = item.right - item.inset - (item.left + item.inset);
         const existing = ledgeHeightmaps.get(item.el);
@@ -322,16 +321,6 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
       });
       lastScanAt = performance.now();
       needsRescan = false;
-    };
-
-    const refreshTrackedToolbarRect = () => {
-      for (const ledge of activeLedges) {
-        if (!ledge.el || !ledge.el.isConnected || ledge.el.tagName.toLowerCase() === 'footer') continue;
-        const rect = ledge.el.getBoundingClientRect();
-        ledge.left = Math.max(0, rect.left);
-        ledge.right = Math.min(width, rect.right);
-        ledge.top = rect.top;
-      }
     };
 
     scanLedges();
@@ -379,14 +368,6 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
     const handlePointerDown = (e: PointerEvent) => {
       if (!snowMeltEnabled) return;
       interactAtPointer(e.clientX, e.clientY, 42, 4.2, 6);
-    };
-
-    const handleScroll = () => {
-      if (scrollDebounceId !== null) window.clearTimeout(scrollDebounceId);
-      scrollDebounceId = window.setTimeout(() => {
-        refreshTrackedToolbarRect();
-        needsRescan = true;
-      }, 180);
     };
 
     let rafId = 0;
@@ -547,16 +528,13 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
-    window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
 
     return () => {
       cancelAnimationFrame(rafId);
       playerBarObserver?.disconnect();
-      if (scrollDebounceId !== null) window.clearTimeout(scrollDebounceId);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('scroll', handleScroll, { capture: true });
     };
   }, [showSnow, isLight, snowMeltEnabled]);
 

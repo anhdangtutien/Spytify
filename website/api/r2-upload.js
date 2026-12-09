@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-const ALLOWED_FOLDERS = new Set(['chat', 'avatars', 'banners', 'servers']);
+const ALLOWED_FOLDERS = new Set(['chat', 'avatars', 'banners', 'servers', 'files']);
 const MAX_R2_IMAGE_BYTES = 1.5 * 1024 * 1024; // 1.5 MiB decoded binary limit
 const MAX_RAW_BODY_BYTES = 2.5 * 1024 * 1024;
 const DEFAULT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -58,6 +58,53 @@ export function parseImageDataUrl(dataUrl) {
   return { mimeType, ext, buffer };
 }
 
+export function parseFilePayload({ dataBase64, fileName, mimeType } = {}) {
+  if (typeof dataBase64 !== 'string' || !dataBase64.trim()) {
+    return { error: 'Missing file dataBase64', status: 400 };
+  }
+  const cleanBase64 = dataBase64.replace(/[\r\n\s]+/g, '');
+  if (!/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+    return { error: 'Invalid base64 file payload', status: 400 };
+  }
+  const buffer = Buffer.from(cleanBase64, 'base64');
+  if (!buffer.length) {
+    return { error: 'Empty file payload', status: 400 };
+  }
+  if (buffer.length > MAX_R2_IMAGE_BYTES) {
+    return { error: 'File exceeds 1.5 MiB limit', status: 413 };
+  }
+
+  const rawName = typeof fileName === 'string' && fileName.trim() ? fileName.trim() : 'file.bin';
+  const baseName = rawName.split(/[\\/]/).pop() || 'file.bin';
+  const asciiFileName =
+    baseName
+      .replace(/[\u0000-\u001f\u007f-\uffff"\\;]/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120) || 'file.bin';
+
+  const dotIdx = asciiFileName.lastIndexOf('.');
+  const rawExt = dotIdx > 0 && dotIdx < asciiFileName.length - 1 ? asciiFileName.slice(dotIdx + 1) : '';
+  const ext = rawExt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 10) || 'bin';
+  const rawBase = dotIdx > 0 ? asciiFileName.slice(0, dotIdx) : asciiFileName;
+  const safeSlug = rawBase.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'file';
+
+  const rawMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
+  const cleanMime = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(rawMime)
+    ? rawMime
+    : 'application/octet-stream';
+  const contentDisposition = `attachment; filename="${asciiFileName}"`;
+
+  return {
+    mimeType: cleanMime,
+    ext,
+    safeSlug,
+    safeFileName: asciiFileName,
+    contentDisposition,
+    buffer,
+  };
+}
+
 function hmacSha256(key, data) {
   return crypto.createHmac('sha256', key).update(data).digest();
 }
@@ -74,6 +121,7 @@ export function signR2PutRequest({
   objectKey,
   bodyBuffer,
   contentType,
+  contentDisposition,
   cacheControl = DEFAULT_CACHE_CONTROL,
   now = new Date(),
 }) {
@@ -90,13 +138,17 @@ export function signR2PutRequest({
   const dateStamp = amzDate.slice(0, 8);
   const payloadHash = sha256Hex(bodyBuffer);
 
-  const canonicalHeaders =
-    `cache-control:${cacheControl}\n` +
-    `content-type:${contentType}\n` +
-    `host:${host}\n` +
-    `x-amz-content-sha256:${payloadHash}\n` +
-    `x-amz-date:${amzDate}\n`;
-  const signedHeaders = 'cache-control;content-type;host;x-amz-content-sha256;x-amz-date';
+  const headerPairs = [
+    ['cache-control', cacheControl],
+    ...(contentDisposition ? [['content-disposition', contentDisposition]] : []),
+    ['content-type', contentType],
+    ['host', host],
+    ['x-amz-content-sha256', payloadHash],
+    ['x-amz-date', amzDate],
+  ].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+
+  const canonicalHeaders = headerPairs.map(([k, v]) => `${k}:${v}\n`).join('');
+  const signedHeaders = headerPairs.map(([k]) => k).join(';');
 
   const canonicalRequest = [
     'PUT',
@@ -133,6 +185,7 @@ export function signR2PutRequest({
       'x-amz-date': amzDate,
       'Content-Type': contentType,
       'Cache-Control': cacheControl,
+      ...(contentDisposition ? { 'Content-Disposition': contentDisposition } : {}),
     },
   };
 }
@@ -208,12 +261,23 @@ export default async function handler(req, res) {
 
   const folder = ALLOWED_FOLDERS.has(body?.folder) ? body.folder : 'chat';
   const safeScope = sanitizeR2Scope(body?.scope);
-  const parsed = parseImageDataUrl(body?.dataUrl);
+  const parsed =
+    folder === 'files'
+      ? parseFilePayload({
+          dataBase64: body?.dataBase64,
+          fileName: body?.fileName,
+          mimeType: body?.mimeType,
+        })
+      : parseImageDataUrl(body?.dataUrl);
   if ('error' in parsed) {
     return sendJson(res, parsed.status, { ok: false, error: parsed.error });
   }
 
-  const objectKey = `${folder}/${safeScope}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${parsed.ext}`;
+  const randomHex = crypto.randomBytes(6).toString('hex');
+  const objectKey =
+    folder === 'files'
+      ? `${folder}/${safeScope}/${Date.now()}-${randomHex}-${parsed.safeSlug}.${parsed.ext}`
+      : `${folder}/${safeScope}/${Date.now()}-${randomHex}.${parsed.ext}`;
   const signed = signR2PutRequest({
     accountId,
     accessKeyId,
@@ -222,6 +286,7 @@ export default async function handler(req, res) {
     objectKey,
     bodyBuffer: parsed.buffer,
     contentType: parsed.mimeType,
+    contentDisposition: parsed.contentDisposition,
     cacheControl: DEFAULT_CACHE_CONTROL,
   });
 

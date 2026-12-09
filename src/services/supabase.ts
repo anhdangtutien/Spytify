@@ -9,7 +9,7 @@ import {
   isValidDisplayName,
   hasValidEmail,
 } from '../utils/authValidation';
-import { uploadImageToR2 } from './r2Storage';
+import { uploadFileToR2, uploadImageToR2 } from './r2Storage';
 
 const DEFAULT_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggfbbmdyughnhrmyrwea.supabase.co';
 const DEFAULT_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
@@ -424,16 +424,29 @@ export async function uploadChatFile(
   if (file.size > MAX_CHAT_FILE_SIZE) {
     throw new Error('Tệp vượt quá giới hạn 1 MiB.');
   }
-  const client = getSupabaseClient();
-  if (!client) {
-    throw new Error('Chưa kết nối được Supabase để tải tệp lên.');
-  }
 
   const safeName = file.name.replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 180) || 'file';
   const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const storagePath = `${encodeURIComponent(serverId)}/${encodeURIComponent(channelId)}/${id}-${safeName}`;
+
+  const r2Uploaded = await uploadFileToR2(`${serverId}/${channelId}`, file);
+  if (r2Uploaded?.url) {
+    return {
+      name: file.name,
+      mime_type: file.type || 'application/octet-stream',
+      size: file.size,
+      storage_path: storagePath,
+      public_url: r2Uploaded.url,
+    };
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Chưa kết nối được Supabase để tải tệp lên.');
+  }
+
   const { error } = await client.storage.from(CHAT_FILES_BUCKET).upload(storagePath, file, {
     contentType: file.type || 'application/octet-stream',
     upsert: false,
@@ -453,9 +466,16 @@ export async function uploadChatFile(
   };
 }
 
-export async function downloadChatFile(storagePath: string): Promise<Blob> {
+export async function downloadChatFile(storagePath: string, publicUrl?: string): Promise<Blob> {
   if (!storagePath || storagePath.startsWith('/') || storagePath.split('/').includes('..')) {
     throw new Error('Đường dẫn tệp không hợp lệ.');
+  }
+  if (publicUrl && /^https?:\/\//i.test(publicUrl)) {
+    const res = await fetch(publicUrl);
+    if (res.ok) {
+      return await res.blob();
+    }
+    throw new Error(`Không tải được tệp từ R2 (${res.status}).`);
   }
   const client = getSupabaseClient();
   if (!client) {

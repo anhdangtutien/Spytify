@@ -126,8 +126,9 @@ describe('snowAccumulation snowdrift helpers', () => {
     expect(christmasOverlaySource).toContain('new WeakMap<Element, Float32Array>()');
     expect(christmasOverlaySource).toContain('prefers-reduced-motion: reduce');
     expect(christmasOverlaySource).toContain('app-minimized');
-    expect(christmasOverlaySource).toContain('[data-tour="tracktable-toolbar"], footer[data-tour="playerbar"]');
-    expect(christmasOverlaySource).toContain('dedupeSnowLedges(candidates, 2)');
+    expect(christmasOverlaySource).toContain("const LEDGE_SELECTOR = 'footer[data-tour=\"playerbar\"]';");
+    expect(christmasOverlaySource).not.toContain('tracktable-toolbar');
+    expect(christmasOverlaySource).toContain('dedupeSnowLedges(candidates, 1)');
     expect(christmasOverlaySource).toContain('ResizeObserver');
     expect(christmasOverlaySource).toContain('playerBarMeltUntil');
     expect(christmasOverlaySource).toContain('sampleSnowBurstPoints(');

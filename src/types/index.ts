@@ -249,6 +249,7 @@ export interface CommunityFileAttachment {
   mime_type: string;
   size: number;
   storage_path: string;
+  public_url?: string;
 }
 
 export interface StageSession {

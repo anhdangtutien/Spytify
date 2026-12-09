@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHAT_IMAGE_PRESET } from '../utils/profileImage';
 import { SUPABASE_SCHEMA_SQL } from './supabase';
-import { resetR2AvailabilityForTests, uploadImageToR2 } from './r2Storage';
+import { resetR2AvailabilityForTests, uploadFileToR2, uploadImageToR2 } from './r2Storage';
 // @ts-expect-error ESM serverless module without TypeScript declarations
-import { parseImageDataUrl, sanitizeR2Scope, signR2PutRequest } from '../../api/r2-upload.js';
+import { parseFilePayload, parseImageDataUrl, sanitizeR2Scope, signR2PutRequest } from '../../api/r2-upload.js';
 import r2ApiSource from '../../api/r2-upload.js?raw';
 import websiteR2ApiSource from '../../website/api/r2-upload.js?raw';
 import rootVercelJson from '../../vercel.json?raw';
@@ -189,5 +189,72 @@ describe('Supabase Egress & Cloudflare R2 optimizations', () => {
     expect(supabaseSource).toContain("uploadImageToR2('avatars', userId, resolvedAvatar)");
     expect(supabaseSource).toContain("uploadImageToR2('banners', userId, resolvedBanner)");
     expect(supabaseSource).toContain("uploadImageToR2('servers', server.id, resolvedIcon)");
+    expect(supabaseSource).toContain('uploadFileToR2(`${serverId}/${channelId}`, file)');
+    expect(supabaseSource).toContain('export async function downloadChatFile(storagePath: string, publicUrl?: string)');
+  });
+
+  it('validates file attachment payloads, signs Content-Disposition, and supports uploadFileToR2 with 503 fallback', async () => {
+    const parsedFile = parseFilePayload({
+      dataBase64: 'SGVsbG8gUmVwb3J0',
+      fileName: '../../secret "notes".pdf',
+      mimeType: 'application/pdf',
+    });
+    expect('error' in parsedFile).toBe(false);
+    if (!('error' in parsedFile)) {
+      expect(parsedFile.ext).toBe('pdf');
+      expect(parsedFile.mimeType).toBe('application/pdf');
+      expect(parsedFile.contentDisposition).toBe('attachment; filename="secret _notes_.pdf"');
+    }
+
+    const oversizedFile = parseFilePayload({
+      dataBase64: 'A'.repeat(2_200_000),
+      fileName: 'big.zip',
+      mimeType: 'application/zip',
+    });
+    expect(oversizedFile).toEqual({ error: 'File exceeds 1.5 MiB limit', status: 413 });
+
+    const signedWithDisposition = signR2PutRequest({
+      accountId: 'acc123',
+      accessKeyId: 'key123',
+      secretAccessKey: 'secret456',
+      bucket: 'spytify-media',
+      objectKey: 'files/srv/ch/report.pdf',
+      bodyBuffer: new TextEncoder().encode('pdf-bytes'),
+      contentType: 'application/pdf',
+      contentDisposition: 'attachment; filename="report.pdf"',
+      now: new Date('2026-12-09T12:00:00.000Z'),
+    });
+    expect(signedWithDisposition.headers['Content-Disposition']).toBe('attachment; filename="report.pdf"');
+    expect(signedWithDisposition.headers.Authorization).toContain(
+      'SignedHeaders=cache-control;content-disposition;content-type;host;x-amz-content-sha256;x-amz-date'
+    );
+
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        key: 'files/srv/ch/1-notes.txt',
+        url: 'https://cdn.spytify.stream/files/srv/ch/1-notes.txt',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const mockFile = new File(['hello world'], 'notes.txt', { type: 'text/plain' });
+    const uploaded = await uploadFileToR2('srv/ch', mockFile);
+    expect(uploaded).toEqual({
+      url: 'https://cdn.spytify.stream/files/srv/ch/1-notes.txt',
+      key: 'files/srv/ch/1-notes.txt',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({ ok: false }),
+      })
+    );
+    const fallback = await uploadFileToR2('srv/ch', mockFile);
+    expect(fallback).toBeNull();
   });
 });
