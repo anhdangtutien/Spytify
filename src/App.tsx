@@ -10474,6 +10474,8 @@ export default function App() {
                   }}
                   onTogglePlay={handleTogglePlay}
                   accentColor={activeAccentColor}
+                  themeMode={themeMode}
+                  seasonalTheme={seasonalTheme}
                   language={language}
                   availableTracks={deduplicateTracks([...tracks, ...displayedTracks])}
                   onDownloadAlbum={handleDownloadAlbum}

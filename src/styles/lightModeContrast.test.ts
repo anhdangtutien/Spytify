@@ -397,11 +397,22 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(communityViewSource).toContain('handleDeleteBot(mem.id, mem.name);');
   });
 
-  it('uses theme-aware sticky header and clean localized sort pill in TrackTable', () => {
+  it('uses non-sticky column header and clean localized sort pill in TrackTable', () => {
     expect(trackTableSource).not.toContain('Rust: {sortBy}');
     expect(trackTableSource).not.toContain('bg-black/90');
-    expect(trackTableSource).toContain('bg-[#09090d]/90');
+    expect(trackTableSource).not.toContain('sticky top-0');
     expect(trackTableSource).toContain("vi: 'Sắp xếp'");
     expect(trackTableSource).toContain('getSortFieldLabel(sortBy)');
+  });
+
+  it('harmonizes AlbumsView across Light Mode, Christmas Light, and Christmas Dark without hardcoded white track titles', () => {
+    expect(albumsViewSource).toContain("themeMode?: 'dark' | 'light'");
+    expect(albumsViewSource).toContain("seasonalTheme?: 'none' | 'christmas'");
+    expect(albumsViewSource).toContain('bg-[#f6f4ef]');
+    expect(albumsViewSource).toContain('bg-[#f7fafd]');
+    expect(albumsViewSource).toContain('bg-[#091712]');
+    expect(albumsViewSource).not.toContain("style={{ color: isCurrent ? accentColor : '#ffffff' }}");
+    expect(appSource).toContain('themeMode={themeMode}');
+    expect(appSource).toContain('seasonalTheme={seasonalTheme}');
   });
 });

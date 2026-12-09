@@ -34,6 +34,8 @@ interface AlbumsViewProps {
   onToggleFavorite: (trackId: string) => void;
   onTogglePlay: () => void;
   accentColor?: string;
+  themeMode?: 'dark' | 'light';
+  seasonalTheme?: 'none' | 'christmas';
   language?: LanguageCode;
   availableTracks?: Track[];
   onDownloadAlbum?: (album: UserAlbum) => void;
@@ -61,6 +63,8 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
   onToggleFavorite,
   onTogglePlay,
   accentColor = '#ff2a55',
+  themeMode = 'dark',
+  seasonalTheme = 'none',
   language = 'vi',
   availableTracks = [],
   onDownloadAlbum,
@@ -72,6 +76,10 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
   onPlayNext,
   onAddToQueue,
 }) => {
+  const isLight = themeMode === 'light';
+  const isChristmas = seasonalTheme === 'christmas';
+  const isChristmasLight = isLight && isChristmas;
+  const isChristmasDark = !isLight && isChristmas;
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [albumFilterQuery, setAlbumFilterQuery] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -1333,9 +1341,19 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
       {/* ─── CHI TIẾT ALBUM ĐANG CHỌN (SPOTIFY-INSPIRED) ──────────────────── */}
       {selectedAlbum ? (
-        <div className="rounded-2xl overflow-hidden bg-[#101014] border border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.45)]">
+        <div
+          className={`rounded-2xl overflow-hidden border transition-colors ${
+            isChristmasLight
+              ? 'bg-[#f7fafd] border-[#ccd9e7] shadow-[0_14px_40px_rgba(20,34,44,0.08)]'
+              : isLight
+              ? 'bg-[#f6f4ef] border-slate-900/[0.08] shadow-[0_14px_40px_rgba(15,23,42,0.08)]'
+              : isChristmasDark
+              ? 'bg-[#091712] border-[#173025] shadow-[0_20px_60px_rgba(0,0,0,0.52)]'
+              : 'bg-[#101014] border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
+          }`}
+        >
           {/* Hero Header with Ambient Cover Backdrop */}
-          <div data-keep-dark="true" className="relative overflow-hidden px-5 sm:px-7 pt-5 pb-6">
+          <div className="relative overflow-hidden px-5 sm:px-7 pt-5 pb-6">
             {/* Ambient Gradient Layer */}
             <div className="absolute inset-0 pointer-events-none overflow-hidden">
               {heroCoverUrl ? (
@@ -1344,17 +1362,35 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   alt=""
                   referrerPolicy="no-referrer"
                   aria-hidden="true"
-                  className="w-full h-full object-cover scale-125 blur-3xl opacity-55 saturate-150"
+                  className={`w-full h-full object-cover scale-125 blur-3xl ${
+                    isLight ? 'opacity-30 saturate-125' : 'opacity-55 saturate-150'
+                  }`}
                 />
               ) : (
                 <div
                   className="w-full h-full"
                   style={{
-                    background: `linear-gradient(180deg, ${accentColor}45 0%, #101014 100%)`,
+                    background: isChristmasLight
+                      ? `linear-gradient(180deg, ${accentColor}26 0%, #f7fafd 100%)`
+                      : isLight
+                      ? `linear-gradient(180deg, ${accentColor}26 0%, #f6f4ef 100%)`
+                      : isChristmasDark
+                      ? `linear-gradient(180deg, ${accentColor}38 0%, #091712 100%)`
+                      : `linear-gradient(180deg, ${accentColor}45 0%, #101014 100%)`,
                   }}
                 />
               )}
-              <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-[#101014]/60 to-[#101014]" />
+              <div
+                className={`absolute inset-0 ${
+                  isChristmasLight
+                    ? 'bg-gradient-to-b from-[#f7fafd]/45 via-[#f7fafd]/80 to-[#f7fafd]'
+                    : isLight
+                    ? 'bg-gradient-to-b from-[#f6f4ef]/45 via-[#f6f4ef]/80 to-[#f6f4ef]'
+                    : isChristmasDark
+                    ? 'bg-gradient-to-b from-[#06110d]/35 via-[#091712]/68 to-[#091712]'
+                    : 'bg-gradient-to-b from-black/25 via-[#101014]/60 to-[#101014]'
+                }`}
+              />
             </div>
 
             {/* Top Back Navigation */}
@@ -1362,7 +1398,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedAlbumId(null)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-xs font-medium text-zinc-200 hover:text-white border border-white/10 transition-colors cursor-pointer"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md text-xs font-medium border transition-colors cursor-pointer ${
+                  isChristmasLight
+                    ? 'bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border-[#ccd9e7] shadow-sm'
+                    : isLight
+                    ? 'bg-white/80 hover:bg-white text-slate-700 hover:text-slate-950 border-slate-900/10 shadow-sm'
+                    : isChristmasDark
+                    ? 'bg-[#091712]/65 hover:bg-[#112a20]/85 text-emerald-50/90 hover:text-white border-[#1e4232]'
+                    : 'bg-black/35 hover:bg-black/55 text-zinc-200 hover:text-white border-white/10'
+                }`}
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>{getTranslation(language, 'album.backToAll')}</span>
@@ -1372,6 +1416,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
             {/* Main Hero Content: Clean Square Cover -> Tilted 3-Layer Vinyl Fan on Hover */}
             <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-end gap-6 sm:gap-8">
               <div
+                data-keep-dark="true"
                 onClick={() => handleOpenEditModal(selectedAlbum)}
                 title={language === 'vi' ? 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album' : 'Click to edit cover or album details'}
                 className="relative w-48 h-48 sm:w-56 sm:h-56 lg:w-[252px] lg:h-[252px] shrink-0 group/cover cursor-pointer"
@@ -1486,7 +1531,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               </div>
 
               <div className="flex-1 min-w-0 w-full space-y-2 text-center sm:text-left">
-                <p className="text-xs font-semibold text-white/85">
+                <p className={`text-xs font-semibold ${isLight ? 'text-slate-600' : 'text-white/85'}`}>
                   {getTranslation(language, 'album.userBadge')}
                 </p>
                 <h1
@@ -1494,16 +1539,28 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     selectedAlbum.title.length > 28
                       ? 'text-2xl sm:text-4xl'
                       : 'text-3xl sm:text-5xl lg:text-[52px]'
-                  } font-black text-white tracking-tight leading-[1.06] break-words drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)]`}
+                  } font-black tracking-tight leading-[1.06] break-words ${
+                    isLight
+                      ? 'text-slate-900'
+                      : 'text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)]'
+                  }`}
                 >
                   {selectedAlbum.title}
                 </h1>
                 {selectedAlbum.description && (
-                  <p className="text-xs sm:text-sm text-white/70 max-w-2xl line-clamp-2 mx-auto sm:mx-0">
+                  <p
+                    className={`text-xs sm:text-sm max-w-2xl line-clamp-2 mx-auto sm:mx-0 ${
+                      isLight ? 'text-slate-600' : 'text-white/70'
+                    }`}
+                  >
                     {selectedAlbum.description}
                   </p>
                 )}
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-xs text-white/75 pt-1">
+                <div
+                  className={`flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-xs pt-1 ${
+                    isLight ? 'text-slate-600' : 'text-white/75'
+                  }`}
+                >
                   {currentUser && (
                     <>
                       <span className="inline-flex items-center gap-1.5">
@@ -1511,11 +1568,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                           <img
                             src={currentUser.avatar}
                             alt={currentUser.display_name || currentUser.username}
-                            className="w-5 h-5 rounded-full object-cover ring-1 ring-white/20"
+                            className={`w-5 h-5 rounded-full object-cover ring-1 ${
+                              isLight ? 'ring-slate-900/15' : 'ring-white/20'
+                            }`}
                           />
                         ) : (
                           <span
-                            className="w-5 h-5 rounded-full inline-flex items-center justify-center text-[10px] font-bold ring-1 ring-white/20"
+                            className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[10px] font-bold ring-1 ${
+                              isLight ? 'ring-slate-900/15' : 'ring-white/20'
+                            }`}
                             style={{
                               backgroundColor: `${accentColor}40`,
                               color: '#ffffff',
@@ -1524,21 +1585,23 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             {(currentUser.display_name || currentUser.username || 'U').charAt(0).toUpperCase()}
                           </span>
                         )}
-                        <span className="font-semibold text-white">
+                        <span className={`font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                           {currentUser.display_name || currentUser.username}
                         </span>
                       </span>
-                      <span className="text-white/45">•</span>
+                      <span className={isLight ? 'text-slate-400' : 'text-white/45'}>•</span>
                     </>
                   )}
                   <span>{getTranslation(language, 'album.trackCount', { count: cleanAlbumTracks.length })}</span>
-                  <span className="text-white/45">•</span>
+                  <span className={isLight ? 'text-slate-400' : 'text-white/45'}>•</span>
                   <span>{formatTotalTime(cleanAlbumTracks)}</span>
                   {isSelectedAlbumFullyDownloaded ? (
                     <>
-                      <span className="text-white/45">•</span>
+                      <span className={isLight ? 'text-slate-400' : 'text-white/45'}>•</span>
                       <span
-                        className="w-4 h-4 rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0"
+                        className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${
+                          isLight ? 'bg-emerald-600 text-white' : 'bg-emerald-500 text-black'
+                        }`}
                         title={
                           language === 'vi'
                             ? `Toàn bộ ${cleanAlbumTracks.length} bài hát đã tải về máy`
@@ -1550,9 +1613,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     </>
                   ) : selectedAlbumDownloadedCount > 0 ? (
                     <>
-                      <span className="text-white/45">•</span>
+                      <span className={isLight ? 'text-slate-400' : 'text-white/45'}>•</span>
                       <span
-                        className="inline-flex items-center gap-1 text-emerald-400 font-medium tabular-nums"
+                        className={`inline-flex items-center gap-1 font-medium tabular-nums ${
+                          isLight ? 'text-emerald-700' : 'text-emerald-400'
+                        }`}
                         title={
                           language === 'vi'
                             ? `Đã tải ${selectedAlbumDownloadedCount}/${cleanAlbumTracks.length} bài hát`
@@ -1570,7 +1635,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
           </div>
 
           {/* Action Bar (Play Circle + Clean Icon Controls + Search) */}
-          <div className="px-5 sm:px-7 py-4 flex items-center justify-between gap-3 flex-wrap bg-gradient-to-b from-[#101014]/60 to-[#101014]">
+          <div className="px-5 sm:px-7 py-4 flex items-center justify-between gap-3 flex-wrap bg-transparent">
             <div className="flex items-center gap-2.5 sm:gap-3.5">
               {/* Primary Circular Play/Pause Button */}
               <button
@@ -1594,7 +1659,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       : 'Pause'
                     : getTranslation(language, 'album.playAll')
                 }
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-40 disabled:hover:scale-100"
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-40 disabled:hover:scale-100 ${
+                  isLight
+                    ? 'shadow-[0_8px_22px_rgba(15,23,42,0.16)]'
+                    : 'shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
+                }`}
               >
                 {isAlbumPlaying ? (
                   <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
@@ -1609,7 +1678,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 onClick={handleShufflePlayAlbum}
                 disabled={cleanAlbumTracks.length === 0}
                 title={language === 'vi' ? 'Phát ngẫu nhiên' : 'Shuffle play'}
-                className="w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-35"
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 ${
+                  isChristmasLight
+                    ? 'text-slate-600 hover:text-slate-950 hover:bg-[#e2ebf4]'
+                    : isLight
+                    ? 'text-slate-600 hover:text-slate-950 hover:bg-slate-900/[0.06]'
+                    : isChristmasDark
+                    ? 'text-emerald-100/70 hover:text-white hover:bg-[#143024]'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                }`}
               >
                 <Shuffle className="w-5 h-5" />
               </button>
@@ -1620,14 +1697,20 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onCancelDownloadAlbum?.(selectedAlbum.id)}
-                    className="w-9 h-9 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border border-rose-500/40 flex items-center justify-center animate-pulse cursor-pointer transition-colors"
+                    className={`w-9 h-9 rounded-full border flex items-center justify-center animate-pulse cursor-pointer transition-colors ${
+                      isLight
+                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-300'
+                        : 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border-rose-500/40'
+                    }`}
                     title={language === 'vi' ? 'Dừng tải album' : 'Stop downloading album'}
                   >
                     <Square className="w-3.5 h-3.5 fill-current" />
                   </button>
                 ) : isSelectedAlbumFullyDownloaded ? (
                   <div
-                    className="w-9 h-9 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-sm"
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shadow-sm ${
+                      isLight ? 'bg-emerald-600 text-white' : 'bg-emerald-500 text-black'
+                    }`}
                     title={
                       language === 'vi'
                         ? 'Toàn bộ bài hát trong album đã tải về máy'
@@ -1644,7 +1727,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       cleanAlbumTracks.length === 0 ||
                       Boolean(downloadingTrackIds && cleanAlbumTracks.some((t) => downloadingTrackIds.has(t.id)))
                     }
-                    className="w-9 h-9 rounded-full border border-white/20 hover:border-white/50 text-zinc-300 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                    className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 ${
+                      isChristmasLight
+                        ? 'bg-white/85 hover:bg-white border-[#ccd9e7] hover:border-[#9eb7cf] text-slate-700 hover:text-slate-950 shadow-sm'
+                        : isLight
+                        ? 'bg-white/75 hover:bg-white border-slate-900/12 hover:border-slate-900/25 text-slate-700 hover:text-slate-950 shadow-sm'
+                        : isChristmasDark
+                        ? 'border-[#1e4232] hover:border-emerald-400/45 text-emerald-50/80 hover:text-white hover:bg-[#143024]'
+                        : 'border-white/20 hover:border-white/50 text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                    }`}
                     title={
                       downloadingTrackIds && cleanAlbumTracks.some((t) => downloadingTrackIds.has(t.id))
                         ? language === 'vi'
@@ -1677,7 +1768,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   setIsAddTracksModalOpen(true);
                 }}
                 title={language === 'vi' ? 'Thêm bài hát vào album' : 'Add tracks to album'}
-                className="w-9 h-9 rounded-full border border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
+                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                  isChristmasLight
+                    ? 'bg-white/85 hover:bg-white border-[#ccd9e7] hover:border-[#9eb7cf] text-slate-700 hover:text-slate-950 shadow-sm'
+                    : isLight
+                    ? 'bg-white/75 hover:bg-white border-slate-900/12 hover:border-slate-900/25 text-slate-700 hover:text-slate-950 shadow-sm'
+                    : isChristmasDark
+                    ? 'border-[#1e4232] hover:border-emerald-400/45 text-emerald-50/80 hover:text-white hover:bg-[#143024]'
+                    : 'border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                }`}
               >
                 <FolderPlus className="w-4 h-4" />
               </button>
@@ -1687,7 +1786,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 type="button"
                 onClick={() => handleOpenEditModal(selectedAlbum)}
                 title={getTranslation(language, 'album.editAlbum')}
-                className="w-9 h-9 rounded-full border border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
+                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                  isChristmasLight
+                    ? 'bg-white/85 hover:bg-white border-[#ccd9e7] hover:border-[#9eb7cf] text-slate-700 hover:text-slate-950 shadow-sm'
+                    : isLight
+                    ? 'bg-white/75 hover:bg-white border-slate-900/12 hover:border-slate-900/25 text-slate-700 hover:text-slate-950 shadow-sm'
+                    : isChristmasDark
+                    ? 'border-[#1e4232] hover:border-emerald-400/45 text-emerald-50/80 hover:text-white hover:bg-[#143024]'
+                    : 'border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                }`}
               >
                 <Pencil className="w-4 h-4" />
               </button>
@@ -1697,7 +1804,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 type="button"
                 onClick={() => setAlbumToDelete(selectedAlbum)}
                 title={getTranslation(language, 'album.deleteTitle')}
-                className="w-9 h-9 rounded-full border border-white/15 hover:border-red-500/40 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center transition-colors cursor-pointer"
+                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                  isChristmasLight
+                    ? 'bg-white/85 border-[#ccd9e7] hover:border-red-500/40 text-slate-600 hover:text-red-600 hover:bg-red-50 shadow-sm'
+                    : isLight
+                    ? 'bg-white/75 border-slate-900/12 hover:border-red-500/40 text-slate-600 hover:text-red-600 hover:bg-red-50 shadow-sm'
+                    : isChristmasDark
+                    ? 'border-[#1e4232] hover:border-red-500/45 text-emerald-100/65 hover:text-red-400 hover:bg-red-500/10'
+                    : 'border-white/15 hover:border-red-500/40 text-zinc-400 hover:text-red-400 hover:bg-red-500/10'
+                }`}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -1706,20 +1821,34 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
             {/* Right In-Album Search Box */}
             {cleanAlbumTracks.length > 0 && (
               <div className="relative w-44 sm:w-56">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search
+                  className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                    isLight ? 'text-slate-400' : isChristmasDark ? 'text-emerald-200/50' : 'text-zinc-400'
+                  }`}
+                />
                 <input
                   type="text"
                   value={albumFilterQuery}
                   onChange={(e) => setAlbumFilterQuery(e.target.value)}
                   placeholder={language === 'vi' ? 'Tìm trong album...' : 'Search in album...'}
-                  className="w-full pl-8 pr-7 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border border-white/[0.08] focus:border-white/25 text-xs text-white placeholder:text-zinc-500 outline-none transition-colors"
+                  className={`w-full pl-8 pr-7 py-1.5 rounded-full border text-xs outline-none transition-colors ${
+                    isChristmasLight
+                      ? 'bg-white/90 hover:bg-white focus:bg-white border-[#ccd9e7] focus:border-[#7da0c4] text-slate-900 placeholder:text-slate-500 shadow-sm'
+                      : isLight
+                      ? 'bg-white/85 hover:bg-white focus:bg-white border-slate-900/12 focus:border-slate-900/30 text-slate-900 placeholder:text-slate-500 shadow-sm'
+                      : isChristmasDark
+                      ? 'bg-[#0e221a]/85 hover:bg-[#132d22] focus:bg-[#153326] border-[#1e4232] focus:border-emerald-400/40 text-white placeholder:text-emerald-100/45'
+                      : 'bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border-white/[0.08] focus:border-white/25 text-white placeholder:text-zinc-500'
+                  }`}
                 />
                 {albumFilterQuery && (
                   <button
                     type="button"
                     onClick={() => setAlbumFilterQuery('')}
                     aria-label={language === 'vi' ? 'Xóa tìm kiếm' : 'Clear search'}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-0.5 cursor-pointer"
+                    className={`absolute right-2 top-1/2 -translate-y-1/2 p-0.5 cursor-pointer ${
+                      isLight ? 'text-slate-400 hover:text-slate-800' : 'text-zinc-400 hover:text-white'
+                    }`}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1731,12 +1860,30 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
           {/* Borderless Spotify-style Track Table */}
           <div className="px-2 sm:px-5 pb-6">
             {cleanAlbumTracks.length === 0 ? (
-              <div className="text-center py-12 bg-white/[0.02] border border-white/[0.06] rounded-2xl p-6 space-y-3">
-                <Disc className="w-10 h-10 text-zinc-600 mx-auto" />
-                <p className="text-xs font-bold text-white">
+              <div
+                className={`text-center py-12 border rounded-2xl p-6 space-y-3 ${
+                  isChristmasLight
+                    ? 'bg-white/75 border-[#ccd9e7]'
+                    : isLight
+                    ? 'bg-white/60 border-slate-900/[0.08]'
+                    : isChristmasDark
+                    ? 'bg-[#0d2018]/65 border-[#183428]'
+                    : 'bg-white/[0.02] border-white/[0.06]'
+                }`}
+              >
+                <Disc
+                  className={`w-10 h-10 mx-auto ${
+                    isLight ? 'text-slate-400' : isChristmasDark ? 'text-emerald-400/50' : 'text-zinc-600'
+                  }`}
+                />
+                <p className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'album.noTracks')}
                 </p>
-                <p className="text-[11px] text-zinc-500 max-w-sm mx-auto">
+                <p
+                  className={`text-[11px] max-w-sm mx-auto ${
+                    isLight ? 'text-slate-600' : isChristmasDark ? 'text-emerald-100/60' : 'text-zinc-500'
+                  }`}
+                >
                   {getTranslation(language, 'album.noTracksHint')}
                 </p>
                 <button
@@ -1746,14 +1893,18 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     setTrackSearchQuery('');
                     setIsAddTracksModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#09090b] hover:bg-zinc-200 text-xs font-semibold transition-colors cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    isLight
+                      ? 'bg-slate-900 text-white hover:bg-slate-800'
+                      : 'bg-white text-[#09090b] hover:bg-zinc-200'
+                  }`}
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                   <span>{language === 'vi' ? 'Thêm bài hát' : 'Add Tracks'}</span>
                 </button>
               </div>
             ) : displayedAlbumTracks.length === 0 ? (
-              <div className="text-center py-10 text-xs text-zinc-500">
+              <div className={`text-center py-10 text-xs ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
                 {language === 'vi' ? 'Không tìm thấy bài hát phù hợp' : 'No matching tracks found'}
               </div>
             ) : (
@@ -1762,7 +1913,17 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 return (
                   <div>
                     {/* Sticky-feel Column Header Row */}
-                    <div className="grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_96px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 pb-2 mb-1.5 border-b border-white/[0.08] text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+                    <div
+                      className={`grid grid-cols-[16px_26px_minmax(0,1fr)_28px_44px_32px] md:grid-cols-[18px_30px_minmax(0,1fr)_96px_96px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 pb-2 mb-1.5 border-b text-[11px] font-medium uppercase tracking-wider ${
+                        isChristmasLight
+                          ? 'border-[#ccd9e7] text-slate-500'
+                          : isLight
+                          ? 'border-slate-900/10 text-slate-500'
+                          : isChristmasDark
+                          ? 'border-[#183428] text-emerald-100/55'
+                          : 'border-white/[0.08] text-zinc-400'
+                      }`}
+                    >
                       <span aria-hidden="true" />
                       <span className="text-center">#</span>
                       <span>{language === 'vi' ? 'Tiêu đề' : 'Title'}</span>
@@ -1804,21 +1965,49 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                               draggedIndex === idx ? 'opacity-30 scale-[0.98] pointer-events-none' : ''
                             } ${
                               dragOverIndex === idx && albumDropPosition === 'swap'
-                                ? 'bg-white/15 ring-1 ring-white/50'
+                                ? isLight
+                                  ? 'bg-slate-900/10 ring-1 ring-slate-900/25'
+                                  : 'bg-white/15 ring-1 ring-white/50'
                                 : isCurrent
-                                ? 'bg-white/[0.08]'
+                                ? isChristmasLight
+                                  ? 'bg-[#d7e3f0]/75'
+                                  : isLight
+                                  ? 'bg-slate-900/[0.07]'
+                                  : isChristmasDark
+                                  ? 'bg-[#143024]/80'
+                                  : 'bg-white/[0.08]'
+                                : isChristmasLight
+                                ? 'hover:bg-[#e2ebf4]/70'
+                                : isLight
+                                ? 'hover:bg-slate-900/[0.045]'
+                                : isChristmasDark
+                                ? 'hover:bg-[#11281e]/75'
                                 : 'hover:bg-white/[0.06]'
                             }`}
                           >
                             {/* Drag indicators */}
                             {dragOverIndex === idx && albumDropPosition === 'above' && (
-                              <div className="absolute top-0 left-0 right-0 h-[2px] bg-white rounded-t-lg z-20 pointer-events-none" />
+                              <div
+                                className={`absolute top-0 left-0 right-0 h-[2px] rounded-t-lg z-20 pointer-events-none ${
+                                  isLight ? 'bg-slate-900' : 'bg-white'
+                                }`}
+                              />
                             )}
                             {dragOverIndex === idx && albumDropPosition === 'below' && (
-                              <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white rounded-b-lg z-20 pointer-events-none" />
+                              <div
+                                className={`absolute bottom-0 left-0 right-0 h-[2px] rounded-b-lg z-20 pointer-events-none ${
+                                  isLight ? 'bg-slate-900' : 'bg-white'
+                                }`}
+                              />
                             )}
                             {dragOverIndex === idx && albumDropPosition === 'swap' && (
-                              <div className="absolute top-1.5 right-2.5 px-2 py-0.5 rounded-md bg-white/[0.14] border border-white/25 text-zinc-100 text-[10px] font-medium flex items-center gap-1 z-20 pointer-events-none shadow-md">
+                              <div
+                                className={`absolute top-1.5 right-2.5 px-2 py-0.5 rounded-md border text-[10px] font-medium flex items-center gap-1 z-20 pointer-events-none shadow-md ${
+                                  isLight
+                                    ? 'bg-slate-900 border-slate-700 text-white'
+                                    : 'bg-white/[0.14] border-white/25 text-zinc-100'
+                                }`}
+                              >
                                 <span>⇄ Đổi vị trí</span>
                               </div>
                             )}
@@ -1839,7 +2028,9 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                               }}
                               className={`flex items-center justify-center touch-none transition-opacity ${
                                 isDragEnabled
-                                  ? 'cursor-grab active:cursor-grabbing text-zinc-500 hover:text-white opacity-25 group-hover:opacity-100'
+                                  ? isLight
+                                    ? 'cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-800 opacity-35 group-hover:opacity-100'
+                                    : 'cursor-grab active:cursor-grabbing text-zinc-500 hover:text-white opacity-25 group-hover:opacity-100'
                                   : 'opacity-0 pointer-events-none'
                               }`}
                               title={
@@ -1881,19 +2072,31 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                       style={{ backgroundColor: accentColor }}
                                     />
                                   </div>
-                                  <Pause className="w-3.5 h-3.5 fill-current text-white hidden group-hover:block" />
+                                  <Pause
+                                    className={`w-3.5 h-3.5 fill-current hidden group-hover:block ${
+                                      isLight ? 'text-slate-900' : 'text-white'
+                                    }`}
+                                  />
                                 </>
                               ) : (
                                 <>
                                   <span
                                     className={`text-xs tabular-nums group-hover:hidden ${
-                                      isCurrent ? 'font-bold' : 'text-zinc-400'
+                                      isCurrent
+                                        ? 'font-bold'
+                                        : isLight
+                                        ? 'text-slate-500'
+                                        : 'text-zinc-400'
                                     }`}
                                     style={{ color: isCurrent ? accentColor : undefined }}
                                   >
                                     {idx + 1}
                                   </span>
-                                  <Play className="w-3.5 h-3.5 fill-current text-white hidden group-hover:block ml-0.5" />
+                                  <Play
+                                    className={`w-3.5 h-3.5 fill-current hidden group-hover:block ml-0.5 ${
+                                      isLight ? 'text-slate-900' : 'text-white'
+                                    }`}
+                                  />
                                 </>
                               )}
                             </div>
@@ -1910,7 +2113,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                               }}
                               className="flex items-center gap-3 min-w-0 cursor-pointer"
                             >
-                              <div className="w-10 h-10 rounded-md overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
+                              <div
+                                className={`w-10 h-10 rounded-md overflow-hidden shrink-0 flex items-center justify-center ${
+                                  isLight ? 'bg-slate-200/80' : 'bg-zinc-900'
+                                }`}
+                              >
                                 {track.cover_art ? (
                                   <img
                                     src={optimizeThumbnailUrl(track.cover_art, track.path_or_url || track.id)}
@@ -1920,24 +2127,36 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                     className="w-full h-full object-cover"
                                   />
                                 ) : (
-                                  <Music className="w-4 h-4 text-zinc-600" />
+                                  <Music className={`w-4 h-4 ${isLight ? 'text-slate-500' : 'text-zinc-600'}`} />
                                 )}
                               </div>
                               <div className="min-w-0 flex-1">
                                 <p
-                                  className="text-[13.5px] font-medium truncate leading-snug"
-                                  style={{ color: isCurrent ? accentColor : '#ffffff' }}
+                                  className={`text-[13.5px] font-medium truncate leading-snug ${
+                                    isCurrent ? '' : isLight ? 'text-slate-900' : 'text-white'
+                                  }`}
+                                  style={isCurrent ? { color: accentColor } : undefined}
                                 >
                                   {track.title}
                                 </p>
-                                <p className="text-xs text-zinc-400 group-hover:text-zinc-300 truncate leading-snug">
+                                <p
+                                  className={`text-xs truncate leading-snug ${
+                                    isLight
+                                      ? 'text-slate-600 group-hover:text-slate-900'
+                                      : 'text-zinc-400 group-hover:text-zinc-300'
+                                  }`}
+                                >
                                   {track.artist}
                                 </p>
                               </div>
                             </div>
 
                             {/* Cell 4: Source (desktop+) */}
-                            <span className="hidden md:block text-xs text-zinc-400 truncate">
+                            <span
+                              className={`hidden md:block text-xs truncate ${
+                                isLight ? 'text-slate-600' : 'text-zinc-400'
+                              }`}
+                            >
                               {formatSourceLabel(track.source)}
                             </span>
 
@@ -1945,14 +2164,20 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             <div className="flex items-center justify-center">
                               {downloaded ? (
                                 <span
-                                  className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-wide text-emerald-400"
+                                  className={`inline-flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-wide ${
+                                    isLight ? 'text-emerald-700' : 'text-emerald-400'
+                                  }`}
                                   title={
                                     language === 'vi'
                                       ? 'Đã tải về máy (Offline Lossless)'
                                       : 'Downloaded (Offline Lossless)'
                                   }
                                 >
-                                  <span className="w-[18px] h-[18px] rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0">
+                                  <span
+                                    className={`w-[18px] h-[18px] rounded-full inline-flex items-center justify-center shrink-0 ${
+                                      isLight ? 'bg-emerald-600 text-white' : 'bg-emerald-500 text-black'
+                                    }`}
+                                  >
                                     <Check className="w-3 h-3 stroke-[3]" />
                                   </span>
                                   <span className="hidden md:inline uppercase">LOSSLESS</span>
@@ -1967,7 +2192,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                     onDownloadTrack(track);
                                   }}
                                   title={language === 'vi' ? 'Tải về máy' : 'Download track'}
-                                  className="w-7 h-7 rounded-full inline-flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/10 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all cursor-pointer"
+                                  className={`w-7 h-7 rounded-full inline-flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all cursor-pointer ${
+                                    isLight
+                                      ? 'text-slate-500 hover:text-slate-950 hover:bg-slate-900/[0.07]'
+                                      : 'text-zinc-500 hover:text-white hover:bg-white/10'
+                                  }`}
                                 >
                                   <ArrowDownCircle className="w-4 h-4" />
                                 </button>
@@ -1975,7 +2204,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                             </div>
 
                             {/* Cell 6: Duration */}
-                            <span className="text-right text-xs text-zinc-400 tabular-nums">
+                            <span
+                              className={`text-right text-xs tabular-nums ${
+                                isLight ? 'text-slate-600' : 'text-zinc-400'
+                              }`}
+                            >
                               {formatTrackDuration(track.duration_secs)}
                             </span>
 
@@ -1989,7 +2222,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                     onPlayNext(track);
                                   }}
                                   title={language === 'vi' ? 'Phát tiếp theo (đầu hàng chờ)' : 'Play next'}
-                                  className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                  className={`hidden md:inline-flex p-1.5 rounded-md transition-colors cursor-pointer ${
+                                    isLight
+                                      ? 'text-slate-500 hover:text-slate-950 hover:bg-slate-900/[0.07]'
+                                      : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                                  }`}
                                 >
                                   <ListStart className="w-3.5 h-3.5" />
                                 </button>
@@ -2002,7 +2239,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                     onAddToQueue(track);
                                   }}
                                   title={language === 'vi' ? 'Thêm vào hàng chờ' : 'Add to queue'}
-                                  className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                  className={`hidden md:inline-flex p-1.5 rounded-md transition-colors cursor-pointer ${
+                                    isLight
+                                      ? 'text-slate-500 hover:text-slate-950 hover:bg-slate-900/[0.07]'
+                                      : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                                  }`}
                                 >
                                   <ListPlus className="w-3.5 h-3.5" />
                                 </button>
@@ -2013,7 +2254,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                   e.stopPropagation();
                                   onRemoveTrackFromAlbum(selectedAlbum.id, track.id);
                                 }}
-                                className="p-1.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                                  isLight
+                                    ? 'text-slate-500 hover:text-red-600 hover:bg-red-50'
+                                    : 'text-zinc-500 hover:text-red-400 hover:bg-red-500/10'
+                                }`}
                                 title={getTranslation(language, 'album.removeTrack')}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2032,13 +2277,31 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
       ) : (
         /* ─── DANH SÁCH TẤT CẢ ALBUM ────────────────────────────────────────── */
         <div data-tour="albums-view" className="space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-[#161620]">
+          <div
+            className={`flex items-center justify-between pb-3 border-b ${
+              isChristmasLight
+                ? 'border-[#ccd9e7]'
+                : isLight
+                ? 'border-slate-900/10'
+                : isChristmasDark
+                ? 'border-[#173025]'
+                : 'border-[#161620]'
+            }`}
+          >
             <div>
-              <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
+              <h1
+                className={`text-xl font-bold tracking-tight flex items-center gap-2 ${
+                  isLight ? 'text-slate-900' : 'text-white'
+                }`}
+              >
                 <Layers className="w-5 h-5" style={{ color: accentColor }} />
                 {getTranslation(language, 'album.title')}
               </h1>
-              <p className="text-xs text-[#777] mt-0.5 font-mono">
+              <p
+                className={`text-xs mt-0.5 font-mono ${
+                  isLight ? 'text-slate-500' : isChristmasDark ? 'text-emerald-100/55' : 'text-[#777]'
+                }`}
+              >
                 {getTranslation(language, 'album.subtitle')}
               </p>
             </div>
@@ -2048,7 +2311,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenImportModal}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] text-white border border-white/[0.1] transition-colors cursor-pointer flex items-center gap-2"
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer flex items-center gap-2 ${
+                    isChristmasLight
+                      ? 'bg-white/90 hover:bg-white text-slate-800 border-[#ccd9e7] shadow-sm'
+                      : isLight
+                      ? 'bg-white/85 hover:bg-white text-slate-800 border-slate-900/12 shadow-sm'
+                      : isChristmasDark
+                      ? 'bg-[#0e221a] hover:bg-[#153326] text-white border-[#1e4232]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.12] text-white border-white/[0.1]'
+                  }`}
                   title={
                     language === 'vi'
                       ? 'Dán link YouTube Playlist, Spotify Playlist/Album hoặc SoundCloud để lưu nhanh thành Album'
@@ -2078,17 +2349,35 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
           </div>
 
           {albums.length === 0 ? (
-            <div className="text-center py-16 bg-[#08080a] border border-[#161620] rounded-2xl p-8 space-y-3">
-              <div 
-                className="w-14 h-14 rounded-2xl bg-[#14141c] border border-[#222] flex items-center justify-center mx-auto shadow-sm"
+            <div
+              className={`text-center py-16 border rounded-2xl p-8 space-y-3 ${
+                isChristmasLight
+                  ? 'bg-[#f7fafd] border-[#ccd9e7]'
+                  : isLight
+                  ? 'bg-[#f6f4ef] border-slate-900/[0.08]'
+                  : isChristmasDark
+                  ? 'bg-[#091712] border-[#173025]'
+                  : 'bg-[#08080a] border-[#161620]'
+              }`}
+            >
+              <div
+                className={`w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto shadow-sm ${
+                  isChristmasLight
+                    ? 'bg-white border-[#ccd9e7]'
+                    : isLight
+                    ? 'bg-white border-slate-900/10'
+                    : isChristmasDark
+                    ? 'bg-[#10261d] border-[#1e4232]'
+                    : 'bg-[#14141c] border-[#222]'
+                }`}
                 style={{ color: accentColor }}
               >
                 <FolderPlus className="w-6 h-6" />
               </div>
-              <h3 className="text-sm font-bold text-white">
+              <h3 className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {getTranslation(language, 'album.empty')}
               </h3>
-              <p className="text-xs text-[#777] max-w-sm mx-auto">
+              <p className={`text-xs max-w-sm mx-auto ${isLight ? 'text-slate-600' : 'text-[#777]'}`}>
                 {getTranslation(language, 'album.emptyDesc')}
               </p>
               <div className="pt-2">
@@ -2121,7 +2410,15 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <div
                     key={album.id}
                     onClick={() => setSelectedAlbumId(album.id)}
-                    className="relative hover:z-20 p-4 rounded-2xl bg-zinc-900/35 hover:bg-zinc-900/75 border border-white/[0.06] hover:border-white/[0.14] transition-all duration-300 flex flex-col group cursor-pointer"
+                    className={`relative hover:z-20 p-4 rounded-2xl border transition-all duration-300 flex flex-col group cursor-pointer ${
+                      isChristmasLight
+                        ? 'bg-[#f7fafd]/95 hover:bg-white border-[#ccd9e7] hover:border-[#b3c7dc] shadow-sm hover:shadow-md'
+                        : isLight
+                        ? 'bg-[#f6f4ef]/90 hover:bg-white border-slate-900/[0.08] hover:border-slate-900/[0.16] shadow-sm hover:shadow-md'
+                        : isChristmasDark
+                        ? 'bg-[#0c1e17]/85 hover:bg-[#122b21] border-[#183428] hover:border-[#244c3b]'
+                        : 'bg-zinc-900/35 hover:bg-zinc-900/75 border-white/[0.06] hover:border-white/[0.14]'
+                    }`}
                   >
                     {/* Clean Square Cover at rest -> Tilted 3-Layer Obsidian Fan + Rising Vinyl Disc on hover */}
                     <div data-keep-dark="true" className="relative aspect-square w-full shrink-0 mb-4">
@@ -2291,23 +2588,27 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       </div>
                     </div>
 
-                    <p className="text-sm font-bold text-white truncate transition-colors">
+                    <p className={`text-sm font-bold truncate transition-colors ${isLight ? 'text-slate-900' : 'text-white'}`}>
                       {album.title}
                     </p>
                     <div className="flex items-center justify-between gap-1 mt-0.5">
-                      <p className="text-xs text-[#777] font-mono truncate">
+                      <p className={`text-xs font-mono truncate ${isLight ? 'text-slate-500' : 'text-[#777]'}`}>
                         {getTranslation(language, 'album.trackCount', { count: albumCleanTracks.length })}
                       </p>
                       {isAlbumFullyDownloaded ? (
                         <span
-                          className="w-4 h-4 rounded-full bg-emerald-500 text-black inline-flex items-center justify-center shrink-0"
+                          className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${
+                            isLight ? 'bg-emerald-600 text-white' : 'bg-emerald-500 text-black'
+                          }`}
                           title={language === 'vi' ? 'Đã tải xuống toàn bộ album' : 'Album downloaded'}
                         >
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </span>
                       ) : albumDownloadedCount > 0 ? (
                         <span
-                          className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-400 shrink-0 tabular-nums"
+                          className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold shrink-0 tabular-nums ${
+                            isLight ? 'text-emerald-700' : 'text-emerald-400'
+                          }`}
                           title={
                             language === 'vi'
                               ? `Đã tải ${albumDownloadedCount}/${albumCleanTracks.length} bài hát`
