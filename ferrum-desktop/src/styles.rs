@@ -95,13 +95,13 @@ input {
 /* ─── Soft Warm Light Mode Parity (v1.3.2 Paper Off-White) ──────── */
 .app-shell.light-mode {
   color-scheme: light;
-  --bg-black: #e5e1d8;
+  --bg-black: #f4f2ec;
   --bg-main: #ece9e2;
   --bg-player: #f4f2ec;
   --bg-card: #f4f2ec;
-  --bg-card-alt: #e5e1d8;
-  --bg-hover: #dcd7cc;
-  --bg-active: #dcd7cc;
+  --bg-card-alt: #f4f2ec;
+  --bg-hover: #e5e1d8;
+  --bg-active: #e5e1d8;
   --border: #d8d3c8;
   --border-subtle: rgba(31, 36, 45, 0.12);
   --text-primary: #1f242d;
@@ -109,16 +109,55 @@ input {
   --text-muted: #69707d;
   border-color: #d8d3c8;
 }
-.app-shell.light-mode .hero-showcase {
-  background: #181a22;
-  color: #fff;
-}
 .app-shell.light-mode .search-pill-wrap,
 .app-shell.light-mode .home-pill-btn,
 .app-shell.light-mode .user-pill,
 .app-shell.light-mode .lang-pill {
   background: #e5e1d8;
+  color: #3f3f46;
+}
+.app-shell.light-mode .home-pill-btn.active {
+  background: #18181b;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+.app-shell.light-mode .search-pill-wrap .search-icon-btn {
+  color: #3f3f46;
+}
+.app-shell.light-mode .titlebar-remote-pill {
+  background: #ece9e2;
+  border-color: #d8d3c8;
   color: #1f242d;
+}
+.app-shell.light-mode .titlebar-remote-pill:hover {
+  background: #e5e1d8;
+  color: #18181b;
+  border-color: #c8c2b4;
+}
+.app-shell.light-mode .titlebar-circle-btn,
+.app-shell.light-mode .menu-circle-btn,
+.app-shell.light-mode .win-btn {
+  color: #52525b;
+}
+.app-shell.light-mode .sidebar {
+  background: #f4f2ec;
+  border-right-color: #d8d3c8;
+}
+.app-shell.light-mode .brand-header,
+.app-shell.light-mode .sidebar-footer {
+  border-color: #d8d3c8;
+}
+.app-shell.light-mode .nav-item {
+  color: #52525b;
+}
+.app-shell.light-mode .nav-item:hover {
+  background: #ece9e2;
+  color: #18181b;
+}
+.app-shell.light-mode .nav-item.active {
+  background: #e5e1d8;
+  color: #18181b;
+  border-left-color: var(--accent-ink);
 }
 
 /* ─── TitleBar (CustomTitleBar.tsx exact) ───────────────────────── */
@@ -801,9 +840,13 @@ input {
   font-variant-numeric: tabular-nums;
   padding: 2px 10px;
   border-radius: 999px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.app-shell.light-mode .smartdj-pill {
+  background: rgba(31, 36, 45, 0.05);
+  border-color: #d8d3c8;
 }
 .smartdj-h1 {
   font-size: 22px;
@@ -959,7 +1002,7 @@ input {
   padding: 10px 20px;
   border-radius: 12px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
   font-size: 13px;
   font-weight: 700;
   box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 35%, transparent);
@@ -1022,7 +1065,7 @@ input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
@@ -1085,6 +1128,11 @@ input {
   background: rgba(0, 0, 0, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #e4e4e7;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.artist-h-card:hover .mix-tag {
+  opacity: 1;
 }
 .card-play-fab {
   position: absolute;
@@ -1094,7 +1142,7 @@ input {
   height: 32px;
   border-radius: 10px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3779,15 +3827,15 @@ input {
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .app-shell.light-mode .brand-logo-box {
-  background: #e2e8f0;
-  border-color: #cbd5e1;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  background: #ece9e2;
+  border-color: #d8d3c8;
+  box-shadow: none;
 }
 .brand-logo-mask {
   width: 26px;
   height: 26px;
   display: inline-block;
-  background-color: var(--accent);
+  background-color: var(--accent-ink, var(--accent));
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
@@ -5392,14 +5440,16 @@ input {
   color: #1f242d;
 }
 .audio-viz-strip {
-  height: 36px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 14px;
-  background: rgba(10, 10, 15, 0.94);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0 16px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  background: #0c0c12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
   position: relative;
   z-index: 25;
@@ -5448,8 +5498,8 @@ input {
 }
 .viz-eq-popover {
   position: absolute;
-  bottom: 42px;
-  right: 14px;
+  top: calc(100% + 6px);
+  right: 12px;
   width: 220px;
   padding: 12px;
   border-radius: 12px;
@@ -5525,14 +5575,21 @@ input {
   transform: translateX(16px);
 }
 .app-shell.light-mode .audio-viz-strip {
-  background: rgba(244, 242, 236, 0.96);
+  background: #f9f8f4;
   border-color: #d8d3c8;
   color: #1f242d;
+  box-shadow: 0 1px 4px rgba(31, 36, 45, 0.04);
 }
 .app-shell.light-mode .viz-quick-eq-btn {
+  background: transparent;
+  border-color: transparent;
+  color: #52525b;
+}
+.app-shell.light-mode .viz-quick-eq-btn:hover,
+.app-shell.light-mode .viz-quick-eq-btn.active {
   background: #e5e1d8;
   border-color: #d8d3c8;
-  color: #1f242d;
+  color: #18181b;
 }
 .app-shell.light-mode .viz-eq-popover {
   background: #f4f2ec;
@@ -5679,5 +5736,104 @@ input {
   background: rgba(244, 242, 236, 0.97);
   color: #1f242d;
   border-color: #d8d3c8;
+}
+.app-shell.light-mode .hero-billboard {
+  background: linear-gradient(135deg, #f4f2ec 0%, #ece9e2 55%, #e5e1d8 100%);
+  border-color: #d8d3c8;
+  box-shadow: 0 4px 20px rgba(31, 36, 45, 0.06);
+  color: #1f242d;
+}
+.app-shell.light-mode .hero-backdrop-img {
+  opacity: 0.07;
+}
+.app-shell.light-mode .hero-backdrop-grad {
+  background: linear-gradient(to right, rgba(244, 242, 236, 0.92) 0%, rgba(236, 233, 226, 0.74) 58%, rgba(229, 225, 216, 0.3) 100%);
+}
+.app-shell.light-mode .hero-title {
+  color: #18181b;
+}
+.app-shell.light-mode .hero-meta {
+  color: #52525b;
+}
+.app-shell.light-mode .hero-artist-badge {
+  background: rgba(31, 36, 45, 0.06);
+  border-color: rgba(31, 36, 45, 0.12);
+  color: var(--accent-ink, #1f242d);
+}
+.app-shell.light-mode .hero-rank-badge {
+  background: rgba(31, 36, 45, 0.08);
+  border-color: rgba(31, 36, 45, 0.12);
+  color: #1f242d;
+}
+.app-shell.light-mode .hero-art-box {
+  border-color: rgba(31, 36, 45, 0.14);
+  box-shadow: 0 12px 26px rgba(31, 36, 45, 0.16);
+  background: #e5e1d8;
+}
+.app-shell.light-mode .btn-primary-cta {
+  border: 1px solid rgba(31, 36, 45, 0.14);
+  box-shadow: 0 4px 12px rgba(31, 36, 45, 0.1);
+}
+.app-shell.light-mode .btn-secondary-pill {
+  background: #f4f2ec;
+  border-color: #d8d3c8;
+  color: #1f242d;
+}
+.app-shell.light-mode .btn-secondary-pill:hover {
+  background: #e5e1d8;
+  color: #18181b;
+}
+.app-shell.light-mode .artist-h-card {
+  background: #f4f2ec;
+  border-color: #d8d3c8;
+}
+.app-shell.light-mode .artist-h-card:hover {
+  background: #ebe7de;
+}
+.app-shell.light-mode .artist-h-card.active {
+  border-color: var(--accent-ink, #1f242d);
+  box-shadow: 0 0 0 1px var(--accent-ink, #1f242d), 0 6px 16px rgba(31, 36, 45, 0.08);
+}
+.app-shell.light-mode .artist-card-img-wrap {
+  background: #e5e1d8;
+  border-color: rgba(31, 36, 45, 0.1);
+}
+.app-shell.light-mode .playerbar-shell,
+.app-shell.light-mode .playerbar-full {
+  background: #f4f2ec;
+  border-top-color: #d8d3c8;
+}
+.app-shell.light-mode .player-art {
+  background: #e5e1d8;
+  border-color: #d8d3c8;
+  color: #71717a;
+}
+.app-shell.light-mode .circle-play-btn {
+  background: #18181b;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+.app-shell.light-mode .transport-icon-btn,
+.app-shell.light-mode .ghost-icon-btn {
+  color: #52525b;
+}
+.app-shell.light-mode .transport-icon-btn:hover,
+.app-shell.light-mode .ghost-icon-btn:hover {
+  color: #18181b;
+}
+.app-shell.light-mode .player-inline-time .cur {
+  color: #18181b;
+}
+.app-shell.light-mode .trending-icon-tile {
+  background: rgba(31, 36, 45, 0.06);
+  border: 1px solid #d8d3c8;
+}
+.app-shell.light-mode .badge-pill {
+  background: rgba(31, 36, 45, 0.06);
+  border-color: #d8d3c8;
+  color: #434a56;
+}
+.app-shell.light-mode .viz-bar {
+  background: linear-gradient(180deg, var(--accent-ink, #1f242d), rgba(31, 36, 45, 0.28));
 }
 "#;

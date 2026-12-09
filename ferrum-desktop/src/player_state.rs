@@ -477,6 +477,29 @@ pub fn compute_crossfade_in_gain(elapsed_secs: f64, fade_in_secs: f64) -> f32 {
     ((t * std::f64::consts::FRAC_PI_2).sin() as f32).clamp(0.12, 1.0)
 }
 
+/// Computes `--accent`, `--accent-fg` (text inside filled accent buttons), and `--accent-ink` (text/icons on light paper).
+pub fn compute_accent_css_vars(accent_hex: &str, is_light: bool) -> String {
+    let raw = accent_hex.trim();
+    let hex = raw.strip_prefix('#').unwrap_or(raw);
+    let (r, g, b) = if hex.len() == 6 {
+        let rr = u8::from_str_radix(&hex[0..2], 16).unwrap_or(255);
+        let gg = u8::from_str_radix(&hex[2..4], 16).unwrap_or(42);
+        let bb = u8::from_str_radix(&hex[4..6], 16).unwrap_or(85);
+        (rr as f64, gg as f64, bb as f64)
+    } else if hex.len() == 3 {
+        let rr = u8::from_str_radix(&hex[0..1].repeat(2), 16).unwrap_or(255);
+        let gg = u8::from_str_radix(&hex[1..2].repeat(2), 16).unwrap_or(42);
+        let bb = u8::from_str_radix(&hex[2..3].repeat(2), 16).unwrap_or(85);
+        (rr as f64, gg as f64, bb as f64)
+    } else {
+        (255.0, 42.0, 85.0)
+    };
+    let lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+    let accent_fg = if lum > 0.62 { "#09090b" } else { "#ffffff" };
+    let accent_ink = if is_light && lum > 0.66 { "#1f242d" } else { accent_hex };
+    format!("--accent:{accent_hex};--accent-fg:{accent_fg};--accent-ink:{accent_ink};")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -698,5 +721,21 @@ mod tests {
         assert_eq!(compute_crossfade_in_gain(2.5, 2.5), 1.0);
         let mid_in = compute_crossfade_in_gain(1.25, 2.5);
         assert!(mid_in > 0.65 && mid_in < 0.80);
+    }
+
+    #[test]
+    fn computes_accessible_contrast_and_light_mode_accent() {
+        let light_white = compute_accent_css_vars("#ffffff", true);
+        assert!(light_white.contains("--accent:#ffffff;"));
+        assert!(light_white.contains("--accent-fg:#09090b;"));
+        assert!(light_white.contains("--accent-ink:#1f242d;"));
+
+        let light_rose = compute_accent_css_vars("#ff2a55", true);
+        assert!(light_rose.contains("--accent-fg:#ffffff;"));
+        assert!(light_rose.contains("--accent-ink:#ff2a55;"));
+
+        let dark_white = compute_accent_css_vars("#ffffff", false);
+        assert!(dark_white.contains("--accent-fg:#09090b;"));
+        assert!(dark_white.contains("--accent-ink:#ffffff;"));
     }
 }

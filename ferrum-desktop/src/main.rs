@@ -69,10 +69,10 @@ use media_cache::{
 use models::{RecommendationResult, Track, TrackSource, User as LocalUser};
 use offline_dl::{download_track_offline, open_folder_in_explorer, pick_folder_native};
 use player_state::{
-    compute_crossfade_in_gain, compute_crossfade_out_gain, compute_effective_crossfade_secs,
-    filter_and_sort_tracks, format_duration, reorder_vec, search_result_to_track,
-    should_crossfade_repeat_one, source_badge_label, AppView, NavHistory, QueueNavigator,
-    RepeatMode, SearchSourceFilter, TrackSortMode, WindowMode,
+    compute_accent_css_vars, compute_crossfade_in_gain, compute_crossfade_out_gain,
+    compute_effective_crossfade_secs, filter_and_sort_tracks, format_duration, reorder_vec,
+    search_result_to_track, should_crossfade_repeat_one, source_badge_label, AppView, NavHistory,
+    QueueNavigator, RepeatMode, SearchSourceFilter, TrackSortMode, WindowMode,
 };
 use playlist_import::{
     detect_external_playlist_provider, import_external_playlist, pick_best_youtube_match,
@@ -744,7 +744,7 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         .as_ref()
         .and_then(|d| d.kv_get("ferrum_prefs", "ferrum_show_visualizer").ok().flatten())
         .as_deref()
-        == Some("true");
+        != Some("false");
     let initial_read_state: ReadStateSnapshot = db
         .as_ref()
         .and_then(|d| d.kv_get("ferrum_read_state", &user_id).ok().flatten())
@@ -2947,7 +2947,7 @@ fn app_root() -> Element {
     } else {
         "app-shell"
     };
-    let shell_style = format!("--accent:{};", accent_color());
+    let shell_style = compute_accent_css_vars(&accent_color(), theme_mode() == "light");
 
     let top_list = trending_tracks();
     let recent_cards = build_recent_artists(&history_tracks(), &favorites(), &top_list);
@@ -3496,14 +3496,14 @@ fn app_root() -> Element {
                     div {
                         class: "sidebar-footer",
                         if sidebar_collapsed() {
-                            span { "v0.2" }
+                            span { "v{CURRENT_FERRUM_VERSION}" }
                         } else {
                             span { "Spytify Client" }
                             button {
                                 class: "version-chip",
-                                title: if vi { "Xem có gì mới trong v0.2-ferrum" } else { "What's new in v0.2-ferrum" },
+                                title: if vi { format!("Xem có gì mới trong v{CURRENT_FERRUM_VERSION}") } else { format!("What's new in v{CURRENT_FERRUM_VERSION}") },
                                 onclick: move |_| show_whats_new.set(true),
-                                "v0.2-ferrum"
+                                "v{CURRENT_FERRUM_VERSION}"
                             }
                         }
                     }
@@ -3511,6 +3511,185 @@ fn app_root() -> Element {
 
                 main {
                     class: if cur_view == AppView::SpyJam || cur_view == AppView::Profile { "main-content spyjam-shell" } else { "main-content" },
+
+                    // Top Studio Audio Visualizer + Quick 3-Band EQ Strip (AudioVisualizer.tsx 1:1)
+                    if show_visualizer() && cur_view != AppView::SpyJam && cur_view != AppView::Profile {
+                        {
+                            let g_now = eq_gains();
+                            let avg_band = |idxs: &[usize]| -> f32 {
+                                let sum: f32 = idxs.iter().map(|&i| g_now[i]).sum();
+                                ((sum / idxs.len() as f32) * 2.0).round() / 2.0
+                            };
+                            let fmt_db = |v: f32| -> String {
+                                let clean = if v == -0.0 { 0.0 } else { v };
+                                if clean == 0.0 { String::new() } else if clean > 0.0 { format!("+{clean}") } else { format!("{clean}") }
+                            };
+                            let bass_db = avg_band(&[0, 1, 2]);
+                            let mid_db = avg_band(&[3, 4, 5, 6]);
+                            let treble_db = avg_band(&[7, 8, 9]);
+                            let has_active_track = cur_track.is_some();
+                            let src_lbl = cur_track
+                                .as_ref()
+                                .map(|t| match t.source {
+                                    TrackSource::YouTube => "YT Stream",
+                                    TrackSource::SoundCloud => "SoundCloud",
+                                    TrackSource::Audius => "Audius",
+                                    TrackSource::Local => "Local File",
+                                })
+                                .unwrap_or("Ready");
+                            let status_lbl = if has_active_track {
+                                cur_track.as_ref().map(|t| t.title.clone()).unwrap_or_default()
+                            } else if vi {
+                                "Chờ phát".to_string()
+                            } else {
+                                "Idle".to_string()
+                            };
+                            let bars_cls = if is_playing() { "viz-bars playing" } else { "viz-bars" };
+                            let ob = viz_open_band();
+                            rsx! {
+                                div {
+                                    class: "audio-viz-strip",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;min-width:0;max-width:260px;",
+                                        span { style: "color:var(--accent-ink,var(--accent));display:flex;flex-shrink:0;", SvgIcon { path_html: ICON_ACTIVITY, size: 14 } }
+                                        span { style: "font-size:11px;font-weight:600;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{status_lbl}" }
+                                        if has_active_track {
+                                            span { class: "badge-pill", style: "flex-shrink:0;", "{src_lbl}" }
+                                        }
+                                    }
+                                    div {
+                                        class: "{bars_cls}",
+                                        for bi in 0..24usize {
+                                            {
+                                                let eq_idx = (bi * 10) / 24;
+                                                let g_v = g_now[eq_idx];
+                                                let wave_base = [36.0f32, 58.0, 74.0, 48.0, 82.0, 64.0, 90.0, 52.0][bi % 8];
+                                                let h_pct = if is_playing() {
+                                                    (wave_base + g_v * 2.1).clamp(18.0, 100.0)
+                                                } else {
+                                                    (16.0 + (g_v + 12.0) * 0.4).clamp(12.0, 28.0)
+                                                };
+                                                let delay_ms = (bi * 55) % 420;
+                                                let dur_ms = 560 + (bi % 4) * 110;
+                                                rsx! {
+                                                    span {
+                                                        key: "vbar_{bi}",
+                                                        class: "viz-bar",
+                                                        style: "height:{h_pct:.0}%;animation-delay:{delay_ms}ms;animation-duration:{dur_ms}ms;",
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        style: "display:flex;align-items:center;gap:5px;flex-shrink:0;",
+                                        for (bk, blbl, bval) in [
+                                            ("bass", "BASS", bass_db),
+                                            ("mid", "MID", mid_db),
+                                            ("treble", "TREBLE", treble_db),
+                                        ] {
+                                            {
+                                                let is_b_open = ob == Some(bk);
+                                                let bk_s = bk;
+                                                let db_txt = fmt_db(bval);
+                                                rsx! {
+                                                    button {
+                                                        key: "qeq_{bk}",
+                                                        class: if is_b_open { "viz-quick-eq-btn active" } else { "viz-quick-eq-btn" },
+                                                        onclick: move |_| {
+                                                            if viz_open_band() == Some(bk_s) {
+                                                                viz_open_band.set(None);
+                                                            } else {
+                                                                viz_open_band.set(Some(bk_s));
+                                                            }
+                                                        },
+                                                        span { "{blbl}" }
+                                                        if !db_txt.is_empty() {
+                                                            span { style: "color:var(--accent-ink,var(--accent));font-variant-numeric:tabular-nums;", "{db_txt}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        button {
+                                            class: "ghost-icon-btn",
+                                            style: "width:26px;height:26px;",
+                                            title: if vi { "Mở Equalizer Studio" } else { "Open Equalizer Studio" },
+                                            onclick: move |_| {
+                                                viz_open_band.set(None);
+                                                show_eq_modal.set(true);
+                                            },
+                                            SvgIcon { path_html: ICON_SLIDERS, size: 13 }
+                                        }
+                                    }
+                                    if let Some(band_key) = ob {
+                                        {
+                                            let (b_title, b_range, b_indices, cur_v): (&str, &str, Vec<usize>, f32) = match band_key {
+                                                "bass" => ("BASS", "32–125Hz", vec![0, 1, 2], bass_db),
+                                                "mid" => ("MID", "250Hz–2kHz", vec![3, 4, 5, 6], mid_db),
+                                                _ => ("TREBLE", "4–16kHz", vec![7, 8, 9], treble_db),
+                                            };
+                                            let idx_slide = b_indices.clone();
+                                            let idx_reset = b_indices;
+                                            let pop_db_lbl = if cur_v > 0.0 { format!("+{cur_v} dB") } else if cur_v < 0.0 { format!("{cur_v} dB") } else { "0 dB".to_string() };
+                                            rsx! {
+                                                div {
+                                                    class: "viz-eq-popover",
+                                                    div {
+                                                        style: "display:flex;align-items:center;justify-content:space-between;",
+                                                        span { style: "font-size:12px;font-weight:700;", "{b_title} ({b_range})" }
+                                                        span { style: "font-size:11.5px;color:var(--accent-ink,var(--accent));font-weight:700;font-variant-numeric:tabular-nums;", "{pop_db_lbl}" }
+                                                    }
+                                                    input {
+                                                        r#type: "range",
+                                                        min: "-12",
+                                                        max: "12",
+                                                        step: "0.5",
+                                                        value: "{cur_v}",
+                                                        style: "width:100%;accent-color:var(--accent-ink,var(--accent));cursor:pointer;",
+                                                        oninput: move |e| {
+                                                            if let Ok(v) = e.value().parse::<f32>() {
+                                                                let mut next_g = eq_gains();
+                                                                for &i in &idx_slide {
+                                                                    next_g[i] = v.clamp(-12.0, 12.0);
+                                                                }
+                                                                eq_enabled.set(true);
+                                                                eq_preset.set("custom".to_string());
+                                                                eq_gains.set(next_g);
+                                                                apply_eq_to_webview(true, next_g);
+                                                            }
+                                                        },
+                                                    }
+                                                    div {
+                                                        style: "display:flex;justify-content:space-between;align-items:center;",
+                                                        button {
+                                                            class: "settings-btn-sec",
+                                                            style: "padding:4px 8px;font-size:11px;",
+                                                            onclick: move |_| {
+                                                                let mut next_g = eq_gains();
+                                                                for &i in &idx_reset {
+                                                                    next_g[i] = 0.0;
+                                                                }
+                                                                eq_gains.set(next_g);
+                                                                apply_eq_to_webview(eq_enabled(), next_g);
+                                                            },
+                                                            "Reset 0 dB"
+                                                        }
+                                                        button {
+                                                            class: "settings-btn-sec",
+                                                            style: "padding:4px 8px;font-size:11px;",
+                                                            onclick: move |_| viz_open_band.set(None),
+                                                            {if vi { "Đóng" } else { "Done" }}
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     match cur_view {
                         AppView::Home => {
@@ -3588,17 +3767,6 @@ fn app_root() -> Element {
                                                     SvgIcon { path_html: ICON_PLAY, size: 15 }
                                                     span { {if vi { "Phát Album Mix" } else { "Play Artist Mix" }} }
                                                 }
-                                                button {
-                                                    class: "btn-secondary-pill",
-                                                    onclick: {
-                                                        let mut om = open_artist_mix.clone();
-                                                        let h_art = hero.artist.clone();
-                                                        let h_av = hero.avatar.clone();
-                                                        move |_| om(h_art.clone(), h_av.clone())
-                                                    },
-                                                    SvgIcon { path_html: ICON_SPARKLES, size: 14 }
-                                                    span { {if vi { "Xem Mix nghệ sĩ" } else { "Open Artist Mix" }} }
-                                                }
                                             }
                                         }
 
@@ -3645,8 +3813,8 @@ fn app_root() -> Element {
                                         class: "section-header",
                                         div {
                                             class: "section-title-group",
-                                            span { style: "color:var(--accent);display:flex;", SvgIcon { path_html: ICON_MIC2, size: 15 } }
-                                            span { {if vi { "Nghệ sĩ bạn hay nghe gần đây" } else { "Recent Artists" }} }
+                                            span { style: "color:var(--accent-ink,var(--accent));display:flex;", SvgIcon { path_html: ICON_AUDIO_LINES, size: 15 } }
+                                            span { {if vi { "Đề xuất theo nghệ sĩ hay nghe" } else { "Recommended Artists" }} }
                                         }
                                         div {
                                             style: "display:flex;align-items:center;gap:10px;",
@@ -10674,176 +10842,6 @@ fn app_root() -> Element {
                 }
             }
 
-            // Live Studio Audio Visualizer + Quick 3-Band EQ Strip (AudioVisualizer.tsx parity)
-            if show_visualizer() && !is_player_minimized() {
-                {
-                    let g_now = eq_gains();
-                    let avg_band = |idxs: &[usize]| -> f32 {
-                        let sum: f32 = idxs.iter().map(|&i| g_now[i]).sum();
-                        ((sum / idxs.len() as f32) * 2.0).round() / 2.0
-                    };
-                    let fmt_db = |v: f32| -> String {
-                        let clean = if v == -0.0 { 0.0 } else { v };
-                        if clean == 0.0 { "0".to_string() } else if clean > 0.0 { format!("+{clean}") } else { format!("{clean}") }
-                    };
-                    let bass_db = avg_band(&[0, 1, 2]);
-                    let mid_db = avg_band(&[3, 4, 5, 6]);
-                    let treble_db = avg_band(&[7, 8, 9]);
-                    let src_lbl = cur_track
-                        .as_ref()
-                        .map(|t| match t.source {
-                            TrackSource::YouTube => "YT Stream",
-                            TrackSource::SoundCloud => "SoundCloud",
-                            TrackSource::Audius => "Audius",
-                            TrackSource::Local => "Local File",
-                        })
-                        .unwrap_or("Ready");
-                    let track_lbl = cur_track
-                        .as_ref()
-                        .map(|t| t.title.clone())
-                        .unwrap_or_else(|| if vi { "Chưa có bài hát".to_string() } else { "No track selected".to_string() });
-                    let bars_cls = if is_playing() { "viz-bars playing" } else { "viz-bars" };
-                    let ob = viz_open_band();
-                    rsx! {
-                        div {
-                            class: "audio-viz-strip",
-                            div {
-                                style: "display:flex;align-items:center;gap:8px;min-width:0;max-width:260px;",
-                                span { style: "color:var(--accent);display:flex;flex-shrink:0;", SvgIcon { path_html: ICON_ACTIVITY, size: 14 } }
-                                span { class: "badge-pill", style: "flex-shrink:0;", "{src_lbl}" }
-                                span { style: "font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{track_lbl}" }
-                            }
-                            div {
-                                class: "{bars_cls}",
-                                for bi in 0..24usize {
-                                    {
-                                        let eq_idx = (bi * 10) / 24;
-                                        let g_v = g_now[eq_idx];
-                                        let wave_base = [36.0f32, 58.0, 74.0, 48.0, 82.0, 64.0, 90.0, 52.0][bi % 8];
-                                        let h_pct = if is_playing() {
-                                            (wave_base + g_v * 2.1).clamp(18.0, 100.0)
-                                        } else {
-                                            (20.0 + (g_v + 12.0) * 0.8).clamp(14.0, 48.0)
-                                        };
-                                        let delay_ms = (bi * 55) % 420;
-                                        let dur_ms = 560 + (bi % 4) * 110;
-                                        rsx! {
-                                            span {
-                                                key: "vbar_{bi}",
-                                                class: "viz-bar",
-                                                style: "height:{h_pct:.0}%;animation-delay:{delay_ms}ms;animation-duration:{dur_ms}ms;",
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            div {
-                                style: "display:flex;align-items:center;gap:5px;flex-shrink:0;",
-                                for (bk, blbl, bval) in [
-                                    ("bass", "BASS", bass_db),
-                                    ("mid", "MID", mid_db),
-                                    ("treble", "TREBLE", treble_db),
-                                ] {
-                                    {
-                                        let is_b_open = ob == Some(bk);
-                                        let bk_s = bk;
-                                        let db_txt = fmt_db(bval);
-                                        rsx! {
-                                            button {
-                                                key: "qeq_{bk}",
-                                                class: if is_b_open { "viz-quick-eq-btn active" } else { "viz-quick-eq-btn" },
-                                                onclick: move |_| {
-                                                    if viz_open_band() == Some(bk_s) {
-                                                        viz_open_band.set(None);
-                                                    } else {
-                                                        viz_open_band.set(Some(bk_s));
-                                                    }
-                                                },
-                                                span { "{blbl}" }
-                                                span { style: "opacity:0.75;font-variant-numeric:tabular-nums;", "{db_txt}" }
-                                            }
-                                        }
-                                    }
-                                }
-                                button {
-                                    class: "ghost-icon-btn",
-                                    style: "width:26px;height:26px;",
-                                    title: if vi { "Mở Equalizer Studio" } else { "Open Equalizer Studio" },
-                                    onclick: move |_| {
-                                        viz_open_band.set(None);
-                                        show_eq_modal.set(true);
-                                    },
-                                    SvgIcon { path_html: ICON_SLIDERS, size: 13 }
-                                }
-                            }
-                            if let Some(band_key) = ob {
-                                {
-                                    let (b_title, b_range, b_indices, cur_v): (&str, &str, Vec<usize>, f32) = match band_key {
-                                        "bass" => ("BASS", "32–125Hz", vec![0, 1, 2], bass_db),
-                                        "mid" => ("MID", "250Hz–2kHz", vec![3, 4, 5, 6], mid_db),
-                                        _ => ("TREBLE", "4–16kHz", vec![7, 8, 9], treble_db),
-                                    };
-                                    let idx_slide = b_indices.clone();
-                                    let idx_reset = b_indices;
-                                    rsx! {
-                                        div {
-                                            class: "viz-eq-popover",
-                                            div {
-                                                style: "display:flex;align-items:center;justify-content:space-between;",
-                                                span { style: "font-size:12px;font-weight:700;", "{b_title} ({b_range})" }
-                                                span { style: "font-size:11.5px;color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums;", "{fmt_db(cur_v)} dB" }
-                                            }
-                                            input {
-                                                r#type: "range",
-                                                min: "-12",
-                                                max: "12",
-                                                step: "0.5",
-                                                value: "{cur_v}",
-                                                style: "width:100%;accent-color:var(--accent);cursor:pointer;",
-                                                oninput: move |e| {
-                                                    if let Ok(v) = e.value().parse::<f32>() {
-                                                        let mut next_g = eq_gains();
-                                                        for &i in &idx_slide {
-                                                            next_g[i] = v.clamp(-12.0, 12.0);
-                                                        }
-                                                        eq_enabled.set(true);
-                                                        eq_preset.set("custom".to_string());
-                                                        eq_gains.set(next_g);
-                                                        apply_eq_to_webview(true, next_g);
-                                                    }
-                                                },
-                                            }
-                                            div {
-                                                style: "display:flex;justify-content:space-between;align-items:center;",
-                                                button {
-                                                    class: "settings-btn-sec",
-                                                    style: "padding:4px 8px;font-size:11px;",
-                                                    onclick: move |_| {
-                                                        let mut next_g = eq_gains();
-                                                        for &i in &idx_reset {
-                                                            next_g[i] = 0.0;
-                                                        }
-                                                        eq_gains.set(next_g);
-                                                        apply_eq_to_webview(eq_enabled(), next_g);
-                                                    },
-                                                    "Reset 0 dB"
-                                                }
-                                                button {
-                                                    class: "settings-btn-sec",
-                                                    style: "padding:4px 8px;font-size:11px;",
-                                                    onclick: move |_| viz_open_band.set(None),
-                                                    {if vi { "Đóng" } else { "Done" }}
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             // ── Bottom PlayerBar (Top Timeline & 2-Layer Slide Minimize) ────
             {
                 let pb_shell_class = if is_player_minimized() { "playerbar-shell minimized" } else { "playerbar-shell" };
@@ -13832,7 +13830,7 @@ fn sidebar_btn(
     mut on_nav: impl FnMut(AppView) + 'static,
 ) -> Element {
     let icon_style = if active || view == AppView::Favorites {
-        "color:var(--accent);display:flex;"
+        "color:var(--accent-ink,var(--accent));display:flex;"
     } else {
         "color:#777788;display:flex;"
     };
