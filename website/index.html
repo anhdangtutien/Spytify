@@ -131,8 +131,7 @@
       border-color: rgba(24, 24, 27, 0.10) !important;
     }
     html.light-mode .bg-\[\#09090b\],
-    html.light-mode .bg-\[\#0b0b0e\],
-    html.light-mode .problem-pain-box {
+    html.light-mode .bg-\[\#0b0b0e\] {
       background-color: #F1EFE9 !important;
     }
     html.light-mode .showcase-frame {
@@ -213,6 +212,15 @@
     html.light-mode .lang-btn-active {
       background: #18181B !important;
       color: #FFFFFF !important;
+    }
+    .problem-row {
+      transition: background-color .18s ease;
+    }
+    .problem-row:hover {
+      background-color: rgba(255, 255, 255, 0.02);
+    }
+    html.light-mode .problem-row:hover {
+      background-color: rgba(24, 24, 27, 0.028);
     }
   </style>
 </head>
@@ -480,74 +488,143 @@
     <!-- Problems Solved -->
     <section id="problems" class="py-16 sm:py-20 border-t border-white/[0.07]">
       <div class="max-w-5xl mx-auto px-5">
-        <div class="max-w-2xl">
+        <div class="max-w-xl">
           <h2 data-i18n="problems.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">
             Spytify giải quyết vấn đề gì?
           </h2>
           <p data-i18n="problems.subtitle" class="mt-2.5 text-sm sm:text-base text-zinc-400 leading-relaxed">
-            Bốn bất tiện phổ biến khi vừa nghe nhạc, vừa gọi thoại và xem chung cùng bạn bè.
+            Thay vì mở 3–4 ứng dụng nặng máy và trả phí từng tính năng, mọi thứ gọn vào một cửa sổ.
           </p>
         </div>
 
-        <div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div class="rounded-2xl bg-[#111114] border border-white/[0.08] p-5 flex flex-col gap-3">
-            <div class="flex items-start gap-2.5">
-              <span class="px-2 py-0.5 rounded-md bg-brand/15 text-brand border border-brand/30 font-mono text-[11px] font-bold shrink-0 mt-0.5">01</span>
-              <h3 data-i18n="problems.p1Title" class="text-base font-semibold text-white leading-snug">Ngốn RAM &amp; tụt FPS khi mở song song nhiều app</h3>
-            </div>
-            <div class="problem-pain-box p-3 rounded-xl bg-[#09090b] border border-white/[0.06] space-y-1">
-              <div data-i18n="problems.painLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-300">Vấn đề thường gặp</div>
-              <p data-i18n="problems.p1Pain" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Vừa bật trình phát nhạc, vừa mở app gọi thoại và nhiều tab YouTube dễ chiếm hơn 1 GB RAM, gây nóng máy và giật lag khi chơi game hoặc làm việc.</p>
-            </div>
-            <div class="p-3 rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 space-y-1 flex-1">
-              <div data-i18n="problems.solveLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">✓ Giải pháp Spytify</div>
-              <p data-i18n="problems.p1Solve" class="text-xs sm:text-sm text-zinc-200 leading-relaxed">Gộp nghe nhạc &amp; gọi thoại vào lõi Rust + Tauri chỉ ~68 MB RAM, tự xả bộ nhớ Spy Jam sau 30 giây rời tab mà vẫn giữ thông báo nền.</p>
+        <div class="mt-10">
+          <!-- Column Legend (Desktop only, printed once) -->
+          <div class="hidden md:grid md:grid-cols-12 md:gap-8 pb-3 px-2 border-b border-white/[0.08] text-[11px] font-mono uppercase tracking-[0.12em] text-zinc-500">
+            <div class="md:col-span-4" data-i18n="problems.colTopic">Tình huống</div>
+            <div class="md:col-span-4" data-i18n="problems.colBefore">Cách dùng cũ</div>
+            <div class="md:col-span-4 md:pl-7 flex items-center gap-2 text-zinc-300">
+              <span class="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+              <span data-i18n="problems.colAfter">Với Spytify</span>
             </div>
           </div>
 
-          <div class="rounded-2xl bg-[#111114] border border-white/[0.08] p-5 flex flex-col gap-3">
-            <div class="flex items-start gap-2.5">
-              <span class="px-2 py-0.5 rounded-md bg-brand/15 text-brand border border-brand/30 font-mono text-[11px] font-bold shrink-0 mt-0.5">02</span>
-              <h3 data-i18n="problems.p2Title" class="text-base font-semibold text-white leading-snug">Bị khóa paywall khi chia sẻ màn hình nét &amp; xem chung</h3>
-            </div>
-            <div class="problem-pain-box p-3 rounded-xl bg-[#09090b] border border-white/[0.06] space-y-1">
-              <div data-i18n="problems.painLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-300">Vấn đề thường gặp</div>
-              <p data-i18n="problems.p2Pain" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống hoặc mở phòng nghe nhạc, xem YouTube chung cùng bạn bè thường bị giới hạn 720p hoặc đòi gói Nitro / Premium.</p>
-            </div>
-            <div class="p-3 rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 space-y-1 flex-1">
-              <div data-i18n="problems.solveLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">✓ Giải pháp Spytify</div>
-              <p data-i18n="problems.p2Solve" class="text-xs sm:text-sm text-zinc-200 leading-relaxed">Mở khóa sẵn 100% chia sẻ màn hình 1080p 60 FPS có âm thanh hệ thống, YouTube Watch Party đồng bộ và Bot /play miễn phí trong Spy Jam.</p>
-            </div>
-          </div>
+          <!-- Hairline-Divided Comparison Rows -->
+          <div class="divide-y divide-white/[0.08] border-b border-white/[0.08] border-t md:border-t-0">
+            <!-- Row 1 -->
+            <article class="problem-row px-0 sm:px-2 grid grid-cols-1 md:grid-cols-12 gap-y-4 md:gap-x-8 py-6 sm:py-7 items-start">
+              <div class="md:col-span-4">
+                <h3 data-i18n="problems.p1Title" class="text-[15px] sm:text-base font-semibold text-white tracking-tight leading-snug">
+                  Ngốn RAM khi mở song song nhiều app
+                </h3>
+                <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums">
+                  <span data-i18n="problems.p1Old" class="text-zinc-500 line-through decoration-zinc-600/80">&gt; 1 GB RAM</span>
+                  <span class="text-brand font-semibold select-none" aria-hidden="true">→</span>
+                  <span data-i18n="problems.p1New" class="text-white font-medium">~68 MB RAM</span>
+                </div>
+              </div>
+              <div class="md:col-span-4">
+                <div data-i18n="problems.colBefore" class="md:hidden text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-500 mb-1">Cách dùng cũ</div>
+                <p data-i18n="problems.p1Pain" class="text-sm text-zinc-400 leading-relaxed">
+                  Mở cùng lúc trình phát nhạc, app gọi thoại và tab YouTube dễ ngốn hơn 1 GB RAM, gây tụt FPS khi chơi game hoặc làm việc.
+                </p>
+              </div>
+              <div class="md:col-span-4 border-l border-white/[0.08] pl-4 md:pl-7">
+                <div class="md:hidden flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-200 mb-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                  <span data-i18n="problems.colAfter">Với Spytify</span>
+                </div>
+                <p data-i18n="problems.p1Solve" class="text-sm text-zinc-200 leading-relaxed">
+                  Gộp nhạc và gọi thoại vào lõi Rust + Tauri chỉ ~68 MB RAM; tự xả bộ nhớ Spy Jam sau 30 giây rời tab mà vẫn nhận thông báo nền.
+                </p>
+              </div>
+            </article>
 
-          <div class="rounded-2xl bg-[#111114] border border-white/[0.08] p-5 flex flex-col gap-3">
-            <div class="flex items-start gap-2.5">
-              <span class="px-2 py-0.5 rounded-md bg-brand/15 text-brand border border-brand/30 font-mono text-[11px] font-bold shrink-0 mt-0.5">03</span>
-              <h3 data-i18n="problems.p3Title" class="text-base font-semibold text-white leading-snug">Quảng cáo chen ngang &amp; kho nhạc phân mảnh</h3>
-            </div>
-            <div class="problem-pain-box p-3 rounded-xl bg-[#09090b] border border-white/[0.06] space-y-1">
-              <div data-i18n="problems.painLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-300">Vấn đề thường gặp</div>
-              <p data-i18n="problems.p3Pain" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Bài yêu thích nằm rải rác giữa YouTube, SoundCloud, Audius và nhạc tải sẵn trên máy — phải chuyển tab liên tục và thường xuyên bị quảng cáo ngắt mạch.</p>
-            </div>
-            <div class="p-3 rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 space-y-1 flex-1">
-              <div data-i18n="problems.solveLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">✓ Giải pháp Spytify</div>
-              <p data-i18n="problems.p3Solve" class="text-xs sm:text-sm text-zinc-200 leading-relaxed">Gộp toàn bộ nguồn phát vào một hàng đợi duy nhất không quảng cáo, chuyển bài mượt với Crossfade 12s, Equalizer 10 băng tần và chế độ Karaoke.</p>
-            </div>
-          </div>
+            <!-- Row 2 -->
+            <article class="problem-row px-0 sm:px-2 grid grid-cols-1 md:grid-cols-12 gap-y-4 md:gap-x-8 py-6 sm:py-7 items-start">
+              <div class="md:col-span-4">
+                <h3 data-i18n="problems.p2Title" class="text-[15px] sm:text-base font-semibold text-white tracking-tight leading-snug">
+                  Bị khóa paywall khi share nét &amp; xem chung
+                </h3>
+                <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums">
+                  <span data-i18n="problems.p2Old" class="text-zinc-500 line-through decoration-zinc-600/80">720p · trả phí</span>
+                  <span class="text-brand font-semibold select-none" aria-hidden="true">→</span>
+                  <span data-i18n="problems.p2New" class="text-white font-medium">1080p 60fps · miễn phí</span>
+                </div>
+              </div>
+              <div class="md:col-span-4">
+                <div data-i18n="problems.colBefore" class="md:hidden text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-500 mb-1">Cách dùng cũ</div>
+                <p data-i18n="problems.p2Pain" class="text-sm text-zinc-400 leading-relaxed">
+                  Chia sẻ màn hình 1080p 60fps kèm âm thanh hệ thống hay xem YouTube đồng bộ cùng bạn bè thường bị ép xuống 720p hoặc đòi gói Nitro / Premium.
+                </p>
+              </div>
+              <div class="md:col-span-4 border-l border-white/[0.08] pl-4 md:pl-7">
+                <div class="md:hidden flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-200 mb-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                  <span data-i18n="problems.colAfter">Với Spytify</span>
+                </div>
+                <p data-i18n="problems.p2Solve" class="text-sm text-zinc-200 leading-relaxed">
+                  Mở khóa sẵn chia sẻ màn hình 1080p 60fps kèm âm thanh hệ thống, YouTube Watch Party đồng bộ và Bot /play miễn phí ngay trong Spy Jam.
+                </p>
+              </div>
+            </article>
 
-          <div class="rounded-2xl bg-[#111114] border border-white/[0.08] p-5 flex flex-col gap-3">
-            <div class="flex items-start gap-2.5">
-              <span class="px-2 py-0.5 rounded-md bg-brand/15 text-brand border border-brand/30 font-mono text-[11px] font-bold shrink-0 mt-0.5">04</span>
-              <h3 data-i18n="problems.p4Title" class="text-base font-semibold text-white leading-snug">Bất tiện khi rời bàn PC nhưng muốn chuyển nhạc</h3>
-            </div>
-            <div class="problem-pain-box p-3 rounded-xl bg-[#09090b] border border-white/[0.06] space-y-1">
-              <div data-i18n="problems.painLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-300">Vấn đề thường gặp</div>
-              <p data-i18n="problems.p4Pain" class="text-xs sm:text-sm text-zinc-400 leading-relaxed">Mỗi lần rời khỏi máy tính lại phải quay lại bàn để chuyển bài, đổi album hay chỉnh âm lượng; cài thêm app di động lại rườm rà qua kho ứng dụng.</p>
-            </div>
-            <div class="p-3 rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 space-y-1 flex-1">
-              <div data-i18n="problems.solveLabel" class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">✓ Giải pháp Spytify</div>
-              <p data-i18n="problems.p4Solve" class="text-xs sm:text-sm text-zinc-200 leading-relaxed">Thêm Spy Jam Web (PWA) lên màn hình chính iPhone, iPad hoặc Android để dùng Spytify Remote điều khiển PC tức thời và vào phòng thoại mọi lúc.</p>
-            </div>
+            <!-- Row 3 -->
+            <article class="problem-row px-0 sm:px-2 grid grid-cols-1 md:grid-cols-12 gap-y-4 md:gap-x-8 py-6 sm:py-7 items-start">
+              <div class="md:col-span-4">
+                <h3 data-i18n="problems.p3Title" class="text-[15px] sm:text-base font-semibold text-white tracking-tight leading-snug">
+                  Quảng cáo chen ngang &amp; kho nhạc rời rạc
+                </h3>
+                <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums">
+                  <span data-i18n="problems.p3Old" class="text-zinc-500 line-through decoration-zinc-600/80">4 nguồn · có quảng cáo</span>
+                  <span class="text-brand font-semibold select-none" aria-hidden="true">→</span>
+                  <span data-i18n="problems.p3New" class="text-white font-medium">1 hàng đợi · 0 quảng cáo</span>
+                </div>
+              </div>
+              <div class="md:col-span-4">
+                <div data-i18n="problems.colBefore" class="md:hidden text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-500 mb-1">Cách dùng cũ</div>
+                <p data-i18n="problems.p3Pain" class="text-sm text-zinc-400 leading-relaxed">
+                  Nhạc yêu thích nằm rải rác giữa YouTube, SoundCloud, Audius và thư mục trên máy — phải đổi tab liên tục và hay bị quảng cáo ngắt mạch.
+                </p>
+              </div>
+              <div class="md:col-span-4 border-l border-white/[0.08] pl-4 md:pl-7">
+                <div class="md:hidden flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-200 mb-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                  <span data-i18n="problems.colAfter">Với Spytify</span>
+                </div>
+                <p data-i18n="problems.p3Solve" class="text-sm text-zinc-200 leading-relaxed">
+                  Gom tất cả vào một hàng đợi duy nhất không quảng cáo, chuyển bài mượt với Crossfade 12s, Equalizer 10 băng tần và Karaoke tách lời.
+                </p>
+              </div>
+            </article>
+
+            <!-- Row 4 -->
+            <article class="problem-row px-0 sm:px-2 grid grid-cols-1 md:grid-cols-12 gap-y-4 md:gap-x-8 py-6 sm:py-7 items-start">
+              <div class="md:col-span-4">
+                <h3 data-i18n="problems.p4Title" class="text-[15px] sm:text-base font-semibold text-white tracking-tight leading-snug">
+                  Rời bàn PC là mất quyền điều khiển nhạc
+                </h3>
+                <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums">
+                  <span data-i18n="problems.p4Old" class="text-zinc-500 line-through decoration-zinc-600/80">Quay lại bàn PC</span>
+                  <span class="text-brand font-semibold select-none" aria-hidden="true">→</span>
+                  <span data-i18n="problems.p4New" class="text-white font-medium">Điều khiển từ điện thoại</span>
+                </div>
+              </div>
+              <div class="md:col-span-4">
+                <div data-i18n="problems.colBefore" class="md:hidden text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-500 mb-1">Cách dùng cũ</div>
+                <p data-i18n="problems.p4Pain" class="text-sm text-zinc-400 leading-relaxed">
+                  Mỗi lần rời khỏi máy tính lại phải quay lại bàn để chuyển bài hay chỉnh âm lượng; cài thêm app di động lại rườm rà qua kho ứng dụng.
+                </p>
+              </div>
+              <div class="md:col-span-4 border-l border-white/[0.08] pl-4 md:pl-7">
+                <div class="md:hidden flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.1em] text-zinc-200 mb-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                  <span data-i18n="problems.colAfter">Với Spytify</span>
+                </div>
+                <p data-i18n="problems.p4Solve" class="text-sm text-zinc-200 leading-relaxed">
+                  Ghim Spy Jam Web (PWA) lên màn hình chính iPhone, iPad hoặc Android để điều khiển PC tức thời bằng Spytify Remote và vào phòng thoại mọi lúc.
+                </p>
+              </div>
+            </article>
           </div>
         </div>
       </div>
@@ -667,21 +744,30 @@
       'mobile.android3': 'Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.',
       'mobile.androidNote': 'Trên Chrome Android đôi khi sẽ hiện sẵn thanh gợi ý “Cài đặt” ngay ở cạnh dưới.',
       'problems.title': 'Spytify giải quyết vấn đề gì?',
-      'problems.subtitle': 'Bốn bất tiện phổ biến khi vừa nghe nhạc, vừa gọi thoại và xem chung cùng bạn bè.',
-      'problems.painLabel': 'Vấn đề thường gặp',
-      'problems.solveLabel': '✓ Giải pháp Spytify',
-      'problems.p1Title': 'Ngốn RAM & tụt FPS khi mở song song nhiều app',
-      'problems.p1Pain': 'Vừa bật trình phát nhạc, vừa mở app gọi thoại và nhiều tab YouTube dễ chiếm hơn 1 GB RAM, gây nóng máy và giật lag khi chơi game hoặc làm việc.',
-      'problems.p1Solve': 'Gộp nghe nhạc & gọi thoại vào lõi Rust + Tauri chỉ ~68 MB RAM, tự xả bộ nhớ Spy Jam sau 30 giây rời tab mà vẫn giữ thông báo nền.',
-      'problems.p2Title': 'Bị khóa paywall khi chia sẻ màn hình nét & xem chung',
-      'problems.p2Pain': 'Chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống hoặc mở phòng nghe nhạc, xem YouTube chung cùng bạn bè thường bị giới hạn 720p hoặc đòi gói Nitro / Premium.',
-      'problems.p2Solve': 'Mở khóa sẵn 100% chia sẻ màn hình 1080p 60 FPS có âm thanh hệ thống, YouTube Watch Party đồng bộ và Bot /play miễn phí trong Spy Jam.',
-      'problems.p3Title': 'Quảng cáo chen ngang & kho nhạc phân mảnh',
-      'problems.p3Pain': 'Bài yêu thích nằm rải rác giữa YouTube, SoundCloud, Audius và nhạc tải sẵn trên máy — phải chuyển tab liên tục và thường xuyên bị quảng cáo ngắt mạch.',
-      'problems.p3Solve': 'Gộp toàn bộ nguồn phát vào một hàng đợi duy nhất không quảng cáo, chuyển bài mượt với Crossfade 12s, Equalizer 10 băng tần và chế độ Karaoke.',
-      'problems.p4Title': 'Bất tiện khi rời bàn PC nhưng muốn chuyển nhạc',
-      'problems.p4Pain': 'Mỗi lần rời khỏi máy tính lại phải quay lại bàn để chuyển bài, đổi album hay chỉnh âm lượng; cài thêm app di động lại rườm rà qua kho ứng dụng.',
-      'problems.p4Solve': 'Thêm Spy Jam Web (PWA) lên màn hình chính iPhone, iPad hoặc Android để dùng Spytify Remote điều khiển PC tức thời và vào phòng thoại mọi lúc.',
+      'problems.subtitle': 'Thay vì mở 3–4 ứng dụng nặng máy và trả phí từng tính năng, mọi thứ gọn vào một cửa sổ.',
+      'problems.colTopic': 'Tình huống',
+      'problems.colBefore': 'Cách dùng cũ',
+      'problems.colAfter': 'Với Spytify',
+      'problems.p1Title': 'Ngốn RAM khi mở song song nhiều app',
+      'problems.p1Old': '> 1 GB RAM',
+      'problems.p1New': '~68 MB RAM',
+      'problems.p1Pain': 'Mở cùng lúc trình phát nhạc, app gọi thoại và tab YouTube dễ ngốn hơn 1 GB RAM, gây tụt FPS khi chơi game hoặc làm việc.',
+      'problems.p1Solve': 'Gộp nhạc và gọi thoại vào lõi Rust + Tauri chỉ ~68 MB RAM; tự xả bộ nhớ Spy Jam sau 30 giây rời tab mà vẫn nhận thông báo nền.',
+      'problems.p2Title': 'Bị khóa paywall khi share nét & xem chung',
+      'problems.p2Old': '720p · trả phí',
+      'problems.p2New': '1080p 60fps · miễn phí',
+      'problems.p2Pain': 'Chia sẻ màn hình 1080p 60fps kèm âm thanh hệ thống hay xem YouTube đồng bộ cùng bạn bè thường bị ép xuống 720p hoặc đòi gói Nitro / Premium.',
+      'problems.p2Solve': 'Mở khóa sẵn chia sẻ màn hình 1080p 60fps kèm âm thanh hệ thống, YouTube Watch Party đồng bộ và Bot /play miễn phí ngay trong Spy Jam.',
+      'problems.p3Title': 'Quảng cáo chen ngang & kho nhạc rời rạc',
+      'problems.p3Old': '4 nguồn · có quảng cáo',
+      'problems.p3New': '1 hàng đợi · 0 quảng cáo',
+      'problems.p3Pain': 'Nhạc yêu thích nằm rải rác giữa YouTube, SoundCloud, Audius và thư mục trên máy — phải đổi tab liên tục và hay bị quảng cáo ngắt mạch.',
+      'problems.p3Solve': 'Gom tất cả vào một hàng đợi duy nhất không quảng cáo, chuyển bài mượt với Crossfade 12s, Equalizer 10 băng tần và Karaoke tách lời.',
+      'problems.p4Title': 'Rời bàn PC là mất quyền điều khiển nhạc',
+      'problems.p4Old': 'Quay lại bàn PC',
+      'problems.p4New': 'Điều khiển từ điện thoại',
+      'problems.p4Pain': 'Mỗi lần rời khỏi máy tính lại phải quay lại bàn để chuyển bài hay chỉnh âm lượng; cài thêm app di động lại rườm rà qua kho ứng dụng.',
+      'problems.p4Solve': 'Ghim Spy Jam Web (PWA) lên màn hình chính iPhone, iPad hoặc Android để điều khiển PC tức thời bằng Spytify Remote và vào phòng thoại mọi lúc.',
       'faq.title': 'Một vài câu hỏi thường gặp',
       'faq.q1Title': 'Windows hiện cảnh báo “Windows protected your PC” khi cài?',
       'faq.q1Body': 'Do đây là app mã nguồn mở cá nhân chưa mua chứng chỉ ký số trả phí của Microsoft. Bạn bấm <b>More info</b> rồi chọn <b>Run anyway</b> để cài bình thường; toàn bộ mã nguồn đều công khai trên GitHub.',
@@ -742,21 +828,30 @@
       'mobile.android3': 'Tap <b>Install app</b> or <b>Add to Home screen</b>.',
       'mobile.androidNote': 'Chrome on Android may also show an “Install” prompt directly at the bottom.',
       'problems.title': 'What problems does Spytify solve?',
-      'problems.subtitle': 'Four everyday frustrations when listening to music, talking in voice, and watching together with friends.',
-      'problems.painLabel': 'Common Friction',
-      'problems.solveLabel': '✓ Spytify Solution',
-      'problems.p1Title': 'Heavy RAM usage & FPS drops from juggling apps',
-      'problems.p1Pain': 'Running a music app, a voice chat client, and YouTube tabs together easily eats 1+ GB of RAM, slowing down games and daily work.',
-      'problems.p1Solve': 'Combines music & voice into one Rust + Tauri app using ~68 MB RAM, auto-unmounting Spy Jam 30s after leaving while keeping notifications alive.',
-      'problems.p2Title': 'Paywalls blocking HD screen sharing & watch parties',
-      'problems.p2Pain': 'Streaming at 1080p 60 FPS with system audio or syncing music and YouTube videos with friends is usually capped at 720p or locked behind Nitro / Premium.',
-      'problems.p2Solve': 'Unlocks free 1080p 60 FPS screen sharing with system audio, synced YouTube Watch Party, and /play music bots out of the box in Spy Jam.',
-      'problems.p3Title': 'Intrusive ads & fragmented music libraries',
-      'problems.p3Pain': 'Favorite tracks are scattered across YouTube, SoundCloud, Audius, and local folders — forcing constant tab switching and ad interruptions.',
-      'problems.p3Solve': 'Unifies all sources into one ad-free queue with seamless 12s Crossfade, a 10-band Equalizer + Spatial 3D, and Vocal-Cut Karaoke.',
-      'problems.p4Title': 'No easy remote control when stepping away from PC',
-      'problems.p4Pain': 'Stepping away from your desk means walking back just to skip tracks, switch albums, or adjust volume — and companion apps require store installs.',
-      'problems.p4Solve': 'Add Spy Jam Web (PWA) to your iPhone, iPad, or Android home screen for instant Spytify Remote PC control and voice rooms anywhere.',
+      'problems.subtitle': 'Instead of juggling heavy apps and paying per feature, everything lives in one fast window.',
+      'problems.colTopic': 'Scenario',
+      'problems.colBefore': 'Before',
+      'problems.colAfter': 'With Spytify',
+      'problems.p1Title': 'RAM bloat from juggling multiple apps',
+      'problems.p1Old': '1+ GB RAM',
+      'problems.p1New': '~68 MB RAM',
+      'problems.p1Pain': 'Running a music client, voice app, and YouTube tabs together easily burns 1+ GB of RAM and drops FPS in games.',
+      'problems.p1Solve': 'Combines music and voice in one Rust + Tauri app at ~68 MB RAM, auto-unmounting Spy Jam 30s after you leave while keeping notifications live.',
+      'problems.p2Title': 'Paywalls on HD screen share & watch parties',
+      'problems.p2Old': '720p · paid tier',
+      'problems.p2New': '1080p 60fps · free',
+      'problems.p2Pain': 'Streaming at 1080p 60fps with system audio or syncing YouTube together is usually capped at 720p or locked behind Nitro / Premium.',
+      'problems.p2Solve': 'Unlocks free 1080p 60fps screen sharing with system audio, synced YouTube Watch Party, and /play music bots out of the box in Spy Jam.',
+      'problems.p3Title': 'Ads & fragmented music sources',
+      'problems.p3Old': '4 sources · ads',
+      'problems.p3New': '1 queue · ad-free',
+      'problems.p3Pain': 'Tracks are scattered across YouTube, SoundCloud, Audius, and local folders — forcing tab switching and ad breaks.',
+      'problems.p3Solve': 'Unifies every source into one ad-free queue with 12s Crossfade, a 10-band Equalizer, and Vocal-Cut Karaoke.',
+      'problems.p4Title': 'Stuck at your desk to change tracks',
+      'problems.p4Old': 'Walk back to PC',
+      'problems.p4New': 'Phone remote (PWA)',
+      'problems.p4Pain': 'Stepping away means walking back to skip tracks or change volume, and companion apps require extra store installs.',
+      'problems.p4Solve': 'Pin Spy Jam Web (PWA) to your iPhone, iPad, or Android home screen for instant Spytify Remote PC control and voice rooms anywhere.',
       'faq.title': 'Common questions',
       'faq.q1Title': 'Why does Windows show “Windows protected your PC”?',
       'faq.q1Body': 'This is a personal open-source project without a paid Microsoft EV signing certificate. Click <b>More info</b> and then <b>Run anyway</b> to install; all source code is public on GitHub.',
