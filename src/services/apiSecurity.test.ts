@@ -704,6 +704,29 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     );
     expect(dmOutsiderRes.statusCode).toBe(403);
 
+    // Valid DM participant sends message -> 200 with server-verified senderId (guards against safeMsgId ReferenceError -> 502)
+    const dmFetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify([{ id: 'usr_attacker', username: 'attacker', display_name: 'Attacker' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const dmValidRes = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${memberToken}` },
+        body: {
+          action: 'send_message',
+          message: { id: 'msg_dm_ok_1', room_id: 'dm_usr_a_usr_attacker', sender_id: 'usr_spoofed', content: 'hello' },
+        },
+      },
+      dmValidRes
+    );
+    dmFetchSpy.mockRestore();
+    expect(dmValidRes.statusCode).toBe(200);
+    expect(dmValidRes.json()).toMatchObject({ ok: true, id: 'msg_dm_ok_1', senderId: 'usr_attacker' });
+
     // Verify official OTA URL validator & remoteConfig hardening
     expect(isTrustedReleaseDownloadUrl('https://github.com/anhdangtutien/Spytify/releases/download/v1.3.7/Spytify_1.3.7_x64-setup.exe')).toBe(true);
     expect(isTrustedReleaseDownloadUrl('https://evil.example/Spytify_1.3.7_x64-setup.exe')).toBe(false);

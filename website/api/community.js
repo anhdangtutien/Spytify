@@ -455,6 +455,11 @@ export default async function handler(req, res) {
         return sendJson(res, 403, { ok: false, error: 'You are not a participant of this DM room' });
       }
 
+      const safeMsgId =
+        typeof msg?.id === 'string' && msg.id.trim()
+          ? msg.id.trim().slice(0, 160)
+          : `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
       if (safeMsgId === 'msg_spytify_official_welcome_v1' && serverId === OFFICIAL_SERVER_ID) {
         const existingWelcome = await supabaseServiceFetch(
           'spytify_community_messages?select=id&id=eq.msg_spytify_official_welcome_v1&limit=1'
@@ -580,9 +585,14 @@ export default async function handler(req, res) {
         return sendJson(res, 403, { ok: false, error: 'Forbidden DM access' });
       }
 
-      const legRes = await supabaseServiceFetch(
+      let legRes = await supabaseServiceFetch(
         `spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,track_embed,image_url,created_at,sent_at&room_id=eq.${encodeURIComponent(roomId)}&order=sent_at.desc&limit=${MAX_CHAT_MESSAGES_LIMIT}`
       );
+      if (!legRes.ok && String(legRes.rawText || '').includes('image_url')) {
+        legRes = await supabaseServiceFetch(
+          `spytify_direct_messages?select=id,room_id,sender_id,receiver_id,sender_username,sender_display_name,content,track_embed,created_at,sent_at&room_id=eq.${encodeURIComponent(roomId)}&order=sent_at.desc&limit=${MAX_CHAT_MESSAGES_LIMIT}`
+        );
+      }
       if (!legRes.ok) {
         return sendJson(res, 502, { ok: false, error: 'Failed to load messages' });
       }
