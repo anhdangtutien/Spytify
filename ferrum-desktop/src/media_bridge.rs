@@ -248,6 +248,7 @@ pub const PLAYER_JS: &str = r##"
   });
   var playbackRate = 1.0;
   var eqEnabled = true;
+  var vocalCut = false;
   var eqGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   var eqFreqs = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   var audioCtx = null;
@@ -296,7 +297,13 @@ pub const PLAYER_JS: &str = r##"
       try { audioCtx.resume(); } catch (_) {}
     }
     eqFilters.forEach(function (f, idx) {
-      try { f.gain.value = eqEnabled ? (eqGains[idx] || 0) : 0; } catch (_) {}
+      try {
+        var g = eqEnabled ? (eqGains[idx] || 0) : 0;
+        if (vocalCut && idx >= 4 && idx <= 6) {
+          g = Math.max(-15, Math.min(15, g - 14));
+        }
+        f.gain.value = g;
+      } catch (_) {}
     });
   }
 
@@ -591,6 +598,22 @@ pub const PLAYER_JS: &str = r##"
       }
     },
 
+    setVocalCut: function (enabled) {
+      vocalCut = !!enabled;
+      if (eqSource || vocalCut) {
+        ensureEqGraph();
+      }
+    },
+
+    scrollActiveKaraokeLine: function () {
+      try {
+        var el = document.querySelector('.karaoke-line.active');
+        if (el && el.scrollIntoView) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      } catch (_) {}
+    },
+
     setMvMeta: function (title, artist) {
       mvTitle = String(title || 'YouTube MV');
       mvArtist = String(artist || '');
@@ -791,20 +814,26 @@ pub const PLAYER_JS: &str = r##"
 })();
 "##;
 
-pub const GENRE_CATEGORIES: &[(&str, &str, &str)] = &[
-    ("all", "Tất cả Top Hits", "Top Hits 2025 official music"),
-    ("cortisol", "Low Cortisol & Chill", "ambient chill calm acoustic"),
-    ("working", "Deep Focus & Work", "deep focus instrumental study beats"),
-    ("lockin", "Lock In & Grind", "dark synthwave phonk focus"),
-    ("gym", "Gym & Workout", "gym workout high energy edm"),
-    ("nightdrive", "Late Night Drive", "night drive synthwave outrun"),
-    ("usuk", "Billboard Hot 100", "Billboard Hot 100 pop hits"),
-    ("kpop_jpop", "J-Pop & K-Pop", "K-Pop J-Pop top hits"),
-    ("vpop", "V-Pop Thịnh Hành", "V-Pop Top Hits 2025"),
-    ("lofi", "Lo-Fi Chillout", "lofi hip hop chill beats"),
-    ("edm", "EDM & Bass", "EDM Festival Alan Walker Phonk"),
-    ("acoustic", "Acoustic & Ballad", "acoustic ballad guitar vietnamese"),
-    ("audius", "Audius 320K", "audius_trending"),
+pub const GENRE_CATEGORIES: &[(&str, &str, &str, &str)] = &[
+    ("all", "🔥 Tất cả Top Hits", "Top Hits 2025 official music", "Bảng xếp hạng & Xu hướng"),
+    ("usuk", "🇺🇸 Billboard Hot 100", "Billboard Hot 100 pop hits", "Bảng xếp hạng & Xu hướng"),
+    ("vpop", "🇻🇳 V-Pop Thịnh Hành", "V-Pop Top Hits 2025", "Bảng xếp hạng & Xu hướng"),
+    ("kpop", "🇰🇷 K-Pop Viral Hits", "K-Pop Top Hits 2025", "Bảng xếp hạng & Xu hướng"),
+    ("jpop", "🇯🇵 J-Pop Hits", "J-Pop Anime Yoasobi top hits", "Bảng xếp hạng & Xu hướng"),
+    ("anime", "🎌 Anime OST & Opening", "Anime opening OST official audio", "Bảng xếp hạng & Xu hướng"),
+    ("lofi", "☕ Lo-Fi Chillout & Study", "lofi hip hop chill beats", "Tâm trạng & Tập trung"),
+    ("cortisol", "🌿 Low Cortisol & Thư giãn", "ambient chill calm acoustic", "Tâm trạng & Tập trung"),
+    ("working", "💻 Deep Focus & Coding", "deep focus instrumental study beats", "Tâm trạng & Tập trung"),
+    ("lockin", "🎯 Lock In & Tập trung", "dark synthwave phonk focus", "Tâm trạng & Tập trung"),
+    ("gym", "🏋️ Gym & Tập luyện", "gym workout high energy edm", "Tâm trạng & Tập trung"),
+    ("nightdrive", "🌃 Late Night Drive", "night drive synthwave outrun", "Tâm trạng & Tập trung"),
+    ("edm", "⚡ EDM & Cyber Bass", "EDM Festival Alan Walker Phonk", "Thể loại âm nhạc"),
+    ("hiphop", "🎤 Hip-Hop & Trap", "Hip-Hop Trap hits official audio", "Thể loại âm nhạc"),
+    ("rock", "🎸 Rock & Alternative", "Rock alternative hits official audio", "Thể loại âm nhạc"),
+    ("rnb", "🎷 R&B & Neo-Soul", "top r&b soul songs playlist", "Thể loại âm nhạc"),
+    ("jazz", "🎺 Coffee Jazz & Relax", "relaxing coffee shop jazz", "Thể loại âm nhạc"),
+    ("classical", "🎻 Cổ điển & Piano", "classical piano study calm", "Thể loại âm nhạc"),
+    ("audius", "💎 Audius 320K Hi-Fi", "audius_trending", "Thể loại âm nhạc"),
 ];
 
 pub struct ThemedCollection {

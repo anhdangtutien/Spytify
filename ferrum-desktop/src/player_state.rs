@@ -350,6 +350,30 @@ impl QueueNavigator {
         self.tracks.get(prev_idx).cloned()
     }
 
+    /// Peek previous track without mutating current_index (for PlayerBar hover preview card).
+    pub fn peek_prev(&self) -> Option<Track> {
+        if self.tracks.len() <= 1 {
+            return None;
+        }
+        let prev_idx = match self.current_index {
+            Some(0) | None => self.tracks.len().saturating_sub(1),
+            Some(idx) => idx - 1,
+        };
+        self.tracks.get(prev_idx).cloned()
+    }
+
+    /// Peek next track without mutating current_index (for PlayerBar hover preview card).
+    pub fn peek_next(&self) -> Option<Track> {
+        if self.tracks.len() <= 1 {
+            return None;
+        }
+        let next_idx = match self.current_index {
+            Some(idx) => (idx + 1) % self.tracks.len(),
+            None => 0,
+        };
+        self.tracks.get(next_idx).cloned()
+    }
+
     pub fn remove_at(&mut self, index: usize) {
         if index >= self.tracks.len() {
             return;
@@ -536,6 +560,18 @@ mod tests {
         nav.current_index = Some(0);
         nav.is_shuffle = true;
         assert_eq!(nav.next_track_auto().unwrap().id, "2");
+    }
+
+    #[test]
+    fn peeks_prev_and_next_tracks_without_mutating() {
+        let mut nav = QueueNavigator::default();
+        let t1 = sample_track("1");
+        let t2 = sample_track("2");
+        let t3 = sample_track("3");
+        nav.set_queue_and_play(vec![t1, t2, t3], 1);
+        assert_eq!(nav.peek_prev().unwrap().id, "1");
+        assert_eq!(nav.peek_next().unwrap().id, "3");
+        assert_eq!(nav.current_index, Some(1));
     }
 
     #[test]

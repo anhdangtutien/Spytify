@@ -115,3 +115,4 @@ pub const ICON_ZOOM_OUT: &str = r#"<circle cx="11" cy="11" r="8"/><line x1="21" 
 pub const ICON_UPLOAD: &str = r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>"#;
 pub const ICON_ACTIVITY: &str = r#"<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>"#;
 pub const ICON_ALERT_TRIANGLE: &str = r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/>"#;
+pub const ICON_PANEL_OPEN: &str = r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>"#;
