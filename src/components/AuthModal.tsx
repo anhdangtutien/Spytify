@@ -23,6 +23,7 @@ import {
 import { User } from '../types';
 import { SpytifyBrandLogo } from './Icons';
 import { verifyTotp } from '../services/totp';
+import { mintSpytifyApiSession } from '../services/apiAuth';
 import {
   isSupabaseConfigured,
   cloudRegisterUser,
@@ -35,7 +36,7 @@ import {
   cloudFindUserByEmail,
   cloudFindUserByUsernameOrEmail,
   cloudResetUserPassword,
-  encryptPasswordForUser,
+  cloudVerifyTwoFactorCode,
   extractGoogleAvatarFromSessionUser,
   cloudFetchProfilesBasicByIds,
   isRealPasswordHash,
@@ -151,6 +152,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [quickRememberPassword, setQuickRememberPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const lastVerifiedOtpTokenRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -448,6 +450,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSavedAccounts(updated);
       localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(updated));
     } catch {}
+    const effectivePwd = pwd?.trim();
+    if (effectivePwd) {
+      void mintSpytifyApiSession(u.username || u.email || u.id, effectivePwd);
+    }
   };
 
   const handleForgetSavedPassword = (e: React.MouseEvent, id: string) => {
@@ -575,14 +581,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (!user) return;
 
     // 1. Check 2FA requirement
-    let has2Fa = Boolean(user.two_factor_enabled && user.two_factor_secret);
+    let has2Fa = Boolean(user.two_factor_enabled && (user.two_factor_secret || isSupabaseConfigured()));
     let scope = user.two_factor_scope || 'both';
     try {
       const check2fa = await invoke<[boolean, string | null, string | null]>('auth_get_user_2fa', { userId: user.id });
-      if (check2fa && check2fa[0] && check2fa[1]) {
+      if (check2fa && check2fa[0]) {
         has2Fa = true;
         user.two_factor_enabled = true;
-        user.two_factor_secret = check2fa[1];
+        if (check2fa[1]) user.two_factor_secret = check2fa[1];
         if (check2fa[2]) {
           scope = check2fa[2] as 'both' | 'login' | 'reset_password';
           user.two_factor_scope = scope;
@@ -719,11 +725,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // ──────── 2. FORGOT PASSWORD & RECOVERY FLOW ────────
   const handleVerify2FaLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pending2FaUser || !pending2FaUser.two_factor_secret) return;
+    if (!pending2FaUser || (!pending2FaUser.two_factor_secret && !isSupabaseConfigured())) return;
     setLoading(true);
     setError(null);
     try {
-      const isValid = await verifyTotp(twoFactorCodeInput, pending2FaUser.two_factor_secret);
+      let isValid = false;
+      if (pending2FaUser.two_factor_secret) {
+        isValid = await verifyTotp(twoFactorCodeInput, pending2FaUser.two_factor_secret);
+      } else {
+        const serverValid = await cloudVerifyTwoFactorCode(pending2FaUser.id, twoFactorCodeInput);
+        isValid = Boolean(serverValid);
+      }
       if (!isValid) {
         setError('Mã xác thực Google Authenticator (6 chữ số) không chính xác hoặc đã hết hạn!');
         setLoading(false);
@@ -816,6 +828,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         token: cleanToken,
         type: 'email',
       });
+      lastVerifiedOtpTokenRef.current = !verifyErr ? (verifyData?.session?.access_token || null) : null;
       await client.auth.signOut({ scope: 'local' }).catch(() => {});
       return !verifyErr && Boolean(verifyData?.session || verifyData?.user);
     } finally {
@@ -958,11 +971,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       // 1. Nếu tài khoản yêu cầu 2FA khi đặt lại mật khẩu, xác minh bằng mã Google Authenticator (TOTP)
       if (resetUserHas2Fa) {
         try {
-          const check2fa = await invoke<[boolean, string | null, string | null]>('auth_get_user_2fa', { userId: targetResetUser.id });
-          if (check2fa && check2fa[0] && check2fa[1]) {
-            const isValidTotp = await verifyTotp(cleanToken, check2fa[1]);
-            if (isValidTotp) {
-              valid = true;
+          const serverTotp = await cloudVerifyTwoFactorCode(targetResetUser.id, cleanToken);
+          if (serverTotp === true) {
+            valid = true;
+          } else if (serverTotp === null) {
+            const check2fa = await invoke<[boolean, string | null, string | null]>('auth_get_user_2fa', { userId: targetResetUser.id });
+            if (check2fa && check2fa[0] && check2fa[1]) {
+              const isValidTotp = await verifyTotp(cleanToken, check2fa[1]);
+              if (isValidTotp) {
+                valid = true;
+              }
             }
           }
         } catch {}
@@ -986,11 +1004,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         newPassword: newPasswordInput,
       });
 
-      // 2. Đồng bộ mật khẩu mới + cipher xem lại lên Supabase Cloud
+      // 2. Đồng bộ mật khẩu mới lên Cloud (kèm bằng chứng OTP / 2FA đã xác minh)
       if (isSupabaseConfigured()) {
-        const cipher = await encryptPasswordForUser(targetResetUser.id, newSalt, newPasswordInput);
-        await cloudResetUserPassword(targetResetUser.id, newHash, newSalt, cipher);
+        await cloudResetUserPassword(targetResetUser.id, newHash, newSalt, {
+          newPasswordPlain: newPasswordInput,
+          otpAccessToken: lastVerifiedOtpTokenRef.current,
+          totpCode: resetUserHas2Fa ? cleanToken : null,
+        });
       }
+      lastVerifiedOtpTokenRef.current = null;
 
       setSuccessMsg(t('resetSuccess'));
       setTimeout(() => {
@@ -1178,10 +1200,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         userId: createdUser.id,
       }).catch(() => null);
 
-      const passwordCipher = creds
-        ? await encryptPasswordForUser(createdUser.id, creds[1], registerPassword)
-        : null;
-
       let finalUser: User = {
         ...createdUser,
         username: cleanUsername,
@@ -1195,8 +1213,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           cleanUsername,
           creds[0],
           creds[1],
-          passwordCipher,
-          cleanDisplayName
+          cleanDisplayName,
+          registerPassword
         );
       }
 
@@ -1556,7 +1574,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       let rememberedPwd: string | undefined;
 
       if (pendingSetupNeedsPassword) {
-        const [localUpdated, newHash, newSalt, passwordCipher] = await invoke<[User, string, string, string]>(
+        const [localUpdated, newHash, newSalt] = await invoke<[User, string, string]>(
           'auth_setup_username_and_password',
           {
             userId: pendingCredentialUser.id,
@@ -1573,7 +1591,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           salt: newSalt,
           displayName: cleanDisplayName,
           avatar: pendingCredentialUser.avatar || localUpdated.avatar || null,
-          passwordCipher,
         }).catch(() => ({
           ...localUpdated,
           username: cleanUsername,
@@ -1588,23 +1605,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             cleanUsername,
             newHash,
             newSalt,
-            passwordCipher,
-            cleanDisplayName
+            cleanDisplayName,
+            setupPasswordInput
           );
         }
         rememberedPwd = setupPasswordInput;
       } else {
-        let existingCreds = await invoke<[string, string] | null>('auth_get_credentials', {
+        const existingCreds = await invoke<[string, string] | null>('auth_get_credentials', {
           userId: pendingCredentialUser.id,
         }).catch(() => null);
-        let existingCipher: string | null = null;
-        if ((!existingCreds || !isRealPasswordHash(existingCreds[0])) && isSupabaseConfigured()) {
-          const cloudSec = await cloudGetAccountSecurityStatus(pendingCredentialUser.id).catch(() => null);
-          if (cloudSec?.passwordHash && cloudSec?.salt) {
-            existingCreds = [cloudSec.passwordHash, cloudSec.salt];
-            existingCipher = cloudSec.passwordCipher || null;
-          }
-        }
 
         if (isSupabaseConfigured()) {
           finalUser = await cloudUpdateProfileIdentity(pendingCredentialUser, cleanUsername, cleanDisplayName);
@@ -1621,7 +1630,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             salt: existingCreds[1],
             displayName: cleanDisplayName,
             avatar: pendingCredentialUser.avatar || null,
-            passwordCipher: existingCipher,
           }).catch(() => finalUser);
           finalUser = { ...importedLocal, display_name: cleanDisplayName, username: cleanUsername };
         }

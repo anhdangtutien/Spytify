@@ -118,6 +118,14 @@ import {
 } from '../utils/dmCallLogMessage';
 import { ProfileImageKind, normalizeChatImage, extractPastedImageFile, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
 import {
+  DEFAULT_MIC_SENSITIVITY,
+  buildMicConstraints,
+  buildScreenShareVideoConstraints,
+  clampMicSensitivity,
+  computeMicLevelFromTimeDomain,
+  evaluateNoiseGate,
+} from '../utils/voiceAudioSettings';
+import {
   SlashCommandItem,
   BOT_SLASH_COMMANDS,
   filterSlashCommands,
@@ -1668,12 +1676,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [showDmAlbumPicker, setShowDmAlbumPicker] = useState(false);
   const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const isMutedRef = useRef(false);
+  const isCameraOnRef = useRef(false);
   const dmP2pFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingDmLiveKitRef = useRef<{
     roomName: string;
     participantId: string;
     displayName: string;
   } | null>(null);
+
+  const hasConnectedP2PPeer = () =>
+    Array.from(peersRef.current.values()).some(
+      pc =>
+        pc.connectionState === 'connected' ||
+        pc.iceConnectionState === 'connected' ||
+        pc.iceConnectionState === 'completed'
+    );
 
   const clearDmP2pFallbackTimer = () => {
     if (dmP2pFallbackTimerRef.current) {
@@ -1682,17 +1700,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
   };
 
-  const escalateDmCallToLiveKit = () => {
+  const escalateDmCallToLiveKit = (broadcastToPeer = true) => {
     clearDmP2pFallbackTimer();
     const pending = pendingDmLiveKitRef.current;
-    if (!pending || livekitVoice.isConnectingOrConnected()) return;
+    if (!pending) return;
+    if (broadcastToPeer) {
+      rtcSendRef.current?.('dm_escalate_livekit', {
+        from: myParticipantIdRef.current,
+        roomName: pending.roomName,
+      });
+    }
+    if (livekitVoice.isConnectingOrConnected()) return;
     livekitVoice
       .joinRoom(pending.roomName, pending.participantId, pending.displayName, {
-        micEnabled: !isMuted,
-        cameraEnabled: isCameraOn,
+        micEnabled: !isMutedRef.current,
+        cameraEnabled: isCameraOnRef.current,
+        audioDeviceId: selectedAudioInputIdRef.current || undefined,
+        noiseSuppression: noiseSuppressionRef.current,
+        echoCancellation: echoCancellationRef.current,
+        micTrack: outboundStreamRef.current?.getAudioTracks()[0] || null,
       })
       .then(ok => {
         if (ok) {
+          if (broadcastToPeer) {
+            rtcSendRef.current?.('dm_escalate_livekit', {
+              from: myParticipantIdRef.current,
+              roomName: pending.roomName,
+            });
+          }
           if (livekitVoice.getConnectedParticipantIds().length > 0) {
             markDmCallConnected();
           }
@@ -1707,6 +1742,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       })
       .catch(() => {});
   };
+  const escalateDmCallToLiveKitRef = useRef(escalateDmCallToLiveKit);
+  escalateDmCallToLiveKitRef.current = escalateDmCallToLiveKit;
 
   const jumpToMessageById = (messageId: string) => {
     if (!messageId || typeof document === 'undefined') return;
@@ -1876,10 +1913,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [pendingChatFile, setPendingChatFile] = useState<File | null>(null);
   const [chatFileError, setChatFileError] = useState<string | null>(null);
   const [isUploadingChatFile, setIsUploadingChatFile] = useState(false);
+  const isSendingChatMessageRef = useRef(false);
   const [pendingDmImage, setPendingDmImage] = useState<string | null>(null);
   const [pendingDmFile, setPendingDmFile] = useState<File | null>(null);
   const [dmFileError, setDmFileError] = useState<string | null>(null);
   const [isUploadingDmFile, setIsUploadingDmFile] = useState(false);
+  const isSendingDmMessageRef = useRef(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const chatImageInputRef = useRef<HTMLInputElement | null>(null);
   const chatFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -2101,13 +2140,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setIsScreenFullscreen(prev => {
       const next = !prev;
       if (next) {
-        if (screenShareStageRef.current?.requestFullscreen && !document.fullscreenElement) {
-          screenShareStageRef.current.requestFullscreen().catch(() => {
-            if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
-              document.documentElement.requestFullscreen().catch(() => {});
-            }
-          });
-        } else if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+        if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
           document.documentElement.requestFullscreen().catch(() => {});
         }
       } else {
@@ -2297,6 +2330,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const broadcastUserOfflineRef = useRef<() => void>(() => {});
   const broadcastUserOnlineRef = useRef<() => void>(() => {});
   const [isMuted, setIsMuted] = useState(false);
+  isMutedRef.current = isMuted;
   const [isDeafened, setIsDeafened] = useState(false);
   const [isUserSpeaking, setIsUserSpeaking] = useState(false);
 
@@ -2516,6 +2550,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (isAudioSettingsOpen) {
       setAudioSettingsTab('mic');
       audioSettingsScrollRef.current?.scrollTo({ top: 0 });
+      refreshAudioDevices();
     }
   }, [isAudioSettingsOpen]);
   const [availableAudioInputs, setAvailableAudioInputs] = useState<MediaDeviceInfo[]>([]);
@@ -2538,6 +2573,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   selectedAudioInputIdRef.current = selectedAudioInputId;
   const selectedAudioOutputIdRef = useRef<string>(selectedAudioOutputId);
   selectedAudioOutputIdRef.current = selectedAudioOutputId;
+
+  useEffect(() => {
+    livekitVoice.setAudioOutputDevice(selectedAudioOutputId);
+  }, [selectedAudioOutputId]);
 
   const refreshAudioDevices = async () => {
     try {
@@ -2562,57 +2601,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
   }, []);
 
-  const handleSelectAudioInput = (deviceId: string) => {
-    setSelectedAudioInputId(deviceId);
-    try {
-      localStorage.setItem('spytify_audio_input_id', deviceId);
-    } catch {}
-    // Nếu đang trong voice call, cập nhật track mic theo thiết bị mới
-    if (micStreamRef.current && outboundStreamRef.current) {
-      const audioConstraints: MediaTrackConstraints = {
-        noiseSuppression,
-        echoCancellation,
-        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      };
-      navigator.mediaDevices.getUserMedia({ audio: audioConstraints }).then(newStream => {
-        const newTrack = newStream.getAudioTracks()[0];
-        if (!newTrack) return;
-        const oldTrack = micStreamRef.current?.getAudioTracks()[0];
-        if (oldTrack) oldTrack.stop();
-        micStreamRef.current = newStream;
-        if (audioContextRef.current) {
-          try {
-            const newSource = audioContextRef.current.createMediaStreamSource(newStream);
-            if (micGainRef.current) {
-              newSource.connect(micGainRef.current);
-            }
-          } catch {}
-        }
-        peersRef.current.forEach(pc => {
-          const sender = pc.getSenders().find(s => s.track?.kind === 'audio');
-          if (sender) {
-            sender.replaceTrack(newTrack).catch(() => {});
-          }
-        });
-      }).catch(err => {
-        console.warn('Failed to switch audio input device:', err);
-      });
-    }
-  };
-
-  const handleSelectAudioOutput = (deviceId: string) => {
-    setSelectedAudioOutputId(deviceId);
-    try {
-      localStorage.setItem('spytify_audio_output_id', deviceId);
-    } catch {}
-    // Áp dụng setSinkId cho tất cả remote audio elements nếu trình duyệt hỗ trợ
-    remoteAudioRef.current.forEach(el => {
-      if ('setSinkId' in el && typeof (el as any).setSinkId === 'function') {
-        (el as any).setSinkId(deviceId).catch(() => {});
-      }
-    });
-  };
-
   const [micVolume, setMicVolume] = useState<number>(() => {
     try {
       const v = localStorage.getItem('spytify_mic_volume');
@@ -2632,9 +2620,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [micSensitivity, setMicSensitivity] = useState<number>(() => {
     try {
       const v = localStorage.getItem('spytify_mic_sensitivity');
-      return v ? parseInt(v, 10) : 14;
+      return v !== null ? clampMicSensitivity(parseInt(v, 10)) : DEFAULT_MIC_SENSITIVITY;
     } catch {
-      return 14;
+      return DEFAULT_MIC_SENSITIVITY;
     }
   });
   const [noiseSuppression, setNoiseSuppression] = useState<boolean>(() => {
@@ -2651,6 +2639,162 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return true;
     }
   });
+  const micVolumeRef = useRef<number>(micVolume);
+  micVolumeRef.current = micVolume;
+  const micSensitivityRef = useRef<number>(micSensitivity);
+  micSensitivityRef.current = micSensitivity;
+  const noiseSuppressionRef = useRef<boolean>(noiseSuppression);
+  noiseSuppressionRef.current = noiseSuppression;
+  const echoCancellationRef = useRef<boolean>(echoCancellation);
+  echoCancellationRef.current = echoCancellation;
+
+  // Live Mic Test in Settings
+  const [isTestingMic, setIsTestingMic] = useState(false);
+  const isTestingMicRef = useRef(false);
+  isTestingMicRef.current = isTestingMic;
+  const [testMicLevel, setTestMicLevel] = useState(0);
+  const testStreamRef = useRef<MediaStream | null>(null);
+  const testCtxRef = useRef<AudioContext | null>(null);
+  const testMicGainRef = useRef<GainNode | null>(null);
+  const testAnimRef = useRef<number | null>(null);
+
+  // Microphone stream & Web Audio Analyser references
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const micSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const micGainRef = useRef<GainNode | null>(null);
+  const noiseGateGainRef = useRef<GainNode | null>(null);
+  const animFrameRef = useRef<number | null>(null);
+
+  const applyLiveMicSettings = async (nextOpts: {
+    deviceId?: string;
+    noiseSuppression?: boolean;
+    echoCancellation?: boolean;
+  }) => {
+    const targetDeviceId = nextOpts.deviceId !== undefined ? nextOpts.deviceId : selectedAudioInputIdRef.current;
+    const targetNs = nextOpts.noiseSuppression !== undefined ? nextOpts.noiseSuppression : noiseSuppressionRef.current;
+    const targetEc = nextOpts.echoCancellation !== undefined ? nextOpts.echoCancellation : echoCancellationRef.current;
+
+    if (nextOpts.deviceId !== undefined) {
+      selectedAudioInputIdRef.current = targetDeviceId;
+      setSelectedAudioInputId(targetDeviceId);
+      try {
+        localStorage.setItem('spytify_audio_input_id', targetDeviceId);
+      } catch {}
+    }
+    if (nextOpts.noiseSuppression !== undefined) {
+      noiseSuppressionRef.current = targetNs;
+      setNoiseSuppression(targetNs);
+      try {
+        localStorage.setItem('spytify_noise_suppression', String(targetNs));
+      } catch {}
+    }
+    if (nextOpts.echoCancellation !== undefined) {
+      echoCancellationRef.current = targetEc;
+      setEchoCancellation(targetEc);
+      try {
+        localStorage.setItem('spytify_echo_cancellation', String(targetEc));
+      } catch {}
+    }
+
+    // Nếu đang trong voice call, cập nhật stream mic và giữ nguyên đường Gain -> Noise Gate -> Outbound
+    if (micStreamRef.current) {
+      try {
+        const audioConstraints = buildMicConstraints({
+          deviceId: targetDeviceId,
+          noiseSuppression: targetNs,
+          echoCancellation: targetEc,
+        });
+        const newStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints }).catch(err => {
+          if (targetDeviceId) {
+            return navigator.mediaDevices.getUserMedia({
+              audio: buildMicConstraints({
+                noiseSuppression: targetNs,
+                echoCancellation: targetEc,
+              }),
+            });
+          }
+          throw err;
+        });
+        const newTrack = newStream.getAudioTracks()[0];
+        if (newTrack) {
+          newTrack.enabled = !isMutedRef.current;
+          try {
+            micSourceNodeRef.current?.disconnect();
+          } catch {}
+          micSourceNodeRef.current = null;
+          const oldTracks = micStreamRef.current?.getAudioTracks() || [];
+          oldTracks.forEach(t => t.stop());
+          micStreamRef.current = newStream;
+          refreshAudioDevices();
+
+          if (audioContextRef.current && micGainRef.current && outboundStreamRef.current) {
+            try {
+              if (audioContextRef.current.state === 'suspended') {
+                audioContextRef.current.resume().catch(() => {});
+              }
+              const newSource = audioContextRef.current.createMediaStreamSource(newStream);
+              newSource.connect(micGainRef.current);
+              micSourceNodeRef.current = newSource;
+            } catch {}
+          } else {
+            peersRef.current.forEach(pc => {
+              const sender = pc.getSenders().find(s => s.track?.kind === 'audio');
+              if (sender) {
+                sender.replaceTrack(newTrack).catch(() => {});
+              }
+            });
+            livekitVoice.setAudioInputConstraints({
+              deviceId: targetDeviceId,
+              noiseSuppression: targetNs,
+              echoCancellation: targetEc,
+            }).catch(() => {});
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to apply live audio input settings:', err);
+      }
+    } else if (livekitVoice.isConnected()) {
+      livekitVoice.setAudioInputConstraints({
+        deviceId: targetDeviceId,
+        noiseSuppression: targetNs,
+        echoCancellation: targetEc,
+      }).catch(() => {});
+    }
+
+    if (isTestingMicRef.current) {
+      startMicTest();
+    }
+  };
+
+  const handleSelectAudioInput = (deviceId: string) => {
+    void applyLiveMicSettings({ deviceId });
+  };
+
+  const handleNoiseSuppressionChange = (enabled: boolean) => {
+    void applyLiveMicSettings({ noiseSuppression: enabled });
+  };
+
+  const handleEchoCancellationChange = (enabled: boolean) => {
+    void applyLiveMicSettings({ echoCancellation: enabled });
+  };
+
+  const handleSelectAudioOutput = (deviceId: string) => {
+    selectedAudioOutputIdRef.current = deviceId;
+    setSelectedAudioOutputId(deviceId);
+    try {
+      localStorage.setItem('spytify_audio_output_id', deviceId);
+    } catch {}
+    const targetSink = (deviceId || '').trim();
+    livekitVoice.setAudioOutputDevice(targetSink);
+    // Áp dụng setSinkId cho tất cả remote audio elements (kể cả khi quay về Mặc định hệ thống '')
+    remoteAudioRef.current.forEach(el => {
+      if ('setSinkId' in el && typeof (el as any).setSinkId === 'function') {
+        (el as any).setSinkId(targetSink).catch(() => {});
+      }
+    });
+  };
 
   // ──────── MEMBER LIST VISIBILITY (DISCORD STYLE) ────────
   const [mobileNavDrawerOpen, setMobileNavDrawerOpen] = useState(false);
@@ -2673,20 +2817,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return next;
     });
   };
-
-  // Live Mic Test in Settings
-  const [isTestingMic, setIsTestingMic] = useState(false);
-  const [testMicLevel, setTestMicLevel] = useState(0);
-  const testStreamRef = useRef<MediaStream | null>(null);
-  const testCtxRef = useRef<AudioContext | null>(null);
-  const testAnimRef = useRef<number | null>(null);
-
-  // Microphone stream & Web Audio Analyser references
-  const micStreamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const micGainRef = useRef<GainNode | null>(null);
-  const animFrameRef = useRef<number | null>(null);
 
   // My unique participant ID (persisted per session)
   const myParticipantIdRef = useRef<string>(
@@ -3727,6 +3857,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // Trạng thái Camera / Webcam trong Party / Voice Room
   const [isCameraOn, setIsCameraOn] = useState(false);
+  isCameraOnRef.current = isCameraOn;
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const localCameraVideoElRef = useRef<HTMLVideoElement | null>(null);
 
@@ -9752,6 +9883,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (el) {
       el.pause();
       el.srcObject = null;
+      el.remove();
       remoteAudioRef.current.delete(peerId);
     }
     // Giữ lại video đang nhận qua LiveKit SFU (không phụ thuộc kết nối P2P)
@@ -9810,13 +9942,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // Gắn mic / camera / màn hình hiện tại vào các transceiver (dùng cho bên trả lời sau khi nhận offer)
     const attachLocalMedia = async (pc: RTCPeerConnection) => {
+      if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+        audioContextRef.current.resume().catch(() => {});
+      }
+      const fallbackRawAudio =
+        micStreamRef.current?.getAudioTracks().find(track => track.readyState === 'live') || null;
       const out = outboundStreamRef.current;
-      const audioTrack = out?.getAudioTracks().find(track => track.readyState === 'live') || null;
+      const outAudioTrack = out?.getAudioTracks().find(track => track.readyState === 'live') || null;
+      const audioTrack = outAudioTrack || fallbackRawAudio;
+      const audioStream = outAudioTrack && out ? out : micStreamRef.current;
       const audioTransceiver = pc.getTransceivers().find(t => t.receiver.track.kind === 'audio');
-      if (audioTransceiver && audioTrack && out) {
+      if (audioTransceiver && audioTrack && audioStream) {
         try {
           await audioTransceiver.sender.replaceTrack(audioTrack);
-          (audioTransceiver.sender as any).setStreams?.(out);
+          (audioTransceiver.sender as any).setStreams?.(audioStream);
           audioTransceiver.direction = 'sendrecv';
         } catch {}
       }
@@ -9853,9 +9992,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       // Bên trả lời (bare) KHÔNG tự tạo transceiver trước: để setRemoteDescription tạo đúng thứ tự
       // m-line của bên gọi (audio, camera, màn hình) -> tránh lệch camera/màn hình giữa hai bên.
       if (!bare) {
+        if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+          audioContextRef.current.resume().catch(() => {});
+        }
         const out = outboundStreamRef.current;
-        if (out && out.getAudioTracks().length > 0) {
-          out.getAudioTracks().forEach(t => pc.addTrack(t, out));
+        const outAudioTracks = out?.getAudioTracks().filter(t => t.readyState === 'live') || [];
+        const rawMicTracks = micStreamRef.current?.getAudioTracks().filter(t => t.readyState === 'live') || [];
+        if (out && outAudioTracks.length > 0) {
+          outAudioTracks.forEach(t => pc.addTrack(t, out));
+        } else if (micStreamRef.current && rawMicTracks.length > 0) {
+          rawMicTracks.forEach(t => pc.addTrack(t, micStreamRef.current!));
         } else {
           pc.addTransceiver('audio', { direction: 'recvonly' });
         }
@@ -9942,6 +10088,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (!el) {
           el = new Audio();
           el.autoplay = true;
+          (el as any).playsInline = true;
+          el.style.display = 'none';
+          if (typeof document !== 'undefined' && document.body && !el.parentNode) {
+            document.body.appendChild(el);
+          }
           if (selectedAudioOutputIdRef.current && 'setSinkId' in el && typeof (el as any).setSinkId === 'function') {
             (el as any).setSinkId(selectedAudioOutputIdRef.current).catch(() => {});
           }
@@ -9962,14 +10113,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           markDmCallConnected();
         }
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          const failedState = pc.connectionState === 'failed';
           closePeer(peerId);
+          if (failedState && connectedVoiceServerIdRef.current === 'dm_private') {
+            escalateDmCallToLiveKitRef.current(true);
+          }
           scheduleReconnect(peerId);
         }
       };
       pc.oniceconnectionstatechange = () => {
         if (peersRef.current.get(peerId) !== pc) return;
         if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+          const failedState = pc.iceConnectionState === 'failed';
           closePeer(peerId);
+          if (failedState && connectedVoiceServerIdRef.current === 'dm_private') {
+            escalateDmCallToLiveKitRef.current(true);
+          }
           scheduleReconnect(peerId);
         } else if (pc.iceConnectionState === 'disconnected') {
           setTimeout(() => {
@@ -10007,10 +10166,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
 
     // Người có ID nhỏ hơn luôn là bên gửi offer -> tránh xung đột (glare)
+    ch.on('broadcast', { event: 'dm_escalate_livekit' }, ({ payload }) => {
+      if (!payload?.from || payload.from === myId) return;
+      if (connectedVoiceServerIdRef.current === 'dm_private') {
+        escalateDmCallToLiveKitRef.current(false);
+      }
+    });
+
     ch.on('broadcast', { event: 'rtc_hello' }, ({ payload }) => {
       if (!payload?.from || payload.from === myId) return;
       if (payload.to && payload.to !== myId) return;
       markDmCallConnected();
+      if (connectedVoiceServerIdRef.current === 'dm_private' && livekitVoice.isConnectingOrConnected()) {
+        send('dm_escalate_livekit', { from: myId, roomName: livekitVoice.getRoomName() });
+        return;
+      }
       if (myId < payload.from) {
         makeOffer(payload.from).catch(err => console.error('RTC offer error:', err));
       } else if (!payload.to) {
@@ -10187,6 +10357,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           payload.participant.id !== myParticipantIdRef.current
         ) {
           send('voice_presence', { action: 'here', participant: myVoiceParticipantRef.current });
+          if (connectedVoiceServerIdRef.current === 'dm_private' && livekitVoice.isConnectingOrConnected()) {
+            send('dm_escalate_livekit', { from: myId, roomName: livekitVoice.getRoomName() });
+          }
         }
       } else if (payload.action === 'leave' && payload.userId) {
         setVoiceParticipants(prev =>
@@ -10208,10 +10381,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           markDmPeerDropped();
         }
       } else if (payload.action === 'screen_share' && payload.userId) {
+        const sharingNow = Boolean(payload.isScreenSharing);
         setVoiceParticipants(prev =>
-          prev.map(p => (p.id === payload.userId ? { ...p, isScreenSharing: Boolean(payload.isScreenSharing) } : p))
+          prev.map(p => (p.id === payload.userId ? { ...p, isScreenSharing: sharingNow } : p))
         );
-        if (!payload.isScreenSharing) {
+        if (sharingNow && connectedVoiceServerIdRef.current === 'dm_private' && payload.userId !== myParticipantIdRef.current) {
+          escalateDmCallToLiveKitRef.current(false);
+        }
+        if (!sharingNow) {
           removeScreenShare(payload.userId);
         }
       } else if (payload.action === 'camera' && payload.userId) {
@@ -10219,6 +10396,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         setVoiceParticipants(prev =>
           prev.map(p => (p.id === payload.userId ? { ...p, isCameraOn } : p))
         );
+        if (isCameraOn && connectedVoiceServerIdRef.current === 'dm_private' && payload.userId !== myParticipantIdRef.current) {
+          escalateDmCallToLiveKitRef.current(false);
+        }
         if (!isCameraOn) {
           remoteCameraStreamsRef.current.delete(payload.userId);
           setRemoteCameraStreams(prev => {
@@ -13728,10 +13908,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           markDmPeerDropped();
         }
       } else if (payload.action === 'screen_share' && payload.userId) {
+        const sharingNow = Boolean(payload.isScreenSharing);
         setVoiceParticipants(prev =>
-          prev.map(p => (p.id === payload.userId ? { ...p, isScreenSharing: Boolean(payload.isScreenSharing) } : p))
+          prev.map(p => (p.id === payload.userId ? { ...p, isScreenSharing: sharingNow } : p))
         );
-        if (!payload.isScreenSharing) {
+        if (sharingNow && connectedVoiceServerIdRef.current === 'dm_private' && payload.userId !== myParticipantIdRef.current) {
+          escalateDmCallToLiveKitRef.current(false);
+        }
+        if (!sharingNow) {
           removeScreenShare(payload.userId);
         }
       } else if (payload.action === 'camera' && payload.userId) {
@@ -13739,6 +13923,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         setVoiceParticipants(prev =>
           prev.map(p => (p.id === payload.userId ? { ...p, isCameraOn } : p))
         );
+        if (isCameraOn && connectedVoiceServerIdRef.current === 'dm_private' && payload.userId !== myParticipantIdRef.current) {
+          escalateDmCallToLiveKitRef.current(false);
+        }
         if (!isCameraOn) {
           remoteCameraStreamsRef.current.delete(payload.userId);
           setRemoteCameraStreams(prev => {
@@ -13853,6 +14040,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // Dọn dẹp session cũ nếu đang kết nối ở kênh khác (giữ camera nếu có)
     if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    try {
+      micSourceNodeRef.current?.disconnect();
+    } catch {}
+    micSourceNodeRef.current = null;
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach(t => t.stop());
       micStreamRef.current = null;
@@ -13862,6 +14053,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       audioContextRef.current = null;
     }
     micGainRef.current = null;
+    noiseGateGainRef.current = null;
 
     const myParticipant: VoiceParticipant = {
       id: myId,
@@ -13885,16 +14077,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
 
     try {
-      const audioConstraints: MediaTrackConstraints = {
-        noiseSuppression,
-        echoCancellation,
-        autoGainControl: true,
-        ...(selectedAudioInputIdRef.current ? { deviceId: { exact: selectedAudioInputIdRef.current } } : {}),
-      };
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
+      const baseAudioConstraints = buildMicConstraints({
+        noiseSuppression: noiseSuppressionRef.current,
+        echoCancellation: echoCancellationRef.current,
+      });
+      const stream = await navigator.mediaDevices
+        .getUserMedia({
+          audio: selectedAudioInputIdRef.current
+            ? buildMicConstraints({
+                deviceId: selectedAudioInputIdRef.current,
+                noiseSuppression: noiseSuppressionRef.current,
+                echoCancellation: echoCancellationRef.current,
+              })
+            : baseAudioConstraints,
+        })
+        .catch((err: any) => {
+          if (selectedAudioInputIdRef.current) {
+            console.warn('[Voice] Saved audio input device unavailable, falling back to default mic:', err?.name || err);
+            return navigator.mediaDevices.getUserMedia({ audio: baseAudioConstraints });
+          }
+          throw err;
+        });
+      stream.getAudioTracks().forEach(t => {
+        t.enabled = !isMutedRef.current;
       });
       micStreamRef.current = stream;
+      refreshAudioDevices();
 
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       if (audioCtx.state === 'suspended') {
@@ -13904,31 +14112,58 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       analyser.fftSize = 256;
       const source = audioCtx.createMediaStreamSource(stream);
       const micGain = audioCtx.createGain();
-      micGain.gain.setValueAtTime(micVolume / 100, audioCtx.currentTime);
+      micGain.gain.setValueAtTime(micVolumeRef.current / 100, audioCtx.currentTime);
+      const noiseGateGain = audioCtx.createGain();
+      noiseGateGain.gain.setValueAtTime(isMutedRef.current ? 0 : 1, audioCtx.currentTime);
       source.connect(micGain);
       micGain.connect(analyser);
+      micGain.connect(noiseGateGain);
 
-      // Luồng mic đã qua gain -> gửi tới các peer WebRTC (giọng nói thật real-time)
+      // Luồng mic đã qua gain + noise gate -> gửi tới cả P2P WebRTC và LiveKit SFU
       const outboundDest = audioCtx.createMediaStreamDestination();
-      micGain.connect(outboundDest);
+      noiseGateGain.connect(outboundDest);
+      outboundDest.stream.getAudioTracks().forEach(t => {
+        t.enabled = !isMutedRef.current;
+      });
       outboundStreamRef.current = outboundDest.stream;
 
+      micSourceNodeRef.current = source;
       audioContextRef.current = audioCtx;
       analyserRef.current = analyser;
       micGainRef.current = micGain;
+      noiseGateGainRef.current = noiseGateGain;
 
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
       let wasSpeaking = false;
+      let wasGateOpen = !isMutedRef.current;
+      let lastGateOpenAtMs = 0;
 
       const checkAudioActivity = () => {
         if (!analyserRef.current) return;
-        analyserRef.current.getByteFrequencyData(dataArray);
-        let sum = 0;
-        for (let i = 0; i < dataArray.length; i++) {
-          sum += dataArray[i];
+        analyserRef.current.getByteTimeDomainData(dataArray);
+        const level = computeMicLevelFromTimeDomain(dataArray);
+        const gate = evaluateNoiseGate({
+          level,
+          threshold: micSensitivityRef.current,
+          isMuted: isMutedRef.current,
+          nowMs: performance.now(),
+          lastOpenAtMs: lastGateOpenAtMs,
+          isCurrentlyOpen: wasGateOpen,
+        });
+        lastGateOpenAtMs = gate.lastOpenAtMs;
+        if (gate.isOpen !== wasGateOpen) {
+          wasGateOpen = gate.isOpen;
+          if (noiseGateGainRef.current && audioContextRef.current) {
+            try {
+              noiseGateGainRef.current.gain.setTargetAtTime(
+                gate.targetGain,
+                audioContextRef.current.currentTime,
+                gate.targetGain > 0.5 ? 0.008 : 0.04
+              );
+            } catch {}
+          }
         }
-        const avg = sum / dataArray.length;
-        const nowSpeaking = !isMuted && avg > micSensitivity;
+        const nowSpeaking = gate.isOpen;
 
         if (nowSpeaking !== wasSpeaking) {
           wasSpeaking = nowSpeaking;
@@ -13975,7 +14210,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         lkSrvRoom,
         myId,
         myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Spy',
-        { micEnabled: !isMuted, cameraEnabled: hasLiveCamera }
+        {
+          micEnabled: !isMutedRef.current,
+          cameraEnabled: hasLiveCamera,
+          audioDeviceId: selectedAudioInputIdRef.current || undefined,
+          noiseSuppression: noiseSuppressionRef.current,
+          echoCancellation: echoCancellationRef.current,
+          micTrack: outboundDest.stream.getAudioTracks()[0] || null,
+        }
       ).then(ok => {
         if (ok) {
           if (myVoiceParticipantRef.current) {
@@ -14117,13 +14359,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const targetFps = Math.min(60, opts?.fps ?? screenShareFps) as 30 | 60;
     const targetAudio = opts?.audio ?? screenShareWithAudio;
     const targetSurface = opts?.surface ?? screenShareSurface;
-    const videoConstraint: MediaTrackConstraints = {
-      frameRate: { ideal: targetFps, max: targetFps },
-      displaySurface: targetSurface,
-      ...(targetRes === '720p'
-        ? { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 } }
-        : { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }),
-    };
+    const videoConstraint = buildScreenShareVideoConstraints({
+      resolution: targetRes,
+      fps: targetFps,
+      surface: targetSurface,
+    });
     const displayOpts: any = {
       video: videoConstraint,
       audio: targetAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
@@ -14149,11 +14389,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       const myId = myParticipantIdRef.current;
       setIsScreenSharing(true);
       // Publish đúng track đã chọn lên LiveKit SFU (không mở hộp chọn màn hình lần 2)
-      if (connectedVoiceServerIdRef.current === 'dm_private' && !livekitVoice.isConnectingOrConnected()) {
-        escalateDmCallToLiveKit();
-      }
       const sharedVideoTrack = stream.getVideoTracks()[0] || null;
-      livekitVoice.setLocalScreenTrack(sharedVideoTrack).catch(() => {});
+      const sharedAudioTrack = stream.getAudioTracks()[0] || null;
+      livekitVoice.setPreferredScreenFps(targetFps);
+      livekitVoice.setLocalScreenTrack(sharedVideoTrack, sharedAudioTrack).catch(() => {});
+      if (connectedVoiceServerIdRef.current === 'dm_private') {
+        escalateDmCallToLiveKit(true);
+      }
       if (myVoiceParticipantRef.current) {
         myVoiceParticipantRef.current = { ...myVoiceParticipantRef.current, isScreenSharing: true };
       }
@@ -14189,11 +14431,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       });
 
       videoTrack.onended = () => {
-        clearDmP2pFallbackTimer();
-    pendingDmLiveKitRef.current = null;
-    handleStopScreenShare();
+        handleStopScreenShare();
       };
 
+      livekitVoice.publishData('voice_presence', { action: 'screen_share', userId: myId, isScreenSharing: true }, { reliable: true });
       rtcSendRef.current?.('voice_presence', { action: 'screen_share', userId: myId, isScreenSharing: true });
       if (activeChannelRef.current) {
         activeChannelRef.current.send({
@@ -14215,7 +14456,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       screenStreamRef.current = null;
     }
     setIsScreenSharing(false);
-    livekitVoice.setLocalScreenTrack(null).catch(() => {});
+    livekitVoice.setLocalScreenTrack(null, null).catch(() => {});
     if (myVoiceParticipantRef.current) {
       myVoiceParticipantRef.current = { ...myVoiceParticipantRef.current, isScreenSharing: false };
     }
@@ -14248,6 +14489,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       } catch {}
     }
   };
+
+  useEffect(() => {
+    if (!isScreenSharing || !screenStreamRef.current) return;
+    livekitVoice.setPreferredScreenFps(screenShareFps);
+    const videoTrack = screenStreamRef.current.getVideoTracks()[0];
+    if (videoTrack && videoTrack.readyState === 'live' && typeof videoTrack.applyConstraints === 'function') {
+      videoTrack
+        .applyConstraints(
+          buildScreenShareVideoConstraints({
+            resolution: screenShareResolution,
+            fps: screenShareFps,
+          })
+        )
+        .catch(() => {});
+    }
+  }, [screenShareResolution, screenShareFps, isScreenSharing]);
 
   const handleToggleCamera = async () => {
     if (!connectedVoiceChannel) return;
@@ -14301,8 +14558,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }
         cameraStreamRef.current = stream;
         setIsCameraOn(true);
-        if (connectedVoiceServerIdRef.current === 'dm_private' && !livekitVoice.isConnectingOrConnected()) {
-          escalateDmCallToLiveKit();
+        if (connectedVoiceServerIdRef.current === 'dm_private') {
+          escalateDmCallToLiveKit(true);
         }
         livekitVoice.setLocalCameraTrack(videoTrack).catch(() => {});
         setVoiceParticipants(prev =>
@@ -14425,6 +14682,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
     const myId = myParticipantIdRef.current;
     if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    try {
+      micSourceNodeRef.current?.disconnect();
+    } catch {}
+    micSourceNodeRef.current = null;
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach(t => t.stop());
       micStreamRef.current = null;
@@ -14434,11 +14695,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       audioContextRef.current = null;
     }
     micGainRef.current = null;
+    noiseGateGainRef.current = null;
     outboundStreamRef.current = null;
     myVoiceParticipantRef.current = null;
     voiceServerIdRef.current = '';
 
     // Rời phòng LiveKit SFU
+    livekitVoice.setLocalMicTrack(null).catch(() => {});
     livekitVoice.leaveRoom();
 
     // Giữ phát nhạc nền 24/7 liên tục khi chuyển phòng hoặc rời voice call
@@ -14538,11 +14801,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const myId = myParticipantIdRef.current;
     setIsMuted(prev => {
       const next = !prev;
+      isMutedRef.current = next;
       livekitVoice.setMicrophoneEnabled(!next);
       if (micStreamRef.current) {
         micStreamRef.current.getAudioTracks().forEach(t => {
           t.enabled = !next;
         });
+      }
+      if (outboundStreamRef.current) {
+        outboundStreamRef.current.getAudioTracks().forEach(t => {
+          t.enabled = !next;
+        });
+      }
+      if (next && noiseGateGainRef.current && audioContextRef.current) {
+        try {
+          noiseGateGainRef.current.gain.setTargetAtTime(0, audioContextRef.current.currentTime, 0.015);
+        } catch {}
       }
       const sentMuteViaLk = livekitVoice.publishData('voice_mute', { userId: myId, isMuted: next }, { reliable: true });
       if (!sentMuteViaLk) {
@@ -14569,11 +14843,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // ──────── AUDIO CONTROL HELPERS (VOLUME, CHIME, MIC TEST) ────────
   const handleMicVolumeChange = (newVol: number) => {
+    micVolumeRef.current = newVol;
     setMicVolume(newVol);
     localStorage.setItem('spytify_mic_volume', String(newVol));
     if (micGainRef.current && audioContextRef.current) {
       try {
         micGainRef.current.gain.setValueAtTime(newVol / 100, audioContextRef.current.currentTime);
+      } catch {}
+    }
+    if (testMicGainRef.current && testCtxRef.current) {
+      try {
+        testMicGainRef.current.gain.setValueAtTime(newVol / 100, testCtxRef.current.currentTime);
       } catch {}
     }
   };
@@ -14583,10 +14863,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     localStorage.setItem('spytify_speaker_volume', String(newVol));
   };
 
-  const playSpeakerTestSound = (vol?: number) => {
+  const playSpeakerTestSound = async (vol?: number) => {
     try {
       const effectiveVol = vol !== undefined ? vol : (isDeafened ? 0 : speakerVolume);
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const targetSink = (selectedAudioOutputIdRef.current || '').trim();
+      if ('setSinkId' in ctx && typeof (ctx as any).setSinkId === 'function') {
+        await (ctx as any).setSinkId(targetSink).catch(() => {});
+      }
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
       const now = ctx.currentTime;
       const gain = ctx.createGain();
       const volumeLevel = Math.max(0, Math.min(2, effectiveVol / 100)) * 0.25;
@@ -14618,18 +14905,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   const startMicTest = async () => {
+    stopMicTest();
     try {
       setIsTestingMic(true);
-      const audioConstraints: MediaTrackConstraints = {
-        noiseSuppression,
-        echoCancellation,
-        autoGainControl: true,
-        ...(selectedAudioInputIdRef.current ? { deviceId: { exact: selectedAudioInputIdRef.current } } : {}),
-      };
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
+      isTestingMicRef.current = true;
+      const fallbackConstraints = buildMicConstraints({
+        noiseSuppression: noiseSuppressionRef.current,
+        echoCancellation: echoCancellationRef.current,
       });
+      const stream = await navigator.mediaDevices
+        .getUserMedia({
+          audio: selectedAudioInputIdRef.current
+            ? buildMicConstraints({
+                deviceId: selectedAudioInputIdRef.current,
+                noiseSuppression: noiseSuppressionRef.current,
+                echoCancellation: echoCancellationRef.current,
+              })
+            : fallbackConstraints,
+        })
+        .catch((err: any) => {
+          if (selectedAudioInputIdRef.current) {
+            return navigator.mediaDevices.getUserMedia({ audio: fallbackConstraints });
+          }
+          throw err;
+        });
       testStreamRef.current = stream;
+      refreshAudioDevices();
 
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       if (audioCtx.state === 'suspended') {
@@ -14639,21 +14940,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       analyser.fftSize = 256;
       const source = audioCtx.createMediaStreamSource(stream);
       const gain = audioCtx.createGain();
-      gain.gain.setValueAtTime(micVolume / 100, audioCtx.currentTime);
+      gain.gain.setValueAtTime(micVolumeRef.current / 100, audioCtx.currentTime);
       source.connect(gain);
       gain.connect(analyser);
 
       testCtxRef.current = audioCtx;
+      testMicGainRef.current = gain;
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
       const loop = () => {
-        analyser.getByteFrequencyData(dataArray);
-        let sum = 0;
-        for (let i = 0; i < dataArray.length; i++) {
-          sum += dataArray[i];
-        }
-        const avg = sum / dataArray.length;
-        const normalized = Math.min(100, Math.round((avg / 128) * 100 * (micVolume / 100)));
+        if (!testCtxRef.current) return;
+        analyser.getByteTimeDomainData(dataArray);
+        const normalized = computeMicLevelFromTimeDomain(dataArray);
         setTestMicLevel(normalized);
         testAnimRef.current = requestAnimationFrame(loop);
       };
@@ -14661,13 +14959,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     } catch (err) {
       console.warn('Cannot test microphone:', err);
       setIsTestingMic(false);
+      isTestingMicRef.current = false;
     }
   };
 
   const stopMicTest = () => {
     setIsTestingMic(false);
+    isTestingMicRef.current = false;
     setTestMicLevel(0);
-    if (testAnimRef.current) cancelAnimationFrame(testAnimRef.current);
+    testMicGainRef.current = null;
+    if (testAnimRef.current) {
+      cancelAnimationFrame(testAnimRef.current);
+      testAnimRef.current = null;
+    }
     if (testStreamRef.current) {
       testStreamRef.current.getTracks().forEach(t => t.stop());
       testStreamRef.current = null;
@@ -14761,89 +15065,103 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return;
     }
 
+    if (isSendingChatMessageRef.current || isUploadingChatFile) return;
+    isSendingChatMessageRef.current = true;
+    const shouldShowUploading = Boolean(
+      pendingChatFile || (pendingChatImage && pendingChatImage.startsWith('data:image/'))
+    );
+    if (shouldShowUploading) setIsUploadingChatFile(true);
+
     const targetServerId = selectedServer.id;
     const targetChannelId = selectedChannel.id;
-    setChatFileError(null);
-    let fileAttachment: CommunityFileAttachment | null = null;
-    if (pendingChatFile) {
-      if (!currentUser?.id) {
-        setChatFileError('Đăng nhập để gửi tệp trong kênh chat.');
-        return;
-      }
-      setIsUploadingChatFile(true);
-      try {
-        fileAttachment = await uploadChatFile(targetServerId, targetChannelId, pendingChatFile);
-      } catch (error) {
-        setChatFileError(error instanceof Error ? error.message : 'Không tải được tệp lên.');
-        return;
-      } finally {
-        setIsUploadingChatFile(false);
-      }
-      if (selectedServer.id !== targetServerId || selectedChannel.id !== targetChannelId) {
-        setChatFileError('Phòng chat đã thay đổi trong lúc tải tệp lên. Hãy gửi lại trong phòng mong muốn.');
-        return;
-      }
-    }
-
-    let resolvedImageUrl: string | null = pendingChatImage || null;
-    if (resolvedImageUrl && resolvedImageUrl.startsWith('data:image/')) {
-      resolvedImageUrl = await uploadChatImage(targetServerId, targetChannelId, resolvedImageUrl);
-    }
-
-    const createdAtStr = new Date().toISOString();
     const activeReply = replyingToServerMsg;
-    const newMsg: CommunityMessage = {
-      id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
-      server_id: targetServerId,
-      channel_id: targetChannelId,
-      user_id: currentUser?.id || 'guest',
-      username: currentUser?.username || 'operative',
-      display_name: myServerDisplayName,
-      avatar: currentUser?.avatar || null,
-      content: clean,
-      track_embed: attachCurrentTrack ? currentTrack : null,
-      image_url: resolvedImageUrl,
-      file_attachment: fileAttachment,
-      reply_to: activeReply,
-      album_embed: sharedAlbumEmbed || null,
-      created_at: createdAtStr,
-    };
+    let fileAttachment: CommunityFileAttachment | null = null;
+    let newMsg: CommunityMessage | null = null;
+    let broadcastMsg: CommunityMessage | null = null;
 
-    const broadcastMsg = { ...newMsg, avatar: null };
-
-    if ((fileAttachment || activeReply || sharedAlbumEmbed) && currentUser?.id && targetServerId !== 'srv_none') {
-      try {
-        await pushCloudDirectMessage({
-          id: newMsg.id,
-          room_id: `spytify_srv_chat_${targetServerId}`,
-          sender_id: currentUser.id,
-          receiver_id: targetChannelId,
-          sender_username: newMsg.username,
-          sender_display_name: newMsg.display_name,
-          sender_avatar: null,
-          content: newMsg.content,
-          track_embed: newMsg.track_embed,
-          image_url: newMsg.image_url || null,
-          file_attachment: fileAttachment,
-          reply_to: activeReply,
-          album_embed: sharedAlbumEmbed || null,
-          created_at: createdAtStr,
-          sent_at: new Date().toISOString(),
-        });
-      } catch (error) {
-        setChatFileError(error instanceof Error ? error.message : 'Không thể lưu tin nhắn có tệp.');
-        return;
+    try {
+      setChatFileError(null);
+      if (pendingChatFile) {
+        if (!currentUser?.id) {
+          setChatFileError('Đăng nhập để gửi tệp trong kênh chat.');
+          return;
+        }
+        try {
+          fileAttachment = await uploadChatFile(targetServerId, targetChannelId, pendingChatFile);
+        } catch (error) {
+          setChatFileError(error instanceof Error ? error.message : 'Không tải được tệp lên.');
+          return;
+        }
+        if (selectedServer.id !== targetServerId || selectedChannel.id !== targetChannelId) {
+          setChatFileError('Phòng chat đã thay đổi trong lúc tải tệp lên. Hãy gửi lại trong phòng mong muốn.');
+          return;
+        }
       }
+
+      let resolvedImageUrl: string | null = pendingChatImage || null;
+      if (resolvedImageUrl && resolvedImageUrl.startsWith('data:image/')) {
+        resolvedImageUrl = await uploadChatImage(targetServerId, targetChannelId, resolvedImageUrl);
+      }
+
+      const createdAtStr = new Date().toISOString();
+      newMsg = {
+        id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+        server_id: targetServerId,
+        channel_id: targetChannelId,
+        user_id: currentUser?.id || 'guest',
+        username: currentUser?.username || 'operative',
+        display_name: myServerDisplayName,
+        avatar: currentUser?.avatar || null,
+        content: clean,
+        track_embed: attachCurrentTrack ? currentTrack : null,
+        image_url: resolvedImageUrl,
+        file_attachment: fileAttachment,
+        reply_to: activeReply,
+        album_embed: sharedAlbumEmbed || null,
+        created_at: createdAtStr,
+      };
+
+      broadcastMsg = { ...newMsg, avatar: null };
+
+      if ((fileAttachment || activeReply || sharedAlbumEmbed) && currentUser?.id && targetServerId !== 'srv_none') {
+        try {
+          await pushCloudDirectMessage({
+            id: newMsg.id,
+            room_id: `spytify_srv_chat_${targetServerId}`,
+            sender_id: currentUser.id,
+            receiver_id: targetChannelId,
+            sender_username: newMsg.username,
+            sender_display_name: newMsg.display_name,
+            sender_avatar: null,
+            content: newMsg.content,
+            track_embed: newMsg.track_embed,
+            image_url: newMsg.image_url || null,
+            file_attachment: fileAttachment,
+            reply_to: activeReply,
+            album_embed: sharedAlbumEmbed || null,
+            created_at: createdAtStr,
+            sent_at: new Date().toISOString(),
+          });
+        } catch (error) {
+          setChatFileError(error instanceof Error ? error.message : 'Không thể lưu tin nhắn có tệp.');
+          return;
+        }
+      }
+
+      await appendServerMessage(newMsg);
+      markChannelAsRead(targetChannelId);
+      setInputText('');
+      setAttachCurrentTrack(false);
+      setPendingChatImage(null);
+      setPendingChatFile(null);
+      setReplyingToServerMsg(null);
+      setShowServerAlbumPicker(false);
+    } finally {
+      isSendingChatMessageRef.current = false;
+      setIsUploadingChatFile(false);
     }
 
-    await appendServerMessage(newMsg);
-    markChannelAsRead(targetChannelId);
-    setInputText('');
-    setAttachCurrentTrack(false);
-    setPendingChatImage(null);
-    setPendingChatFile(null);
-    setReplyingToServerMsg(null);
-    setShowServerAlbumPicker(false);
+    if (!newMsg || !broadcastMsg) return;
 
     if (activeChannelRef.current && selectedServer.id === targetServerId) {
       activeChannelRef.current.send({
@@ -14879,7 +15197,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         content: newMsg.content,
         track_embed: newMsg.track_embed,
         image_url: newMsg.image_url || null,
-        created_at: createdAtStr,
+        created_at: newMsg.created_at,
         sent_at: new Date().toISOString(),
       }).catch(() => {});
     }
@@ -15608,6 +15926,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     // Dọn dẹp thiết bị mic cũ nếu có
     if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    try {
+      micSourceNodeRef.current?.disconnect();
+    } catch {}
+    micSourceNodeRef.current = null;
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach(t => t.stop());
       micStreamRef.current = null;
@@ -15617,6 +15939,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       audioContextRef.current = null;
     }
     micGainRef.current = null;
+    noiseGateGainRef.current = null;
     outboundStreamRef.current = null;
     voiceServerIdRef.current = 'dm_private';
 
@@ -15641,16 +15964,32 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     };
 
     try {
-      const audioConstraints: MediaTrackConstraints = {
-        noiseSuppression,
-        echoCancellation,
-        autoGainControl: true,
-        ...(selectedAudioInputIdRef.current ? { deviceId: { exact: selectedAudioInputIdRef.current } } : {}),
-      };
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
+      const baseDmAudioConstraints = buildMicConstraints({
+        noiseSuppression: noiseSuppressionRef.current,
+        echoCancellation: echoCancellationRef.current,
+      });
+      const stream = await navigator.mediaDevices
+        .getUserMedia({
+          audio: selectedAudioInputIdRef.current
+            ? buildMicConstraints({
+                deviceId: selectedAudioInputIdRef.current,
+                noiseSuppression: noiseSuppressionRef.current,
+                echoCancellation: echoCancellationRef.current,
+              })
+            : baseDmAudioConstraints,
+        })
+        .catch((err: any) => {
+          if (selectedAudioInputIdRef.current) {
+            console.warn('[DM Voice] Saved audio input device unavailable, falling back to default mic:', err?.name || err);
+            return navigator.mediaDevices.getUserMedia({ audio: baseDmAudioConstraints });
+          }
+          throw err;
+        });
+      stream.getAudioTracks().forEach(t => {
+        t.enabled = !isMutedRef.current;
       });
       micStreamRef.current = stream;
+      refreshAudioDevices();
 
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       if (audioCtx.state === 'suspended') {
@@ -15660,27 +15999,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       analyser.fftSize = 256;
       const source = audioCtx.createMediaStreamSource(stream);
       const micGain = audioCtx.createGain();
-      micGain.gain.setValueAtTime(micVolume / 100, audioCtx.currentTime);
+      micGain.gain.setValueAtTime(micVolumeRef.current / 100, audioCtx.currentTime);
+      const noiseGateGain = audioCtx.createGain();
+      noiseGateGain.gain.setValueAtTime(isMutedRef.current ? 0 : 1, audioCtx.currentTime);
       source.connect(micGain);
       micGain.connect(analyser);
+      micGain.connect(noiseGateGain);
 
       const outboundDest = audioCtx.createMediaStreamDestination();
-      micGain.connect(outboundDest);
+      noiseGateGain.connect(outboundDest);
+      outboundDest.stream.getAudioTracks().forEach(t => {
+        t.enabled = !isMutedRef.current;
+      });
       outboundStreamRef.current = outboundDest.stream;
 
+      micSourceNodeRef.current = source;
       audioContextRef.current = audioCtx;
       analyserRef.current = analyser;
       micGainRef.current = micGain;
+      noiseGateGainRef.current = noiseGateGain;
 
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
       let wasSpeaking = false;
+      let wasGateOpen = !isMutedRef.current;
+      let lastGateOpenAtMs = 0;
       const checkAudio = () => {
         if (!analyserRef.current) return;
-        analyserRef.current.getByteFrequencyData(dataArray);
-        let sum = 0;
-        for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-        const avg = sum / dataArray.length;
-        const nowSpeaking = !isMuted && avg > micSensitivity;
+        analyserRef.current.getByteTimeDomainData(dataArray);
+        const level = computeMicLevelFromTimeDomain(dataArray);
+        const gate = evaluateNoiseGate({
+          level,
+          threshold: micSensitivityRef.current,
+          isMuted: isMutedRef.current,
+          nowMs: performance.now(),
+          lastOpenAtMs: lastGateOpenAtMs,
+          isCurrentlyOpen: wasGateOpen,
+        });
+        lastGateOpenAtMs = gate.lastOpenAtMs;
+        if (gate.isOpen !== wasGateOpen) {
+          wasGateOpen = gate.isOpen;
+          if (noiseGateGainRef.current && audioContextRef.current) {
+            try {
+              noiseGateGainRef.current.gain.setTargetAtTime(
+                gate.targetGain,
+                audioContextRef.current.currentTime,
+                gate.targetGain > 0.5 ? 0.008 : 0.04
+              );
+            } catch {}
+          }
+        }
+        const nowSpeaking = gate.isOpen;
         if (nowSpeaking !== wasSpeaking) {
           wasSpeaking = nowSpeaking;
           setIsUserSpeaking(nowSpeaking);
@@ -15745,13 +16113,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (
           connectedVoiceServerIdRef.current === 'dm_private' &&
           connectedVoiceChannelRef.current === dmVoiceChId &&
-          peersRef.current.size === 0
+          !hasConnectedP2PPeer()
         ) {
-          escalateDmCallToLiveKit();
+          escalateDmCallToLiveKit(true);
         }
       }, DM_P2P_FALLBACK_TIMEOUT_MS);
     } else {
-      escalateDmCallToLiveKit();
+      escalateDmCallToLiveKit(true);
     }
 
     // Phát tín hiệu cuộc gọi đến / xác nhận bắt máy qua kênh Realtime toàn cục cho bạn bè (trừ AI Bot)
@@ -15870,74 +16238,85 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!currentUser || !activeDmFriend || !currentDmRoomId) return;
     const clean = dmInputText.trim();
     if (!clean && !pendingDmImage && !pendingDmFile && !sharedAlbumEmbed) return;
-    if (isUploadingDmFile) return;
+    if (isSendingDmMessageRef.current || isUploadingDmFile) return;
+    isSendingDmMessageRef.current = true;
+    const shouldShowDmUploading = Boolean(
+      pendingDmFile || (pendingDmImage && pendingDmImage.startsWith('data:image/'))
+    );
+    if (shouldShowDmUploading) setIsUploadingDmFile(true);
 
-    setDmFileError(null);
-    let fileAttachment: CommunityFileAttachment | null = null;
-    if (pendingDmFile) {
-      setIsUploadingDmFile(true);
-      try {
-        fileAttachment = await uploadChatFile('dm_private', currentDmRoomId, pendingDmFile);
-      } catch (error) {
-        setDmFileError(
-          error instanceof Error
-            ? error.message
-            : pickLang(language, {
-                vi: 'Không tải được tệp lên.',
-                en: 'Could not upload file.',
-                ja: 'ファイルをアップロードできませんでした。',
-                zh: '无法上传文件。',
-                ko: '파일을 업로드할 수 없습니다.',
-              })
-        );
-        return;
-      } finally {
-        setIsUploadingDmFile(false);
+    let newMsg: CommunityMessage | null = null;
+    try {
+      setDmFileError(null);
+      let fileAttachment: CommunityFileAttachment | null = null;
+      if (pendingDmFile) {
+        try {
+          fileAttachment = await uploadChatFile('dm_private', currentDmRoomId, pendingDmFile);
+        } catch (error) {
+          setDmFileError(
+            error instanceof Error
+              ? error.message
+              : pickLang(language, {
+                  vi: 'Không tải được tệp lên.',
+                  en: 'Could not upload file.',
+                  ja: 'ファイルをアップロードできませんでした。',
+                  zh: '无法上传文件。',
+                  ko: '파일을 업로드할 수 없습니다.',
+                })
+          );
+          return;
+        }
       }
+
+      rememberChattedDmPartner(activeDmFriend.id);
+      touchDmActivity(activeDmFriend.id);
+
+      let resolvedDmImageUrl: string | null = pendingDmImage || null;
+      if (resolvedDmImageUrl && resolvedDmImageUrl.startsWith('data:image/')) {
+        resolvedDmImageUrl = await uploadChatImage('dm_private', currentDmRoomId, resolvedDmImageUrl);
+      }
+
+      const createdAtStr = new Date().toISOString();
+      const activeReply = replyingToDmMsg;
+      newMsg = {
+        id: 'dm_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+        server_id: 'dm_private',
+        channel_id: currentDmRoomId,
+        user_id: currentUser.id,
+        username: currentUser.username || 'operative',
+        display_name: currentUser.display_name || currentUser.username || 'Operative',
+        avatar: currentUser.avatar || null,
+        content: clean,
+        track_embed: null,
+        image_url: resolvedDmImageUrl,
+        file_attachment: fileAttachment,
+        reply_to: activeReply,
+        album_embed: sharedAlbumEmbed || null,
+        created_at: createdAtStr,
+      };
+
+      const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
+      const builtMsg = newMsg;
+      setDmMessages(prev => {
+        const next = [...prev.slice(-(MAX_CHAT_MESSAGES_LIMIT - 1)), builtMsg];
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+
+      setDmInputText('');
+      setPendingDmImage(null);
+      setPendingDmFile(null);
+      setDmFileError(null);
+      setReplyingToDmMsg(null);
+      setShowDmAlbumPicker(false);
+    } finally {
+      isSendingDmMessageRef.current = false;
+      setIsUploadingDmFile(false);
     }
 
-    rememberChattedDmPartner(activeDmFriend.id);
-    touchDmActivity(activeDmFriend.id);
-
-    let resolvedDmImageUrl: string | null = pendingDmImage || null;
-    if (resolvedDmImageUrl && resolvedDmImageUrl.startsWith('data:image/')) {
-      resolvedDmImageUrl = await uploadChatImage('dm_private', currentDmRoomId, resolvedDmImageUrl);
-    }
-
-    const createdAtStr = new Date().toISOString();
-    const activeReply = replyingToDmMsg;
-    const newMsg: CommunityMessage = {
-      id: 'dm_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
-      server_id: 'dm_private',
-      channel_id: currentDmRoomId,
-      user_id: currentUser.id,
-      username: currentUser.username || 'operative',
-      display_name: currentUser.display_name || currentUser.username || 'Operative',
-      avatar: currentUser.avatar || null,
-      content: clean,
-      track_embed: null,
-      image_url: resolvedDmImageUrl,
-      file_attachment: fileAttachment,
-      reply_to: activeReply,
-      album_embed: sharedAlbumEmbed || null,
-      created_at: createdAtStr,
-    };
-
-    const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
-    setDmMessages(prev => {
-      const next = [...prev.slice(-(MAX_CHAT_MESSAGES_LIMIT - 1)), newMsg];
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-
-    setDmInputText('');
-    setPendingDmImage(null);
-    setPendingDmFile(null);
-    setDmFileError(null);
-    setReplyingToDmMsg(null);
-    setShowDmAlbumPicker(false);
+    if (!newMsg) return;
 
     const broadcastDmMsg = { ...newMsg, avatar: null };
 
@@ -15976,9 +16355,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       track_embed: newMsg.track_embed,
       image_url: newMsg.image_url,
       file_attachment: newMsg.file_attachment,
-      reply_to: activeReply,
+      reply_to: newMsg.reply_to,
       album_embed: sharedAlbumEmbed || null,
-      created_at: createdAtStr,
+      created_at: newMsg.created_at,
       sent_at: new Date().toISOString(),
     });
 
@@ -16331,7 +16710,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const renderScreenShareStage = (isStageFill = false) => {
     if (!activeScreenShare) return null;
     const isMineActive = activeScreenShare.userId === myParticipantIdRef.current;
-    return (
+    const stageNode = (
       <div
         className={`flex flex-col items-center ${
           isScreenFullscreen
@@ -16398,18 +16777,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         <div
           ref={screenShareStageRef}
           data-screen-share-fullscreen
-          className={`w-full bg-black/95 overflow-hidden relative group flex items-center justify-center ${
+          data-keep-dark="true"
+          className={`w-full overflow-hidden relative group flex items-center justify-center ${
             isScreenFullscreen
-              ? 'h-full max-h-none rounded-none border-none'
+              ? 'bg-black h-full max-h-none rounded-none border-none'
               : isStageFill
-              ? 'flex-1 min-h-0 rounded-2xl border border-white/10 shadow-2xl'
-              : 'rounded-2xl border border-white/10 shadow-2xl'
+              ? 'bg-black/95 flex-1 min-h-0 rounded-2xl border border-white/10 shadow-2xl'
+              : 'bg-black/95 rounded-2xl border border-white/10 shadow-2xl'
           }`}
         >
           {/* Top Screen Share Header Bar */}
           <div
             className={`absolute left-0 right-0 p-2 sm:p-2.5 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex items-center justify-between gap-2 z-20 transition-opacity ${
-              isScreenFullscreen ? 'top-12 opacity-0 group-hover:opacity-100' : 'top-0 opacity-95 group-hover:opacity-100'
+              isScreenFullscreen
+                ? `${screenSharesList.length > 1 ? 'top-12' : 'top-0'} opacity-90 group-hover:opacity-100`
+                : 'top-0 opacity-95 group-hover:opacity-100'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -16495,18 +16877,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             autoPlay
             playsInline
             muted
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            style={
+              isScreenFullscreen || isStageFill
+                ? { width: '100%', height: '100%', objectFit: 'contain' }
+                : { width: '100%', objectFit: 'contain' }
+            }
             className={`w-full object-contain bg-black cursor-pointer ${
               isScreenFullscreen
                 ? 'h-full max-h-none'
                 : isStageFill
                 ? 'h-full'
-                : 'max-h-[48vh]'
+                : 'max-h-[32vh] sm:max-h-[36vh]'
             }`}
           />
         </div>
       </div>
     );
+
+    if (isScreenFullscreen && typeof document !== 'undefined') {
+      return createPortal(stageNode, document.body);
+    }
+    return stageNode;
   };
 
   const renderMinimizedStageGridTiles = (
@@ -18541,7 +18932,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         {isFriendsTabActive ? (
           activeDmFriend ? (
             /* ──────── 3.0 GIAO DIỆN CHAT RIÊNG (DM 1-1) & CALL RIÊNG VỚI BẠN BÈ ──────── */
-            <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden">
               {/* DM Header Bar */}
               <div className={`h-13 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 relative z-30 ${
                 isLight ? 'bg-white/95 backdrop-blur border-slate-200' : 'bg-[#0a0a0e]/90 backdrop-blur border-white/[0.07]'
@@ -18907,7 +19298,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
                 return (
                 <div
-                  className={`p-4 border-b flex flex-col items-center justify-between gap-4 ${
+                  className={`${
+                    hasDmCompactStage ? 'px-3 py-2.5 gap-2 max-h-[60%] overflow-y-auto' : 'p-4 gap-4'
+                  } border-b flex flex-col items-center justify-between flex-shrink-0 ${
                     isLight
                       ? 'bg-slate-100/95 border-slate-200'
                       : 'bg-[#090a0f]/90 border-white/[0.08]'
@@ -18915,7 +19308,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 >
                   {/* Watch Party YouTube Stage slot trong cuộc gọi riêng 1-1 */}
                   {isDmWatchPartyExpanded && (
-                    <div ref={setWatchPartySlotEl} className="w-full h-[420px] sm:h-[460px] flex-shrink-0" />
+                    <div ref={setWatchPartySlotEl} className="w-full h-[240px] sm:h-[300px] max-h-[38vh] flex-shrink-0" />
                   )}
 
                   {/* Discord-style Screen Share Stage trong cuộc gọi riêng 1-1 */}
@@ -19267,7 +19660,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 )}
 
               {/* Direct Messages History */}
-              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 pb-20 space-y-2.5 custom-scrollbar relative z-10">
+              <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 pb-4 space-y-2.5 custom-scrollbar relative z-10">
                 {(currentDmAutoDeleteHours > 0 || currentDmAutoDeleteHours === -1) && (
                   <div className={`flex items-center justify-center gap-2 py-1.5 px-3 rounded-full text-[11px] my-1 mx-auto max-w-sm text-center border ${
                     currentDmAutoDeleteHours === -1
@@ -19819,7 +20212,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               </div>
 
               {/* DM Input Box */}
-              <div className={`px-4 py-3 border-t ${isLight ? 'bg-white border-slate-200' : 'bg-[#0a0a0e] border-white/[0.07]'}`}>
+              <div className={`px-4 py-3 border-t flex-shrink-0 ${isLight ? 'bg-white border-slate-200' : 'bg-[#0a0a0e] border-white/[0.07]'}`}>
                 {pendingDmImage && (
                   <div className="relative inline-block mb-2 rounded-xl overflow-hidden border border-white/15 shadow-lg group">
                     <img src={pendingDmImage} alt="Ảnh chuẩn bị gửi" className="max-h-28 rounded-xl object-cover" />
@@ -20007,7 +20400,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         : 'bg-white hover:bg-zinc-200 text-zinc-950'
                     }`}
                   >
-                    <Send className="w-4 h-4" />
+                    {isUploadingDmFile ? <span className="text-[10px] font-mono">...</span> : <Send className="w-4 h-4" />}
                   </button>
                 </form>
               </div>
@@ -24960,8 +25353,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       />
                       {/* Sensitivity Marker needle */}
                       <div 
-                        className="absolute top-0 bottom-0 w-0.5 bg-white"
-                        style={{ left: `${(micSensitivity / 50) * 100}%` }}
+                        className={`absolute top-0 bottom-0 w-0.5 ${isLight ? 'bg-slate-900' : 'bg-white'}`}
+                        style={{ left: `${Math.min(100, micSensitivity)}%` }}
                         title={`Sensitivity: ${micSensitivity}`}
                       />
                     </div>
@@ -24969,19 +25362,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <div className="flex items-center justify-between text-[11px] mt-1.5 text-zinc-400 tabular-nums">
                       <span>
                         {isTestingMic ? (
-                          testMicLevel > micSensitivity ? (
+                          micSensitivity === 0 || testMicLevel >= micSensitivity ? (
                             <span className="text-emerald-400 font-medium flex items-center gap-1.5">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                               {getTranslation(language, 'community.voiceActive', { level: testMicLevel })}
                             </span>
                           ) : (
-                            <span className="text-zinc-400">{getTranslation(language, 'community.voiceBelowGate', { level: testMicLevel })}</span>
+                            <span className={isLight ? 'text-slate-500' : 'text-zinc-400'}>{getTranslation(language, 'community.voiceBelowGate', { level: testMicLevel })}</span>
                           )
                         ) : (
                           getTranslation(language, 'community.voiceTestPrompt')
                         )}
                       </span>
-                      <span className="text-zinc-400">{getTranslation(language, 'community.activationThreshold', { level: micSensitivity })}</span>
+                      <span className={isLight ? 'text-slate-500' : 'text-zinc-400'}>{getTranslation(language, 'community.activationThreshold', { level: micSensitivity })}</span>
                     </div>
                   </div>
                 </div>
@@ -25104,17 +25497,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   {/* Voice Sensitivity Slider */}
                   <div>
                     <div className="flex items-center justify-between mb-1.5 text-xs">
-                      <span className="font-medium text-zinc-300">{getTranslation(language, 'community.noiseGate')}</span>
-                      <span className="font-semibold tabular-nums text-zinc-200">{micSensitivity}</span>
+                      <span className={`font-medium ${isLight ? 'text-slate-800' : 'text-zinc-300'}`}>{getTranslation(language, 'community.noiseGate')}</span>
+                      <span className={`font-semibold tabular-nums ${isLight ? 'text-slate-900' : 'text-zinc-200'}`}>{micSensitivity}</span>
                     </div>
                     <input
                       type="range"
-                      min="5"
+                      min="0"
                       max="50"
                       step="1"
                       value={micSensitivity}
                       onChange={(e) => {
-                        const val = parseInt(e.target.value, 10);
+                        const val = clampMicSensitivity(parseInt(e.target.value, 10));
+                        micSensitivityRef.current = val;
                         setMicSensitivity(val);
                         localStorage.setItem('spytify_mic_sensitivity', String(val));
                       }}
@@ -25138,10 +25532,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <input
                         type="checkbox"
                         checked={noiseSuppression}
-                        onChange={(e) => {
-                          setNoiseSuppression(e.target.checked);
-                          localStorage.setItem('spytify_noise_suppression', String(e.target.checked));
-                        }}
+                        onChange={(e) => handleNoiseSuppressionChange(e.target.checked)}
                         style={{ accentColor }}
                         className="rounded"
                       />
@@ -25159,10 +25550,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <input
                         type="checkbox"
                         checked={echoCancellation}
-                        onChange={(e) => {
-                          setEchoCancellation(e.target.checked);
-                          localStorage.setItem('spytify_echo_cancellation', String(e.target.checked));
-                        }}
+                        onChange={(e) => handleEchoCancellationChange(e.target.checked)}
                         style={{ accentColor }}
                         className="rounded"
                       />
@@ -25326,8 +25714,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 onClick={() => {
                   handleMicVolumeChange(100);
                   handleSpeakerVolumeChange(100);
-                  setMicSensitivity(14);
-                  localStorage.setItem('spytify_mic_sensitivity', '14');
+                  micSensitivityRef.current = DEFAULT_MIC_SENSITIVITY;
+                  setMicSensitivity(DEFAULT_MIC_SENSITIVITY);
+                  localStorage.setItem('spytify_mic_sensitivity', String(DEFAULT_MIC_SENSITIVITY));
+                  void applyLiveMicSettings({
+                    deviceId: '',
+                    noiseSuppression: true,
+                    echoCancellation: true,
+                  });
+                  handleSelectAudioOutput('');
                   setScreenShareResolution('1080p');
                   onScreenShareFpsChange(60);
                   setScreenShareSurface('monitor');
@@ -26756,20 +27151,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   {isMeProfile && (
                     <button
                       type="button"
+                      data-keep-dark="true"
                       onClick={() => {
                         setSelectedProfileUser(null);
                         handleOpenProfileEditor();
                       }}
-                      className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 hover:bg-black/85 border border-white/15 text-xs font-medium text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/75 hover:bg-black/90 backdrop-blur-sm border border-white/25 text-xs font-medium text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Edit3 className="w-3 h-3" />
                       <span>{language === 'vi' ? 'Sửa Hồ Sơ' : 'Edit Profile'}</span>
                     </button>
                   )}
                   <button
+                    type="button"
+                    data-keep-dark="true"
                     onClick={() => setSelectedProfileUser(null)}
                     aria-label={language === 'vi' ? 'Đóng' : 'Close'}
-                    className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 hover:bg-black text-white transition-colors cursor-pointer"
+                    className="absolute top-3 right-3 p-1.5 rounded-full bg-black/75 hover:bg-black/90 backdrop-blur-sm border border-white/20 text-white shadow-sm transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>

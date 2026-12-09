@@ -23,7 +23,6 @@ interface StoredWebUser extends User {
   password_hash: string;
   salt: string;
   google_id?: string | null;
-  password_cipher?: string | null;
 }
 
 const USERS_KEY = 'spytify_web_users_v1';
@@ -234,61 +233,6 @@ async function sha256Hex(input: string): Promise<string> {
     (h2 >>> 0).toString(16).padStart(8, '0') +
     (h1 >>> 0).toString(16).padStart(8, '0')
   );
-}
-
-async function sha256Bytes(input: string): Promise<Uint8Array> {
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const bytes = new TextEncoder().encode(input);
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    return new Uint8Array(digest);
-  }
-  const hex = await sha256Hex(input);
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) {
-    out[i] = parseInt(hex.slice((i * 2) % hex.length, ((i * 2) % hex.length) + 2), 16) || 0;
-  }
-  return out;
-}
-
-async function encryptPasswordWeb(userId: string, salt: string, plain: string): Promise<string> {
-  const bytes = new TextEncoder().encode(plain);
-  let outHex = 'v1:';
-  const blockCache = new Map<number, Uint8Array>();
-  for (let idx = 0; idx < bytes.length; idx++) {
-    const blockIdx = Math.floor(idx / 32);
-    let keyBlock = blockCache.get(blockIdx);
-    if (!keyBlock) {
-      keyBlock = await sha256Bytes(`spytify_pwd_v1:${userId}:${salt}:${blockIdx}`);
-      blockCache.set(blockIdx, keyBlock);
-    }
-    const enc = bytes[idx] ^ keyBlock[idx % 32];
-    outHex += enc.toString(16).padStart(2, '0');
-  }
-  return outHex;
-}
-
-async function decryptPasswordWeb(userId: string, salt: string, cipher?: string | null): Promise<string | null> {
-  if (!cipher || !cipher.startsWith('v1:')) return null;
-  const hex = cipher.slice(3);
-  if (!hex || hex.length % 2 !== 0) return null;
-  const out = new Uint8Array(hex.length / 2);
-  const blockCache = new Map<number, Uint8Array>();
-  for (let idx = 0; idx < out.length; idx++) {
-    const byteVal = parseInt(hex.slice(idx * 2, idx * 2 + 2), 16);
-    if (Number.isNaN(byteVal)) return null;
-    const blockIdx = Math.floor(idx / 32);
-    let keyBlock = blockCache.get(blockIdx);
-    if (!keyBlock) {
-      keyBlock = await sha256Bytes(`spytify_pwd_v1:${userId}:${salt}:${blockIdx}`);
-      blockCache.set(blockIdx, keyBlock);
-    }
-    out[idx] = byteVal ^ keyBlock[idx % 32];
-  }
-  try {
-    return new TextDecoder().decode(out);
-  } catch {
-    return null;
-  }
 }
 
 async function hashPassword(password: string, salt: string): Promise<string> {
@@ -1046,7 +990,6 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
         throw 'Tên tài khoản hoặc Email đã tồn tại';
       }
 
-      const password_cipher = await encryptPasswordWeb(id, salt, password);
       const newUser: StoredWebUser = {
         id,
         username: usernameClean,
@@ -1055,7 +998,6 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
         avatar: null,
         password_hash,
         salt,
-        password_cipher,
         two_factor_enabled: false,
         two_factor_secret: null,
         two_factor_scope: 'both',
@@ -1077,8 +1019,6 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
       const found = users[idx];
       const inputHash = await hashPassword(password, found.salt);
       if (inputHash !== found.password_hash) throw 'Tài khoản / Email hoặc mật khẩu không chính xác';
-      users[idx].password_cipher = await encryptPasswordWeb(found.id, found.salt, password);
-      writeJson(USERS_KEY, users);
       return sanitizePublicUser(users[idx]);
     }
 
@@ -1124,7 +1064,6 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
         display_name: args.displayName || args.username || 'User',
         avatar: args.avatar || existing?.avatar || null,
         google_id: existing?.google_id ?? null,
-        password_cipher: args.passwordCipher ?? existing?.password_cipher ?? null,
         two_factor_enabled: existing?.two_factor_enabled ?? false,
         two_factor_secret: existing?.two_factor_secret ?? null,
         two_factor_scope: existing?.two_factor_scope ?? 'both',
@@ -1142,10 +1081,7 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
     }
 
     case 'auth_get_recoverable_password': {
-      const users = readJson<StoredWebUser[]>(USERS_KEY, []);
-      const found = users.find(u => u.id === args.userId);
-      if (!found?.password_cipher) return null;
-      return decryptPasswordWeb(found.id, found.salt, found.password_cipher);
+      return null;
     }
 
     case 'auth_setup_username_and_password': {
@@ -1164,7 +1100,6 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
       if (conflict) throw 'Username đã tồn tại. Vui lòng chọn tên khác.';
       const salt = crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now();
       const hash = await hashPassword(newPwd, salt);
-      const cipher = await encryptPasswordWeb(args.userId, salt, newPwd);
       const filtered = users.filter(
         u => !(u.id !== args.userId && u.username.toLowerCase() === cleanUsername && u.password_hash === 'GOOGLE_OAUTH')
       );
@@ -1174,10 +1109,9 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
         username: cleanUsername,
         password_hash: hash,
         salt,
-        password_cipher: cipher,
       };
       writeJson(USERS_KEY, filtered);
-      return [sanitizePublicUser(filtered[targetIdx]), hash, salt, cipher];
+      return [sanitizePublicUser(filtered[targetIdx]), hash, salt];
     }
 
     case 'auth_link_google_to_user': {
@@ -1228,13 +1162,11 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
       if (newPwd.length < 6) throw 'Mật khẩu mới phải từ 6 ký tự trở lên';
       const salt = crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now();
       const hash = await hashPassword(newPwd, salt);
-      const cipher = await encryptPasswordWeb(String(args.userId || ''), salt, newPwd);
       const users = readJson<StoredWebUser[]>(USERS_KEY, []);
       const idx = users.findIndex(u => u.id === args.userId);
       if (idx !== -1) {
         users[idx].password_hash = hash;
         users[idx].salt = salt;
-        users[idx].password_cipher = cipher;
         writeJson(USERS_KEY, users);
       }
       return [hash, salt];

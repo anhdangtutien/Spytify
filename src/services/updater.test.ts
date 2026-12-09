@@ -18,9 +18,11 @@ vi.mock('./remoteConfigListener', () => ({
 import {
   CURRENT_VERSION,
   UPDATE_NOTIFY_ON_STARTUP_KEY,
+  buildRepairUpdateInfo,
   checkStartupUpdatePolicy,
   compareSemver,
   evaluateUpdatePolicy,
+  fetchLatestReleaseForRepair,
   isStartupUpdateNotifyEnabled,
   resolveDirectInstallerUrl,
   setStartupUpdateNotifyEnabled,
@@ -287,5 +289,66 @@ describe('updater logic', () => {
     setStartupUpdateNotifyEnabled(true);
     expect((globalThis as any).localStorage.getItem(UPDATE_NOTIFY_ON_STARTUP_KEY)).toBe('true');
     expect(isStartupUpdateNotifyEnabled()).toBe(true);
+  });
+
+  it('builds repair payload even on same version and preserves GitHub release metadata', async () => {
+    setupBrowserGlobals('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    fetchLatestRemoteConfigMock.mockResolvedValue({
+      version: CURRENT_VERSION,
+      patchId: 'patch_hotfix_136',
+      isHotfix: true,
+      updatedAt: '2026-12-09T10:00:00Z',
+    });
+    invokeMock.mockResolvedValue({
+      has_update: false,
+      current_version: `v${CURRENT_VERSION}`,
+      latest_version: `v${CURRENT_VERSION}`,
+      release_name: `Spytify v${CURRENT_VERSION}`,
+      published_at: '2026-12-09T11:30:00Z',
+      release_notes: 'Silent hotfix patch notes',
+      download_url: `https://github.com/anhdangtutien/Spytify/releases/download/v${CURRENT_VERSION}/Spytify_${CURRENT_VERSION}_x64-setup.exe`,
+      release_url: `https://github.com/anhdangtutien/Spytify/releases/tag/v${CURRENT_VERSION}`,
+    });
+
+    const repairInfo = await fetchLatestReleaseForRepair();
+    expect(repairInfo.isRepair).toBe(true);
+    expect(repairInfo.isHotfix).toBe(false);
+    expect(repairInfo.version).toBe(`v${CURRENT_VERSION}`);
+    expect(repairInfo.publishedAt).toBe('2026-12-09T11:30:00Z');
+    expect(repairInfo.notes).toBe('Silent hotfix patch notes');
+    expect(repairInfo.downloadUrl).toBe(
+      `https://github.com/anhdangtutien/Spytify/releases/download/v${CURRENT_VERSION}/Spytify_${CURRENT_VERSION}_x64-setup.exe`
+    );
+  });
+
+  it('picks the highest SemVer and falls back cleanly if remote config & GitHub API fail during repair', async () => {
+    setupBrowserGlobals('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    const higher = buildRepairUpdateInfo(
+      { version: '1.3.5' },
+      {
+        version: 'v9.9.9',
+        name: 'Spytify v9.9.9',
+        publishedAt: '2026-12-09T12:00:00Z',
+        notes: 'Major release',
+        downloadUrl: 'https://github.com/anhdangtutien/Spytify/releases/download/v9.9.9/Spytify_9.9.9_x64-setup.exe',
+        releaseUrl: 'https://github.com/anhdangtutien/Spytify/releases/tag/v9.9.9',
+      },
+      '1.3.5'
+    );
+    expect(higher.isRepair).toBe(true);
+    expect(higher.version).toBe('v9.9.9');
+    expect(higher.downloadUrl).toContain('Spytify_9.9.9_x64-setup.exe');
+
+    fetchLatestRemoteConfigMock.mockRejectedValue(new Error('network error'));
+    getLatestRemoteConfigMock.mockReturnValue(null);
+    invokeMock.mockRejectedValue(new Error('tauri offline'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch offline')));
+
+    const fallback = await fetchLatestReleaseForRepair();
+    expect(fallback.isRepair).toBe(true);
+    expect(fallback.version).toBe(`v${CURRENT_VERSION}`);
+    expect(fallback.downloadUrl).toBe(
+      `https://github.com/anhdangtutien/Spytify/releases/download/v${CURRENT_VERSION}/Spytify_${CURRENT_VERSION}_x64-setup.exe`
+    );
   });
 });

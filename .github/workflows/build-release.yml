@@ -45,12 +45,6 @@ jobs:
         run: |
           echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
           echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
-          echo "VITE_LIVEKIT_URL=${{ secrets.VITE_LIVEKIT_URL }}" >> .env
-          echo "VITE_LIVEKIT_API_KEY=${{ secrets.VITE_LIVEKIT_API_KEY }}" >> .env
-          echo "VITE_LIVEKIT_API_SECRET=${{ secrets.VITE_LIVEKIT_API_SECRET }}" >> .env
-          echo "VITE_LIVEKIT_BACKUP_URL=${{ secrets.VITE_LIVEKIT_BACKUP_URL }}" >> .env
-          echo "VITE_LIVEKIT_BACKUP_API_KEY=${{ secrets.VITE_LIVEKIT_BACKUP_API_KEY }}" >> .env
-          echo "VITE_LIVEKIT_BACKUP_API_SECRET=${{ secrets.VITE_LIVEKIT_BACKUP_API_SECRET }}" >> .env
           cp .env .env.production
 
       - name: Build Windows Installer
@@ -62,7 +56,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.4 (Christmas Edition): Ra mắt giao diện Giáng sinh (Đêm Noel & Tuyết Trắng) đồng bộ toàn bộ Spy Jam; hiệu ứng tuyết rơi đọng vũng trên TrackTable/PlayerBar kèm tan tuyết khi thu thanh và cài đặt Tắt/Bật Tan tuyết; chuyển toàn bộ ảnh sang Cloudflare R2 ($0 Egress) và tối ưu băng thông Supabase; đồng bộ 5 ngôn ngữ, thiết kế lại thẻ Hồ sơ + popup Chỉnh sửa ảnh, hỗ trợ gửi tệp DM, nhạc chuông cuộc gọi mới và menu 3 chấm gọn cho Bot.'
+          releaseBody: 'Spytify v1.3.6: Bảo mật toàn diện phía máy chủ (/api/livekit-token, /api/account, bỏ password_cipher, siết CORS & Rate Limit); chuyển bài mượt hết nháy khung hình & thanh tiến trình; quét đủ thư mục cục bộ khi mở app và lọc lịch sử đã nghe; kích hoạt thật bộ cài đặt Thoại & Video (Noise Gate, Mic/Loa, FPS), sửa chia sẻ màn hình & chống dán trùng ảnh; thêm nút Sửa ứng dụng 1 chạm, đồng bộ Album Sáng/Giáng sinh và mục Giới thiệu & Liên hệ.'
           releaseDraft: false
           prerelease: false
 
@@ -109,12 +103,6 @@ jobs:
         run: |
           echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
           echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
-          echo "VITE_LIVEKIT_URL=${{ secrets.VITE_LIVEKIT_URL }}" >> .env
-          echo "VITE_LIVEKIT_API_KEY=${{ secrets.VITE_LIVEKIT_API_KEY }}" >> .env
-          echo "VITE_LIVEKIT_API_SECRET=${{ secrets.VITE_LIVEKIT_API_SECRET }}" >> .env
-          echo "VITE_LIVEKIT_BACKUP_URL=${{ secrets.VITE_LIVEKIT_BACKUP_URL }}" >> .env
-          echo "VITE_LIVEKIT_BACKUP_API_KEY=${{ secrets.VITE_LIVEKIT_BACKUP_API_KEY }}" >> .env
-          echo "VITE_LIVEKIT_BACKUP_API_SECRET=${{ secrets.VITE_LIVEKIT_BACKUP_API_SECRET }}" >> .env
           cp .env .env.production
 
       - name: Build macOS Application & DMG
@@ -126,7 +114,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.4 (Christmas Edition): Ra mắt giao diện Giáng sinh (Đêm Noel & Tuyết Trắng) đồng bộ toàn bộ Spy Jam; hiệu ứng tuyết rơi đọng vũng trên TrackTable/PlayerBar kèm tan tuyết khi thu thanh và cài đặt Tắt/Bật Tan tuyết; chuyển toàn bộ ảnh sang Cloudflare R2 ($0 Egress) và tối ưu băng thông Supabase; đồng bộ 5 ngôn ngữ, thiết kế lại thẻ Hồ sơ + popup Chỉnh sửa ảnh, hỗ trợ gửi tệp DM, nhạc chuông cuộc gọi mới và menu 3 chấm gọn cho Bot. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v1.3.6: Bảo mật toàn diện phía máy chủ (/api/livekit-token, /api/account, bỏ password_cipher, siết CORS & Rate Limit); chuyển bài mượt hết nháy khung hình & thanh tiến trình; quét đủ thư mục cục bộ khi mở app và lọc lịch sử đã nghe; kích hoạt thật bộ cài đặt Thoại & Video (Noise Gate, Mic/Loa, FPS), sửa chia sẻ màn hình & chống dán trùng ảnh; thêm nút Sửa ứng dụng 1 chạm, đồng bộ Album Sáng/Giáng sinh và mục Giới thiệu & Liên hệ. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
@@ -193,9 +181,6 @@ jobs:
         run: |
           echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
           echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
-          echo "VITE_LIVEKIT_URL=${{ secrets.VITE_LIVEKIT_URL }}" >> .env
-          echo "VITE_LIVEKIT_API_KEY=${{ secrets.VITE_LIVEKIT_API_KEY }}" >> .env
-          echo "VITE_LIVEKIT_API_SECRET=${{ secrets.VITE_LIVEKIT_API_SECRET }}" >> .env
           cp .env .env.production
 
       - name: Initialize & Build Android APK

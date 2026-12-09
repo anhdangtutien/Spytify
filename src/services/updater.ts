@@ -16,6 +16,7 @@ export interface UpdateInfo {
   releaseUrl: string;
   patchId?: string;
   isHotfix?: boolean;
+  isRepair?: boolean;
 }
 
 export interface UpdatePolicyResult {
@@ -30,7 +31,7 @@ export const CURRENT_BUILD_DATE =
   typeof __SPYTIFY_BUILD_DATE__ !== 'undefined' && typeof __SPYTIFY_BUILD_DATE__ === 'string' && __SPYTIFY_BUILD_DATE__
     ? __SPYTIFY_BUILD_DATE__
     : '2026-12-09T04:40:00Z';
-export const CURRENT_VERSION = '1.3.5';
+export const CURRENT_VERSION = '1.3.6';
 
 function isMacOSPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -368,6 +369,91 @@ export function evaluateUpdatePolicy(
     info,
     source: cfg?.version ? 'remote_config' : 'github',
   };
+}
+
+/**
+ * Build an UpdateInfo payload for forced app repair / reinstall.
+ * Targets the highest SemVer among remote config, GitHub release, and currentVersion,
+ * never downgrades below currentVersion, and always resolves to a direct platform installer.
+ */
+export function buildRepairUpdateInfo(
+  cfg?: Partial<RemoteConfigPayload> | null,
+  ghInfo?: UpdateInfo | null,
+  currentVersion = CURRENT_VERSION
+): UpdateInfo {
+  const cleanCurrent = (currentVersion || CURRENT_VERSION).replace(/^v/i, '').trim();
+  const candidates = [cleanCurrent, cfg?.version, ghInfo?.version]
+    .map(v => (v ? String(v).replace(/^v/i, '').trim() : ''))
+    .filter(Boolean);
+
+  let targetClean = cleanCurrent;
+  for (const candidate of candidates) {
+    if (compareSemver(candidate, targetClean) > 0) {
+      targetClean = candidate;
+    }
+  }
+
+  const targetTag = `v${targetClean}`;
+  const isGhMatchingTarget = Boolean(ghInfo?.version && compareSemver(ghInfo.version, targetClean) === 0);
+  const isCfgMatchingTarget = Boolean(cfg?.version && compareSemver(cfg.version, targetClean) === 0);
+
+  const preferredDownloadUrl = isGhMatchingTarget
+    ? (ghInfo?.downloadUrl || cfg?.downloadUrl)
+    : (isCfgMatchingTarget ? (cfg?.downloadUrl || ghInfo?.downloadUrl) : (ghInfo?.downloadUrl || cfg?.downloadUrl));
+
+  const publishedAt =
+    (isGhMatchingTarget ? ghInfo?.publishedAt : undefined) ||
+    (isCfgMatchingTarget ? cfg?.updatedAt : undefined) ||
+    ghInfo?.publishedAt ||
+    cfg?.updatedAt ||
+    '';
+
+  const notes =
+    (isGhMatchingTarget ? ghInfo?.notes : undefined) ||
+    (isCfgMatchingTarget ? cfg?.releaseNotes : undefined) ||
+    ghInfo?.notes ||
+    cfg?.releaseNotes ||
+    '';
+
+  const releaseUrl =
+    (isGhMatchingTarget ? ghInfo?.releaseUrl : undefined) ||
+    (isCfgMatchingTarget ? cfg?.releaseUrl : undefined) ||
+    ghInfo?.releaseUrl ||
+    cfg?.releaseUrl ||
+    'https://github.com/anhdangtutien/Spytify/releases/latest';
+
+  return {
+    version: targetTag,
+    name: `Spytify ${targetTag}`,
+    publishedAt,
+    notes,
+    downloadUrl: resolveDirectInstallerUrl(preferredDownloadUrl, targetClean),
+    releaseUrl,
+    patchId: isCfgMatchingTarget ? cfg?.patchId : undefined,
+    isHotfix: false,
+    isRepair: true,
+  };
+}
+
+/**
+ * Fetch the latest release metadata (Remote Config + GitHub Releases) for forced repair/reinstall.
+ * Falls back cleanly to the current version direct installer if offline or API calls fail.
+ */
+export async function fetchLatestReleaseForRepair(): Promise<UpdateInfo> {
+  try {
+    const [remoteCfg, ghResult] = await Promise.allSettled([
+      fetchLatestRemoteConfig(),
+      checkGitHubUpdate(true),
+    ]);
+
+    const cfg = remoteCfg.status === 'fulfilled' ? remoteCfg.value : getLatestRemoteConfig();
+    const ghInfo = ghResult.status === 'fulfilled' ? (ghResult.value?.info ?? null) : null;
+
+    return buildRepairUpdateInfo(cfg, ghInfo, CURRENT_VERSION);
+  } catch (err) {
+    console.warn('[Updater] Repair metadata fetch failed, using fallback installer:', err);
+    return buildRepairUpdateInfo(null, null, CURRENT_VERSION);
+  }
 }
 
 /**

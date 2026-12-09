@@ -303,6 +303,7 @@
         <a href="#mobile" data-i18n="nav.mobile" class="hover:text-white transition-colors">Trên điện thoại</a>
         <a href="#problems" data-i18n="nav.problems" class="hover:text-white transition-colors">Giải pháp</a>
         <a href="#faq" data-i18n="nav.faq" class="hover:text-white transition-colors">Hỏi đáp</a>
+        <a href="#contact" data-i18n="nav.contact" class="hover:text-white transition-colors">Liên hệ</a>
       </nav>
 
       <div class="flex items-center gap-2">
@@ -344,7 +345,7 @@
               <span id="file-size-badge" class="text-xs font-mono text-rose-100/90">~15 MB</span>
             </a>
 
-            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.3.5/Spytify_1.3.5_universal.dmg" download="Spytify_1.3.5_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
+            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.3.6/Spytify_1.3.6_universal.dmg" download="Spytify_1.3.6_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
               <svg class="w-4 h-4 text-zinc-300 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
               <span>macOS (.dmg)</span>
             </a>
@@ -356,7 +357,7 @@
           </div>
 
           <p class="mt-4 text-xs text-zinc-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.3.5</span>
+            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.3.6</span>
             <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-400/25 bg-emerald-500/10 text-emerald-400" data-i18n="hero.seasonTag">Phiên bản Giáng sinh</span>
             <span>·</span>
             <span data-i18n="hero.meta">Miễn phí, mã nguồn mở · Windows, macOS &amp; Web (iOS / Android)</span>
@@ -727,6 +728,86 @@
         </div>
       </div>
     </section>
+
+    <!-- About & Contact -->
+    <section id="contact" class="py-12 sm:py-16 border-t border-white/[0.07]">
+      <div class="max-w-5xl mx-auto px-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-7">
+          <div>
+            <h2 data-i18n="contact.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Giới thiệu &amp; Liên hệ</h2>
+            <p data-i18n="contact.desc" class="text-sm text-zinc-400 mt-1.5">
+              Spytify được phát triển độc lập bởi anhdangtutien — hỗ trợ nhanh qua điện thoại, Zalo và GitHub.
+            </p>
+          </div>
+          <span class="text-xs font-mono text-zinc-500 shrink-0">Spytify · anhdangtutien</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Phone / Zalo -->
+          <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span data-i18n="contact.phoneLabel" class="text-xs font-semibold text-emerald-400">Điện thoại / Zalo</span>
+                <span class="text-[11px] font-mono text-zinc-500">anhdangtutien</span>
+              </div>
+              <a href="tel:0817238929" class="block text-xl font-bold font-mono text-white hover:text-emerald-400 transition-colors tracking-wide">
+                0817 238 929
+              </a>
+              <p data-i18n="contact.phoneHint" class="text-xs text-zinc-400">
+                Gọi hoặc nhắn Zalo trực tiếp để phản hồi lỗi, góp ý tính năng hoặc hỗ trợ cài đặt.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <a href="https://zalo.me/0817238929" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-semibold text-white transition-colors">
+                Zalo
+              </a>
+              <button type="button" id="copy-phone-btn" onclick="copyContactPhone()" data-i18n="contact.copyPhone" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer">
+                Sao chép SĐT
+              </button>
+            </div>
+          </div>
+
+          <!-- GitHub & Issues -->
+          <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div class="space-y-1.5">
+              <span data-i18n="contact.githubLabel" class="text-xs font-semibold text-rose-300">GitHub &amp; Mã nguồn</span>
+              <p class="text-base font-bold font-mono text-white truncate">anhdangtutien/Spytify</p>
+              <p data-i18n="contact.githubHint" class="text-xs text-zinc-400">
+                Xem mã nguồn công khai, lịch sử phát hành từng phiên bản và gửi issue báo lỗi kỹ thuật.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-semibold text-white transition-colors">
+                GitHub
+              </a>
+              <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" rel="noopener noreferrer" data-i18n="contact.reportBtn" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition-colors">
+                Báo lỗi
+              </a>
+            </div>
+          </div>
+
+          <!-- Spy Jam Web & Terms -->
+          <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div class="space-y-1.5">
+              <span data-i18n="contact.appLabel" class="text-xs font-semibold text-zinc-300">Spy Jam Web &amp; Chính sách</span>
+              <p class="text-base font-bold font-mono text-white truncate">spytify.stream</p>
+              <p data-i18n="contact.appHint" class="text-xs text-zinc-400">
+                Nghe nhạc và gọi thoại ngay trên trình duyệt, hoặc xem điều khoản &amp; quyền riêng tư của ứng dụng.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <a href="app/" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-semibold text-white transition-colors">
+                Spy Jam Web
+              </a>
+              <a href="terms.html" data-i18n="contact.termsBtn" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition-colors">
+                Điều khoản
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Holiday Greeting Banner -->
     <section id="holiday-wish" class="py-12 sm:py-16 border-t border-white/[0.07]">
       <div class="max-w-4xl mx-auto px-5">
@@ -747,7 +828,7 @@
             </p>
           </div>
           <a href="#download" data-i18n="christmas.cta" class="btn-dl px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs font-semibold shrink-0 transition-colors">
-            Trải nghiệm v1.3.5
+            Trải nghiệm v1.3.6
           </a>
         </div>
       </div>
@@ -761,9 +842,11 @@
         <img src="assets/spytify-logo.png" alt="Spytify" class="w-5 h-5 object-contain opacity-80">
         <span>Spytify · by <a href="https://github.com/anhdangtutien" target="_blank" rel="noopener noreferrer" class="text-zinc-300 hover:text-white transition-colors">anhdangtutien</a></span>
       </div>
-      <div class="flex items-center gap-5">
+      <div class="flex flex-wrap items-center justify-center gap-5">
         <a href="#download" data-i18n="footer.download" class="hover:text-zinc-200 transition-colors">Tải xuống</a>
         <a href="app/" class="hover:text-zinc-200 transition-colors">Spy Jam Web</a>
+        <a href="#contact" data-i18n="footer.contact" class="hover:text-zinc-200 transition-colors">Liên hệ</a>
+        <a href="tel:0817238929" class="font-mono hover:text-zinc-200 transition-colors">0817 238 929</a>
         <a href="terms.html" data-i18n="footer.terms" class="hover:text-zinc-200 transition-colors">Điều khoản</a>
         <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-200 transition-colors">GitHub</a>
         <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues" class="hover:text-zinc-200 transition-colors">Báo lỗi</a>
@@ -772,7 +855,7 @@
   </footer>
 
   <script>
-  var latestReleaseLabel = 'v1.3.5';
+  var latestReleaseLabel = 'v1.3.6';
   var currentLandingLang = 'vi';
   var currentLandingTheme = 'dark';
 
@@ -786,6 +869,7 @@
       'nav.mobile': 'Trên điện thoại',
       'nav.problems': 'Giải pháp',
       'nav.faq': 'Hỏi đáp',
+      'nav.contact': 'Liên hệ',
       'hero.title': 'Nghe nhạc, gọi thoại và xem chung — gọn trong một app nhẹ.',
       'hero.desc': 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
       'hero.downloadWin': 'Tải cho Windows',
@@ -855,13 +939,26 @@
       'faq.q3Title': 'Dữ liệu nhạc và tài khoản được lưu ở đâu?',
       'faq.q3Body': 'Kho nhạc và album lưu cục bộ trong SQLite trên máy bạn (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). Tài khoản chỉ cần dùng khi bạn muốn đồng bộ hồ sơ/album sang máy khác hoặc vào phòng Spy Jam.',
       'footer.download': 'Tải xuống',
+      'footer.contact': 'Liên hệ',
       'footer.terms': 'Điều khoản',
       'footer.issues': 'Báo lỗi',
+      'contact.title': 'Giới thiệu & Liên hệ',
+      'contact.desc': 'Spytify được phát triển độc lập bởi anhdangtutien — hỗ trợ nhanh qua điện thoại, Zalo và GitHub.',
+      'contact.phoneLabel': 'Điện thoại / Zalo',
+      'contact.phoneHint': 'Gọi hoặc nhắn Zalo trực tiếp để phản hồi lỗi, góp ý tính năng hoặc hỗ trợ cài đặt.',
+      'contact.copyPhone': 'Sao chép SĐT',
+      'contact.copiedPhone': 'Đã sao chép',
+      'contact.githubLabel': 'GitHub & Mã nguồn',
+      'contact.githubHint': 'Xem mã nguồn công khai, lịch sử phát hành từng phiên bản và gửi issue báo lỗi kỹ thuật.',
+      'contact.reportBtn': 'Báo lỗi',
+      'contact.appLabel': 'Spy Jam Web & Chính sách',
+      'contact.appHint': 'Nghe nhạc và gọi thoại ngay trên trình duyệt, hoặc xem điều khoản & quyền riêng tư của ứng dụng.',
+      'contact.termsBtn': 'Điều khoản',
       'christmas.badge': 'Giáng sinh An lành · Năm mới Hạnh phúc',
       'christmas.wishTitle': 'Chúc bạn một mùa Giáng sinh an lành, ấm áp bên những giai điệu yêu thích.',
       'christmas.wishBody': 'Cảm ơn bạn đã tin tưởng, lắng nghe nhạc và cùng bạn bè trò chuyện trên Spy Jam suốt thời gian qua. Chúc bạn một mùa lễ hội tràn ngập niềm vui, bình an và thật nhiều năng lượng cho năm mới sắp tới!',
       'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
-      'christmas.cta': 'Trải nghiệm v1.3.5'
+      'christmas.cta': 'Trải nghiệm v1.3.6'
     },
     en: {
       metaTitle: 'Spytify — Multi-source music player & Spy Jam rooms',
@@ -872,6 +969,7 @@
       'nav.mobile': 'Mobile & iPad',
       'nav.problems': 'Solutions',
       'nav.faq': 'FAQ',
+      'nav.contact': 'Contact',
       'hero.title': 'Music, voice chat, and watch parties in one light app.',
       'hero.desc': 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
       'hero.downloadWin': 'Download for Windows',
@@ -941,13 +1039,26 @@
       'faq.q3Title': 'Where are my music library and account stored?',
       'faq.q3Body': 'Your library and albums live locally in SQLite (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). An account is only used if you sync profiles/albums across devices or join Spy Jam.',
       'footer.download': 'Download',
+      'footer.contact': 'Contact',
       'footer.terms': 'Terms & Privacy',
       'footer.issues': 'Report bug',
-      'christmas.badge': 'Season’s Greetings · Spytify v1.3.5',
+      'contact.title': 'About & Contact',
+      'contact.desc': 'Spytify is independently built by anhdangtutien — reach out directly via phone, Zalo, or GitHub.',
+      'contact.phoneLabel': 'Phone / Zalo',
+      'contact.phoneHint': 'Call or message on Zalo for quick bug reports, feature requests, or install help.',
+      'contact.copyPhone': 'Copy number',
+      'contact.copiedPhone': 'Copied',
+      'contact.githubLabel': 'GitHub & Source',
+      'contact.githubHint': 'Inspect the open-source codebase, browse release history, or open a technical issue.',
+      'contact.reportBtn': 'Report bug',
+      'contact.appLabel': 'Spy Jam Web & Terms',
+      'contact.appHint': 'Stream music and join voice rooms in the browser, or review our terms and privacy policy.',
+      'contact.termsBtn': 'Terms & Privacy',
+      'christmas.badge': 'Season’s Greetings · Spytify v1.3.6',
       'christmas.wishTitle': 'Wishing you a peaceful, warm Christmas filled with your favorite music.',
       'christmas.wishBody': 'Thank you for listening, sharing songs, and hanging out in Spy Jam rooms with us. May your holidays bring calm moments, great tunes, and an inspiring start to the New Year!',
       'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
-      'christmas.cta': 'Try v1.3.5'
+      'christmas.cta': 'Try v1.3.6'
     }
   };
 
@@ -1188,6 +1299,21 @@
     }
     requestAnimationFrame(tickSnow);
   })();
+
+  function copyContactPhone() {
+    var btn = document.getElementById('copy-phone-btn');
+    var dict = LANDING_I18N[currentLandingLang] || LANDING_I18N.vi;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText('0817238929').catch(function () {});
+    }
+    if (btn) {
+      btn.textContent = dict['contact.copiedPhone'] || 'Copied';
+      setTimeout(function () {
+        var latestDict = LANDING_I18N[currentLandingLang] || LANDING_I18N.vi;
+        btn.textContent = latestDict['contact.copyPhone'] || 'Copy number';
+      }, 2000);
+    }
+  }
   </script>
 </body>
 </html>

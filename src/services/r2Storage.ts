@@ -1,3 +1,5 @@
+import { getApiAuthToken, resolveApiEndpoint } from './apiAuth';
+
 export type R2ImageFolder = 'chat' | 'avatars' | 'banners' | 'servers';
 export type R2MediaFolder = R2ImageFolder | 'files';
 
@@ -13,18 +15,11 @@ export function resetR2AvailabilityForTests(): void {
 }
 
 export function getR2UploadEndpoint(): string {
-  const customEndpoint = import.meta.env?.VITE_R2_UPLOAD_URL?.trim();
-  if (customEndpoint) {
-    return customEndpoint.replace(/\/+$/, '');
-  }
-  if (
-    typeof window !== 'undefined' &&
-    (window.location.hostname.includes('spytify.stream') ||
-      window.location.hostname.includes('vercel.app'))
-  ) {
-    return '/api/r2-upload';
-  }
-  return DEFAULT_R2_UPLOAD_ENDPOINT;
+  return resolveApiEndpoint(
+    import.meta.env?.VITE_R2_UPLOAD_URL,
+    '/api/r2-upload',
+    DEFAULT_R2_UPLOAD_ENDPOINT
+  );
 }
 
 /**
@@ -45,6 +40,7 @@ export async function uploadImageToR2(
 
   const endpoint = getR2UploadEndpoint();
   const uploadKey = import.meta.env?.VITE_R2_UPLOAD_KEY?.trim();
+  const authToken = await getApiAuthToken().catch(() => null);
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller
     ? setTimeout(() => controller.abort(), R2_REQUEST_TIMEOUT_MS)
@@ -54,6 +50,9 @@ export async function uploadImageToR2(
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
     if (uploadKey) {
       headers['x-spytify-upload-key'] = uploadKey;
     }
@@ -115,6 +114,7 @@ export async function uploadFileToR2(
 
   const endpoint = getR2UploadEndpoint();
   const uploadKey = import.meta.env?.VITE_R2_UPLOAD_KEY?.trim();
+  const authToken = await getApiAuthToken().catch(() => null);
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller
     ? setTimeout(() => controller.abort(), R2_FILE_REQUEST_TIMEOUT_MS)
@@ -126,6 +126,9 @@ export async function uploadFileToR2(
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
     if (uploadKey) {
       headers['x-spytify-upload-key'] = uploadKey;
     }

@@ -1,0 +1,564 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// @ts-expect-error ESM serverless helper without TypeScript declarations
+import * as sec from '../../api/_security.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import accountHandler, * as accountHelpers from '../../api/account.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import livekitTokenHandler from '../../api/livekit-token.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import r2UploadHandler from '../../api/r2-upload.js';
+import livekitSource from './livekit.ts?raw';
+import supabaseSource from './supabase.ts?raw';
+import tauriWebShimSource from './tauriWebShim.ts?raw';
+import authModalSource from '../components/AuthModal.tsx?raw';
+import profileViewSource from '../components/ProfileView.tsx?raw';
+import dbRsSource from '../../src-tauri/src/db.rs?raw';
+import hardeningSqlSource from '../../supabase_security_hardening.sql?raw';
+import rootSecuritySource from '../../api/_security.js?raw';
+import siteSecuritySource from '../../website/api/_security.js?raw';
+import rootAccountSource from '../../api/account.js?raw';
+import siteAccountSource from '../../website/api/account.js?raw';
+import rootAuthSessionSource from '../../api/auth-session.js?raw';
+import siteAuthSessionSource from '../../website/api/auth-session.js?raw';
+import rootLivekitTokenSource from '../../api/livekit-token.js?raw';
+import siteLivekitTokenSource from '../../website/api/livekit-token.js?raw';
+import rootR2Source from '../../api/r2-upload.js?raw';
+import siteR2Source from '../../website/api/r2-upload.js?raw';
+import rootYtSearchSource from '../../api/yt-search.js?raw';
+import siteYtSearchSource from '../../website/api/yt-search.js?raw';
+import rootYtStreamSource from '../../api/yt-stream.js?raw';
+import siteYtStreamSource from '../../website/api/yt-stream.js?raw';
+import rootVercelJson from '../../vercel.json?raw';
+import websiteVercelJson from '../../website/vercel.json?raw';
+
+const {
+  applyCors,
+  buildSupabaseRestHeaders,
+  checkRateLimit,
+  isAllowedOrigin,
+  isAllowedReferer,
+  resetRateLimiterForTests,
+  signLiveKitJwt,
+  signSpytifySessionToken,
+  verifySpytifySessionToken,
+} = sec;
+
+const { hashPasswordSha256, sanitizePublicProfile, verifyTotpCode } = accountHelpers;
+
+const nodeEnv = (): Record<string, string | undefined> =>
+  ((globalThis as any).process?.env ?? {}) as Record<string, string | undefined>;
+
+function createMockRes() {
+  const headers: Record<string, string> = {};
+  let bodyText = '';
+  return {
+    statusCode: 200,
+    headers,
+    setHeader(key: string, value: string) {
+      headers[key] = value;
+    },
+    getHeader(key: string) {
+      return headers[key];
+    },
+    end(chunk?: string) {
+      if (chunk) bodyText += String(chunk);
+    },
+    json() {
+      return bodyText ? JSON.parse(bodyText) : null;
+    },
+  };
+}
+
+function decodeBase64Url(segment: string): string {
+  const padded = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const bin = atob(padded + '='.repeat(padLen));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+async function signHs256Base64Url(secret: string, signingInput: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await globalThis.crypto.subtle.sign('HMAC', key, enc.encode(signingInput));
+  const sigBytes = new Uint8Array(sigBuf);
+  let bin = '';
+  for (let i = 0; i < sigBytes.length; i++) {
+    bin += String.fromCharCode(sigBytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function computeTestTotp(secretBase32: string, nowMs: number): Promise<string> {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const cleaned = secretBase32.toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const ch of cleaned) {
+    value = (value << 5) | alphabet.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  const step = Math.floor(nowMs / 1000 / 30);
+  const counter = new Uint8Array(8);
+  new DataView(counter.buffer).setBigUint64(0, BigInt(step), false);
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    new Uint8Array(bytes),
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign']
+  );
+  const hmac = new Uint8Array(await globalThis.crypto.subtle.sign('HMAC', key, counter));
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const bin =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(bin % 1_000_000).padStart(6, '0');
+}
+
+describe('Serverless API, Account Security & Password Hygiene', () => {
+  const savedEnv: Record<string, string | undefined> = { ...nodeEnv() };
+
+  beforeEach(() => {
+    resetRateLimiterForTests();
+    vi.restoreAllMocks();
+    const env = nodeEnv();
+    for (const k of Object.keys(env)) {
+      if (!(k in savedEnv)) delete env[k];
+    }
+    Object.assign(env, savedEnv);
+    delete env.LIVEKIT_POOLS_JSON;
+    delete env.LIVEKIT_URL;
+    delete env.LIVEKIT_API_KEY;
+    delete env.LIVEKIT_API_SECRET;
+    delete env.LIVEKIT_BACKUP_URL;
+    delete env.LIVEKIT_BACKUP_API_KEY;
+    delete env.LIVEKIT_BACKUP_API_SECRET;
+    delete env.R2_ACCOUNT_ID;
+    delete env.R2_ACCESS_KEY_ID;
+    delete env.R2_SECRET_ACCESS_KEY;
+    delete env.R2_BUCKET;
+    delete env.R2_PUBLIC_URL;
+    delete env.R2_UPLOAD_SECRET;
+    delete env.SPYTIFY_SESSION_SECRET;
+    delete env.SUPABASE_SERVICE_ROLE_KEY;
+  });
+
+  afterEach(() => {
+    const env = nodeEnv();
+    for (const k of Object.keys(env)) {
+      if (!(k in savedEnv)) delete env[k];
+    }
+    Object.assign(env, savedEnv);
+  });
+
+  it('validates allowed origins strictly and blocks disallowed CORS requests with 403', () => {
+    expect(isAllowedOrigin('https://www.spytify.stream')).toBe(true);
+    expect(isAllowedOrigin('https://spytify.stream')).toBe(true);
+    expect(isAllowedOrigin('http://tauri.localhost')).toBe(true);
+    expect(isAllowedOrigin('https://tauri.localhost')).toBe(true);
+    expect(isAllowedOrigin('http://localhost:5173')).toBe(true);
+    expect(isAllowedOrigin('https://evil-clone.vercel.app')).toBe(false);
+    expect(isAllowedOrigin('https://spytify.stream.evil.com')).toBe(false);
+
+    const blockedRes = createMockRes();
+    const blocked = applyCors(
+      { method: 'POST', headers: { origin: 'https://attacker.example' } },
+      blockedRes
+    );
+    expect(blocked).toEqual({ allowed: false, handled: true });
+    expect(blockedRes.statusCode).toBe(403);
+
+    const allowedRes = createMockRes();
+    const allowed = applyCors(
+      { method: 'OPTIONS', headers: { origin: 'https://www.spytify.stream' } },
+      allowedRes
+    );
+    expect(allowed).toEqual({ allowed: true, handled: true });
+    expect(allowedRes.statusCode).toBe(204);
+    expect(allowedRes.getHeader('Access-Control-Allow-Origin')).toBe('https://www.spytify.stream');
+
+    expect(isAllowedReferer({ headers: { referer: 'https://www.spytify.stream/app/' } })).toBe(true);
+    expect(isAllowedReferer({ headers: { referer: 'https://pirate-site.com/embed' } })).toBe(false);
+    expect(isAllowedReferer({ headers: {} })).toBe(true);
+  });
+
+  it('enforces sliding-window rate limits with Retry-After and clean reset', () => {
+    const req = { headers: { 'cf-connecting-ip': '203.0.113.10' } };
+
+    for (let i = 0; i < 3; i++) {
+      const res = createMockRes();
+      expect(checkRateLimit(req, res, { bucket: 'test_rl', limit: 3, windowMs: 60_000 })).toBe(true);
+      expect(res.getHeader('X-RateLimit-Limit')).toBe('3');
+      expect(res.getHeader('X-RateLimit-Remaining')).toBe(String(2 - i));
+    }
+
+    const overflowRes = createMockRes();
+    expect(checkRateLimit(req, overflowRes, { bucket: 'test_rl', limit: 3, windowMs: 60_000 })).toBe(false);
+    expect(overflowRes.statusCode).toBe(429);
+    expect(Number(overflowRes.getHeader('Retry-After'))).toBeGreaterThanOrEqual(1);
+
+    resetRateLimiterForTests();
+    const afterResetRes = createMockRes();
+    expect(checkRateLimit(req, afterResetRes, { bucket: 'test_rl', limit: 3, windowMs: 60_000 })).toBe(true);
+  });
+
+  it('signs and verifies HMAC-SHA256 Spytify session tokens and rejects tampering or expiry', () => {
+    const token = signSpytifySessionToken({
+      userId: 'usr_abc123',
+      username: 'anhdangtutien',
+      secret: 'super-secret-key',
+      ttlSec: 600,
+      nowSec: 1_700_000_000,
+    });
+
+    expect(token.startsWith('spytify_v1.')).toBe(true);
+    const verified = verifySpytifySessionToken(token, 'super-secret-key', 1_700_000_100);
+    expect(verified?.sub).toBe('usr_abc123');
+    expect(verified?.username).toBe('anhdangtutien');
+
+    const parts = token.split('.');
+    const tampered = `${parts[0]}.${parts[1]}.deadbeef`;
+    expect(verifySpytifySessionToken(tampered, 'super-secret-key', 1_700_000_100)).toBeNull();
+    expect(verifySpytifySessionToken(token, 'super-secret-key', 1_700_000_700)).toBeNull();
+  });
+
+  it('signs valid HS256 LiveKit JWTs with 1h TTL and required room grants', async () => {
+    const jwt = signLiveKitJwt({
+      apiKey: 'API_KEY_TEST',
+      apiSecret: 'LIVEKIT_SECRET_TEST',
+      identity: 'usr_123',
+      name: 'Operative',
+      roomName: 'spytify_dm_dm_1',
+      nowSec: 1_700_000_000,
+    });
+
+    const parts = jwt.split('.');
+    expect(parts).toHaveLength(3);
+    const header = JSON.parse(decodeBase64Url(parts[0]));
+    const payload = JSON.parse(decodeBase64Url(parts[1]));
+
+    expect(header).toEqual({ alg: 'HS256', typ: 'JWT' });
+    expect(payload.iss).toBe('API_KEY_TEST');
+    expect(payload.sub).toBe('usr_123');
+    expect(payload.name).toBe('Operative');
+    expect(payload.exp - payload.nbf).toBe(3605);
+    expect(payload.video).toEqual({
+      room: 'spytify_dm_dm_1',
+      roomJoin: true,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    });
+
+    const expectedSig = await signHs256Base64Url('LIVEKIT_SECRET_TEST', `${parts[0]}.${parts[1]}`);
+    expect(parts[2]).toBe(expectedSig);
+  });
+
+  it('enforces auth, room validation, config checks, and token issuance in api/livekit-token.js', async () => {
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'session-secret-xyz';
+    const sessionToken = signSpytifySessionToken({
+      userId: 'usr_real_owner',
+      username: 'owner',
+      secret: 'session-secret-xyz',
+    });
+
+    const res401 = createMockRes();
+    await livekitTokenHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { roomName: 'spytify_dm_room1' },
+      },
+      res401
+    );
+    expect(res401.statusCode).toBe(401);
+
+    const res400 = createMockRes();
+    await livekitTokenHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${sessionToken}`,
+        },
+        body: { roomName: 'arbitrary_external_room' },
+      },
+      res400
+    );
+    expect(res400.statusCode).toBe(400);
+
+    const res503 = createMockRes();
+    await livekitTokenHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${sessionToken}`,
+        },
+        body: { roomName: 'spytify_srv_main_vc1' },
+      },
+      res503
+    );
+    expect(res503.statusCode).toBe(503);
+
+    env.LIVEKIT_URL = 'wss://primary.livekit.cloud';
+    env.LIVEKIT_API_KEY = 'API_SERVER_KEY';
+    env.LIVEKIT_API_SECRET = 'API_SERVER_SECRET';
+    const res200 = createMockRes();
+    await livekitTokenHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${sessionToken}`,
+        },
+        body: {
+          roomName: 'spytify_srv_main_vc1',
+          participantId: 'usr_spoofed_victim',
+          participantName: 'Real User',
+        },
+      },
+      res200
+    );
+    expect(res200.statusCode).toBe(200);
+    const body = res200.json();
+    expect(body.ok).toBe(true);
+    expect(body.serverUrl).toBe('wss://primary.livekit.cloud');
+    expect(body.identity).toBe('usr_real_owner');
+    const claims = JSON.parse(decodeBase64Url(body.token.split('.')[1]));
+    expect(claims.sub).toBe('usr_real_owner');
+  });
+
+  it('enforces CORS, caller auth, and user-bound avatar scope in api/r2-upload.js', async () => {
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'r2-session-secret';
+
+    const res403 = createMockRes();
+    await r2UploadHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://bad-actor.example' },
+        body: {},
+      },
+      res403
+    );
+    expect(res403.statusCode).toBe(403);
+
+    const res401 = createMockRes();
+    await r2UploadHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {},
+      },
+      res401
+    );
+    expect(res401.statusCode).toBe(401);
+
+    env.R2_ACCOUNT_ID = 'acc123';
+    env.R2_ACCESS_KEY_ID = 'key123';
+    env.R2_SECRET_ACCESS_KEY = 'secret123';
+    env.R2_BUCKET = 'spytify-media';
+    env.R2_PUBLIC_URL = 'https://cdn.spytify.stream';
+
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => '',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const sessionToken = signSpytifySessionToken({
+      userId: 'usr_verified_42',
+      username: 'verified42',
+      secret: 'r2-session-secret',
+    });
+
+    const res200 = createMockRes();
+    await r2UploadHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${sessionToken}`,
+        },
+        body: {
+          folder: 'avatars',
+          scope: 'usr_someone_else',
+          dataUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4',
+        },
+      },
+      res200
+    );
+    expect(res200.statusCode).toBe(200);
+    const body = res200.json();
+    expect(body.ok).toBe(true);
+    expect(body.key.startsWith('avatars/usr_verified_42/')).toBe(true);
+    expect(body.url.startsWith('https://cdn.spytify.stream/avatars/usr_verified_42/')).toBe(true);
+  });
+
+  it('sanitizes public profiles and validates RFC 6238 TOTP codes cleanly', async () => {
+    const sanitized = sanitizePublicProfile({
+      id: 'usr_1',
+      username: 'tester',
+      display_name: 'Tester',
+      avatar: 'https://cdn.spytify.stream/avatars/usr_1/1.webp',
+      password_hash: 'deadbeef',
+      salt: 'secret-salt',
+      two_factor_secret: 'JBSWY3DPEHPK3PXP',
+      password_cipher: 'v1:1234',
+      google_id: 'gid_999',
+      email: 'private@example.com',
+    });
+
+    expect(sanitized).toEqual({
+      id: 'usr_1',
+      username: 'tester',
+      display_name: 'Tester',
+      avatar: 'https://cdn.spytify.stream/avatars/usr_1/1.webp',
+    });
+
+    const secret = 'JBSWY3DPEHPK3PXP';
+    const now = 1_700_000_000_000;
+    const expectedCode = await computeTestTotp(secret, now);
+    expect(verifyTotpCode(secret, expectedCode, now)).toBe(true);
+    expect(verifyTotpCode(secret, '000000', now)).toBe(false);
+  });
+
+  it('secures api/account.js operations with auth, service key checks, and non-leaky login', async () => {
+    const res503 = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { action: 'login', identifier: 'alice', password: 'secret' },
+      },
+      res503
+    );
+    expect(res503.statusCode).toBe(503);
+
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.SPYTIFY_SESSION_SECRET = 'acct-session-secret';
+
+    const salt = 'salt-uuid-123';
+    const hash = hashPasswordSha256('MyStrongPass123!', salt);
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify([
+          {
+            id: 'usr_alice_1',
+            username: 'alice',
+            display_name: 'Alice',
+            email: 'alice@example.com',
+            password_hash: hash,
+            salt,
+            two_factor_enabled: true,
+            two_factor_secret: 'JBSWY3DPEHPK3PXP',
+            two_factor_scope: 'both',
+          },
+        ]),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const loginRes = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { action: 'login', identifier: 'alice', password: 'MyStrongPass123!' },
+      },
+      loginRes
+    );
+    expect(loginRes.statusCode).toBe(200);
+    const loginBody = loginRes.json();
+    expect(loginBody.ok).toBe(true);
+    expect(loginBody.token.startsWith('spytify_v1.')).toBe(true);
+    expect(loginBody.profile.id).toBe('usr_alice_1');
+    expect(loginBody.profile.password_hash).toBeUndefined();
+    expect(loginBody.profile.salt).toBeUndefined();
+    expect(loginBody.profile.two_factor_secret).toBeUndefined();
+    expect(loginBody.twoFactorEnabled).toBe(true);
+
+    // Unauthenticated sensitive endpoints reject cleanly with 401
+    for (const action of ['get_security_status', 'update_profile', 'reset_password']) {
+      const res401 = createMockRes();
+      await accountHandler(
+        {
+          method: 'POST',
+          headers: { origin: 'https://www.spytify.stream' },
+          body: { action, userId: 'usr_alice_1', newPassword: 'hackedpassword' },
+        },
+        res401
+      );
+      expect(res401.statusCode).toBe(401);
+    }
+  });
+
+  it('keeps api/* mirrored to website/api/* and removes reversible password storage and secret leaks', () => {
+    expect(rootSecuritySource).toBe(siteSecuritySource);
+    expect(rootAccountSource).toBe(siteAccountSource);
+    expect(rootAuthSessionSource).toBe(siteAuthSessionSource);
+    expect(rootLivekitTokenSource).toBe(siteLivekitTokenSource);
+    expect(rootR2Source).toBe(siteR2Source);
+    expect(rootYtSearchSource).toBe(siteYtSearchSource);
+    expect(rootYtStreamSource).toBe(siteYtStreamSource);
+
+    expect(livekitSource).not.toContain('livekit-server-sdk');
+    expect(livekitSource).not.toContain('JdDETGRD4Z35tCZ21UtPeCLaTzgLjkyn8u02ole8M9w');
+    expect(livekitSource).not.toContain('Ch8AZB63snYS9P23rvG97VNnBq8ZmuLwaaIm9vWrcOI');
+    expect(livekitSource).not.toContain('VITE_LIVEKIT_API_SECRET');
+
+    expect(supabaseSource).not.toContain('encryptPasswordForUser');
+    expect(supabaseSource).not.toContain('decryptPasswordForUser');
+    expect(supabaseSource).not.toContain('ADD COLUMN IF NOT EXISTS password_cipher');
+    expect(authModalSource).not.toContain('encryptPasswordForUser');
+    expect(profileViewSource).not.toContain('encryptPasswordForUser');
+    expect(tauriWebShimSource).not.toContain('encryptPasswordWeb');
+    expect(tauriWebShimSource).not.toContain('decryptPasswordWeb');
+    expect(dbRsSource).not.toContain('encrypt_password_for_user');
+    expect(dbRsSource).not.toContain('decrypt_password_for_user');
+
+    expect(hardeningSqlSource).toContain('DROP COLUMN IF EXISTS password_cipher');
+    expect(hardeningSqlSource).toContain('REVOKE ALL ON public.spytify_profiles FROM anon, authenticated');
+    expect(hardeningSqlSource).toContain('GRANT SELECT (');
+
+    expect(rootVercelJson).not.toContain('Access-Control-Allow-Origin');
+    expect(websiteVercelJson).not.toContain('Access-Control-Allow-Origin');
+  });
+
+  it('builds Supabase REST headers without Authorization Bearer for sb_secret_/sb_publishable_ keys while keeping JWT Bearer for legacy keys', () => {
+    expect(buildSupabaseRestHeaders('sb_secret_abc123', { 'Content-Type': 'application/json' })).toEqual({
+      apikey: 'sb_secret_abc123',
+      'Content-Type': 'application/json',
+    });
+
+    expect(buildSupabaseRestHeaders('sb_publishable_xyz789')).toEqual({
+      apikey: 'sb_publishable_xyz789',
+    });
+
+    const legacyJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig123';
+    expect(buildSupabaseRestHeaders(legacyJwt, { Prefer: 'return=representation' })).toEqual({
+      apikey: legacyJwt,
+      Authorization: `Bearer ${legacyJwt}`,
+      Prefer: 'return=representation',
+    });
+  });
+});

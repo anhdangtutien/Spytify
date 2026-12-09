@@ -164,6 +164,10 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   const bassRef = useRef(0.1);
   const trebleRef = useRef(0.1);
   const phaseRef = useRef(0);
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -220,7 +224,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       let targetBass = 0.05;
       let targetTreble = 0.05;
 
-      if (isPlaying) {
+      if (isPlayingRef.current) {
         let hasRealFreq = false;
         if (analyser && freqDataRef.current) {
           analyser.getByteFrequencyData(freqDataRef.current as any);
@@ -244,7 +248,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
         if (!hasRealFreq) {
           // Acoustic rhythm synthesis (124 BPM)
-          const timeSecs = currentTime > 0 ? currentTime : now / 1000;
+          const timeSecs = currentTimeRef.current > 0 ? currentTimeRef.current : now / 1000;
           const beatPhase = (timeSecs * 2.06) % 1.0;
           const kick = Math.pow(Math.max(0, 1 - beatPhase * 3.5), 2.2);
           const snarePhase = (timeSecs * 2.06 + 0.5) % 1.0;
@@ -260,13 +264,13 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       // ─── Smooth Exponential Decay / Ballistics ───
       // When stopping, energy gently decays into the relaxing idle wave (never cuts abruptly)
       const attackSpeed = 0.35;
-      const decaySpeed = isPlaying ? 0.08 : 0.035; // gentle, graceful falloff when stopped
+      const decaySpeed = isPlayingRef.current ? 0.08 : 0.035; // gentle, graceful falloff when stopped
 
       energyRef.current += (targetEnergy - energyRef.current) * (targetEnergy > energyRef.current ? attackSpeed : decaySpeed);
       bassRef.current += (targetBass - bassRef.current) * (targetBass > bassRef.current ? attackSpeed : decaySpeed);
       trebleRef.current += (targetTreble - trebleRef.current) * (targetTreble > trebleRef.current ? attackSpeed : decaySpeed);
 
-      const speedMult = isPlaying ? (1.8 + energyRef.current * 2.5) : 0.85;
+      const speedMult = isPlayingRef.current ? (1.8 + energyRef.current * 2.5) : 0.85;
       phaseRef.current += dt * speedMult;
       const phase = phaseRef.current;
       const amp = energyRef.current * (height * 0.42);
@@ -329,7 +333,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       // Layer 3: Primary Crest Wave
       ctx.save();
       ctx.shadowColor = isLight ? 'transparent' : effectiveAccent;
-      ctx.shadowBlur = isLight ? 0 : (isPlaying ? 9 : 4);
+      ctx.shadowBlur = isLight ? 0 : (isPlayingRef.current ? 9 : 4);
       ctx.strokeStyle = effectiveAccent;
       ctx.lineWidth = isLight ? 1.85 : 2.0;
       ctx.lineCap = 'round';
@@ -355,7 +359,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       ctx.restore();
 
       // Layer 4: Bright Peak Center Accent
-      if (isPlaying && energyRef.current > 0.4) {
+      if (isPlayingRef.current && energyRef.current > 0.4) {
         ctx.save();
         ctx.strokeStyle = isLight ? effectiveAccent : '#ffffff';
         ctx.lineWidth = isLight ? 1.1 : 1.0;
@@ -377,7 +381,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
     animationId = requestAnimationFrame(renderLoop);
     return () => cancelAnimationFrame(animationId);
-  }, [isPlaying, effectiveAccent, audioElement, currentTime, isLight]);
+  }, [effectiveAccent, audioElement, isLight]);
 
   const sourceLabel = source ? SOURCE_LABELS[source] || source.toUpperCase() : '—';
 

@@ -11,8 +11,8 @@ import {
   TrackPublication,
   VideoPresets,
 } from 'livekit-client';
-import { AccessToken } from 'livekit-server-sdk';
 import { toPerceptualVolume } from '../utils/trackUtils';
+import { getApiAuthToken, resolveApiEndpoint } from './apiAuth';
 
 export const LIVEKIT_VIDEO_BITRATE_CAPS = {
   camera: { maxBitrate: 900_000, maxFramerate: 24 },
@@ -22,45 +22,26 @@ export const LIVEKIT_VIDEO_BITRATE_CAPS = {
 
 export interface LiveKitConfig {
   url: string;
-  apiKey: string;
-  apiSecret: string;
+  apiKey?: string;
+  apiSecret?: string;
 }
 
-// Support primary & backup LiveKit pools for seamless rotation
-export let LIVEKIT_CONFIGS: LiveKitConfig[] = [
-  {
-    url: (import.meta.env.VITE_LIVEKIT_URL || 'wss://spytify-1auca4vy.livekit.cloud').trim(),
-    apiKey: (import.meta.env.VITE_LIVEKIT_API_KEY || 'API4wdQsC4LxYnT').trim(),
-    apiSecret: (import.meta.env.VITE_LIVEKIT_API_SECRET || 'JdDETGRD4Z35tCZ21UtPeCLaTzgLjkyn8u02ole8M9w').trim(),
-  },
-  ...(import.meta.env.VITE_LIVEKIT_BACKUP_URL
-    ? [
-        {
-          url: import.meta.env.VITE_LIVEKIT_BACKUP_URL.trim(),
-          apiKey: (import.meta.env.VITE_LIVEKIT_BACKUP_API_KEY || '').trim(),
-          apiSecret: (import.meta.env.VITE_LIVEKIT_BACKUP_API_SECRET || '').trim(),
-        },
-      ]
-    : [
-        {
-          url: 'wss://spytify-back-up-g0351wg5.livekit.cloud',
-          apiKey: 'APIwJ7pnT3CnHHr',
-          apiSecret: 'Ch8AZB63snYS9P23rvG97VNnBq8ZmuLwaaIm9vWrcOI',
-        },
-      ]),
-];
+const DEFAULT_LIVEKIT_TOKEN_ENDPOINT = 'https://www.spytify.stream/api/livekit-token';
+
+// URL metadata only; LiveKit API keys & secrets stay strictly on serverless backend (/api/livekit-token)
+export let LIVEKIT_CONFIGS: LiveKitConfig[] = [];
 
 export function updateDynamicLiveKitConfigs(newConfigs: LiveKitConfig[]) {
   if (Array.isArray(newConfigs) && newConfigs.length > 0) {
-    LIVEKIT_CONFIGS = [...newConfigs];
-    console.log('[LiveKit] Updated active SFU pool from Remote Config:', LIVEKIT_CONFIGS.length, 'nodes');
+    LIVEKIT_CONFIGS = newConfigs
+      .map((cfg) => ({ url: String(cfg?.url || '').trim() }))
+      .filter((cfg) => Boolean(cfg.url));
+    console.log('[LiveKit] Updated active SFU node URLs from Remote Config:', LIVEKIT_CONFIGS.length, 'nodes');
   }
 }
 
 /**
- * Deterministic UTC weekly rotation across configured LiveKit nodes.
- * Keeps both primary (50 GB) and backup (50 GB) pools active each month while
- * ensuring all members of the same room connect to the exact same SFU node.
+ * Deterministic UTC weekly rotation helper kept for server/client parity.
  */
 export function getWeeklyLiveKitOrder(): number[] {
   const count = LIVEKIT_CONFIGS.length;
@@ -74,28 +55,56 @@ export async function createLiveKitToken(
   roomName: string,
   participantId: string,
   participantName?: string,
-  configIndex: number = 0
-): Promise<{ token: string; serverUrl: string }> {
-  const config = LIVEKIT_CONFIGS[configIndex] || LIVEKIT_CONFIGS[0];
-  if (!config.apiKey || !config.apiSecret) {
-    throw new Error('LiveKit API key or secret missing');
+  poolOffset: number = 0
+): Promise<{ token: string; serverUrl: string; poolCount: number; poolIndex: number }> {
+  const authToken = await getApiAuthToken().catch(() => null);
+  if (!authToken) {
+    const authErr = new Error('Authentication required for LiveKit voice token');
+    (authErr as any).status = 401;
+    throw authErr;
   }
 
-  const at = new AccessToken(config.apiKey, config.apiSecret, {
-    identity: participantId,
-    name: participantName || participantId,
-  });
+  const endpoint = resolveApiEndpoint(
+    import.meta.env?.VITE_LIVEKIT_TOKEN_URL,
+    '/api/livekit-token',
+    DEFAULT_LIVEKIT_TOKEN_ENDPOINT
+  );
 
-  at.addGrant({
-    room: roomName,
-    roomJoin: true,
-    canPublish: true,
-    canSubscribe: true,
-    canPublishData: true,
-  });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 10_000) : null;
 
-  const token = await at.toJwt();
-  return { token, serverUrl: config.url };
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        roomName,
+        participantId,
+        participantName: participantName || participantId,
+        poolOffset,
+      }),
+      signal: controller?.signal,
+    });
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.token || !json?.serverUrl) {
+      const err = new Error(json?.error || `Failed to obtain LiveKit token (${res.status})`);
+      (err as any).status = res.status;
+      throw err;
+    }
+
+    return {
+      token: String(json.token),
+      serverUrl: String(json.serverUrl),
+      poolCount: Math.max(1, Number(json.poolCount) || 1),
+      poolIndex: Math.max(0, Number(json.poolIndex) || 0),
+    };
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
 }
 
 export type SpeakerChangeCallback = (speakingUserIds: string[]) => void;
@@ -112,6 +121,7 @@ export type LiveKitDataEventType =
   | 'voice_heartbeat'
   | 'voice_presence'
   | 'voice_kick'
+  | 'dm_escalate_livekit'
   | 'request_bot_sync'
   | 'bot_playback_tick'
   | 'stage_sync'
@@ -141,10 +151,14 @@ export class LiveKitVoiceEngine {
   private userVolumes: Record<string, number> = {};
   private isDeafened: boolean = false;
   private isLocallyMuted: Record<string, boolean> = {};
-  // Track video cục bộ (camera / màn hình) đã được app mở sẵn -> publish thẳng lên SFU,
-  // KHÔNG mở camera / hộp chọn màn hình lần thứ hai.
+  private audioOutputDeviceId: string = '';
+  private audioUnlockCleanup: (() => void) | null = null;
+  // Track video cục bộ (camera / màn hình) & audio mic (đã qua Gain + Noise Gate) mở sẵn -> publish thẳng lên SFU,
+  // KHÔNG mở camera / micro / hộp chọn màn hình lần thứ hai.
+  private localMicTrack: MediaStreamTrack | null = null;
   private localCameraTrack: MediaStreamTrack | null = null;
   private localScreenTrack: MediaStreamTrack | null = null;
+  private localScreenAudioTrack: MediaStreamTrack | null = null;
   private publishedOriginals: Map<Track.Source, MediaStreamTrack> = new Map();
   private activeClones: Map<Track.Source, MediaStreamTrack> = new Map();
   private videoSyncEpoch: number = 0;
@@ -186,25 +200,38 @@ export class LiveKitVoiceEngine {
     options?: {
       micEnabled?: boolean;
       cameraEnabled?: boolean;
+      audioDeviceId?: string;
+      noiseSuppression?: boolean;
+      echoCancellation?: boolean;
+      micTrack?: MediaStreamTrack | null;
     }
   ): Promise<boolean> {
     await this.leaveRoom();
     this.isJoining = true;
+    if (options?.micTrack !== undefined) {
+      this.localMicTrack = options.micTrack;
+    }
 
     try {
-      const order = getWeeklyLiveKitOrder();
-      for (const i of order) {
+      let maxAttempts = 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
-          const { token, serverUrl } = await createLiveKitToken(roomName, participantId, participantName, i);
-          console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Weekly Pool #${i + 1})...`);
+          const { token, serverUrl, poolCount, poolIndex } = await createLiveKitToken(
+            roomName,
+            participantId,
+            participantName,
+            attempt
+          );
+          maxAttempts = Math.max(1, Math.min(3, poolCount));
+          console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Weekly Pool #${poolIndex + 1})...`);
 
           const room = new Room({
-            adaptiveStream: true,
-            dynacast: true,
+            adaptiveStream: false,
+            dynacast: false,
             audioCaptureDefaults: {
               autoGainControl: true,
-              echoCancellation: true,
-              noiseSuppression: true,
+              echoCancellation: options?.echoCancellation ?? true,
+              noiseSuppression: options?.noiseSuppression ?? true,
             },
             videoCaptureDefaults: {
               resolution: VideoPresets.h720.resolution,
@@ -217,22 +244,80 @@ export class LiveKitVoiceEngine {
           this.room = room;
           this.currentRoomName = roomName;
 
-          if (options?.micEnabled ?? true) {
-            await room.localParticipant.setMicrophoneEnabled(true).catch(err => {
-              console.warn('[LiveKit SFU] Local mic init warning:', err);
+          room.startAudio().catch(() => {
+            this.installAudioUnlockHandler(room);
+          });
+
+          room.remoteParticipants.forEach(remoteParticipant => {
+            remoteParticipant.audioTrackPublications.forEach(pub => {
+              if (pub.isSubscribed && pub.track && pub.track.kind === Track.Kind.Audio) {
+                this.attachRemoteAudioTrack(remoteParticipant.identity, pub.track as RemoteAudioTrack);
+              }
             });
+            remoteParticipant.videoTrackPublications.forEach(pub => {
+              if (pub.isSubscribed && pub.track && pub.track.kind === Track.Kind.Video) {
+                try {
+                  (pub as any)?.setEnabled?.(this.remoteVideoReceivingEnabled);
+                } catch {}
+                const source = pub.source === Track.Source.ScreenShare ? 'screen' : 'camera';
+                this.remoteVideoListener?.(remoteParticipant.identity, source, pub.track.mediaStreamTrack);
+              }
+            });
+          });
+
+          const wantsMicEnabled = options?.micEnabled ?? true;
+          if (this.localMicTrack && this.localMicTrack.readyState === 'live') {
+            try {
+              const pub = await room.localParticipant.publishTrack(this.localMicTrack, {
+                source: Track.Source.Microphone,
+                name: 'microphone',
+                dtx: true,
+              });
+              this.publishedOriginals.set(Track.Source.Microphone, this.localMicTrack);
+              if (!wantsMicEnabled) {
+                await pub.mute().catch(() => {});
+              }
+            } catch (err) {
+              console.warn('[LiveKit SFU] Local external mic publish warning:', err);
+            }
+          } else if (wantsMicEnabled) {
+            const audioCapOpts = {
+              ...(options?.audioDeviceId ? { deviceId: options.audioDeviceId } : {}),
+              noiseSuppression: options?.noiseSuppression ?? true,
+              echoCancellation: options?.echoCancellation ?? true,
+              autoGainControl: true,
+            };
+            try {
+              await room.localParticipant.setMicrophoneEnabled(true, audioCapOpts);
+            } catch (err) {
+              if (options?.audioDeviceId) {
+                await room.localParticipant.setMicrophoneEnabled(true, {
+                  noiseSuppression: options?.noiseSuppression ?? true,
+                  echoCancellation: options?.echoCancellation ?? true,
+                  autoGainControl: true,
+                }).catch(fallbackErr => {
+                  console.warn('[LiveKit SFU] Local mic fallback warning:', fallbackErr);
+                });
+              } else {
+                console.warn('[LiveKit SFU] Local mic init warning:', err);
+              }
+            }
           }
 
           await this.syncLocalVideo();
 
-          console.log(`[LiveKit SFU] Successfully joined room: ${roomName} via Pool #${i + 1}`);
+          console.log(`[LiveKit SFU] Successfully joined room: ${roomName} via Pool #${poolIndex + 1}`);
           return true;
-        } catch (err) {
-          console.warn(`[LiveKit SFU] Failed connecting to Pool #${i + 1}:`, err);
+        } catch (err: any) {
+          console.warn(`[LiveKit SFU] Failed connecting on pool attempt #${attempt + 1}:`, err);
           if (this.room) {
             await this.detachLocalVideo(this.room);
             await this.room.disconnect().catch(() => {});
             this.room = null;
+          }
+          const status = Number(err?.status);
+          if (status === 401 || status === 403 || status === 503) {
+            break;
           }
         }
       }
@@ -244,47 +329,115 @@ export class LiveKitVoiceEngine {
     }
   }
 
+  private installAudioUnlockHandler(room: Room) {
+    if (typeof window === 'undefined' || this.audioUnlockCleanup) return;
+    const unlock = () => {
+      if (this.room !== room) {
+        this.clearAudioUnlockHandler();
+        return;
+      }
+      room.startAudio().catch(() => {});
+      this.remoteAudioElements.forEach(elSet => {
+        elSet.forEach(el => {
+          if (!el.muted && el.volume > 0 && el.paused) {
+            el.play().catch(() => {});
+          }
+        });
+      });
+      if (room.canPlaybackAudio) {
+        this.clearAudioUnlockHandler();
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    this.audioUnlockCleanup = () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }
+
+  private clearAudioUnlockHandler() {
+    if (this.audioUnlockCleanup) {
+      this.audioUnlockCleanup();
+      this.audioUnlockCleanup = null;
+    }
+  }
+
+  private attachRemoteAudioTrack(participantId: string, audioTrack: RemoteAudioTrack) {
+    let trackSet = this.remoteAudioTracks.get(participantId);
+    if (!trackSet) {
+      trackSet = new Set();
+      this.remoteAudioTracks.set(participantId, trackSet);
+    }
+    if (trackSet.has(audioTrack)) return;
+    trackSet.add(audioTrack);
+
+    const audioElement = audioTrack.attach();
+    audioElement.autoplay = true;
+    (audioElement as any).playsInline = true;
+    audioElement.style.display = 'none';
+    if (
+      this.audioOutputDeviceId &&
+      'setSinkId' in audioElement &&
+      typeof (audioElement as any).setSinkId === 'function'
+    ) {
+      (audioElement as any).setSinkId(this.audioOutputDeviceId).catch(() => {});
+    }
+    if (typeof document !== 'undefined' && document.body && !audioElement.parentNode) {
+      document.body.appendChild(audioElement);
+    }
+
+    let elSet = this.remoteAudioElements.get(participantId);
+    if (!elSet) {
+      elSet = new Set();
+      this.remoteAudioElements.set(participantId, elSet);
+    }
+    elSet.add(audioElement);
+
+    this.applyParticipantAudioState(participantId);
+    audioElement.play().catch(() => {
+      if (this.room) {
+        this.room.startAudio().catch(() => this.installAudioUnlockHandler(this.room!));
+      }
+    });
+    this.remoteAudioPresenceListener?.(participantId, true);
+  }
+
+  setAudioOutputDevice(deviceId: string) {
+    this.audioOutputDeviceId = (deviceId || '').trim();
+    const targetSink = this.audioOutputDeviceId || '';
+    this.remoteAudioElements.forEach(elSet => {
+      elSet.forEach(el => {
+        if ('setSinkId' in el && typeof (el as any).setSinkId === 'function') {
+          (el as any).setSinkId(targetSink).catch(() => {});
+        }
+      });
+    });
+  }
+
   private setupRoomListeners(room: Room) {
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, publication, participant: RemoteParticipant) => {
       console.log(`[LiveKit SFU] Remote track subscribed: ${track.kind} from ${participant.identity}`);
 
       if (track.kind === Track.Kind.Audio) {
-        const audioTrack = track as RemoteAudioTrack;
-        let trackSet = this.remoteAudioTracks.get(participant.identity);
-        if (!trackSet) {
-          trackSet = new Set();
-          this.remoteAudioTracks.set(participant.identity, trackSet);
-        }
-        trackSet.add(audioTrack);
-
-        const audioElement = audioTrack.attach();
-        audioElement.autoplay = true;
-        (audioElement as any).playsInline = true;
-        audioElement.style.display = 'none';
-        if (typeof document !== 'undefined' && document.body && !audioElement.parentNode) {
-          document.body.appendChild(audioElement);
-        }
-
-        let elSet = this.remoteAudioElements.get(participant.identity);
-        if (!elSet) {
-          elSet = new Set();
-          this.remoteAudioElements.set(participant.identity, elSet);
-        }
-        elSet.add(audioElement);
-
-        this.applyParticipantAudioState(participant.identity);
-        this.remoteAudioPresenceListener?.(participant.identity, true);
+        this.attachRemoteAudioTrack(participant.identity, track as RemoteAudioTrack);
       } else if (track.kind === Track.Kind.Video) {
-        if (!this.remoteVideoReceivingEnabled) {
-          try {
-            (publication as any)?.setEnabled?.(false);
-          } catch {}
-        }
+        try {
+          (publication as any)?.setEnabled?.(this.remoteVideoReceivingEnabled);
+        } catch {}
         const source = publication?.source === Track.Source.ScreenShare ? 'screen' : 'camera';
         this.remoteVideoListener?.(participant.identity, source, track.mediaStreamTrack);
       }
 
       this.onTrackSubscribed?.(track, participant);
+    });
+
+    room.on(RoomEvent.TrackPublished, (publication) => {
+      if (!publication.isSubscribed) {
+        try {
+          (publication as any)?.setSubscribed?.(true);
+        } catch {}
+      }
     });
 
     room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack, publication, participant: RemoteParticipant) => {
@@ -376,8 +529,18 @@ export class LiveKitVoiceEngine {
       this.onParticipantDisconnected?.(participant);
     });
 
+    room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+      if (!room.canPlaybackAudio) {
+        this.installAudioUnlockHandler(room);
+        room.startAudio().catch(() => {});
+      } else {
+        this.clearAudioUnlockHandler();
+      }
+    });
+
     room.on(RoomEvent.Disconnected, () => {
       console.log('[LiveKit SFU] Room disconnected');
+      this.clearAudioUnlockHandler();
       room.remoteParticipants.forEach(p => {
         this.remoteVideoListener?.(p.identity, 'camera', null);
         this.remoteVideoListener?.(p.identity, 'screen', null);
@@ -453,44 +616,27 @@ export class LiveKitVoiceEngine {
   }
 
   private stopAndReleaseSource(source: Track.Source, room?: Room | null) {
-    const prevClone = this.activeClones.get(source);
-    if (prevClone) {
-      try { prevClone.stop(); } catch {}
-      this.activeClones.delete(source);
-    }
+    this.activeClones.delete(source);
     this.publishedOriginals.delete(source);
 
     if (room) {
       const pub = room.localParticipant.getTrackPublication(source);
       if (pub?.track) {
-        const raw = pub.track.mediaStreamTrack;
-        room.localParticipant.unpublishTrack(pub.track, true).catch(() => {});
-        try { pub.track.stop(); } catch {}
-        try { raw?.stop(); } catch {}
+        room.localParticipant.unpublishTrack(pub.track, false).catch(() => {});
       }
       room.localParticipant.videoTrackPublications.forEach(vpub => {
         if (vpub.source === source && vpub.track) {
-          const raw = vpub.track.mediaStreamTrack;
-          room.localParticipant.unpublishTrack(vpub.track, true).catch(() => {});
-          try { vpub.track.stop(); } catch {}
-          try { raw?.stop(); } catch {}
+          room.localParticipant.unpublishTrack(vpub.track, false).catch(() => {});
         }
       });
     }
   }
 
   private async unpublishSourceAsync(source: Track.Source, room: Room) {
-    const prevClone = this.activeClones.get(source);
-    if (prevClone) {
-      try { prevClone.stop(); } catch {}
-      this.activeClones.delete(source);
-    }
+    this.activeClones.delete(source);
     const pub = room.localParticipant.getTrackPublication(source);
     if (pub?.track) {
-      const raw = pub.track.mediaStreamTrack;
-      await room.localParticipant.unpublishTrack(pub.track, true).catch(() => {});
-      try { pub.track.stop(); } catch {}
-      try { raw?.stop(); } catch {}
+      await room.localParticipant.unpublishTrack(pub.track, false).catch(() => {});
     }
     this.publishedOriginals.delete(source);
   }
@@ -505,18 +651,37 @@ export class LiveKitVoiceEngine {
     return this.syncLocalVideo();
   }
 
-  /** Publish / gỡ track chia sẻ màn hình đã mở sẵn (null = dừng). */
-  setLocalScreenTrack(track: MediaStreamTrack | null): Promise<void> {
+  /** Publish / gỡ track chia sẻ màn hình (+ âm thanh màn hình nếu có) đã mở sẵn (null = dừng). */
+  setLocalScreenTrack(track: MediaStreamTrack | null, audioTrack?: MediaStreamTrack | null): Promise<void> {
     this.localScreenTrack = track;
+    this.localScreenAudioTrack = track ? (audioTrack ?? null) : null;
     if (!track) {
       this.videoSyncEpoch += 1;
       this.stopAndReleaseSource(Track.Source.ScreenShare, this.room);
+      this.stopAndReleaseSource(Track.Source.ScreenShareAudio, this.room);
+    } else if (!this.localScreenAudioTrack) {
+      this.stopAndReleaseSource(Track.Source.ScreenShareAudio, this.room);
     }
     return this.syncLocalVideo();
   }
 
   setPreferredScreenFps(fps: 30 | 60) {
     this.preferredScreenFps = fps;
+    const room = this.room;
+    if (!room) return;
+    const pub = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+    const sender = (pub?.track as any)?.sender as RTCRtpSender | undefined;
+    if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+      return;
+    }
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) return;
+      const cap = fps >= 60 ? LIVEKIT_VIDEO_BITRATE_CAPS.screen60 : LIVEKIT_VIDEO_BITRATE_CAPS.screen30;
+      params.encodings[0].maxFramerate = cap.maxFramerate;
+      params.encodings[0].maxBitrate = cap.maxBitrate;
+      sender.setParameters(params).catch(() => {});
+    } catch {}
   }
 
   /** Tạm dừng nhận video khi cửa sổ ẩn/thu gọn xuống tray để tiết kiệm băng thông SFU */
@@ -544,56 +709,156 @@ export class LiveKitVoiceEngine {
 
       await this.unpublishSourceAsync(source, room);
 
-      const latestDesired = source === Track.Source.Camera ? this.localCameraTrack : this.localScreenTrack;
+      const latestDesired =
+        source === Track.Source.Camera
+          ? this.localCameraTrack
+          : source === Track.Source.ScreenShareAudio
+          ? this.localScreenAudioTrack
+          : this.localScreenTrack;
       if (myEpoch !== this.videoSyncEpoch || latestDesired !== desired || this.room !== room) return;
 
       if (wanted) {
-        const clone = wanted.clone();
-        this.activeClones.set(source, clone);
         try {
-          const trackSettingsFps =
-            typeof wanted.getSettings === 'function' ? wanted.getSettings()?.frameRate : undefined;
-          const isHighFpsScreen =
-            source === Track.Source.ScreenShare &&
-            ((typeof trackSettingsFps === 'number' && trackSettingsFps >= 45) ||
-              this.preferredScreenFps >= 60);
-          const videoEncoding =
-            source === Track.Source.ScreenShare
-              ? isHighFpsScreen
-                ? LIVEKIT_VIDEO_BITRATE_CAPS.screen60
-                : LIVEKIT_VIDEO_BITRATE_CAPS.screen30
-              : LIVEKIT_VIDEO_BITRATE_CAPS.camera;
+          if (source === Track.Source.ScreenShareAudio) {
+            await room.localParticipant.publishTrack(wanted, {
+              source,
+              name,
+            });
+          } else {
+            const trackSettingsFps =
+              typeof wanted.getSettings === 'function' ? wanted.getSettings()?.frameRate : undefined;
+            const isHighFpsScreen =
+              source === Track.Source.ScreenShare &&
+              ((typeof trackSettingsFps === 'number' && trackSettingsFps >= 45) ||
+                this.preferredScreenFps >= 60);
+            const videoEncoding =
+              source === Track.Source.ScreenShare
+                ? isHighFpsScreen
+                  ? LIVEKIT_VIDEO_BITRATE_CAPS.screen60
+                  : LIVEKIT_VIDEO_BITRATE_CAPS.screen30
+                : LIVEKIT_VIDEO_BITRATE_CAPS.camera;
 
-          await room.localParticipant.publishTrack(clone, {
-            source,
-            name,
-            simulcast: true,
-            videoCodec: 'vp8',
-            videoEncoding: {
-              maxBitrate: videoEncoding.maxBitrate,
-              maxFramerate: videoEncoding.maxFramerate,
-            },
-          });
-          const currentDesiredAfter = source === Track.Source.Camera ? this.localCameraTrack : this.localScreenTrack;
+            await room.localParticipant.publishTrack(wanted, {
+              source,
+              name,
+              simulcast: source !== Track.Source.ScreenShare,
+              videoCodec: 'vp8',
+              videoEncoding: {
+                maxBitrate: videoEncoding.maxBitrate,
+                maxFramerate: videoEncoding.maxFramerate,
+              },
+            });
+          }
+          const currentDesiredAfter =
+            source === Track.Source.Camera
+              ? this.localCameraTrack
+              : source === Track.Source.ScreenShareAudio
+              ? this.localScreenAudioTrack
+              : this.localScreenTrack;
           if (myEpoch !== this.videoSyncEpoch || currentDesiredAfter !== desired || this.room !== room) {
             await this.unpublishSourceAsync(source, room);
-            try { clone.stop(); } catch {}
             return;
           }
           this.publishedOriginals.set(source, wanted);
         } catch (err) {
-          this.activeClones.delete(source);
-          try { clone.stop(); } catch {}
           console.warn(`[LiveKit SFU] Cannot publish ${name}:`, err);
         }
       }
     };
     await sync(Track.Source.Camera, this.localCameraTrack, 'camera');
     await sync(Track.Source.ScreenShare, this.localScreenTrack, 'screen');
+    await sync(Track.Source.ScreenShareAudio, this.localScreenAudioTrack, 'screen_audio');
+  }
+
+  async setLocalMicTrack(track: MediaStreamTrack | null, isMuted: boolean = false): Promise<void> {
+    this.localMicTrack = track;
+    const room = this.room;
+    if (!room) return;
+    if (!track || track.readyState !== 'live') {
+      if (this.publishedOriginals.has(Track.Source.Microphone)) {
+        await this.unpublishSourceAsync(Track.Source.Microphone, room);
+      }
+      return;
+    }
+    const existing = this.publishedOriginals.get(Track.Source.Microphone);
+    const existingPub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
+    if (existing === track && existingPub?.track) {
+      if (isMuted && !existingPub.isMuted) {
+        await existingPub.mute().catch(() => {});
+      } else if (!isMuted && existingPub.isMuted) {
+        await existingPub.unmute().catch(() => {});
+      }
+      return;
+    }
+    await this.unpublishSourceAsync(Track.Source.Microphone, room);
+    try {
+      const pub = await room.localParticipant.publishTrack(track, {
+        source: Track.Source.Microphone,
+        name: 'microphone',
+        dtx: true,
+      });
+      this.publishedOriginals.set(Track.Source.Microphone, track);
+      if (isMuted) {
+        await pub.mute().catch(() => {});
+      }
+    } catch (err) {
+      console.warn('[LiveKit SFU] Cannot publish local mic track:', err);
+    }
+  }
+
+  async setAudioInputConstraints(opts: {
+    deviceId?: string;
+    noiseSuppression: boolean;
+    echoCancellation: boolean;
+  }): Promise<void> {
+    const room = this.room;
+    if (!room) return;
+    const trimmedDevice = (opts.deviceId || '').trim();
+    if (trimmedDevice && typeof room.switchActiveDevice === 'function') {
+      await room.switchActiveDevice('audioinput', trimmedDevice, true).catch(() => {});
+    }
+    const pub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
+    const mediaTrack = pub?.track?.mediaStreamTrack;
+    if (mediaTrack && typeof mediaTrack.applyConstraints === 'function') {
+      await mediaTrack
+        .applyConstraints({
+          noiseSuppression: opts.noiseSuppression,
+          echoCancellation: opts.echoCancellation,
+          autoGainControl: true,
+        })
+        .catch(() => {});
+    }
   }
 
   setMicrophoneEnabled(enabled: boolean): Promise<void> {
     if (!this.room) return Promise.resolve();
+    if (enabled) {
+      this.room.startAudio().catch(() => {});
+    }
+    if (this.localMicTrack && this.localMicTrack.readyState === 'live') {
+      const pub = this.room.localParticipant.getTrackPublication(Track.Source.Microphone);
+      if (enabled) {
+        if (pub?.track) {
+          return pub.unmute().then(() => {});
+        }
+        return this.room.localParticipant
+          .publishTrack(this.localMicTrack, {
+            source: Track.Source.Microphone,
+            name: 'microphone',
+            dtx: true,
+          })
+          .then(published => {
+            this.publishedOriginals.set(Track.Source.Microphone, this.localMicTrack!);
+            void published;
+          })
+          .catch(() => {});
+      } else {
+        if (pub?.track) {
+          return pub.mute().then(() => {});
+        }
+        return Promise.resolve();
+      }
+    }
     return this.room.localParticipant.setMicrophoneEnabled(enabled).then(() => {});
   }
 
@@ -659,6 +924,10 @@ export class LiveKitVoiceEngine {
     this.remoteAudioElements.get(userId)?.forEach(el => {
       el.muted = isMuted || gain === 0;
       el.volume = gain;
+      if (!el.muted && gain > 0 && el.paused) {
+        el.play().catch(() => {});
+        this.room?.startAudio().catch(() => {});
+      }
     });
   }
 
@@ -677,6 +946,7 @@ export class LiveKitVoiceEngine {
 
   async leaveRoom() {
     this.isJoining = false;
+    this.clearAudioUnlockHandler();
     if (this.room) {
       const room = this.room;
       await this.detachLocalVideo(room);
@@ -689,10 +959,14 @@ export class LiveKitVoiceEngine {
     }
   }
 
-  /** Gỡ camera / màn hình khỏi SFU và giải phóng toàn bộ track clone. */
+  /** Gỡ camera / màn hình / mic rời khỏi SFU và giải phóng toàn bộ track clone. */
   private async detachLocalVideo(room: Room) {
+    if (this.publishedOriginals.has(Track.Source.Microphone)) {
+      await this.unpublishSourceAsync(Track.Source.Microphone, room);
+    }
     await this.unpublishSourceAsync(Track.Source.Camera, room);
     await this.unpublishSourceAsync(Track.Source.ScreenShare, room);
+    await this.unpublishSourceAsync(Track.Source.ScreenShareAudio, room);
   }
 
   isConnected(): boolean {

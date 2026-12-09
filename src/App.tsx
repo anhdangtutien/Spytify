@@ -33,6 +33,7 @@ import {
 } from './utils/voiceInviteQueue';
 import { loadEqualizerState, attachAudioElementToEqualizer, ensureAudioContextRunning, applyEqualizerStateToGraph, getOrCreateMasterAudioStream, setVocalCutEnabled, setAudioReverbMix } from './services/equalizer';
 import { livekitVoice } from './services/livekit';
+import { clearSpytifyApiToken } from './services/apiAuth';
 import { syncDiscordRpcPresence, clearDiscordRpcPresence } from './services/discordRpc';
 import { spytifyConnect, ConnectCommand, ConnectPlaybackState } from './services/spytifyConnect';
 import { SplashScreen, SpyJamLoadingScreen } from './components/SplashScreen';
@@ -112,6 +113,26 @@ import {
 import { openWebsite } from './services/website';
 import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, getReadableAccentColor, formatCleanNotificationText, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName } from './utils/trackUtils';
 import { computeEffectiveCrossfadeSecs, selectCrossfadeCandidate } from './utils/crossfade';
+import {
+  shouldIgnoreYouTubePauseEvent,
+  shouldAcceptYouTubeInfoTime,
+  canConfirmYouTubeVideoFromTime,
+  shouldRemountYouTubeIframe,
+} from './utils/playbackTransition';
+import {
+  applyManualPlayerBarToggle,
+  applySpyJamViewTransition,
+  loadSpyJamAutoMinimizePreference,
+  saveSpyJamAutoMinimizePreference,
+} from './utils/spyJamPlayerBarPolicy';
+import {
+  filterPlayedTracksByOnlineSource,
+  isOnlineStreamSource,
+  loadPlayedOnlineTracks,
+  markPlayedOnlineTrackDownloaded,
+  recordPlayedOnlineTrack,
+  savePlayedOnlineTracks,
+} from './utils/playedOnlineLibrary';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix, SharedAlbumEmbed } from './types';
 import { FolderPlus, FolderOpen, Disc, Tv, X, Radio, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal } from 'lucide-react';
@@ -166,6 +187,9 @@ export default function App() {
     return <StandaloneMiniPlayer />;
   }
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [playedOnlineTracks, setPlayedOnlineTracks] = useState<Track[]>(() => loadPlayedOnlineTracks());
+  const playedOnlineTracksRef = useRef<Track[]>(playedOnlineTracks);
+  playedOnlineTracksRef.current = playedOnlineTracks;
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [screenShareFps, setScreenShareFps] = useState<30 | 60>(() => {
@@ -373,6 +397,8 @@ export default function App() {
   const [isShuffle, setIsShuffle] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [isPlayerBarMinimized, setIsPlayerBarMinimized] = useState(false);
+  const isPlayerBarMinimizedRef = useRef(isPlayerBarMinimized);
+  isPlayerBarMinimizedRef.current = isPlayerBarMinimized;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const isIpadDevice = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -393,20 +419,26 @@ export default function App() {
     }
   });
   const userManuallyMinimizedRef = useRef(false);
+  const spyJamAutoMinimizeRef = useRef<boolean>(loadSpyJamAutoMinimizePreference());
   const previousViewRef = useRef(currentView);
 
-  // Auto-collapse sidebar & minimize playerbar when entering Stations & Chat
-  // Auto-restore playerbar when leaving Stations & Chat (unless user manually minimized)
+  // Auto-collapse sidebar & respect Spy Jam PlayerBar auto-minimize preference
   useEffect(() => {
     if (currentView === 'community') {
       setIsSidebarCollapsed(true);
-      if (!userManuallyMinimizedRef.current) {
-        setIsPlayerBarMinimized(true);
-      }
-    } else if (previousViewRef.current === 'community') {
-      if (!userManuallyMinimizedRef.current) {
-        setIsPlayerBarMinimized(false);
-      }
+    }
+    const nextState = applySpyJamViewTransition(
+      {
+        isMinimized: isPlayerBarMinimizedRef.current,
+        autoMinimizeInSpyJam: spyJamAutoMinimizeRef.current,
+        manuallyMinimizedOutsideSpyJam: userManuallyMinimizedRef.current,
+      },
+      previousViewRef.current,
+      currentView
+    );
+    if (nextState.isMinimized !== isPlayerBarMinimizedRef.current) {
+      isPlayerBarMinimizedRef.current = nextState.isMinimized;
+      setIsPlayerBarMinimized(nextState.isMinimized);
     }
     previousViewRef.current = currentView;
   }, [currentView]);
@@ -664,68 +696,95 @@ export default function App() {
     };
   }, []);
 
+  const isScanningLocalFoldersRef = useRef(false);
+
+  const scanSavedLocalFolders = async () => {
+    if (isScanningLocalFoldersRef.current) return;
+    isScanningLocalFoldersRef.current = true;
+    try {
+      let dlFolder = downloadFolder;
+      if (!dlFolder) {
+        dlFolder = await invoke<string>('get_default_download_directory');
+        if (dlFolder) {
+          setDownloadFolder(dlFolder);
+          localStorage.setItem('spytify_download_folder', dlFolder);
+        }
+      }
+
+      const foldersToScan = new Set<string>();
+      const savedLocal = localStorage.getItem('spytify_local_folder');
+      if (savedLocal && savedLocal.trim()) {
+        foldersToScan.add(savedLocal.trim());
+      }
+      if (dlFolder && dlFolder.trim()) {
+        foldersToScan.add(dlFolder.trim());
+      }
+
+      const allScanned: Track[] = [];
+      for (const f of foldersToScan) {
+        try {
+          const list = await invoke<Track[]>('scan_music_folder', { folderPath: f });
+          if (list && list.length > 0) {
+            allScanned.push(...list);
+          }
+        } catch (e) {
+          console.warn(`Scan folder ${f} failed:`, e);
+        }
+      }
+
+      if (allScanned.length > 0) {
+        try {
+          const rawOrder = localStorage.getItem('spytify_local_tracks_order');
+          if (rawOrder) {
+            const orderKeys: string[] = JSON.parse(rawOrder);
+            if (Array.isArray(orderKeys) && orderKeys.length > 0) {
+              allScanned.sort((a, b) => {
+                const keyA = a.path_or_url || a.id || a.title;
+                const keyB = b.path_or_url || b.id || b.title;
+                const idxA = orderKeys.indexOf(keyA);
+                const idxB = orderKeys.indexOf(keyB);
+                if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+                if (idxA !== -1) return -1;
+                if (idxB !== -1) return 1;
+                return 0;
+              });
+            }
+          }
+        } catch {}
+
+        const dedupedScanned = deduplicateTracks(allScanned);
+        setTracks(prev => {
+          const prevLocalSig = prev
+            .filter(t => t.source === 'local')
+            .map(t => `${t.id}:${t.path_or_url}`)
+            .join('|');
+          const nextLocalSig = dedupedScanned
+            .map(t => `${t.id}:${t.path_or_url}`)
+            .join('|');
+          if (prevLocalSig === nextLocalSig) return prev;
+          const nonLocalPrev = prev.filter(t => t.source !== 'local');
+          return deduplicateTracks([...dedupedScanned, ...nonLocalPrev]);
+        });
+      }
+    } catch (err) {
+      console.error('Failed to scan local music folders:', err);
+    } finally {
+      isScanningLocalFoldersRef.current = false;
+    }
+  };
+
   // Automatically scan & load saved local music folder and download directory on startup
   useEffect(() => {
-    const initLocalMusic = async () => {
-      try {
-        let dlFolder = downloadFolder;
-        if (!dlFolder) {
-          dlFolder = await invoke<string>('get_default_download_directory');
-          if (dlFolder) {
-            setDownloadFolder(dlFolder);
-            localStorage.setItem('spytify_download_folder', dlFolder);
-          }
-        }
-
-        const foldersToScan = new Set<string>();
-        const savedLocal = localStorage.getItem('spytify_local_folder');
-        if (savedLocal && savedLocal.trim()) {
-          foldersToScan.add(savedLocal.trim());
-        }
-        if (dlFolder && dlFolder.trim()) {
-          foldersToScan.add(dlFolder.trim());
-        }
-
-        const allScanned: Track[] = [];
-        for (const f of foldersToScan) {
-          try {
-            const list = await invoke<Track[]>('scan_music_folder', { folderPath: f });
-            if (list && list.length > 0) {
-              allScanned.push(...list);
-            }
-          } catch (e) {
-            console.warn(`Scan folder ${f} failed:`, e);
-          }
-        }
-
-        if (allScanned.length > 0) {
-          try {
-            const rawOrder = localStorage.getItem('spytify_local_tracks_order');
-            if (rawOrder) {
-              const orderKeys: string[] = JSON.parse(rawOrder);
-              if (Array.isArray(orderKeys) && orderKeys.length > 0) {
-                allScanned.sort((a, b) => {
-                  const keyA = a.path_or_url || a.id || a.title;
-                  const keyB = b.path_or_url || b.id || b.title;
-                  const idxA = orderKeys.indexOf(keyA);
-                  const idxB = orderKeys.indexOf(keyB);
-                  if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-                  if (idxA !== -1) return -1;
-                  if (idxB !== -1) return 1;
-                  return 0;
-                });
-              }
-            }
-          } catch {}
-          setTracks(prev => deduplicateTracks([...allScanned, ...prev]));
-        }
-      } catch (err) {
-        console.error('Failed to init local music on startup:', err);
-      }
-    };
-
-    initLocalMusic();
+    scanSavedLocalFolders();
   }, []);
+
+  // Re-scan saved local music folders automatically when navigating to Local view on Desktop
+  useEffect(() => {
+    if (currentView !== 'local') return;
+    const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
+    if (isWebShim) return;
+    scanSavedLocalFolders();
+  }, [currentView]);
 
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
     try {
@@ -1689,7 +1748,6 @@ export default function App() {
   const handlePlayAlbum = (album: UserAlbum) => {
     const clean = deduplicateTracks(album.tracks || []);
     if (clean.length > 0) {
-      setTracks(prev => deduplicateTracks([...clean, ...prev]));
       activeQueueRef.current = clean;
       setActiveQueue(clean);
       activeQueueContextRef.current = 'albums';
@@ -1766,7 +1824,9 @@ export default function App() {
       return deduplicateTracks(tracksRef.current.filter(t => t.source === 'local'));
     }
     if (ctx === 'favorites') {
-      return deduplicateTracks(tracksRef.current.filter(t => favoritesRef.current.has(t.id)));
+      return deduplicateTracks(
+        [...tracksRef.current, ...playedOnlineTracksRef.current].filter(t => favoritesRef.current.has(t.id))
+      );
     }
     if (ctx === 'albums' || ctx === 'artist_mix') {
       return tracksRef.current;
@@ -2593,21 +2653,17 @@ export default function App() {
 
       if (isSupabaseConfigured()) {
         status = await cloudGetAccountSecurityStatus(user.id);
-        if (status?.hasPassword && status.passwordHash && status.salt && !localHasPassword) {
-          // Sync existing cloud username/password into local SQLite silently
-          const synced = await invoke<User>('auth_import_user', {
-            id: user.id,
-            username: status.username || user.username,
-            email: status.email || user.email || null,
-            passwordHash: status.passwordHash,
-            salt: status.salt,
-            displayName: status.displayName || user.display_name || status.username || user.username,
-            avatar: user.avatar || null,
-            passwordCipher: status.passwordCipher || null,
-          }).catch(() => null);
-          if (synced) {
-            setCurrentUser(prev => (prev && prev.id === synced.id ? { ...prev, ...synced } : prev));
-          }
+        if (status && (status.username || status.displayName || status.email)) {
+          setCurrentUser(prev =>
+            prev && prev.id === user.id
+              ? {
+                  ...prev,
+                  username: status?.username || prev.username,
+                  display_name: status?.displayName || prev.display_name,
+                  email: status?.email || prev.email,
+                }
+              : prev
+          );
         }
       }
 
@@ -3109,6 +3165,7 @@ export default function App() {
     setCommunityServerColor(null);
     localStorage.removeItem('spytify_active_user_id');
     localStorage.removeItem('soundify_active_user_id');
+    clearSpytifyApiToken();
     getSupabaseClient()?.auth.signOut().catch(() => {});
     showNotification(getTranslation(language, 'toast.loggedOut'));
     setCurrentView(isWebSpyJamOnly ? 'community' : 'library');
@@ -3144,18 +3201,23 @@ export default function App() {
   };
 
   const displayedTracks = useMemo(() => {
-    const filtered = tracks.filter(t => {
-      switch (currentView) {
-        case 'local': return t.source === 'local';
-        case 'youtube': return t.source === 'youtube';
-        case 'soundcloud': return t.source === 'soundcloud';
-        case 'audius': return t.source === 'audius';
-        case 'favorites': return favorites.has(t.id);
-        default: return true;
-      }
-    });
-    return deduplicateTracks(filtered);
-  }, [tracks, currentView, favorites]);
+    switch (currentView) {
+      case 'local':
+        return deduplicateTracks(tracks.filter(t => t.source === 'local'));
+      case 'youtube':
+        return filterPlayedTracksByOnlineSource(playedOnlineTracks, 'youtube');
+      case 'soundcloud':
+        return filterPlayedTracksByOnlineSource(playedOnlineTracks, 'soundcloud');
+      case 'audius':
+        return filterPlayedTracksByOnlineSource(playedOnlineTracks, 'audius');
+      case 'favorites':
+        return deduplicateTracks(
+          [...tracks, ...playedOnlineTracks].filter(t => favorites.has(t.id))
+        );
+      default:
+        return deduplicateTracks([...tracks, ...playedOnlineTracks]);
+    }
+  }, [tracks, playedOnlineTracks, currentView, favorites]);
 
   displayedTracksRef.current = displayedTracks;
 
@@ -3376,7 +3438,6 @@ export default function App() {
           const next = preloadedNextTrackRef.current;
           preloadedNextTrackRef.current = null;
           mixNextIsNewRef.current = false;
-          setTracks(prev => deduplicateTracks([...prev, next]));
           playTrackInternal(next, false, isCrossfade);
           const srcLabel = next.source === 'soundcloud' ? 'SoundCloud' : next.source === 'audius' ? 'Audius 320K' : 'YouTube';
           showNotification(`🌟 ${mode === 'fresh' ? getTranslation(language, 'toast.newDiscovery') : `Mix [${getTranslation(language, 'mode.newTrackTag')}]`} [${srcLabel}]: ${next.title} - ${next.artist}`);
@@ -3430,7 +3491,6 @@ export default function App() {
                 };
 
                 mixNextIsNewRef.current = false;
-                setTracks(prev => deduplicateTracks([...prev, newTrack]));
                 playTrackInternal(newTrack, false, isCrossfade);
                 const srcLabel = newTrack.source === 'soundcloud' ? 'SoundCloud' : newTrack.source === 'audius' ? 'Audius 320K' : 'YouTube';
                 showNotification(`🌟 ${mode === 'fresh' ? getTranslation(language, 'toast.newDiscovery') : `Mix [${getTranslation(language, 'mode.newTrackTag')}]`} [${srcLabel}]: ${newTrack.title} - ${newTrack.artist}`);
@@ -3457,6 +3517,9 @@ export default function App() {
       } else if (isCrossfade) {
         crossfadeActiveRef.current = false;
         setIsCrossfading(false);
+      } else {
+        isPlayingRef.current = false;
+        setIsPlaying(false);
       }
     } finally {
       setTimeout(() => {
@@ -3472,8 +3535,6 @@ export default function App() {
     const sessionId = playSessionIdRef.current;
     if (lastEndedSessionIdRef.current === sessionId) return;
     lastEndedSessionIdRef.current = sessionId;
-    isPlayingRef.current = false;
-    setIsPlaying(false);
     playStartTimestampRef.current = null;
     accumulatedTimeRef.current = 0;
     handleNextRef.current?.();
@@ -4122,7 +4183,19 @@ export default function App() {
             } else if (data.info === 2) {
               // State 2: PAUSED
               // Bỏ qua trạng thái pause thoáng qua ngay sau khi chuyển bài (YouTube phát tín hiệu cued/buffering)
-              if (!userInitiatedPauseRef.current && (Date.now() - ytLastSwitchAtRef.current) < 1200) {
+              const elapsedSinceSwitchMs = Date.now() - ytLastSwitchAtRef.current;
+              const expectedVid = ytChannel === 1 ? latestYtVideoId1Ref.current : latestYtVideoId2Ref.current;
+              const confirmedVid = ytChannel === 1 ? ytConfirmedVideoId1Ref.current : ytConfirmedVideoId2Ref.current;
+              const isVideoConfirmed = !expectedVid || confirmedVid === expectedVid;
+              if (
+                shouldIgnoreYouTubePauseEvent({
+                  userInitiatedPause: userInitiatedPauseRef.current,
+                  elapsedSinceSwitchMs,
+                  hasStartedPlaying: ytHasStartedPlayingRef.current,
+                  isVideoConfirmed,
+                  isInfoDelivery: false,
+                })
+              ) {
                 return;
               }
               if (tryRecoverBackgroundPause()) return;
@@ -4182,13 +4255,29 @@ export default function App() {
             }
             const confirmedVid = ytChannel === 1 ? ytConfirmedVideoId1Ref.current : ytConfirmedVideoId2Ref.current;
             const isVideoConfirmed = !expectedVid || confirmedVid === expectedVid;
-            const withinSwitchWindow = (Date.now() - ytLastSwitchAtRef.current) < 4000;
+            const elapsedSinceSwitchMs = Date.now() - ytLastSwitchAtRef.current;
+            const withinSwitchWindow = elapsedSinceSwitchMs < 4000;
+            const hasMatchingVideoId = Boolean(infoVid && expectedVid && infoVid === expectedVid);
             const isCurLive = checkIsLiveTrack(currentTrackRef.current);
             if (typeof data.info.currentTime === 'number') {
               const rawCur = data.info.currentTime;
-              const isStalePrevTime = !isVideoConfirmed && withinSwitchWindow && rawCur > 1.5;
-              if (!isStalePrevTime) {
-                if (rawCur > 0) {
+              if (
+                shouldAcceptYouTubeInfoTime({
+                  rawCurrentTime: rawCur,
+                  isVideoConfirmed,
+                  hasMatchingVideoId,
+                  elapsedSinceSwitchMs,
+                })
+              ) {
+                if (
+                  rawCur > 0 &&
+                  (isVideoConfirmed ||
+                    canConfirmYouTubeVideoFromTime({
+                      rawCurrentTime: rawCur,
+                      elapsedSinceSwitchMs,
+                      hasMatchingVideoId,
+                    }))
+                ) {
                   ytHasStartedPlayingRef.current = true;
                   if (expectedVid) {
                     if (ytChannel === 1) ytConfirmedVideoId1Ref.current = expectedVid;
@@ -4231,17 +4320,19 @@ export default function App() {
               sendYtCmd('setVolume', [toPerceptualPlayerPercent(volumeRef.current)], ytChannel);
             }
             if (data.info.playerState === 1) {
-              ytHasStartedPlayingRef.current = true;
-              if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
-              if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
-              isPlayingRef.current = true;
-              if (!playStartTimestampRef.current) playStartTimestampRef.current = Date.now();
-              if (!isTrayModeRef.current) setIsPlaying(true);
-              if (!crossfadeActiveRef.current) {
-                const curVol = volumeRef.current;
-                const volPct = toPerceptualPlayerPercent(curVol);
-                sendYtCmd(curVol === 0 ? 'mute' : 'unMute', [], ytChannel);
-                sendYtCmd('setVolume', [volPct], ytChannel);
+              if (isVideoConfirmed || hasMatchingVideoId || elapsedSinceSwitchMs >= 450) {
+                ytHasStartedPlayingRef.current = true;
+                if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
+                if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
+                isPlayingRef.current = true;
+                if (!playStartTimestampRef.current) playStartTimestampRef.current = Date.now();
+                if (!isTrayModeRef.current) setIsPlaying(true);
+                if (!crossfadeActiveRef.current) {
+                  const curVol = volumeRef.current;
+                  const volPct = toPerceptualPlayerPercent(curVol);
+                  sendYtCmd(curVol === 0 ? 'mute' : 'unMute', [], ytChannel);
+                  sendYtCmd('setVolume', [volPct], ytChannel);
+                }
               }
             }
             if (data.info.playerState === 0) {
@@ -4256,6 +4347,17 @@ export default function App() {
               }
             }
             if (data.info.playerState === 2) {
+              if (
+                shouldIgnoreYouTubePauseEvent({
+                  userInitiatedPause: userInitiatedPauseRef.current,
+                  elapsedSinceSwitchMs,
+                  hasStartedPlaying: ytHasStartedPlayingRef.current,
+                  isVideoConfirmed,
+                  isInfoDelivery: true,
+                })
+              ) {
+                return;
+              }
               if (tryRecoverBackgroundPause()) return;
               const nearEndCur = currentTimeRef.current;
               const nearEndDur = Math.max(durationRef.current || 0, currentTrackRef.current?.duration_secs || 0);
@@ -5655,7 +5757,13 @@ export default function App() {
     setShowYoutubeVideo(false);
   };
 
-  const loadOrMountYtChannel = (videoId: string, channel: 1 | 2, volPct: number, forceRemount = false) => {
+  const loadOrMountYtChannel = (
+    videoId: string,
+    channel: 1 | 2,
+    volPct: number,
+    forceRemount = false,
+    prevHadStartedPlaying = ytHasStartedPlayingRef.current
+  ) => {
     clearYtLoadTimers();
     ytLastSwitchAtRef.current = Date.now();
     if (channel === 1) {
@@ -5674,32 +5782,27 @@ export default function App() {
 
     const currentSrcId = channel === 1 ? ytIframeSrc1Ref.current : ytIframeSrc2Ref.current;
     const target = channel === 1 ? ytIframe1Ref.current : ytIframe2Ref.current;
+    const isIframeReady = channel === 1 ? ytIframeReady1Ref.current : ytIframeReady2Ref.current;
 
-    // Force iframe reload/navigation when:
-    // 1) First time mounting
-    // 2) forceRemount is true (e.g. recovering from a blocked/unavailable video error page)
-    // 3) Video has not started playing (e.g. iframe is stuck on YouTube error screen)
-    // 4) Video ID is different
-    const shouldUpdateSrc = !currentSrcId || forceRemount || !ytHasStartedPlayingRef.current || currentSrcId !== videoId;
+    const shouldUpdateSrc = shouldRemountYouTubeIframe({
+      currentSrcId,
+      isIframeReady,
+      hadStartedPlaying: prevHadStartedPlaying,
+      forceRemount,
+    });
 
     if (shouldUpdateSrc) {
       if (channel === 1) {
+        ytIframeReady1Ref.current = false;
         ytIframeSrc1Ref.current = videoId;
         setYtIframeSrc1(videoId);
       } else {
+        ytIframeReady2Ref.current = false;
         ytIframeSrc2Ref.current = videoId;
         setYtIframeSrc2(videoId);
       }
-      if (target) {
-        const newSrc = `https://www.youtube.com/embed/${videoId}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`;
-        if (target.src !== newSrc) {
-          target.src = newSrc;
-        }
-      }
-    }
-
-    // Always signal the target iframe if already mounted and listening
-    if (target?.contentWindow) {
+    } else if (target?.contentWindow) {
+      // Reuse the already-mounted and ready iframe via loadVideoById to prevent DOM remount flicker
       target.contentWindow.postMessage(
         JSON.stringify({ event: 'listening', id: channel, channel: 'widget' }), '*'
       );
@@ -5763,7 +5866,6 @@ export default function App() {
       }
       if (isPlayingRef.current) {
         sendYtCmd('playVideo', [], channel);
-        if (!playStartTimestampRef.current) playStartTimestampRef.current = Date.now();
       }
       if (volumeRef.current > 0) {
         sendYtCmd('unMute', [], channel);
@@ -6910,6 +7012,8 @@ export default function App() {
 
     const previousTrack = currentTrackRef.current;
     const previousYtWasFallbackAudio = ytMusicFallbackActiveRef.current;
+    const prevYtHadStarted = ytHasStartedPlayingRef.current;
+    const prevActiveYtChannel = activeYtChannelRef.current;
     currentTrackRef.current = track;
     setCurrentTrack(track);
     currentTimeRef.current = 0;
@@ -6941,6 +7045,16 @@ export default function App() {
     if (track.title) listenedHistoryTitlesRef.current.add(track.title.trim().toLowerCase());
     if (track.id) listenedHistoryTitlesRef.current.add(track.id.toLowerCase());
     if (track.path_or_url) listenedHistoryTitlesRef.current.add(track.path_or_url.toLowerCase());
+
+    // Record online stream tracks strictly when playback starts so YouTube/SoundCloud/Audius tabs only show actually played songs
+    if (isOnlineStreamSource(track.source)) {
+      setPlayedOnlineTracks(prev => {
+        const next = recordPlayedOnlineTrack(prev, track);
+        playedOnlineTracksRef.current = next;
+        savePlayedOnlineTracks(next);
+        return next;
+      });
+    }
 
     // Record into persistent history for intelligent search suggestions
     try {
@@ -7030,8 +7144,8 @@ export default function App() {
       }
       crossfadeActiveRef.current = false;
       setIsCrossfading(false);
-      isPlayingRef.current = false;
-      setIsPlaying(false);
+      isPlayingRef.current = true;
+      setIsPlaying(true);
       // Immediately halt and zero HTML5 audio elements before any async teardown/resolve
       try {
         onlineAudio1Ref.current?.pause();
@@ -7110,6 +7224,8 @@ export default function App() {
           if (!nativePlayed && playSessionIdRef.current === myPlaySession) {
             const switched = await fallbackMissingLocalTrackToOnline(track, myPlaySession);
             if (!switched && playSessionIdRef.current === myPlaySession) {
+              isPlayingRef.current = false;
+              setIsPlaying(false);
               showNotification(`${getTranslation(language, 'toast.playbackError')}: ${track.title}`);
             }
           }
@@ -7202,7 +7318,12 @@ export default function App() {
         ytHasStartedPlayingRef.current = false;
         isPlayingRef.current = true;
         setIsPlaying(true);
-        loadOrMountYtChannel(videoId, 1, toPerceptualPlayerPercent(curVol));
+        const reusePrevStarted =
+          previousTrack?.source === 'youtube' &&
+          !previousYtWasFallbackAudio &&
+          prevActiveYtChannel === 1 &&
+          prevYtHadStarted;
+        loadOrMountYtChannel(videoId, 1, toPerceptualPlayerPercent(curVol), false, reusePrevStarted);
         showNotification(`▶ YouTube Hi-Fi: ${track.title}`);
 
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
@@ -7272,6 +7393,8 @@ export default function App() {
           setIsPlaying(true);
           showNotification(`▶ SoundCloud: ${track.title}`);
         } else {
+          isPlayingRef.current = false;
+          setIsPlaying(false);
           showNotification(getTranslation(language, 'toast.sourceNotFound'));
         }
 
@@ -7350,6 +7473,8 @@ export default function App() {
           if (!playedViaBrowser) {
             const switched = await fallbackAudiusToYoutube(track, myPlaySession);
             if (!switched && playSessionIdRef.current === myPlaySession) {
+              isPlayingRef.current = false;
+              setIsPlaying(false);
               showNotification(getTranslation(language, 'toast.audiusError'));
             }
           }
@@ -7502,9 +7627,12 @@ export default function App() {
         ytHasStartedPlayingRef.current = false;
         isPlayingRef.current = true;
         setIsPlaying(true);
-        playStartTimestampRef.current = Date.now();
         const initialVolPct = (isMobileWeb && outYtChannel === inYtChannel) ? toPerceptualPlayerPercent(volumeRef.current) : 0;
-        loadOrMountYtChannel(videoId, inYtChannel, initialVolPct);
+        const reusePrevStarted =
+          inYtChannel === outYtChannel &&
+          !previousYtWasFallbackAudio &&
+          prevYtHadStarted;
+        loadOrMountYtChannel(videoId, inYtChannel, initialVolPct, false, reusePrevStarted);
 
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
         ytUnavailableTimerRef.current = setTimeout(() => {
@@ -7726,7 +7854,6 @@ export default function App() {
     // Nếu bài hát này đang phát, giữ phát liên tục (không reload giật lag hay bắt đầu lại từ 0:00)
     if (currentTrackRef.current?.id === track.id && isPlayingRef.current) {
       if (customQueue && customQueue.length > 0) {
-        setTracks(prev => deduplicateTracks([...customQueue, ...prev]));
         activeQueueRef.current = customQueue;
         setActiveQueue(customQueue);
         activeQueueContextRef.current = 'albums';
@@ -7743,7 +7870,6 @@ export default function App() {
     }
 
     if (customQueue && customQueue.length > 0) {
-      setTracks(prev => deduplicateTracks([...customQueue, ...prev]));
       activeQueueRef.current = customQueue;
       setActiveQueue(customQueue);
       activeQueueContextRef.current = 'albums';
@@ -8784,17 +8910,24 @@ export default function App() {
           isFav ? next.add(target.id) : next.delete(target.id);
           return next;
         });
+        if (isFav) {
+          setTracks(prev => deduplicateTracks([target, ...prev]));
+        }
         showNotification(isFav ? getTranslation(language, 'toast.favoriteAdded') : getTranslation(language, 'toast.favoriteRemoved'));
       } catch (err) {
         console.error(err);
       }
     } else {
+      const willAddFav = !favoritesRef.current.has(target.id);
       setFavorites(prev => {
         const next = new Set(prev);
         next.has(target.id) ? next.delete(target.id) : next.add(target.id);
         try { localStorage.setItem('soundify_favorites', JSON.stringify([...next])); } catch {}
         return next;
       });
+      if (willAddFav) {
+        setTracks(prev => deduplicateTracks([target, ...prev]));
+      }
       showNotification(getTranslation(language, 'toast.favoriteAdded'));
     }
   };
@@ -8812,6 +8945,10 @@ export default function App() {
           return deduplicateTracks([...scanned, ...prev]);
         });
         setCurrentView('local');
+        const scrollPane = document.querySelector('main .overflow-y-auto');
+        if (scrollPane) {
+          scrollPane.scrollTop = 0;
+        }
         showNotification(getTranslation(language, 'toast.folderScanned', { count: scanned.length, time: elapsed }));
       }
     } catch (err) { showNotification(`Lỗi: ${err}`); }
@@ -8863,6 +9000,15 @@ export default function App() {
 
         const hasSaved = updated.some(t => t.id === savedTrack.id || (t.path_or_url && t.path_or_url === savedTrack.path_or_url));
         return hasSaved ? updated : [savedTrack, ...updated];
+      });
+
+      setPlayedOnlineTracks(prev => {
+        const next = markPlayedOnlineTrackDownloaded(prev, track);
+        if (next !== prev) {
+          playedOnlineTracksRef.current = next;
+          savePlayedOnlineTracks(next);
+        }
+        return next;
       });
 
       // Also mark the track as downloaded inside any user albums containing it
@@ -9128,10 +9274,6 @@ export default function App() {
     activeQueueRef.current = queueFromResults;
     setActiveQueue(queueFromResults);
 
-    setTracks(prev => {
-      const filtered = prev.filter(t => t.id !== track.id && t.path_or_url !== track.path_or_url);
-      return [track, ...filtered];
-    });
     playTrackInternal(track);
   };
 
@@ -9172,9 +9314,6 @@ export default function App() {
     }
 
     const currentTrackToPlay = albumTracks[targetIndex];
-
-    // Cập nhật thư viện
-    setTracks(prev => deduplicateTracks([...albumTracks, ...prev]));
 
     // Cài đặt hàng đợi chuẩn xác cho Album nghệ sĩ
     activeQueueRef.current = albumTracks;
@@ -10477,7 +10616,7 @@ export default function App() {
                   themeMode={themeMode}
                   seasonalTheme={seasonalTheme}
                   language={language}
-                  availableTracks={deduplicateTracks([...tracks, ...displayedTracks])}
+                  availableTracks={deduplicateTracks([...tracks, ...playedOnlineTracks, ...displayedTracks])}
                   onDownloadAlbum={handleDownloadAlbum}
                   onCancelDownloadAlbum={handleCancelDownloadAlbum}
                   downloadingAlbumId={downloadingAlbumId}
@@ -11033,9 +11172,21 @@ export default function App() {
           isMinimized={isPlayerBarMinimized}
           onToggleMinimize={() => {
             setIsPlayerBarMinimized(prev => {
-              const next = !prev;
-              userManuallyMinimizedRef.current = next;
-              return next;
+              const nextState = applyManualPlayerBarToggle(
+                {
+                  isMinimized: prev,
+                  autoMinimizeInSpyJam: spyJamAutoMinimizeRef.current,
+                  manuallyMinimizedOutsideSpyJam: userManuallyMinimizedRef.current,
+                },
+                currentView
+              );
+              if (nextState.autoMinimizeInSpyJam !== spyJamAutoMinimizeRef.current) {
+                spyJamAutoMinimizeRef.current = nextState.autoMinimizeInSpyJam;
+                saveSpyJamAutoMinimizePreference(nextState.autoMinimizeInSpyJam);
+              }
+              userManuallyMinimizedRef.current = nextState.manuallyMinimizedOutsideSpyJam;
+              isPlayerBarMinimizedRef.current = nextState.isMinimized;
+              return nextState.isMinimized;
             });
           }}
           currentTrack={currentTrack}

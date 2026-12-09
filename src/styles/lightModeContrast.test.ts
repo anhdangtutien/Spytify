@@ -21,6 +21,7 @@ import searchViewSource from '../components/SearchView.tsx?raw';
 import aiMixViewSource from '../components/AiMixView.tsx?raw';
 import christmasOverlaySource from '../components/ChristmasOverlay.tsx?raw';
 import appSource from '../App.tsx?raw';
+import livekitSource from '../services/livekit.ts?raw';
 import { getReadableAccentColor, formatCleanNotificationText } from '../utils/trackUtils';
 import { pickLang } from '../locales/i18n';
 
@@ -414,5 +415,90 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(albumsViewSource).not.toContain("style={{ color: isCurrent ? accentColor : '#ffffff' }}");
     expect(appSource).toContain('themeMode={themeMode}');
     expect(appSource).toContain('seasonalTheme={seasonalTheme}');
+  });
+
+  it('wires Repair & Reinstall beside Check for updates in ProfileView and supports isRepair in UpdateModal without dismissing future updates', () => {
+    expect(profileViewSource).toContain('fetchLatestReleaseForRepair');
+    expect(profileViewSource).toContain("getTranslation(language, 'settings.repairApp')");
+    expect(profileViewSource).toContain("getTranslation(language, 'settings.checkUpdate')");
+    expect(updateModalSource).toContain('const isRepair = Boolean(updateInfo.isRepair);');
+    expect(updateModalSource).toContain('if (updateInfo && !isRepair)');
+    expect(updateModalSource).toContain("'Tải lại & Cài đè ngay'");
+    expect(updateModalSource).not.toContain('#e4e4e7');
+  });
+
+  it('includes About & Contact settings section with developer phone 0817238929 and Zalo link in ProfileView', () => {
+    expect(profileViewSource).toContain("'about_contact'");
+    expect(profileViewSource).toContain("getTranslation(language, 'settings.navAboutContact')");
+    expect(profileViewSource).toContain('0817238929');
+    expect(profileViewSource).toContain('https://zalo.me/0817238929');
+    expect(profileViewSource).toContain('SpytifyBrandLogo');
+    expect(profileViewSource).not.toMatch(/language\s*[!=]==\s*'vi'/);
+  });
+
+  it('keeps dark-overlay Sửa Hồ Sơ and close banner buttons bright white in Light Mode via data-keep-dark', () => {
+    const editBtnIdx = communityViewSource.lastIndexOf("<span>{language === 'vi' ? 'Sửa Hồ Sơ' : 'Edit Profile'}</span>");
+    expect(editBtnIdx).toBeGreaterThan(-1);
+    const editBtnSnippet = communityViewSource.slice(Math.max(0, editBtnIdx - 700), editBtnIdx + 120);
+    expect(editBtnSnippet).toContain('data-keep-dark="true"');
+    expect(editBtnSnippet).toContain('text-white');
+    expect(profileViewSource).toContain('<div data-keep-dark="true" className="absolute inset-0 bg-black/45');
+  });
+
+  it('keeps YouTube/SoundCloud/Audius library tabs strictly populated by actually played tracks in App', () => {
+    expect(appSource).toContain("return filterPlayedTracksByOnlineSource(playedOnlineTracks, 'youtube');");
+    expect(appSource).toContain("return filterPlayedTracksByOnlineSource(playedOnlineTracks, 'soundcloud');");
+    expect(appSource).toContain("return filterPlayedTracksByOnlineSource(playedOnlineTracks, 'audius');");
+    expect(appSource).toContain('recordPlayedOnlineTrack(prev, track)');
+    expect(appSource).not.toContain('setTracks(prev => deduplicateTracks([...customQueue, ...prev]));');
+    expect(appSource).not.toContain('setTracks(prev => deduplicateTracks([...albumTracks, ...prev]));');
+  });
+
+  it('re-attaches TrackTable virtual scroll when tracks load from empty and auto-rescans local folders in App', () => {
+    expect(trackTableSource).toContain('const hasTracks = tracks.length > 0;');
+    expect(trackTableSource).toContain('}, [hasTracks]);');
+    expect(trackTableSource).toContain('ResizeObserver');
+    expect(appSource).toContain('const scanSavedLocalFolders = async () =>');
+    expect(appSource).toContain("if (currentView !== 'local') return;");
+  });
+
+  it('prevents DM screen share stage overlap and fixes LiveKit/P2P voice call audio synchronization', () => {
+    expect(communityViewSource).toContain('className="flex-1 flex flex-col h-full min-h-0 overflow-hidden"');
+    expect(communityViewSource).toContain("hasDmCompactStage ? 'px-3 py-2.5 gap-2 max-h-[60%] overflow-y-auto' : 'p-4 gap-4'");
+    expect(communityViewSource).toContain('className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 pb-4 space-y-2.5 custom-scrollbar relative z-10"');
+    expect(communityViewSource).toMatch(/data-screen-share-fullscreen\s+data-keep-dark="true"/);
+    expect(communityViewSource).toContain("max-h-[32vh] sm:max-h-[36vh]");
+
+    expect(communityViewSource).toContain("'dm_escalate_livekit'");
+    expect(communityViewSource).toContain('!hasConnectedP2PPeer()');
+    expect(communityViewSource).toContain('Saved audio input device unavailable, falling back to default mic');
+    expect(communityViewSource).toContain('livekitVoice.setAudioOutputDevice(selectedAudioOutputId)');
+
+    expect(livekitSource).toContain('room.startAudio()');
+    expect(livekitSource).toContain('audioElement.play()');
+    expect(livekitSource).toContain('setAudioOutputDevice(deviceId: string)');
+    expect(livekitSource).toContain('Track.Source.ScreenShareAudio');
+  });
+
+  it('prevents double-sending pasted or uploaded images in server chat and DM chat via synchronous ref locks', () => {
+    expect(communityViewSource).toContain('const isSendingChatMessageRef = useRef(false);');
+    expect(communityViewSource).toContain('const isSendingDmMessageRef = useRef(false);');
+    expect(communityViewSource).toContain('if (isSendingChatMessageRef.current || isUploadingChatFile) return;');
+    expect(communityViewSource).toContain('if (isSendingDmMessageRef.current || isUploadingDmFile) return;');
+    expect(communityViewSource).toContain("pendingChatImage && pendingChatImage.startsWith('data:image/')");
+    expect(communityViewSource).toContain("pendingDmImage && pendingDmImage.startsWith('data:image/')");
+  });
+
+  it('portals screen share fullscreen above ancestors and delivers remote video reliably via LiveKit without adaptiveStream pause', () => {
+    expect(livekitSource).toContain('adaptiveStream: false');
+    expect(livekitSource).toContain('dynacast: false');
+    expect(livekitSource).toContain('remoteParticipant.videoTrackPublications.forEach');
+    expect(livekitSource).toContain('RoomEvent.TrackPublished');
+    expect(livekitSource).toContain('simulcast: source !== Track.Source.ScreenShare');
+    expect(livekitSource).toContain('unpublishTrack(pub.track, false)');
+
+    expect(communityViewSource).toContain('createPortal(stageNode, document.body)');
+    expect(communityViewSource).toContain('document.documentElement?.requestFullscreen');
+    expect(communityViewSource).not.toMatch(/videoTrack\.onended\s*=\s*\(\)\s*=>\s*\{\s*clearDmP2pFallbackTimer\(\);/);
   });
 });

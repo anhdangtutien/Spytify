@@ -98,6 +98,8 @@ impl DatabaseManager {
         let _ = conn.execute("ALTER TABLE users ADD COLUMN two_factor_enabled INTEGER DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE users ADD COLUMN two_factor_scope TEXT DEFAULT 'both'", []);
         let _ = conn.execute("ALTER TABLE users ADD COLUMN password_cipher TEXT", []);
+        // Scrub any legacy reversible password_cipher entries from local SQLite storage
+        let _ = conn.execute("UPDATE users SET password_cipher = NULL WHERE password_cipher IS NOT NULL", []);
         let _ = conn.execute("ALTER TABLE playback_history ADD COLUMN path_or_url TEXT", []);
         let _ = conn.execute("ALTER TABLE playback_history ADD COLUMN track_json TEXT", []);
 
@@ -174,41 +176,6 @@ impl DatabaseManager {
         format!("{:x}", hasher.finalize())
     }
 
-    /// Deterministic symmetric obfuscation keyed with user_id + salt ("v1:" + hex)
-    /// so signed-in Google-verified users can view or recover their password on this device & cloud.
-    pub fn encrypt_password_for_user(user_id: &str, salt: &str, plain: &str) -> String {
-        let bytes = plain.as_bytes();
-        let mut out_hex = String::with_capacity(bytes.len() * 2 + 3);
-        out_hex.push_str("v1:");
-        for (idx, b) in bytes.iter().enumerate() {
-            let block_idx = idx / 32;
-            let mut hasher = Sha256::new();
-            hasher.update(format!("spytify_pwd_v1:{}:{}:{}", user_id, salt, block_idx).as_bytes());
-            let key_block = hasher.finalize();
-            let enc = b ^ key_block[idx % 32];
-            out_hex.push_str(&format!("{:02x}", enc));
-        }
-        out_hex
-    }
-
-    pub fn decrypt_password_for_user(user_id: &str, salt: &str, cipher: &str) -> Option<String> {
-        let hex_part = cipher.strip_prefix("v1:")?;
-        if hex_part.is_empty() || hex_part.len() % 2 != 0 {
-            return None;
-        }
-        let mut plain_bytes = Vec::with_capacity(hex_part.len() / 2);
-        for (idx, chunk) in hex_part.as_bytes().chunks(2).enumerate() {
-            let pair = std::str::from_utf8(chunk).ok()?;
-            let enc = u8::from_str_radix(pair, 16).ok()?;
-            let block_idx = idx / 32;
-            let mut hasher = Sha256::new();
-            hasher.update(format!("spytify_pwd_v1:{}:{}:{}", user_id, salt, block_idx).as_bytes());
-            let key_block = hasher.finalize();
-            plain_bytes.push(enc ^ key_block[idx % 32]);
-        }
-        String::from_utf8(plain_bytes).ok()
-    }
-
     pub fn generate_deterministic_user_id(identifier: &str) -> String {
         let clean = identifier.trim().to_lowercase();
         let mut hasher = Sha256::new();
@@ -241,7 +208,6 @@ impl DatabaseManager {
         // Unified deterministic user ID based on email (or username) so it matches across all devices & Google login
         let seed = email_clean.as_deref().unwrap_or(&username_clean);
         let user_id = Self::generate_deterministic_user_id(seed);
-        let password_cipher = Self::encrypt_password_for_user(&user_id, &salt, password);
 
         let disp_name = if display_name.trim().is_empty() {
             username.trim()
@@ -252,8 +218,8 @@ impl DatabaseManager {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
         conn.execute(
-            "INSERT INTO users (id, username, email, password_hash, salt, display_name, password_cipher) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![user_id, username_clean, email_clean, password_hash, salt, disp_name, password_cipher],
+            "INSERT INTO users (id, username, email, password_hash, salt, display_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![user_id, username_clean, email_clean, password_hash, salt, disp_name],
         )
         .map_err(|e| {
             if e.to_string().contains("UNIQUE constraint failed: users.username") {
@@ -315,13 +281,6 @@ impl DatabaseManager {
         if input_hash != stored_hash {
             return Err("Tài khoản / Email hoặc mật khẩu không chính xác".to_string());
         }
-
-        // Backfill recoverable password cipher on login so user can view it in Profile Security
-        let cipher = Self::encrypt_password_for_user(&id, &salt, password);
-        let _ = conn.execute(
-            "UPDATE users SET password_cipher = ?1 WHERE id = ?2",
-            params![cipher, id],
-        );
 
         Ok(User {
             id,
@@ -439,7 +398,6 @@ impl DatabaseManager {
         salt: &str,
         display_name: &str,
         avatar: Option<&str>,
-        password_cipher: Option<&str>,
     ) -> Result<User, String> {
         let clean_avatar = avatar.map(|s| s.trim()).filter(|s| !s.is_empty());
         {
@@ -454,7 +412,7 @@ impl DatabaseManager {
 
             conn.execute(
                 "INSERT INTO users (id, username, email, password_hash, salt, display_name, avatar, password_cipher)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
                  ON CONFLICT(id) DO UPDATE SET
                     username = excluded.username,
                     email = excluded.email,
@@ -465,8 +423,8 @@ impl DatabaseManager {
                         WHEN users.avatar LIKE 'data:image/%' THEN users.avatar
                         ELSE COALESCE(NULLIF(TRIM(excluded.avatar), ''), NULLIF(TRIM(users.avatar), ''))
                     END,
-                    password_cipher = COALESCE(excluded.password_cipher, users.password_cipher)",
-                params![id, username, email, password_hash, salt, display_name, clean_avatar, password_cipher],
+                    password_cipher = NULL",
+                params![id, username, email, password_hash, salt, display_name, clean_avatar],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -634,11 +592,10 @@ impl DatabaseManager {
         }
         let salt = Uuid::new_v4().to_string();
         let password_hash = Self::hash_password(new_password_plain, &salt);
-        let password_cipher = Self::encrypt_password_for_user(user_id, &salt, new_password_plain);
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "UPDATE users SET password_hash = ?1, salt = ?2, password_cipher = ?3 WHERE id = ?4",
-            rusqlite::params![password_hash, salt, password_cipher, user_id],
+            "UPDATE users SET password_hash = ?1, salt = ?2, password_cipher = NULL WHERE id = ?3",
+            rusqlite::params![password_hash, salt, user_id],
         )
         .map_err(|e| e.to_string())?;
         Ok((password_hash, salt))
@@ -665,27 +622,12 @@ impl DatabaseManager {
         Ok(())
     }
 
-    pub fn get_recoverable_password(&self, user_id: &str) -> Option<String> {
-        let conn = self.conn.lock().ok()?;
-        let mut stmt = conn
-            .prepare("SELECT salt, password_cipher FROM users WHERE id = ?1")
-            .ok()?;
-        let row = stmt
-            .query_row(params![user_id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-            })
-            .ok()?;
-        let (salt, cipher_opt) = row;
-        let cipher = cipher_opt?;
-        Self::decrypt_password_for_user(user_id, &salt, &cipher)
-    }
-
     pub fn setup_username_and_password(
         &self,
         user_id: &str,
         new_username: &str,
         new_password_plain: &str,
-    ) -> Result<(User, String, String, String), String> {
+    ) -> Result<(User, String, String), String> {
         let clean_username = new_username.trim().trim_start_matches('@').to_lowercase();
         if clean_username.len() < 3 || clean_username.len() > 24 {
             return Err("Username phải từ 3–24 ký tự".to_string());
@@ -702,7 +644,6 @@ impl DatabaseManager {
 
         let salt = Uuid::new_v4().to_string();
         let password_hash = Self::hash_password(new_password_plain, &salt);
-        let password_cipher = Self::encrypt_password_for_user(user_id, &salt, new_password_plain);
 
         {
             let conn = self.conn.lock().map_err(|e| e.to_string())?;
@@ -725,8 +666,8 @@ impl DatabaseManager {
             }
 
             conn.execute(
-                "UPDATE users SET username = ?1, password_hash = ?2, salt = ?3, password_cipher = ?4 WHERE id = ?5",
-                params![clean_username, password_hash, salt, password_cipher, user_id],
+                "UPDATE users SET username = ?1, password_hash = ?2, salt = ?3, password_cipher = NULL WHERE id = ?4",
+                params![clean_username, password_hash, salt, user_id],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -735,7 +676,7 @@ impl DatabaseManager {
             .get_user_by_id(user_id)?
             .ok_or_else(|| "Không tìm thấy tài khoản sau khi cập nhật".to_string())?;
 
-        Ok((user, password_hash, salt, password_cipher))
+        Ok((user, password_hash, salt))
     }
 
     pub fn link_google_to_user(

@@ -1,4 +1,12 @@
 import crypto from 'node:crypto';
+import {
+  applyCors,
+  authenticateApiCaller,
+  checkRateLimit,
+  resolveVerifiedSpytifyUserId,
+  sendJson,
+  timingSafeEqualStrings,
+} from './_security.js';
 
 const ALLOWED_FOLDERS = new Set(['chat', 'avatars', 'banners', 'servers', 'files']);
 const MAX_R2_IMAGE_BYTES = 1.5 * 1024 * 1024; // 1.5 MiB decoded binary limit
@@ -13,12 +21,6 @@ const MIME_TO_EXT = {
   'image/gif': 'gif',
   'image/avif': 'avif',
 };
-
-function sendJson(res, statusCode, payload) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify(payload));
-}
 
 export function sanitizeR2Scope(scope) {
   if (typeof scope !== 'string') return 'general';
@@ -195,6 +197,9 @@ async function readJsonBody(req) {
     return req.body;
   }
   if (typeof req.body === 'string') {
+    if (Buffer.byteLength(req.body, 'utf8') > MAX_RAW_BODY_BYTES) {
+      throw new Error('Payload too large');
+    }
     return JSON.parse(req.body);
   }
   const chunks = [];
@@ -212,18 +217,43 @@ async function readJsonBody(req) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-spytify-upload-key');
-
-  if (req.method === 'OPTIONS') {
-    res.statusCode = 204;
-    res.end();
-    return;
-  }
+  const cors = applyCors(req, res, {
+    methods: 'POST, OPTIONS',
+    allowHeaders: 'Content-Type, Authorization, x-spytify-upload-key',
+  });
+  if (cors.handled) return;
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  if (!checkRateLimit(req, res, { bucket: 'r2_ip', limit: 30, windowMs: 60_000 })) {
+    return;
+  }
+
+  const expectedSecret = process.env.R2_UPLOAD_SECRET?.trim();
+  const providedKey = req.headers?.['x-spytify-upload-key'];
+  const isServiceKeyAuthorized =
+    Boolean(expectedSecret) &&
+    typeof providedKey === 'string' &&
+    timingSafeEqualStrings(providedKey, expectedSecret);
+
+  let auth = null;
+  if (!isServiceKeyAuthorized) {
+    auth = await authenticateApiCaller(req);
+    if (!auth.ok) {
+      return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+    }
+    if (
+      !checkRateLimit(req, res, {
+        bucket: 'r2_usr',
+        limit: 25,
+        windowMs: 60_000,
+        keySuffix: auth.userId,
+      })
+    ) {
+      return;
+    }
   }
 
   const accountId = process.env.R2_ACCOUNT_ID?.trim();
@@ -240,14 +270,6 @@ export default async function handler(req, res) {
     });
   }
 
-  const expectedSecret = process.env.R2_UPLOAD_SECRET?.trim();
-  if (expectedSecret) {
-    const providedKey = req.headers?.['x-spytify-upload-key'];
-    if (providedKey !== expectedSecret) {
-      return sendJson(res, 401, { ok: false, error: 'Unauthorized upload key' });
-    }
-  }
-
   let body;
   try {
     body = await readJsonBody(req);
@@ -260,7 +282,14 @@ export default async function handler(req, res) {
   }
 
   const folder = ALLOWED_FOLDERS.has(body?.folder) ? body.folder : 'chat';
-  const safeScope = sanitizeR2Scope(body?.scope);
+  let safeScope = sanitizeR2Scope(body?.scope);
+  if ((folder === 'avatars' || folder === 'banners') && auth?.ok) {
+    const verifiedUserId = await resolveVerifiedSpytifyUserId(
+      auth,
+      typeof body?.scope === 'string' ? body.scope : ''
+    );
+    safeScope = sanitizeR2Scope(verifiedUserId || auth.userId);
+  }
   const parsed =
     folder === 'files'
       ? parseFilePayload({

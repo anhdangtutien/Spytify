@@ -11,8 +11,9 @@ import {
   Volume2, Sliders, RotateCcw, Search, Edit3,
   ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
   KeyRound, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine
+  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine, Wrench, Phone, MessageCircle
 } from 'lucide-react';
+import { SpytifyBrandLogo } from './Icons';
 import { getContrastTextColor, getReadableAccentColor } from '../utils/trackUtils';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { 
@@ -26,18 +27,25 @@ import {
   cloudFetchProfilesBasicByIds,
   extractGoogleAvatarFromSessionUser,
   getSupabaseClient,
-  encryptPasswordForUser,
   isRealPasswordHash
 } from '../services/supabase';
 import { generateTotpSecret, getOtpAuthUrl, getQrCodeImageUrl, verifyTotp } from '../services/totp';
 import {
   checkStartupUpdatePolicy,
   CURRENT_VERSION,
+  fetchLatestReleaseForRepair,
   isStartupUpdateNotifyEnabled,
   setStartupUpdateNotifyEnabled,
   UpdateInfo,
 } from '../services/updater';
 import { openWebsite, getWebsiteUrl, setWebsiteUrl, DEFAULT_WEBSITE_URL } from '../services/website';
+
+const DEVELOPER_PHONE_RAW = '0817238929';
+const DEVELOPER_PHONE_DISPLAY = '0817 238 929';
+const DEVELOPER_ZALO_URL = 'https://zalo.me/0817238929';
+const DEVELOPER_GITHUB_URL = 'https://github.com/anhdangtutien/Spytify';
+const DEVELOPER_ISSUES_URL = 'https://github.com/anhdangtutien/Spytify/issues';
+const DEVELOPER_TERMS_URL = 'https://www.spytify.stream/terms.html';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, pickLang } from '../locales/i18n';
 import {
   getSpyAvatars,
@@ -221,7 +229,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [isTogglingStartup, setIsTogglingStartup] = useState(false);
   const [launchStartupMsg, setLaunchStartupMsg] = useState<string | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [isPreparingRepair, setIsPreparingRepair] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [copiedContactItem, setCopiedContactItem] = useState<'phone' | 'diagnostics' | null>(null);
   const [notifyUpdateOnStartup, setNotifyUpdateOnStartup] = useState<boolean>(() =>
     isStartupUpdateNotifyEnabled()
   );
@@ -532,6 +542,42 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const handleRepairReinstallApp = async () => {
+    setIsPreparingRepair(true);
+    setUpdateStatusMsg(null);
+    try {
+      const repairInfo = await fetchLatestReleaseForRepair();
+      if (onOpenUpdateModal) {
+        onOpenUpdateModal(repairInfo);
+      }
+    } catch (e: any) {
+      setUpdateStatusMsg(
+        getTranslation(language, 'settings.updateCheckError', { error: e?.message || String(e) })
+      );
+      setTimeout(() => setUpdateStatusMsg(null), 5000);
+    } finally {
+      setIsPreparingRepair(false);
+    }
+  };
+
+  const handleCopyContactItem = async (key: 'phone' | 'diagnostics', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedContactItem(key);
+      setTimeout(() => {
+        setCopiedContactItem(prev => (prev === key ? null : prev));
+      }, 2000);
+    } catch {}
+  };
+
+  const handleOpenContactUrl = async (url: string) => {
+    try {
+      await openUrl(url);
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   // Supabase Cloud State (Only custom settings are editable; system default keys are never exposed in input boxes)
   const [supabaseConfig, setSupabaseConfig] = useState(getCustomSupabaseConfig());
   const [showSupabaseSettings, setShowSupabaseSettings] = useState(false);
@@ -779,16 +825,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }
       }
 
-      // 2. Cập nhật mật khẩu mới vào SQLite (tự động mã hóa password_cipher để xem lại)
+      // 2. Cập nhật mật khẩu mới vào SQLite nội bộ
       const [newHash, newSalt] = await invoke<[string, string]>('auth_update_password', {
         userId: currentUser.id,
         newPassword: newPasswordInput,
       });
 
-      // 3. Đồng bộ mật khẩu mới + cipher lên Supabase Cloud
+      // 3. Đồng bộ mật khẩu mới lên Cloud (xác minh mật khẩu cũ trên server)
       if (isSupabaseConfigured()) {
-        const pwdCipher = await encryptPasswordForUser(currentUser.id, newSalt, newPasswordInput);
-        await cloudResetUserPassword(currentUser.id, newHash, newSalt, pwdCipher);
+        await cloudResetUserPassword(currentUser.id, newHash, newSalt, {
+          newPasswordPlain: newPasswordInput,
+          currentPasswordPlain: currentPasswordInput,
+        });
       }
 
       // 4. Cập nhật bộ nhớ Đăng nhập nhanh (chỉ cập nhật nếu tài khoản này đã bật lưu mật khẩu trước đó)
@@ -1087,7 +1135,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           className="w-full h-full object-cover object-center"
         />
       )}
-      <div className="absolute inset-0 bg-black/45 opacity-0 group-hover/banner:opacity-100 flex items-center justify-center transition-opacity pointer-events-none">
+      <div data-keep-dark="true" className="absolute inset-0 bg-black/45 opacity-0 group-hover/banner:opacity-100 flex items-center justify-center transition-opacity pointer-events-none">
         <span className="w-11 h-11 rounded-full bg-black/65 border border-white/20 backdrop-blur-md flex items-center justify-center text-white shadow-lg">
           <Camera className="w-5 h-5" />
         </span>
@@ -1360,7 +1408,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     | 'cloud_sync'
     | 'system'
     | 'language'
-    | 'activity_history';
+    | 'activity_history'
+    | 'about_contact';
 
   const [activeTab, setActiveTab] = useState<SettingsSectionKey>('profile_appearance');
   const [searchFilter, setSearchFilter] = useState('');
@@ -1411,6 +1460,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       'system',
       'language',
       ...(isStandaloneWebMode ? [] : (['activity_history'] as const)),
+      'about_contact',
     ];
     if (container.scrollTop + container.clientHeight >= container.scrollHeight - 24) {
       const lastKey = visibleKeys[visibleKeys.length - 1];
@@ -1964,6 +2014,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   { key: 'system' as SettingsSectionKey, label: getTranslation(language, 'settings.navSystem'), icon: Zap },
                   { key: 'language' as SettingsSectionKey, label: getTranslation(language, 'settings.navLanguage'), icon: Globe },
                   { key: 'activity_history' as SettingsSectionKey, label: getTranslation(language, 'settings.navHistory'), icon: Clock },
+                  { key: 'about_contact' as SettingsSectionKey, label: getTranslation(language, 'settings.navAboutContact'), icon: Info },
                 ].filter(item => !isStandaloneWebMode || (item.key !== 'download_storage' && item.key !== 'activity_history')),
               },
             ].map((group) => {
@@ -3766,22 +3817,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {getTranslation(language, 'settings.updateDescription')}
                         </p>
                         {updateStatusMsg && (
-                          <p className="text-xs text-emerald-400 mt-1">{updateStatusMsg}</p>
+                          <p className={`text-xs mt-1 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>{updateStatusMsg}</p>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleManualCheckUpdate}
-                        disabled={isCheckingUpdate}
-                        className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50 self-start sm:self-auto shrink-0`}
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
-                        <span>
-                          {isCheckingUpdate
-                            ? getTranslation(language, 'settings.checking')
-                            : getTranslation(language, 'settings.checkUpdate')}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleManualCheckUpdate}
+                          disabled={isCheckingUpdate || isPreparingRepair}
+                          className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap`}
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
+                          <span>
+                            {isCheckingUpdate
+                              ? getTranslation(language, 'settings.checking')
+                              : getTranslation(language, 'settings.checkUpdate')}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRepairReinstallApp}
+                          disabled={isCheckingUpdate || isPreparingRepair}
+                          title={pickLang(language, {
+                            vi: 'Tải lại và cài đè bản dựng mới nhất để áp dụng bản vá hoặc khắc phục lỗi ứng dụng (giữ nguyên toàn bộ dữ liệu)',
+                            en: 'Force re-download and reinstall the latest build to apply patches or fix app issues (keeps all your data)',
+                            ja: '最新ビルドを強制的に再ダウンロードして再インストールし、パッチ適用や不具合を修復します（データは保持されます）',
+                            zh: '强制重新下载并覆盖安装最新版本，以应用补丁或修复应用异常（保留所有数据）',
+                            ko: '최신 빌드를 강제로 다시 다운로드하여 재설치하고 패치 적용 또는 앱 오류를 복구합니다(모든 데이터 유지)',
+                          })}
+                          className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap`}
+                        >
+                          <Wrench className={`w-3.5 h-3.5 ${isPreparingRepair ? 'animate-pulse' : ''}`} />
+                          <span>
+                            {isPreparingRepair
+                              ? getTranslation(language, 'settings.preparingRepair')
+                              : getTranslation(language, 'settings.repairApp')}
+                          </span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className={`pt-2.5 border-t ${dividerCls} flex items-center justify-between gap-4`}>
@@ -4224,6 +4297,291 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             </section>
           )}
+
+          {/* ─── SECTION 10: ABOUT & CONTACT ─── */}
+          <section
+            ref={el => {
+              sectionRefs.current.about_contact = el;
+            }}
+            className="space-y-4 scroll-mt-6"
+          >
+            <div>
+              <h2 className={headingCls}>
+                {pickLang(language, {
+                  vi: 'Giới thiệu & Liên hệ',
+                  en: 'About & Contact',
+                  ja: 'アプリ情報・お問い合わせ',
+                  zh: '关于与联系',
+                  ko: '정보 및 문의',
+                })}
+              </h2>
+              <p className={subtextCls}>
+                {pickLang(language, {
+                  vi: 'Thông tin phiên bản Spytify, kênh liên hệ trực tiếp với nhà phát triển và báo lỗi.',
+                  en: 'Spytify release details, direct developer support channels, and bug reporting.',
+                  ja: 'Spytify のバージョン情報、開発者への直接連絡、および不具合報告窓口です。',
+                  zh: 'Spytify 版本信息、开发者直连渠道及问题反馈入口。',
+                  ko: 'Spytify 버전 정보, 개발자 직접 문의 및 버그 신고 채널입니다.',
+                })}
+              </p>
+            </div>
+
+            <div className={`${cardCls} divide-y ${dividerCls}`}>
+              {/* App Identity & Diagnostics */}
+              <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <SpytifyBrandLogo
+                    accentColor={accentColor}
+                    themeMode={themeMode}
+                    className="w-10 h-10 rounded-xl shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        Spytify
+                      </p>
+                      <span
+                        className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                          isLight
+                            ? 'bg-slate-100 border-slate-200 text-slate-700'
+                            : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                        }`}
+                      >
+                        v{CURRENT_VERSION}
+                      </span>
+                    </div>
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {pickLang(language, {
+                        vi: 'Trình phát nhạc đa nguồn & phòng nghe Spy Jam mã nguồn mở bởi AnhDangTuTien.',
+                        en: 'Open-source multi-source music player & Spy Jam rooms by AnhDangTuTien.',
+                        ja: 'AnhDangTuTien 開発のオープンソース多ソース音楽プレーヤー＆Spy Jam。',
+                        zh: '由 AnhDangTuTien 开发的开源多源音乐播放器与 Spy Jam 房间。',
+                        ko: 'AnhDangTuTien이 만든 오픈소스 멀티 소스 음악 플레이어 및 Spy Jam.',
+                      })}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyContactItem(
+                      'diagnostics',
+                      `Spytify v${CURRENT_VERSION} | ${typeof navigator !== 'undefined' ? navigator.platform : 'Desktop'} | ${language}`
+                    )
+                  }
+                  className={`${btnSecondaryCls} flex items-center gap-1.5 self-start sm:self-auto shrink-0 whitespace-nowrap`}
+                >
+                  {copiedContactItem === 'diagnostics' ? (
+                    <>
+                      <CheckCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>
+                        {pickLang(language, {
+                          vi: 'Đã chép chẩn đoán',
+                          en: 'Diagnostics copied',
+                          ja: '診断情報をコピー済み',
+                          zh: '已复制诊断信息',
+                          ko: '진단 정보 복사됨',
+                        })}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>
+                        {pickLang(language, {
+                          vi: 'Chép thông tin máy',
+                          en: 'Copy Diagnostics',
+                          ja: '診断情報をコピー',
+                          zh: '复制诊断信息',
+                          ko: '진단 정보 복사',
+                        })}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Contact & Support Channels */}
+              <div className="p-4 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Phone / Zalo Card */}
+                  <div className={`${subCardCls} p-3.5 space-y-2.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-xs font-semibold flex items-center gap-1.5 ${
+                          isLight ? 'text-slate-900' : 'text-white'
+                        }`}
+                      >
+                        <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>
+                          {pickLang(language, {
+                            vi: 'Điện thoại / Zalo',
+                            en: 'Phone / Zalo',
+                            ja: '電話 / Zalo',
+                            zh: '电话 / Zalo',
+                            ko: '전화 / Zalo',
+                          })}
+                        </span>
+                      </span>
+                      <span className={`text-[10px] font-mono ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                        AnhDangTuTien
+                      </span>
+                    </div>
+
+                    <a
+                      href={`tel:${DEVELOPER_PHONE_RAW}`}
+                      className={`block text-base font-bold font-mono tracking-wide transition-colors ${
+                        isLight ? 'text-slate-900 hover:text-emerald-700' : 'text-white hover:text-emerald-400'
+                      }`}
+                    >
+                      {DEVELOPER_PHONE_DISPLAY}
+                    </a>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenContactUrl(DEVELOPER_ZALO_URL)}
+                        className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Zalo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyContactItem('phone', DEVELOPER_PHONE_RAW)}
+                        className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                      >
+                        {copiedContactItem === 'phone' ? (
+                          <>
+                            <CheckCheck className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>
+                              {pickLang(language, {
+                                vi: 'Đã sao chép',
+                                en: 'Copied',
+                                ja: 'コピー済み',
+                                zh: '已复制',
+                                ko: '복사됨',
+                              })}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>
+                              {pickLang(language, {
+                                vi: 'Sao chép SĐT',
+                                en: 'Copy number',
+                                ja: '番号をコピー',
+                                zh: '复制号码',
+                                ko: '번호 복사',
+                              })}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* GitHub & Bug Reports Card */}
+                  <div className={`${subCardCls} p-3.5 space-y-2.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-xs font-semibold flex items-center gap-1.5 ${
+                          isLight ? 'text-slate-900' : 'text-white'
+                        }`}
+                      >
+                        <Globe className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                        <span>
+                          {pickLang(language, {
+                            vi: 'GitHub & Báo lỗi',
+                            en: 'GitHub & Bug Reports',
+                            ja: 'GitHub・不具合報告',
+                            zh: 'GitHub 与反馈',
+                            ko: 'GitHub 및 버그 신고',
+                          })}
+                        </span>
+                      </span>
+                    </div>
+
+                    <p className={`text-xs font-mono truncate ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                      anhdangtutien/Spytify
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenContactUrl(DEVELOPER_GITHUB_URL)}
+                        className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>GitHub</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenContactUrl(DEVELOPER_ISSUES_URL)}
+                        className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                      >
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {pickLang(language, {
+                            vi: 'Báo lỗi',
+                            en: 'Report bug',
+                            ja: '不具合を報告',
+                            zh: '反馈问题',
+                            ko: '버그 신고',
+                          })}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom Website & Terms Row */}
+                <div className={`flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => openWebsite()}
+                      className={`inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer transition-colors ${
+                        isLight ? 'hover:text-slate-800' : 'hover:text-zinc-200'
+                      }`}
+                    >
+                      <span>
+                        {pickLang(language, {
+                          vi: 'Trang chủ Spytify',
+                          en: 'Spytify Website',
+                          ja: 'Spytify 公式サイト',
+                          zh: 'Spytify 官网',
+                          ko: 'Spytify 웹사이트',
+                        })}
+                      </span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenContactUrl(DEVELOPER_TERMS_URL)}
+                      className={`inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer transition-colors ${
+                        isLight ? 'hover:text-slate-800' : 'hover:text-zinc-200'
+                      }`}
+                    >
+                      <span>
+                        {pickLang(language, {
+                          vi: 'Điều khoản & Bảo mật',
+                          en: 'Terms & Privacy',
+                          ja: '利用規約とプライバシー',
+                          zh: '条款与隐私',
+                          ko: '이용약관 및 개인정보',
+                        })}
+                      </span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <span className="font-mono">by AnhDangTuTien</span>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 

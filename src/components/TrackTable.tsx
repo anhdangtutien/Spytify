@@ -54,10 +54,12 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [containerHeight, setContainerHeight] = useState(800);
+  const [tableTop, setTableTop] = useState(0);
   const [sortBy, setSortBy] = useState<string>('default');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
   const [filterQuery, setFilterQuery] = useState<string>('');
   const [displayList, setDisplayList] = useState<Track[]>(tracks);
+  const hasTracks = tracks.length > 0;
 
   // Drag and drop reordering state via Pointer Events (Rock-solid in Tauri / WebView2)
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
@@ -179,6 +181,11 @@ export const TrackTable: React.FC<TrackTableProps> = ({
 
   // Native Rust-powered fast filtering and sorting
   useEffect(() => {
+    if (!filterQuery.trim() && sortBy === 'default') {
+      setDisplayList(tracks);
+      return;
+    }
+
     let isCancelled = false;
 
     const processTracks = async () => {
@@ -243,33 +250,63 @@ export const TrackTable: React.FC<TrackTableProps> = ({
 
   // Virtual Scrolling scroll listener on parent container
   useEffect(() => {
-    const scrollParent = containerRef.current?.closest('.overflow-y-auto') as HTMLElement;
+    if (!hasTracks) {
+      setScrollTop(0);
+      setTableTop(0);
+      return;
+    }
+
+    const scrollParent = containerRef.current?.closest('.overflow-y-auto') as HTMLElement | null;
     if (!scrollParent) return;
+
+    const measureLayout = () => {
+      const h = scrollParent.clientHeight;
+      if (h > 0) {
+        setContainerHeight(prev => (prev === h ? prev : h));
+      }
+      const nextScrollTop = scrollParent.scrollTop;
+      setScrollTop(prev => (prev === nextScrollTop ? prev : nextScrollTop));
+      const node = containerRef.current;
+      if (node) {
+        const nextTableTop = Math.max(
+          0,
+          nextScrollTop + (node.getBoundingClientRect().top - scrollParent.getBoundingClientRect().top)
+        );
+        setTableTop(prev => (Math.abs(prev - nextTableTop) < 1 ? prev : nextTableTop));
+      }
+    };
 
     let ticking = false;
     const onScroll = () => {
       if (!ticking) {
         window.requestAnimationFrame(() => {
-          setScrollTop(scrollParent.scrollTop);
+          measureLayout();
           ticking = false;
         });
         ticking = true;
       }
     };
 
-    const onResize = () => {
-      setContainerHeight(scrollParent.clientHeight || 800);
-    };
-
-    onResize();
+    measureLayout();
     scrollParent.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onResize);
+    window.addEventListener('resize', measureLayout);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        measureLayout();
+      });
+      resizeObserver.observe(scrollParent);
+    }
 
     return () => {
       scrollParent.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', measureLayout);
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
     };
-  }, []);
+  }, [hasTracks]);
 
   const totalCount = displayList.length;
   const isVirtual = totalCount > 25;
@@ -278,10 +315,12 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   let endIndex = totalCount;
 
   if (isVirtual) {
-    const tableTop = containerRef.current?.offsetTop || 0;
     const relativeScroll = Math.max(0, scrollTop - tableTop);
-    startIndex = Math.max(0, Math.floor(relativeScroll / ROW_HEIGHT) - OVERSCAN);
-    endIndex = Math.min(totalCount, Math.ceil((relativeScroll + containerHeight) / ROW_HEIGHT) + OVERSCAN);
+    startIndex = Math.max(0, Math.min(totalCount, Math.floor(relativeScroll / ROW_HEIGHT) - OVERSCAN));
+    endIndex = Math.min(
+      totalCount,
+      Math.max(startIndex, Math.ceil((relativeScroll + containerHeight) / ROW_HEIGHT) + OVERSCAN)
+    );
   }
 
   const visibleTracks = isVirtual ? displayList.slice(startIndex, endIndex) : displayList;

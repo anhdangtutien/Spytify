@@ -13,6 +13,7 @@ import { LanguageCode, getTranslation } from '../locales/i18n';
 import { MarqueeText } from './MarqueeText';
 import { fetchLyrics, LyricsData } from '../services/lyricsService';
 import { MAX_CUSTOM_SLEEP_MINUTES, formatSleepTimerRemaining } from '../utils/sleepTimer';
+import { isTrackLiveStream } from '../utils/playbackTransition';
 
 interface PlayerBarProps {
   currentTrack: Track | null;
@@ -286,36 +287,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
   };
 
-  // Detect true live broadcast (never for local files or recorded sessions)
-  const lowerTitle = currentTrack ? currentTrack.title.toLowerCase() : '';
-  const isRecordedSession =
-    lowerTitle.includes('live lounge') ||
-    lowerTitle.includes('live session') ||
-    lowerTitle.includes('live at') ||
-    lowerTitle.includes('live in') ||
-    lowerTitle.includes('live acoustic') ||
-    lowerTitle.includes('live version') ||
-    lowerTitle.includes('live performance') ||
-    lowerTitle.includes('live cover');
-
-  const isLive = Boolean(
-    currentTrack &&
-    currentTrack.source === 'youtube' &&
-    !isRecordedSession &&
-    (
-      currentTime > 86400 ||
-      (!currentTrack.duration_secs || currentTrack.duration_secs <= 0) ||
-      lowerTitle.includes('24/7') ||
-      lowerTitle.includes('trực tiếp') ||
-      lowerTitle.includes('livestream') ||
-      lowerTitle.includes('live stream') ||
-      lowerTitle.includes('live radio') ||
-      lowerTitle.includes('hip hop radio') ||
-      lowerTitle.includes('lofi radio') ||
-      lowerTitle.includes('chill radio') ||
-      (lowerTitle.includes('radio') && (currentTrack.duration_secs <= 0 || currentTrack.duration_secs > 7200))
-    )
-  );
+  // Detect true live broadcast (never for local files, recorded sessions, or uninitialized metadata duration)
+  const isLive = isTrackLiveStream({
+    source: currentTrack?.source,
+    title: currentTrack?.title,
+    currentTime,
+    duration,
+    trackDurationSecs: currentTrack?.duration_secs,
+  });
 
   // Effective duration: if duration is 0 or unset, fallback immediately to track metadata duration_secs!
   const effectiveDuration = (duration > 0 && duration < 86400)
@@ -512,7 +491,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       {isCompact && (
         <div
           onClick={(e) => handleSeekFromEvent(e, true)}
-          className="absolute top-0 left-0 right-0 h-[3px] hover:h-[6px] transition-all bg-[#181822] cursor-pointer group/compact-seek z-20"
+          className="absolute top-0 left-0 right-0 h-[3px] hover:h-[6px] transition-[height] duration-150 bg-[#181822] cursor-pointer group/compact-seek z-20"
         >
           <div 
             className="h-full pointer-events-none"
@@ -563,7 +542,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     alt={currentTrack.title}
                     referrerPolicy="no-referrer"
                     onError={(e) => handleImageError(e, currentTrack.path_or_url || currentTrack.id)}
-                    loading="lazy"
                     decoding="async"
                     className="w-full h-full object-cover"
                   />

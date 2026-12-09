@@ -1156,7 +1156,7 @@ fn auth_import_user(
     salt: String,
     display_name: String,
     avatar: Option<String>,
-    password_cipher: Option<String>,
+    #[allow(unused_variables)] password_cipher: Option<String>,
     db: State<'_, DatabaseManager>,
 ) -> Result<User, String> {
     db.import_user(
@@ -1167,13 +1167,12 @@ fn auth_import_user(
         &salt,
         &display_name,
         avatar.as_deref(),
-        password_cipher.as_deref(),
     )
 }
 
 #[tauri::command]
-fn auth_get_recoverable_password(user_id: String, db: State<'_, DatabaseManager>) -> Option<String> {
-    db.get_recoverable_password(&user_id)
+fn auth_get_recoverable_password(_user_id: String) -> Option<String> {
+    None
 }
 
 #[tauri::command]
@@ -1182,7 +1181,7 @@ fn auth_setup_username_and_password(
     new_username: String,
     new_password: String,
     db: State<'_, DatabaseManager>,
-) -> Result<(User, String, String, String), String> {
+) -> Result<(User, String, String), String> {
     db.setup_username_and_password(&user_id, &new_username, &new_password)
 }
 
@@ -2052,6 +2051,8 @@ async fn download_and_install_update(
     let mut res = client
         .get(&resolved_url)
         .header("Accept", "application/octet-stream")
+        .header("Cache-Control", "no-cache")
+        .header("Pragma", "no-cache")
         .send()
         .await
         .map_err(|e| format!("Không thể kết nối tải bản cập nhật: {}", e))?;

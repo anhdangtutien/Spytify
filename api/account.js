@@ -1,0 +1,798 @@
+import crypto from 'node:crypto';
+import {
+  applyCors,
+  authenticateApiCaller,
+  buildSupabaseRestHeaders,
+  checkRateLimit,
+  getSessionSecret,
+  getSupabaseServerConfig,
+  readJsonBody,
+  resolveVerifiedSpytifyUserId,
+  sendJson,
+  signSpytifySessionToken,
+  timingSafeEqualStrings,
+} from './_security.js';
+
+const MAX_BODY_BYTES = 128 * 1024;
+const SESSION_TTL_SEC = 30 * 24 * 3600;
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+const PUBLIC_PROFILE_FIELDS = [
+  'id',
+  'username',
+  'display_name',
+  'avatar',
+  'banner',
+  'banner_color',
+  'bio',
+  'thought',
+  'accent_color',
+  'theme_mode',
+  'language',
+  'updated_at',
+];
+
+const WRITABLE_PUBLIC_PROFILE_FIELDS = [
+  'username',
+  'display_name',
+  'avatar',
+  'banner',
+  'banner_color',
+  'bio',
+  'thought',
+  'accent_color',
+  'theme_mode',
+  'language',
+];
+
+export function isRealPasswordHash(hash) {
+  return typeof hash === 'string' && /^[0-9a-f]{64}$/i.test(hash.trim());
+}
+
+export function hashPasswordSha256(password, salt) {
+  return crypto
+    .createHash('sha256')
+    .update(String(password) + String(salt))
+    .digest('hex');
+}
+
+export function generateDeterministicUserId(identifier) {
+  const clean = String(identifier || '').trim().toLowerCase();
+  const hex = crypto
+    .createHash('sha256')
+    .update(`spytify_user_id_v2:${clean}`)
+    .digest('hex');
+  return `usr_${hex.slice(0, 18)}`;
+}
+
+export function sanitizePublicProfile(row) {
+  if (!row || typeof row !== 'object') return null;
+  const clean = {};
+  for (const field of PUBLIC_PROFILE_FIELDS) {
+    if (row[field] !== undefined) {
+      clean[field] = row[field];
+    }
+  }
+  return clean;
+}
+
+export function maskEmail(email) {
+  if (typeof email !== 'string' || !email.includes('@')) return '';
+  const [local, domain] = email.trim().split('@');
+  if (!local || !domain) return '';
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***@${domain}`;
+}
+
+function decodeBase32(secret) {
+  const cleaned = String(secret || '')
+    .toUpperCase()
+    .replace(/[^A-Z2-7]/g, '');
+  if (!cleaned) return null;
+
+  let bits = 0;
+  let value = 0;
+  const bytes = [];
+  for (let i = 0; i < cleaned.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(cleaned[i]);
+    if (idx === -1) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+export function verifyTotpCode(secretBase32, code, nowMs = Date.now()) {
+  const cleanCode = String(code || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode)) return false;
+
+  const key = decodeBase32(secretBase32);
+  if (!key || key.length === 0) return false;
+
+  const currentStep = Math.floor(nowMs / 1000 / 30);
+  for (let offset = -1; offset <= 1; offset++) {
+    const step = currentStep + offset;
+    if (step < 0) continue;
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(step));
+    const hmac = crypto.createHmac('sha1', key).update(counter).digest();
+    const truncOffset = hmac[hmac.length - 1] & 0x0f;
+    const binary =
+      ((hmac[truncOffset] & 0x7f) << 24) |
+      ((hmac[truncOffset + 1] & 0xff) << 16) |
+      ((hmac[truncOffset + 2] & 0xff) << 8) |
+      (hmac[truncOffset + 3] & 0xff);
+    const otp = String(binary % 1_000_000).padStart(6, '0');
+    if (timingSafeEqualStrings(otp, cleanCode)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function mintOptionalSessionToken(userId, username = '') {
+  const secret = getSessionSecret();
+  if (!secret || !userId) return null;
+  try {
+    return signSpytifySessionToken({
+      userId,
+      username,
+      secret,
+      ttlSec: SESSION_TTL_SEC,
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function supabaseServiceFetch(path, { method = 'GET', body, prefer } = {}) {
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const { url } = getSupabaseServerConfig();
+  if (!serviceRoleKey || !url) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is missing');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const headers = buildSupabaseRestHeaders(serviceRoleKey, {
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {}),
+    });
+    const res = await fetch(`${url}/rest/v1/${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    const text = await res.text().catch(() => '');
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {}
+    return { ok: res.ok, status: res.status, data: json, rawText: text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function findProfileById(userId) {
+  const cleanId = String(userId || '').trim();
+  if (!cleanId) return null;
+  const res = await supabaseServiceFetch(
+    `spytify_profiles?select=*&id=eq.${encodeURIComponent(cleanId)}&limit=1`
+  );
+  if (!res.ok || !Array.isArray(res.data)) return null;
+  return res.data[0] || null;
+}
+
+async function findProfileByIdentifier(identifier) {
+  const raw = String(identifier || '').trim().toLowerCase();
+  if (!raw) return null;
+  const cleanUsername = raw.replace(/^@+/, '');
+  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
+  const filter = isEmail
+    ? `email.ilike.${encodeURIComponent(raw)}`
+    : `or=(username.ilike.${encodeURIComponent(cleanUsername)},email.ilike.${encodeURIComponent(raw)})`;
+  const res = await supabaseServiceFetch(`spytify_profiles?select=*&${filter}&limit=1`);
+  if (!res.ok || !Array.isArray(res.data)) return null;
+  return res.data[0] || null;
+}
+
+function isCustomOrR2Avatar(avatar) {
+  return (
+    typeof avatar === 'string' &&
+    (avatar.startsWith('data:image/') || avatar.includes('r2.cloudflarestorage.com') || avatar.includes('cdn.spytify.stream'))
+  );
+}
+
+export default async function handler(req, res) {
+  const cors = applyCors(req, res, {
+    methods: 'POST, OPTIONS',
+    allowHeaders: 'Content-Type, Authorization',
+  });
+  if (cors.handled) return;
+
+  if (req.method !== 'POST') {
+    return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!serviceRoleKey) {
+    return sendJson(res, 503, {
+      ok: false,
+      configured: false,
+      error: 'Account service requires SUPABASE_SERVICE_ROLE_KEY',
+    });
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+
+  let body;
+  try {
+    body = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    const isTooLarge = err?.message === 'Payload too large';
+    return sendJson(res, isTooLarge ? 413 : 400, {
+      ok: false,
+      error: isTooLarge ? 'Request body too large' : 'Invalid JSON body',
+    });
+  }
+
+  const action = typeof body?.action === 'string' ? body.action.trim() : '';
+
+  try {
+    if (action === 'login') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_login', limit: 10, windowMs: 60_000 })) {
+        return;
+      }
+      const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : '';
+      const password = typeof body?.password === 'string' ? body.password : '';
+      if (!identifier || !password) {
+        return sendJson(res, 400, { ok: false, error: 'Identifier and password are required' });
+      }
+
+      const profile = await findProfileByIdentifier(identifier);
+      if (!profile || !profile.password_hash || !profile.salt) {
+        return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
+      }
+      const computed = hashPasswordSha256(password, profile.salt);
+      if (!timingSafeEqualStrings(computed.toLowerCase(), String(profile.password_hash).trim().toLowerCase())) {
+        return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
+      }
+
+      const token = mintOptionalSessionToken(profile.id, profile.username || '');
+      return sendJson(res, 200, {
+        ok: true,
+        profile: sanitizePublicProfile(profile),
+        email: profile.email || null,
+        twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
+        twoFactorScope: profile.two_factor_scope || 'both',
+        token,
+      });
+    }
+
+    if (action === 'register') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_reg', limit: 8, windowMs: 60_000 })) {
+        return;
+      }
+      const rawUsername = typeof body?.username === 'string' ? body.username.trim().toLowerCase().replace(/^@+/, '') : '';
+      const rawEmail = typeof body?.email === 'string' && body.email.trim() ? body.email.trim().toLowerCase() : null;
+      const displayName = typeof body?.displayName === 'string' && body.displayName.trim()
+        ? body.displayName.trim().slice(0, 64)
+        : rawUsername;
+      const rawPassword = typeof body?.password === 'string' ? body.password : '';
+
+      let salt = typeof body?.salt === 'string' ? body.salt.trim() : '';
+      let passwordHash = typeof body?.passwordHash === 'string' ? body.passwordHash.trim() : '';
+      if (rawPassword) {
+        if (rawPassword.length < 6) {
+          return sendJson(res, 400, { ok: false, error: 'Password must be at least 6 characters' });
+        }
+        salt = crypto.randomUUID();
+        passwordHash = hashPasswordSha256(rawPassword, salt);
+      }
+
+      if (!rawUsername || !passwordHash || !salt) {
+        return sendJson(res, 400, { ok: false, error: 'Missing required registration fields' });
+      }
+
+      const userId =
+        typeof body?.id === 'string' && body.id.trim()
+          ? body.id.trim()
+          : generateDeterministicUserId(rawEmail || rawUsername);
+
+      const existing = await findProfileById(userId);
+      const keepExistingPassword =
+        Boolean(existing) &&
+        isRealPasswordHash(existing?.password_hash) &&
+        !isRealPasswordHash(passwordHash);
+
+      const byUsernameRes = await supabaseServiceFetch(
+        `spytify_profiles?select=id,password_hash&username=ilike.${encodeURIComponent(rawUsername)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+      );
+      const conflict = Array.isArray(byUsernameRes.data) ? byUsernameRes.data[0] : null;
+      if (conflict && isRealPasswordHash(conflict.password_hash)) {
+        return sendJson(res, 409, { ok: false, error: 'Username đã có người sử dụng. Vui lòng chọn tên khác.' });
+      }
+
+      const payload = {
+        id: userId,
+        username: rawUsername,
+        display_name: displayName,
+        email: rawEmail ?? existing?.email ?? null,
+        password_hash: keepExistingPassword ? existing.password_hash : passwordHash,
+        salt: keepExistingPassword ? existing.salt : salt,
+        google_id: typeof body?.googleId === 'string' && body.googleId.trim()
+          ? body.googleId.trim()
+          : existing?.google_id || null,
+        avatar: typeof body?.avatar === 'string' && body.avatar.trim()
+          ? body.avatar.trim()
+          : existing?.avatar || null,
+        updated_at: new Date().toISOString(),
+      };
+
+      const upsertRes = await supabaseServiceFetch('spytify_profiles?on_conflict=id', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates,return=representation',
+        body: payload,
+      });
+      if (!upsertRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to register profile' });
+      }
+
+      const saved = Array.isArray(upsertRes.data) && upsertRes.data[0] ? upsertRes.data[0] : payload;
+      const token = mintOptionalSessionToken(saved.id, saved.username || rawUsername);
+      return sendJson(res, 200, {
+        ok: true,
+        profile: sanitizePublicProfile(saved),
+        token,
+      });
+    }
+
+    if (action === 'google_login') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_google', limit: 15, windowMs: 60_000 })) {
+        return;
+      }
+      const auth = await authenticateApiCaller(req);
+      if (!auth.ok || auth.authType !== 'supabase' || !auth.email) {
+        return sendJson(res, 401, { ok: false, error: 'Valid Supabase Google session token required' });
+      }
+
+      const cleanEmail = auth.email;
+      const googleId = auth.googleId;
+      const fallbackName =
+        (typeof body?.displayName === 'string' ? body.displayName.trim() : '') ||
+        cleanEmail.split('@')[0] ||
+        'Google User';
+      const incomingAvatar =
+        typeof body?.avatar === 'string' && body.avatar.trim() ? body.avatar.trim() : null;
+
+      let profile = null;
+      const byGoogleRes = await supabaseServiceFetch(
+        `spytify_profiles?select=*&google_id=eq.${encodeURIComponent(googleId)}&limit=1`
+      );
+      if (byGoogleRes.ok && Array.isArray(byGoogleRes.data) && byGoogleRes.data[0]) {
+        profile = byGoogleRes.data[0];
+      } else {
+        const byEmailRes = await supabaseServiceFetch(
+          `spytify_profiles?select=*&email=ilike.${encodeURIComponent(cleanEmail)}&limit=1`
+        );
+        if (byEmailRes.ok && Array.isArray(byEmailRes.data) && byEmailRes.data[0]) {
+          profile = byEmailRes.data[0];
+        }
+      }
+
+      let isNewUser = false;
+      if (profile) {
+        const resolvedAvatar = isCustomOrR2Avatar(profile.avatar)
+          ? profile.avatar
+          : incomingAvatar || profile.avatar || null;
+        if ((!profile.google_id && googleId) || (resolvedAvatar && resolvedAvatar !== profile.avatar)) {
+          await supabaseServiceFetch(`spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`, {
+            method: 'PATCH',
+            body: {
+              google_id: profile.google_id || googleId,
+              avatar: resolvedAvatar,
+              updated_at: new Date().toISOString(),
+            },
+          });
+          profile = {
+            ...profile,
+            google_id: profile.google_id || googleId,
+            avatar: resolvedAvatar,
+          };
+        }
+      } else {
+        isNewUser = true;
+        const userId = generateDeterministicUserId(cleanEmail);
+        const baseUsername = (cleanEmail.split('@')[0] || 'spy')
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, '');
+        const fallbackUsername = baseUsername.length >= 3 ? baseUsername : `spy_${userId.slice(4, 10)}`;
+
+        const newRow = {
+          id: userId,
+          username: fallbackUsername,
+          display_name: fallbackName,
+          email: cleanEmail,
+          google_id: googleId,
+          password_hash: 'GOOGLE_OAUTH',
+          salt: 'GOOGLE_OAUTH',
+          avatar: incomingAvatar,
+          updated_at: new Date().toISOString(),
+        };
+
+        const insertRes = await supabaseServiceFetch('spytify_profiles?on_conflict=id', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates,return=representation',
+          body: newRow,
+        });
+        if (!insertRes.ok) {
+          return sendJson(res, 502, { ok: false, error: 'Failed to create Google profile' });
+        }
+        profile = Array.isArray(insertRes.data) && insertRes.data[0] ? insertRes.data[0] : newRow;
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        profile: sanitizePublicProfile(profile),
+        email: profile.email || cleanEmail,
+        hasPassword: isRealPasswordHash(profile.password_hash),
+        twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
+        twoFactorScope: profile.two_factor_scope || 'both',
+        isNewUser,
+      });
+    }
+
+    if (action === 'get_security_status') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_sec', limit: 30, windowMs: 60_000 })) {
+        return;
+      }
+      const auth = await authenticateApiCaller(req);
+      if (!auth.ok) {
+        return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+      }
+      const userId = await resolveVerifiedSpytifyUserId(
+        auth,
+        typeof body?.userId === 'string' ? body.userId : ''
+      );
+      if (!userId) {
+        return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+      }
+      const profile = await findProfileById(userId);
+      if (!profile) {
+        return sendJson(res, 404, { ok: false, error: 'Profile not found' });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        hasPassword: isRealPasswordHash(profile.password_hash),
+        hasGoogle: Boolean(profile.google_id || profile.email),
+        username: profile.username || undefined,
+        displayName: profile.display_name || null,
+        email: profile.email || null,
+        twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
+        twoFactorScope: profile.two_factor_scope || 'both',
+      });
+    }
+
+    if (action === 'update_profile') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_upd', limit: 30, windowMs: 60_000 })) {
+        return;
+      }
+      const auth = await authenticateApiCaller(req);
+      if (!auth.ok) {
+        return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+      }
+      const userId = await resolveVerifiedSpytifyUserId(
+        auth,
+        typeof body?.userId === 'string' ? body.userId : ''
+      );
+      if (!userId) {
+        return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+      }
+
+      const rawFields = body?.fields && typeof body.fields === 'object' ? body.fields : body;
+      const updatePayload = {
+        updated_at: new Date().toISOString(),
+      };
+      for (const field of WRITABLE_PUBLIC_PROFILE_FIELDS) {
+        if (rawFields[field] !== undefined) {
+          updatePayload[field] = rawFields[field];
+        }
+      }
+
+      if (typeof updatePayload.username === 'string') {
+        const cleanUname = updatePayload.username.trim().replace(/^@+/, '').toLowerCase();
+        if (!cleanUname) {
+          return sendJson(res, 400, { ok: false, error: 'Invalid username' });
+        }
+        updatePayload.username = cleanUname;
+        const conflictRes = await supabaseServiceFetch(
+          `spytify_profiles?select=id,password_hash&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+        );
+        const conflict = Array.isArray(conflictRes.data) ? conflictRes.data[0] : null;
+        if (conflict && isRealPasswordHash(conflict.password_hash)) {
+          return sendJson(res, 409, { ok: false, error: 'Username đã tồn tại. Vui lòng chọn tên khác.' });
+        }
+      }
+
+      const patchRes = await supabaseServiceFetch(
+        `spytify_profiles?id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: updatePayload,
+        }
+      );
+      if (!patchRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to update profile' });
+      }
+      const saved = Array.isArray(patchRes.data) && patchRes.data[0] ? patchRes.data[0] : { id: userId, ...updatePayload };
+      return sendJson(res, 200, { ok: true, profile: sanitizePublicProfile(saved) });
+    }
+
+    if (action === 'setup_credentials' || action === 'change_password') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_creds', limit: 10, windowMs: 60_000 })) {
+        return;
+      }
+      const auth = await authenticateApiCaller(req);
+      if (!auth.ok) {
+        return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+      }
+      const userId = await resolveVerifiedSpytifyUserId(
+        auth,
+        typeof body?.userId === 'string' ? body.userId : ''
+      );
+      if (!userId) {
+        return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+      }
+
+      const profile = await findProfileById(userId);
+      if (!profile) {
+        return sendJson(res, 404, { ok: false, error: 'Profile not found' });
+      }
+
+      if (action === 'change_password' && isRealPasswordHash(profile.password_hash)) {
+        const currentPwd = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
+        if (!currentPwd || !profile.salt) {
+          return sendJson(res, 401, { ok: false, error: 'Mật khẩu hiện tại không chính xác.' });
+        }
+        const computedCur = hashPasswordSha256(currentPwd, profile.salt);
+        if (!timingSafeEqualStrings(computedCur.toLowerCase(), String(profile.password_hash).trim().toLowerCase())) {
+          return sendJson(res, 401, { ok: false, error: 'Mật khẩu hiện tại không chính xác.' });
+        }
+      }
+
+      let nextSalt = typeof body?.newSalt === 'string' ? body.newSalt.trim() : '';
+      let nextHash = typeof body?.newPasswordHash === 'string' ? body.newPasswordHash.trim() : '';
+      const newPasswordPlain = typeof body?.newPassword === 'string' ? body.newPassword : '';
+      if (newPasswordPlain) {
+        if (newPasswordPlain.length < 6) {
+          return sendJson(res, 400, { ok: false, error: 'Mật khẩu mới phải từ 6 ký tự trở lên' });
+        }
+        nextSalt = crypto.randomUUID();
+        nextHash = hashPasswordSha256(newPasswordPlain, nextSalt);
+      }
+
+      if (!isRealPasswordHash(nextHash) || !nextSalt) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid password payload' });
+      }
+
+      const updateFields = {
+        password_hash: nextHash,
+        salt: nextSalt,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (typeof body?.newUsername === 'string' && body.newUsername.trim()) {
+        const cleanUname = body.newUsername.trim().replace(/^@+/, '').toLowerCase();
+        const conflictRes = await supabaseServiceFetch(
+          `spytify_profiles?select=id,password_hash&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+        );
+        const conflict = Array.isArray(conflictRes.data) ? conflictRes.data[0] : null;
+        if (conflict && isRealPasswordHash(conflict.password_hash)) {
+          return sendJson(res, 409, { ok: false, error: 'Username này đã có người sử dụng. Vui lòng chọn tên khác.' });
+        }
+        updateFields.username = cleanUname;
+      }
+
+      if (typeof body?.displayName === 'string' && body.displayName.trim()) {
+        updateFields.display_name = body.displayName.trim().slice(0, 64);
+      }
+
+      const patchRes = await supabaseServiceFetch(
+        `spytify_profiles?id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: updateFields,
+        }
+      );
+      if (!patchRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to update account credentials' });
+      }
+
+      const saved = Array.isArray(patchRes.data) && patchRes.data[0] ? patchRes.data[0] : { ...profile, ...updateFields };
+      const token = mintOptionalSessionToken(userId, saved.username || profile.username || '');
+      return sendJson(res, 200, {
+        ok: true,
+        profile: sanitizePublicProfile(saved),
+        token,
+      });
+    }
+
+    if (action === 'reset_password') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_reset', limit: 8, windowMs: 60_000 })) {
+        return;
+      }
+      const targetUserId = typeof body?.userId === 'string' ? body.userId.trim() : '';
+      const totpCode = typeof body?.totpCode === 'string' ? body.totpCode.trim() : '';
+      const rawAuth = req?.headers?.authorization || req?.headers?.Authorization;
+      const hasBearer =
+        typeof rawAuth === 'string' && rawAuth.trim().toLowerCase().startsWith('bearer ');
+
+      if (!hasBearer && !totpCode) {
+        return sendJson(res, 401, { ok: false, error: 'Valid recovery OTP or 2FA proof is required' });
+      }
+
+      let profile = targetUserId ? await findProfileById(targetUserId) : null;
+      let proofVerified = false;
+
+      if (hasBearer) {
+        const auth = await authenticateApiCaller(req);
+        if (auth.ok && auth.authType === 'supabase' && auth.email) {
+          if (!profile) {
+            profile = await findProfileByIdentifier(auth.email);
+          }
+          if (profile && (!profile.email || profile.email.toLowerCase() === auth.email)) {
+            proofVerified = true;
+          }
+        }
+      }
+
+      if (!proofVerified && profile && totpCode) {
+        const scope = profile.two_factor_scope || 'both';
+        if (
+          profile.two_factor_enabled &&
+          profile.two_factor_secret &&
+          (scope === 'both' || scope === 'reset_password') &&
+          verifyTotpCode(profile.two_factor_secret, totpCode)
+        ) {
+          proofVerified = true;
+        }
+      }
+
+      if (!proofVerified || !profile) {
+        return sendJson(res, 401, { ok: false, error: 'Valid recovery OTP or 2FA proof is required' });
+      }
+
+      let nextSalt = typeof body?.newSalt === 'string' ? body.newSalt.trim() : '';
+      let nextHash = typeof body?.newPasswordHash === 'string' ? body.newPasswordHash.trim() : '';
+      const newPasswordPlain = typeof body?.newPassword === 'string' ? body.newPassword : '';
+      if (newPasswordPlain) {
+        if (newPasswordPlain.length < 6) {
+          return sendJson(res, 400, { ok: false, error: 'Mật khẩu mới phải từ 6 ký tự trở lên' });
+        }
+        nextSalt = crypto.randomUUID();
+        nextHash = hashPasswordSha256(newPasswordPlain, nextSalt);
+      }
+      if (!isRealPasswordHash(nextHash) || !nextSalt) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid new password payload' });
+      }
+
+      const patchRes = await supabaseServiceFetch(
+        `spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`,
+        {
+          method: 'PATCH',
+          body: {
+            password_hash: nextHash,
+            salt: nextSalt,
+            updated_at: new Date().toISOString(),
+          },
+        }
+      );
+      if (!patchRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to reset password' });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'set_two_factor') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_2fa_set', limit: 15, windowMs: 60_000 })) {
+        return;
+      }
+      const auth = await authenticateApiCaller(req);
+      if (!auth.ok) {
+        return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+      }
+      const userId = await resolveVerifiedSpytifyUserId(
+        auth,
+        typeof body?.userId === 'string' ? body.userId : ''
+      );
+      if (!userId) {
+        return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+      }
+
+      const updateFields = {
+        updated_at: new Date().toISOString(),
+      };
+      if (typeof body?.secret === 'string') {
+        updateFields.two_factor_secret = body.secret;
+      }
+      if (typeof body?.enabled === 'boolean') {
+        updateFields.two_factor_enabled = body.enabled;
+      }
+      if (body?.scope === 'both' || body?.scope === 'login' || body?.scope === 'reset_password') {
+        updateFields.two_factor_scope = body.scope;
+      }
+
+      const patchRes = await supabaseServiceFetch(
+        `spytify_profiles?id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          body: updateFields,
+        }
+      );
+      if (!patchRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to update 2FA settings' });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'verify_2fa') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_2fa_ver', limit: 10, windowMs: 60_000 })) {
+        return;
+      }
+      const userId = typeof body?.userId === 'string' ? body.userId.trim() : '';
+      const code = typeof body?.code === 'string' ? body.code.trim() : '';
+      if (!userId || !code) {
+        return sendJson(res, 400, { ok: false, error: 'userId and code are required' });
+      }
+      const profile = await findProfileById(userId);
+      const valid = Boolean(
+        profile?.two_factor_enabled &&
+        profile?.two_factor_secret &&
+        verifyTotpCode(profile.two_factor_secret, code)
+      );
+      return sendJson(res, 200, { ok: true, valid });
+    }
+
+    if (action === 'lookup_account') {
+      if (!checkRateLimit(req, res, { bucket: 'acct_lookup', limit: 20, windowMs: 60_000 })) {
+        return;
+      }
+      const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : '';
+      if (!identifier) {
+        return sendJson(res, 400, { ok: false, error: 'Identifier is required' });
+      }
+      const profile = await findProfileByIdentifier(identifier);
+      if (!profile) {
+        return sendJson(res, 200, { ok: true, found: false });
+      }
+      const resolvedEmail = profile.email || '';
+      return sendJson(res, 200, {
+        ok: true,
+        found: true,
+        id: profile.id,
+        username: profile.username || '',
+        displayName: profile.display_name || profile.username || 'Operative',
+        email: resolvedEmail,
+        maskedEmail: maskEmail(resolvedEmail),
+        has2Fa: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
+        twoFactorScope: profile.two_factor_scope || 'both',
+      });
+    }
+
+    return sendJson(res, 400, { ok: false, error: 'Unsupported account action' });
+  } catch (err) {
+    return sendJson(res, 502, {
+      ok: false,
+      error: err?.message || 'Account service error',
+    });
+  }
+}
