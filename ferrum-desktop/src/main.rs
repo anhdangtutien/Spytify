@@ -42,8 +42,8 @@ use audio::AudioPlayerManager;
 use base64::Engine as _;
 use cloud_auth::{
     cloud_delete_album, cloud_login, cloud_login_or_create_google_user, cloud_register,
-    cloud_sync_pull, cloud_sync_push, merge_cloud_albums_respecting_tombstones,
-    validate_auth_inputs,
+    cloud_sync_pull, cloud_sync_push, evaluate_password_strength, matches_delete_confirmation,
+    merge_cloud_albums_respecting_tombstones, validate_auth_inputs,
 };
 use google_oauth::run_google_oauth_login;
 use db::DatabaseManager;
@@ -90,8 +90,8 @@ use spyjam_rt::{
     post_channel_message, post_dm_message, prune_stale_peers, prune_stale_voice_peers,
     push_cloud_follow, push_cloud_server_invite, remove_cloud_follow, remove_cloud_server_invite,
     update_cloud_server, CallInvite, CloudFollowEdge, CloudServerInvite, ListeningInfo, OnlinePeer,
-    RemoteCommand, RtEvent, SpyJamChannel, SpyJamDmMessage, SpyJamMessage, SpyJamProfile,
-    SpyJamRtHandle, SpyJamServer, VoicePeer, WatchPartyState, BOT_SLASH_COMMANDS,
+    ReadStateSnapshot, RemoteCommand, RtEvent, SpyJamChannel, SpyJamDmMessage, SpyJamMessage,
+    SpyJamProfile, SpyJamRtHandle, SpyJamServer, VoicePeer, WatchPartyState, BOT_SLASH_COMMANDS,
     OFFICIAL_COMMUNITY_SERVER_ID, OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID,
 };
 use std::borrow::Cow;
@@ -423,6 +423,8 @@ struct AppServices {
     initial_avatar_preset: String,
     initial_custom_avatar: String,
     initial_profile_banner: String,
+    initial_show_visualizer: bool,
+    initial_read_state: ReadStateSnapshot,
     initial_search_history: Vec<String>,
     initial_tour_seen: bool,
     initial_tour_auto_show: bool,
@@ -738,6 +740,16 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         .as_ref()
         .and_then(|d| d.kv_get("ferrum_prefs", "ferrum_profile_banner").ok().flatten())
         .unwrap_or_default();
+    let initial_show_visualizer = db
+        .as_ref()
+        .and_then(|d| d.kv_get("ferrum_prefs", "ferrum_show_visualizer").ok().flatten())
+        .as_deref()
+        == Some("true");
+    let initial_read_state: ReadStateSnapshot = db
+        .as_ref()
+        .and_then(|d| d.kv_get("ferrum_read_state", &user_id).ok().flatten())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
 
     let services = AppServices {
         audio,
@@ -765,6 +777,8 @@ fn init_services() -> (AppServices, Option<Vec<u8>>) {
         initial_avatar_preset: avatar_preset,
         initial_custom_avatar,
         initial_profile_banner,
+        initial_show_visualizer,
+        initial_read_state,
         initial_search_history: search_hist,
         initial_tour_seen,
         initial_tour_auto_show,
@@ -1220,6 +1234,12 @@ fn app_root() -> Element {
     let mut crop_pan = use_signal(|| (0.0f64, 0.0f64));
     let mut crop_dragging = use_signal(|| false);
     let mut crop_drag_anchor = use_signal(|| (0.0f64, 0.0f64, 0.0f64, 0.0f64));
+    let mut show_visualizer = use_signal(|| svc.initial_show_visualizer);
+    let mut viz_open_band = use_signal(|| Option::<&'static str>::None);
+    let mut read_state = use_signal(|| svc.initial_read_state.clone());
+    let mut unread_channels = use_signal(HashSet::<String>::new);
+    let mut show_delete_account_modal = use_signal(|| false);
+    let mut delete_confirm_input = use_signal(String::new);
     let mut wp_expanded = use_signal(|| true);
     let mut wp_search_input = use_signal(String::new);
     let mut wp_search_results = use_signal(Vec::<Track>::new);
@@ -1752,6 +1772,8 @@ fn app_root() -> Element {
                                     lightbox_image_url.set(None);
                                     crop_modal.set(None);
                                     crop_dragging.set(false);
+                                    viz_open_band.set(None);
+                                    show_delete_account_modal.set(false);
                                     if show_tour() {
                                         show_tour.set(false);
                                         let _ = document::eval("window.__spytifyTourOpen = false;");
@@ -2061,8 +2083,10 @@ fn app_root() -> Element {
                                         );
                                     }
                                 }
-                                let matches = selected_server_id().as_deref()
-                                    == Some(msg.server_id.as_str())
+                                let matches = nav().current() == AppView::SpyJam
+                                    && !spyjam_friends_mode()
+                                    && selected_server_id().as_deref()
+                                        == Some(msg.server_id.as_str())
                                     && selected_channel_id().as_deref()
                                         == Some(msg.channel_id.as_str());
                                 if matches {
@@ -2070,6 +2094,8 @@ fn app_root() -> Element {
                                     if !msgs.iter().any(|m| m.id == msg.id) {
                                         msgs.push(msg);
                                     }
+                                } else if msg.sender_id != svc_tick.user_id {
+                                    unread_channels.write().insert(msg.channel_id.clone());
                                 }
                             }
                             RtEvent::IncomingDm(dm) => {
@@ -2878,6 +2904,9 @@ fn app_root() -> Element {
     let win_title_drag = win.clone();
     let win_title_drag_l = win.clone();
     let win_title_drag_c = win.clone();
+    let win_title_dbl_l = win.clone();
+    let win_title_dbl_c = win.clone();
+    let win_title_dbl_r = win.clone();
     let win_min = win.clone();
     let win_max = win.clone();
     let mut sw_mini_pb = switch_window_mode.clone();
@@ -3111,16 +3140,19 @@ fn app_root() -> Element {
                     div {
                         class: "titlebar-drag",
                         onmousedown: move |_| win_title_drag_l.drag(),
+                        ondoubleclick: move |_| win_title_dbl_l.toggle_maximized(),
                     }
                 }
 
                 div {
                     class: "titlebar-center",
                     onmousedown: move |_| win_title_drag_c.drag(),
+                    ondoubleclick: move |_| win_title_dbl_c.toggle_maximized(),
                     button {
                         class: if cur_view == AppView::Home { "home-pill-btn active" } else { "home-pill-btn" },
                         title: "Trang chủ Spytify",
                         onmousedown: move |e| e.stop_propagation(),
+                        ondoubleclick: move |e| e.stop_propagation(),
                         onclick: move |_| {
                             is_search_expanded.set(false);
                             nav_title(AppView::Home);
@@ -3135,6 +3167,7 @@ fn app_root() -> Element {
                         div {
                             class: "{search_wrap_class}",
                             onmousedown: move |e| e.stop_propagation(),
+                            ondoubleclick: move |e| e.stop_propagation(),
                             onclick: move |_| {
                                 if !is_search_expanded() {
                                     is_search_expanded.set(true);
@@ -3202,6 +3235,7 @@ fn app_root() -> Element {
                     div {
                         class: "titlebar-drag",
                         onmousedown: move |_| win_title_drag.drag(),
+                        ondoubleclick: move |_| win_title_dbl_r.toggle_maximized(),
                     }
                     {
                         let rem_pill_cls = if remote_host_enabled() {
@@ -3357,19 +3391,25 @@ fn app_root() -> Element {
                         class: "nav-section",
                         {sidebar_btn(AppView::Home, if vi { "Trang chủ & Smart DJ" } else { "Home & Smart DJ" }, ICON_AUDIO_LINES, None, cur_view == AppView::Home, sidebar_collapsed(), navigate_view.clone())}
                         {sidebar_btn(AppView::Search, if vi { "Tìm kiếm" } else { "Search" }, ICON_SEARCH, None, cur_view == AppView::Search, sidebar_collapsed(), navigate_view.clone())}
-                        {sidebar_btn(
-                            AppView::SpyJam,
-                            "Spy Jam",
-                            &format!("mask:{spyjam_icon_url}"),
-                            if !online_peers().is_empty() {
+                        {
+                            let unread_total = unread_dm_senders().len() + unread_channels().len();
+                            let sj_badge = if unread_total > 0 {
+                                Some((format!("{unread_total}"), "unread-pill-badge"))
+                            } else if !online_peers().is_empty() {
                                 Some((format!("{}", online_peers().len()), "badge-pill badge-emerald"))
                             } else {
                                 None
-                            },
-                            cur_view == AppView::SpyJam,
-                            sidebar_collapsed(),
-                            navigate_view.clone(),
-                        )}
+                            };
+                            sidebar_btn(
+                                AppView::SpyJam,
+                                "Spy Jam",
+                                &format!("mask:{spyjam_icon_url}"),
+                                sj_badge,
+                                cur_view == AppView::SpyJam,
+                                sidebar_collapsed(),
+                                navigate_view.clone(),
+                            )
+                        }
                         {sidebar_btn(
                             AppView::Albums,
                             if vi { "Album của tôi" } else { "My Albums" },
@@ -5398,6 +5438,67 @@ fn app_root() -> Element {
                                                         span { style: "font-size:12px;font-weight:600;color:var(--accent);", {if vi { "Đang hoạt động" } else { "Active" }} }
                                                     }
                                                 }
+                                                if !is_guest_session() {
+                                                    div {
+                                                        class: "settings-panel",
+                                                        style: "border-color:rgba(244,63,94,0.22);margin-top:10px;",
+                                                        div {
+                                                            class: "settings-row",
+                                                            div {
+                                                                div { style: "font-size:12.5px;font-weight:600;", {if vi { "Tạm dừng tài khoản" } else { "Pause Account" }} }
+                                                                div { style: "font-size:11.5px;color:var(--text-muted);margin-top:2px;", {if vi { "Xóa phiên đăng nhập nhanh và chuyển về chế độ Khách cho tới khi đăng nhập lại." } else { "Clear quick-login session and revert to Guest until next sign-in." }} }
+                                                            }
+                                                            button {
+                                                                class: "settings-btn-sec",
+                                                                onclick: {
+                                                                    let db_pause = svc.db.clone();
+                                                                    let rt_pause = svc.rt_handle.clone();
+                                                                    move |_| {
+                                                                        let uid_now = active_user_id();
+                                                                        if let Some(ref db) = db_pause {
+                                                                            let _ = db.kv_set("ferrum_account_paused", &uid_now, "true");
+                                                                            let _ = db.kv_set("ferrum_auth", "active_user_id", "guest");
+                                                                            favorites.set(db.get_favorites("guest").unwrap_or_default());
+                                                                            favorite_ids.set(favorites().iter().map(|t| t.id.clone()).collect());
+                                                                            history_tracks.set(Vec::new());
+                                                                            albums.set(db.kv_get("ferrum_albums", "guest").ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+                                                                        }
+                                                                        active_user_id.set("guest".to_string());
+                                                                        active_username.set("guest".to_string());
+                                                                        active_user_label.set("@guest".to_string());
+                                                                        active_email.set(None);
+                                                                        is_guest_session.set(true);
+                                                                        totp_enabled.set(false);
+                                                                        profile_name.set("Spytify Listener".to_string());
+                                                                        remote_host_enabled.set(false);
+                                                                        if let Some(ref rt) = rt_pause {
+                                                                            rt.update_identity("guest".to_string(), "guest".to_string(), "Spytify Listener".to_string());
+                                                                            rt.set_remote_host(false, "Spytify Ferrum Desktop".to_string());
+                                                                        }
+                                                                        status_note.set(if vi { "Đã tạm dừng tài khoản và chuyển về chế độ Khách.".to_string() } else { "Account paused. Switched to guest session.".to_string() });
+                                                                    }
+                                                                },
+                                                                {if vi { "Tạm dừng" } else { "Pause" }}
+                                                            }
+                                                        }
+                                                        div {
+                                                            class: "settings-row",
+                                                            div {
+                                                                div { style: "font-size:12.5px;font-weight:600;color:#fb7185;", {if vi { "Xóa tài khoản vĩnh viễn" } else { "Delete Account Permanently" }} }
+                                                                div { style: "font-size:11.5px;color:var(--text-muted);margin-top:2px;", {if vi { "Xóa sạch album, lịch sử, avatar, bìa hồ sơ cục bộ và đăng xuất hoàn toàn." } else { "Permanently wipe local albums, preferences, avatar, banner and sign out." }} }
+                                                            }
+                                                            button {
+                                                                class: "settings-btn-sec",
+                                                                style: "color:#fb7185;border-color:rgba(244,63,94,0.35);background:rgba(244,63,94,0.08);",
+                                                                onclick: move |_| {
+                                                                    delete_confirm_input.set(String::new());
+                                                                    show_delete_account_modal.set(true);
+                                                                },
+                                                                {if vi { "Xóa tài khoản" } else { "Delete Account" }}
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
 
                                             section {
@@ -6636,6 +6737,17 @@ fn app_root() -> Element {
                                                                 onclick: move |_| {
                                                                     let room = dm_room_id(&my_id, &p_clone.id);
                                                                     unread_dm_senders.write().remove(&p_clone.id);
+                                                                    {
+                                                                        let ts = now_millis();
+                                                                        let mut rs = read_state.write();
+                                                                        rs.dm_read_at.insert(p_clone.id.clone(), ts);
+                                                                        rs.updated_at = ts;
+                                                                        if let Some(ref db) = db_dm {
+                                                                            if let Ok(json) = serde_json::to_string(&*rs) {
+                                                                                let _ = db.kv_set("ferrum_read_state", &my_id, &json);
+                                                                            }
+                                                                        }
+                                                                    }
                                                                     active_dm_user.set(Some(p_clone.clone()));
                                                                     dm_messages.set(load_dm_local(&db_dm, &room));
                                                                     let c = cfg.clone();
@@ -6752,6 +6864,9 @@ fn app_root() -> Element {
                                                                     let sid_del = srv.id.clone();
                                                                     let cid_del = ch.id.clone();
                                                                     let cfg_del = srv_del_cfg.clone();
+                                                                    let is_ch_unread = unread_channels().contains(&ch.id);
+                                                                    let db_ch_rs = svc.db.clone();
+                                                                    let uid_ch_rs = active_user_id();
                                                                     rsx! {
                                                                         button {
                                                                             key: "{ch.id}",
@@ -6761,6 +6876,18 @@ fn app_root() -> Element {
                                                                                 let cid = ch.id.clone();
                                                                                 let cfg = svc.cloud_cfg.clone();
                                                                                 move |_| {
+                                                                                    unread_channels.write().remove(&cid);
+                                                                                    {
+                                                                                        let ts = now_millis();
+                                                                                        let mut rs = read_state.write();
+                                                                                        rs.channel_read_at.insert(cid.clone(), ts);
+                                                                                        rs.updated_at = ts;
+                                                                                        if let Some(ref db) = db_ch_rs {
+                                                                                            if let Ok(json) = serde_json::to_string(&*rs) {
+                                                                                                let _ = db.kv_set("ferrum_read_state", &uid_ch_rs, &json);
+                                                                                            }
+                                                                                        }
+                                                                                    }
                                                                                     selected_channel_id.set(Some(cid.clone()));
                                                                                     let c = cfg.clone();
                                                                                     let sid_c = sid.clone();
@@ -6784,6 +6911,9 @@ fn app_root() -> Element {
                                                                                 class: "nav-item-left",
                                                                                 SvgIcon { path_html: ICON_HASH, size: 13 }
                                                                                 span { class: "nav-item-label", "{ch.name}" }
+                                                                            }
+                                                                            if is_ch_unread {
+                                                                                span { class: "dm-unread-dot" }
                                                                             }
                                                                             if text_ch_count > 1 {
                                                                                 span {
@@ -10212,6 +10342,30 @@ fn app_root() -> Element {
                                                     }
                                                 }
                                             }
+                                            div {
+                                                style: "display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid rgba(255,255,255,0.06);margin-top:4px;",
+                                                div {
+                                                    div { style: "font-size:12px;font-weight:700;", {if vi { "Hiển thị sóng nhạc (Visualizer)" } else { "Audio Visualizer & Quick EQ" }} }
+                                                    div { style: "font-size:10.5px;color:var(--text-muted);", {if vi { "Dải sóng trực tiếp + chỉnh nhanh Bass / Mid / Treble" } else { "Live spectrum bar + quick Bass / Mid / Treble" }} }
+                                                }
+                                                button {
+                                                    class: if show_visualizer() { "studio-switch on" } else { "studio-switch" },
+                                                    onclick: {
+                                                        let db_viz = svc.db.clone();
+                                                        move |_| {
+                                                            let next = !show_visualizer();
+                                                            show_visualizer.set(next);
+                                                            if !next {
+                                                                viz_open_band.set(None);
+                                                            }
+                                                            if let Some(ref db) = db_viz {
+                                                                let _ = db.kv_set("ferrum_prefs", "ferrum_show_visualizer", if next { "true" } else { "false" });
+                                                            }
+                                                        }
+                                                    },
+                                                    span { class: "studio-switch-thumb" }
+                                                }
+                                            }
                                         }
 
                                         // Sleep Timer Card
@@ -10413,6 +10567,176 @@ fn app_root() -> Element {
                                                             span { style: "font-size:10px;font-variant-numeric:tabular-nums;color:var(--text-muted);", "{band_lbl}" }
                                                         }
                                                     }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live Studio Audio Visualizer + Quick 3-Band EQ Strip (AudioVisualizer.tsx parity)
+            if show_visualizer() && !is_player_minimized() {
+                {
+                    let g_now = eq_gains();
+                    let avg_band = |idxs: &[usize]| -> f32 {
+                        let sum: f32 = idxs.iter().map(|&i| g_now[i]).sum();
+                        ((sum / idxs.len() as f32) * 2.0).round() / 2.0
+                    };
+                    let fmt_db = |v: f32| -> String {
+                        let clean = if v == -0.0 { 0.0 } else { v };
+                        if clean == 0.0 { "0".to_string() } else if clean > 0.0 { format!("+{clean}") } else { format!("{clean}") }
+                    };
+                    let bass_db = avg_band(&[0, 1, 2]);
+                    let mid_db = avg_band(&[3, 4, 5, 6]);
+                    let treble_db = avg_band(&[7, 8, 9]);
+                    let src_lbl = cur_track
+                        .as_ref()
+                        .map(|t| match t.source {
+                            TrackSource::YouTube => "YT Stream",
+                            TrackSource::SoundCloud => "SoundCloud",
+                            TrackSource::Audius => "Audius",
+                            TrackSource::Local => "Local File",
+                        })
+                        .unwrap_or("Ready");
+                    let track_lbl = cur_track
+                        .as_ref()
+                        .map(|t| t.title.clone())
+                        .unwrap_or_else(|| if vi { "Chưa có bài hát".to_string() } else { "No track selected".to_string() });
+                    let bars_cls = if is_playing() { "viz-bars playing" } else { "viz-bars" };
+                    let ob = viz_open_band();
+                    rsx! {
+                        div {
+                            class: "audio-viz-strip",
+                            div {
+                                style: "display:flex;align-items:center;gap:8px;min-width:0;max-width:260px;",
+                                span { style: "color:var(--accent);display:flex;flex-shrink:0;", SvgIcon { path_html: ICON_ACTIVITY, size: 14 } }
+                                span { class: "badge-pill", style: "flex-shrink:0;", "{src_lbl}" }
+                                span { style: "font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{track_lbl}" }
+                            }
+                            div {
+                                class: "{bars_cls}",
+                                for bi in 0..24usize {
+                                    {
+                                        let eq_idx = (bi * 10) / 24;
+                                        let g_v = g_now[eq_idx];
+                                        let wave_base = [36.0f32, 58.0, 74.0, 48.0, 82.0, 64.0, 90.0, 52.0][bi % 8];
+                                        let h_pct = if is_playing() {
+                                            (wave_base + g_v * 2.1).clamp(18.0, 100.0)
+                                        } else {
+                                            (20.0 + (g_v + 12.0) * 0.8).clamp(14.0, 48.0)
+                                        };
+                                        let delay_ms = (bi * 55) % 420;
+                                        let dur_ms = 560 + (bi % 4) * 110;
+                                        rsx! {
+                                            span {
+                                                key: "vbar_{bi}",
+                                                class: "viz-bar",
+                                                style: "height:{h_pct:.0}%;animation-delay:{delay_ms}ms;animation-duration:{dur_ms}ms;",
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            div {
+                                style: "display:flex;align-items:center;gap:5px;flex-shrink:0;",
+                                for (bk, blbl, bval) in [
+                                    ("bass", "BASS", bass_db),
+                                    ("mid", "MID", mid_db),
+                                    ("treble", "TREBLE", treble_db),
+                                ] {
+                                    {
+                                        let is_b_open = ob == Some(bk);
+                                        let bk_s = bk;
+                                        let db_txt = fmt_db(bval);
+                                        rsx! {
+                                            button {
+                                                key: "qeq_{bk}",
+                                                class: if is_b_open { "viz-quick-eq-btn active" } else { "viz-quick-eq-btn" },
+                                                onclick: move |_| {
+                                                    if viz_open_band() == Some(bk_s) {
+                                                        viz_open_band.set(None);
+                                                    } else {
+                                                        viz_open_band.set(Some(bk_s));
+                                                    }
+                                                },
+                                                span { "{blbl}" }
+                                                span { style: "opacity:0.75;font-variant-numeric:tabular-nums;", "{db_txt}" }
+                                            }
+                                        }
+                                    }
+                                }
+                                button {
+                                    class: "ghost-icon-btn",
+                                    style: "width:26px;height:26px;",
+                                    title: if vi { "Mở Equalizer Studio" } else { "Open Equalizer Studio" },
+                                    onclick: move |_| {
+                                        viz_open_band.set(None);
+                                        show_eq_modal.set(true);
+                                    },
+                                    SvgIcon { path_html: ICON_SLIDERS, size: 13 }
+                                }
+                            }
+                            if let Some(band_key) = ob {
+                                {
+                                    let (b_title, b_range, b_indices, cur_v): (&str, &str, Vec<usize>, f32) = match band_key {
+                                        "bass" => ("BASS", "32–125Hz", vec![0, 1, 2], bass_db),
+                                        "mid" => ("MID", "250Hz–2kHz", vec![3, 4, 5, 6], mid_db),
+                                        _ => ("TREBLE", "4–16kHz", vec![7, 8, 9], treble_db),
+                                    };
+                                    let idx_slide = b_indices.clone();
+                                    let idx_reset = b_indices;
+                                    rsx! {
+                                        div {
+                                            class: "viz-eq-popover",
+                                            div {
+                                                style: "display:flex;align-items:center;justify-content:space-between;",
+                                                span { style: "font-size:12px;font-weight:700;", "{b_title} ({b_range})" }
+                                                span { style: "font-size:11.5px;color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums;", "{fmt_db(cur_v)} dB" }
+                                            }
+                                            input {
+                                                r#type: "range",
+                                                min: "-12",
+                                                max: "12",
+                                                step: "0.5",
+                                                value: "{cur_v}",
+                                                style: "width:100%;accent-color:var(--accent);cursor:pointer;",
+                                                oninput: move |e| {
+                                                    if let Ok(v) = e.value().parse::<f32>() {
+                                                        let mut next_g = eq_gains();
+                                                        for &i in &idx_slide {
+                                                            next_g[i] = v.clamp(-12.0, 12.0);
+                                                        }
+                                                        eq_enabled.set(true);
+                                                        eq_preset.set("custom".to_string());
+                                                        eq_gains.set(next_g);
+                                                        apply_eq_to_webview(true, next_g);
+                                                    }
+                                                },
+                                            }
+                                            div {
+                                                style: "display:flex;justify-content:space-between;align-items:center;",
+                                                button {
+                                                    class: "settings-btn-sec",
+                                                    style: "padding:4px 8px;font-size:11px;",
+                                                    onclick: move |_| {
+                                                        let mut next_g = eq_gains();
+                                                        for &i in &idx_reset {
+                                                            next_g[i] = 0.0;
+                                                        }
+                                                        eq_gains.set(next_g);
+                                                        apply_eq_to_webview(eq_enabled(), next_g);
+                                                    },
+                                                    "Reset 0 dB"
+                                                }
+                                                button {
+                                                    class: "settings-btn-sec",
+                                                    style: "padding:4px 8px;font-size:11px;",
+                                                    onclick: move |_| viz_open_band.set(None),
+                                                    {if vi { "Đóng" } else { "Done" }}
                                                 }
                                             }
                                         }
@@ -11563,6 +11887,105 @@ fn app_root() -> Element {
                 }
             }
 
+            // Account Permanent Deletion Confirmation Modal (accountLifecycle.ts parity)
+            if show_delete_account_modal() {
+                {
+                    let cur_u = active_username();
+                    let can_del = matches_delete_confirmation(&delete_confirm_input(), &cur_u);
+                    let db_del = svc.db.clone();
+                    let rt_del = svc.rt_handle.clone();
+                    rsx! {
+                        div {
+                            class: "modal-overlay",
+                            onclick: move |_| show_delete_account_modal.set(false),
+                            div {
+                                class: "crop-modal-card",
+                                style: "max-width:420px;",
+                                onclick: move |e| e.stop_propagation(),
+                                div {
+                                    style: "display:flex;align-items:center;justify-content:space-between;",
+                                    div {
+                                        style: "display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:#fb7185;",
+                                        SvgIcon { path_html: ICON_ALERT_TRIANGLE, size: 17 }
+                                        span { {if vi { "Xóa tài khoản vĩnh viễn" } else { "Delete Account Permanently" }} }
+                                    }
+                                    button {
+                                        class: "ghost-icon-btn",
+                                        onclick: move |_| show_delete_account_modal.set(false),
+                                        SvgIcon { path_html: ICON_CLOSE, size: 15 }
+                                    }
+                                }
+                                p {
+                                    style: "font-size:12px;color:var(--text-muted);line-height:1.5;",
+                                    {if vi {
+                                        format!("Hành động này sẽ xóa dữ liệu cục bộ của @{cur_u} (album, tùy chọn, ảnh đại diện, 2FA). Nhập @{cur_u} để xác nhận:")
+                                    } else {
+                                        format!("This clears local account data for @{cur_u} (albums, preferences, avatar, 2FA). Type @{cur_u} to confirm:")
+                                    }}
+                                }
+                                input {
+                                    class: "plain-input",
+                                    placeholder: "@{cur_u}",
+                                    value: "{delete_confirm_input()}",
+                                    oninput: move |e| delete_confirm_input.set(e.value()),
+                                }
+                                div {
+                                    style: "display:flex;justify-content:flex-end;gap:8px;",
+                                    button {
+                                        class: "settings-btn-sec",
+                                        onclick: move |_| show_delete_account_modal.set(false),
+                                        {if vi { "Hủy" } else { "Cancel" }}
+                                    }
+                                    button {
+                                        class: "settings-btn-sec",
+                                        style: if can_del { "background:#ef4444;border-color:#ef4444;color:#fff;font-weight:700;" } else { "opacity:0.45;cursor:not-allowed;color:#fb7185;" },
+                                        disabled: !can_del,
+                                        onclick: move |_| {
+                                            if !matches_delete_confirmation(&delete_confirm_input(), &active_username()) {
+                                                return;
+                                            }
+                                            let uid_old = active_user_id();
+                                            if let Some(ref db) = db_del {
+                                                let _ = db.kv_delete("ferrum_albums", &uid_old);
+                                                let _ = db.kv_delete("ferrum_deleted_albums", &uid_old);
+                                                let _ = db.kv_delete("ferrum_read_state", &uid_old);
+                                                let _ = db.kv_delete("ferrum_totp", &uid_old);
+                                                let _ = db.kv_delete("ferrum_official_optout", &uid_old);
+                                                let _ = db.kv_set("ferrum_prefs", "ferrum_custom_avatar", "");
+                                                let _ = db.kv_set("ferrum_prefs", "ferrum_profile_banner", "");
+                                                let _ = db.kv_set("ferrum_auth", "active_user_id", "guest");
+                                                favorites.set(db.get_favorites("guest").unwrap_or_default());
+                                                favorite_ids.set(favorites().iter().map(|t| t.id.clone()).collect());
+                                                history_tracks.set(Vec::new());
+                                                albums.set(db.kv_get("ferrum_albums", "guest").ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default());
+                                            }
+                                            custom_avatar.set(String::new());
+                                            profile_banner.set(String::new());
+                                            active_user_id.set("guest".to_string());
+                                            active_username.set("guest".to_string());
+                                            active_user_label.set("@guest".to_string());
+                                            active_email.set(None);
+                                            is_guest_session.set(true);
+                                            totp_enabled.set(false);
+                                            profile_name.set("Spytify Listener".to_string());
+                                            remote_host_enabled.set(false);
+                                            if let Some(ref rt) = rt_del {
+                                                rt.update_identity("guest".to_string(), "guest".to_string(), "Spytify Listener".to_string());
+                                                rt.set_remote_host(false, "Spytify Ferrum Desktop".to_string());
+                                            }
+                                            show_delete_account_modal.set(false);
+                                            delete_confirm_input.set(String::new());
+                                            status_note.set(if vi { "Đã xóa dữ liệu tài khoản cục bộ và đăng xuất.".to_string() } else { "Local account wiped and signed out.".to_string() });
+                                        },
+                                        {if vi { "Xác nhận xóa" } else { "Confirm Delete" }}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // CreateServerModal
             if show_create_server_modal() {
                 {
@@ -12484,6 +12907,56 @@ fn app_root() -> Element {
                                             oninput: move |e| auth_password.set(e.value()),
                                             onkeydown: move |e: KeyboardEvent| {
                                                 if e.key() == Key::Enter { submit_auth(); }
+                                            }
+                                        }
+                                        if auth_tab() == "register" {
+                                            {
+                                                let pwd_now = auth_password();
+                                                let ev = evaluate_password_strength(&pwd_now);
+                                                let (bar_color, lbl_txt) = match ev.score {
+                                                    1 => ("#ef4444", if vi { "Yếu" } else { "Weak" }),
+                                                    2 => ("#fbbf24", if vi { "Trung bình" } else { "Fair" }),
+                                                    3 => ("#10b981", if vi { "Mạnh" } else { "Strong" }),
+                                                    4 => ("#34d399", if vi { "Rất mạnh" } else { "Very strong" }),
+                                                    _ => ("rgba(255,255,255,0.08)", ""),
+                                                };
+                                                rsx! {
+                                                    div {
+                                                        class: "pwd-meter-wrap",
+                                                        if !pwd_now.is_empty() {
+                                                            div {
+                                                                class: "pwd-meter-bars",
+                                                                for step in 1u8..=4 {
+                                                                    span {
+                                                                        key: "pseg_{step}",
+                                                                        class: "pwd-meter-seg",
+                                                                        style: if ev.score >= step { format!("background:{bar_color};") } else { String::new() },
+                                                                    }
+                                                                }
+                                                            }
+                                                            div {
+                                                                style: "display:flex;align-items:center;justify-content:space-between;font-size:11px;",
+                                                                span { style: "color:var(--text-muted);", {if vi { "Mức độ bảo mật" } else { "Password strength" }} }
+                                                                span { style: "font-weight:700;color:{bar_color};", "{lbl_txt}" }
+                                                            }
+                                                        }
+                                                        div {
+                                                            class: "pwd-check-row",
+                                                            for (ok, txt) in [
+                                                                (ev.min_length && ev.max_length, if vi { "8+ ký tự" } else { "8+ chars" }),
+                                                                (ev.has_letter, if vi { "Có chữ cái" } else { "Letters" }),
+                                                                (ev.has_number, if vi { "Có chữ số" } else { "Numbers" }),
+                                                                (ev.has_special, if vi { "Ký tự đặc biệt (!@#$)" } else { "Special char" }),
+                                                            ] {
+                                                                span {
+                                                                    style: if ok { "display:inline-flex;align-items:center;gap:4px;color:#34d399;" } else { "display:inline-flex;align-items:center;gap:4px;color:var(--text-muted);" },
+                                                                    span { style: if ok { "width:6px;height:6px;border-radius:50%;background:#34d399;" } else { "width:6px;height:6px;border-radius:50%;background:#71717a;" } }
+                                                                    span { "{txt}" }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }

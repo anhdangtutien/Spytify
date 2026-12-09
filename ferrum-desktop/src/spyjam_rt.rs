@@ -2354,6 +2354,44 @@ fn build_presence_payload(
     })
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReadStateSnapshot {
+    #[serde(default)]
+    pub dm_read_at: HashMap<String, u64>,
+    #[serde(default)]
+    pub channel_read_at: HashMap<String, u64>,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+#[allow(dead_code)]
+pub fn merge_read_states(local: &ReadStateSnapshot, remote: &ReadStateSnapshot) -> ReadStateSnapshot {
+    let mut dm_read_at = local.dm_read_at.clone();
+    for (k, &v) in &remote.dm_read_at {
+        dm_read_at
+            .entry(k.clone())
+            .and_modify(|cur| *cur = (*cur).max(v))
+            .or_insert(v);
+    }
+    let mut channel_read_at = local.channel_read_at.clone();
+    for (k, &v) in &remote.channel_read_at {
+        channel_read_at
+            .entry(k.clone())
+            .and_modify(|cur| *cur = (*cur).max(v))
+            .or_insert(v);
+    }
+    ReadStateSnapshot {
+        dm_read_at,
+        channel_read_at,
+        updated_at: local.updated_at.max(remote.updated_at),
+    }
+}
+
+#[allow(dead_code)]
+pub fn is_timestamp_unread(msg_ts_ms: u64, last_read_ms: u64) -> bool {
+    msg_ts_ms > 0 && msg_ts_ms > last_read_ms
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2692,5 +2730,30 @@ mod tests {
             Some("5yx6BWlEVcY".to_string())
         );
         assert_eq!(extract_watch_party_video_id("lofi hip hop"), None);
+    }
+
+    #[test]
+    fn merges_read_states_keeping_newest_timestamps() {
+        let mut local = ReadStateSnapshot {
+            dm_read_at: HashMap::from([("u1".to_string(), 100), ("u2".to_string(), 500)]),
+            channel_read_at: HashMap::from([("c1".to_string(), 200)]),
+            updated_at: 500,
+        };
+        let remote = ReadStateSnapshot {
+            dm_read_at: HashMap::from([("u1".to_string(), 300), ("u3".to_string(), 400)]),
+            channel_read_at: HashMap::from([("c1".to_string(), 150), ("c2".to_string(), 600)]),
+            updated_at: 600,
+        };
+        let merged = merge_read_states(&local, &remote);
+        assert_eq!(merged.dm_read_at.get("u1"), Some(&300));
+        assert_eq!(merged.dm_read_at.get("u2"), Some(&500));
+        assert_eq!(merged.dm_read_at.get("u3"), Some(&400));
+        assert_eq!(merged.channel_read_at.get("c1"), Some(&200));
+        assert_eq!(merged.channel_read_at.get("c2"), Some(&600));
+        assert_eq!(merged.updated_at, 600);
+        assert!(is_timestamp_unread(250, 200));
+        assert!(!is_timestamp_unread(200, 200));
+        local.updated_at = 700;
+        assert_eq!(merge_read_states(&local, &remote).updated_at, 700);
     }
 }

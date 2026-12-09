@@ -614,6 +614,66 @@ where
     out
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasswordStrengthEval {
+    pub is_valid: bool,
+    pub score: u8,
+    pub min_length: bool,
+    pub max_length: bool,
+    pub has_letter: bool,
+    pub has_number: bool,
+    pub has_special: bool,
+    pub has_mixed_case: bool,
+}
+
+/// Evaluates password compliance (letters + numbers required, 8-64 chars) and strength tier (0..=4).
+pub fn evaluate_password_strength(password: &str) -> PasswordStrengthEval {
+    let len = password.chars().count();
+    let min_length = len >= 8;
+    let max_length = len <= 64;
+    let has_letter = password.chars().any(|c| c.is_ascii_alphabetic());
+    let has_number = password.chars().any(|c| c.is_ascii_digit());
+    let has_special = password
+        .chars()
+        .any(|c| !c.is_ascii_alphanumeric() && !c.is_whitespace());
+    let has_mixed_case = password.chars().any(|c| c.is_ascii_lowercase())
+        && password.chars().any(|c| c.is_ascii_uppercase());
+
+    let is_valid = min_length && max_length && has_letter && has_number;
+    let score = if len == 0 {
+        0
+    } else if !is_valid {
+        1
+    } else if has_special && len >= 10 && (has_mixed_case || len >= 12) {
+        4
+    } else if has_special || (has_mixed_case && len >= 10) || len >= 12 {
+        3
+    } else {
+        2
+    };
+
+    PasswordStrengthEval {
+        is_valid,
+        score,
+        min_length,
+        max_length,
+        has_letter,
+        has_number,
+        has_special,
+        has_mixed_case,
+    }
+}
+
+/// Case-insensitively matches account delete confirmation against `@username` or `username`.
+pub fn matches_delete_confirmation(input: &str, username: &str) -> bool {
+    let clean_user = username.trim().trim_start_matches('@').to_ascii_lowercase();
+    if clean_user.is_empty() {
+        return false;
+    }
+    let clean_input = input.trim().trim_start_matches('@').to_ascii_lowercase();
+    clean_input == clean_user
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -671,5 +731,33 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].0, "alb_local");
         assert_eq!(merged[1].0, "alb_remote");
+    }
+
+    #[test]
+    fn evaluates_password_strength_tiers() {
+        assert_eq!(evaluate_password_strength("").score, 0);
+        let weak = evaluate_password_strength("abc1");
+        assert!(!weak.is_valid);
+        assert_eq!(weak.score, 1);
+
+        let fair = evaluate_password_strength("abc12345");
+        assert!(fair.is_valid);
+        assert_eq!(fair.score, 2);
+
+        let strong = evaluate_password_strength("Abc1234567");
+        assert!(strong.is_valid);
+        assert_eq!(strong.score, 3);
+
+        let very_strong = evaluate_password_strength("Abc12345!@");
+        assert!(very_strong.is_valid);
+        assert_eq!(very_strong.score, 4);
+    }
+
+    #[test]
+    fn matches_account_delete_confirmation() {
+        assert!(matches_delete_confirmation("@Alice", "alice"));
+        assert!(matches_delete_confirmation("  ALICE ", "@alice"));
+        assert!(!matches_delete_confirmation("bob", "alice"));
+        assert!(!matches_delete_confirmation("alice", ""));
     }
 }
