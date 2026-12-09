@@ -20,9 +20,15 @@ import {
   saveCustomPreset,
   deleteCustomPreset,
 } from '../services/equalizer';
-import { LanguageCode } from '../locales/i18n';
+import { LanguageCode, pickLang } from '../locales/i18n';
 import { Track } from '../types';
 import { getReadableAccentColor } from '../utils/trackUtils';
+import {
+  SLEEP_TIMER_END_OF_ALBUM,
+  SLEEP_TIMER_END_OF_TRACK,
+  formatSleepTimerRemaining,
+  parseCustomSleepMinutes,
+} from '../utils/sleepTimer';
 
 interface EqualizerModalProps {
   isOpen: boolean;
@@ -69,9 +75,24 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   const [customPresets, setCustomPresets] = useState<CustomEqualizerPreset[]>(() => loadCustomPresets());
   const [isSavingPreset, setIsSavingPreset] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
+  const [customSleepHours, setCustomSleepHours] = useState('');
+  const [customSleepMinutes, setCustomSleepMinutes] = useState('');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const saveTimeoutRef = useRef<number | null>(null);
   const draggingBandRef = useRef<number | null>(null);
+
+  const parsedCustomMinutes = parseCustomSleepMinutes(customSleepHours, customSleepMinutes);
+  const isCustomTimerActive =
+    sleepTimerMinutes !== null &&
+    sleepTimerMinutes > 0 &&
+    ![15, 30, 60].includes(sleepTimerMinutes);
+
+  const handleApplyCustomSleepTimer = () => {
+    if (parsedCustomMinutes === null || !onSetSleepTimer) return;
+    onSetSleepTimer(parsedCustomMinutes);
+    setCustomSleepHours('');
+    setCustomSleepMinutes('');
+  };
 
   const presetsScrollRef = useRef<HTMLDivElement | null>(null);
   const isMouseDownRef = useRef(false);
@@ -340,7 +361,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
     if (c) return c.name;
     const b = EQ_PRESETS.find(p => p.id === eqState.presetId);
     if (b) return b.name[language] || b.name['en-US'] || b.id;
-    return language === 'vi' ? 'Tùy chỉnh' : 'Custom';
+    return pickLang(language, {
+      vi: 'Tùy chỉnh',
+      en: 'Custom',
+      ja: 'カスタム',
+      zh: '自定义',
+      ko: '사용자 지정',
+    });
   })();
 
   return (
@@ -364,7 +391,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
         >
           <div className="min-w-0 flex items-center gap-2.5">
             <h2 className="text-sm font-semibold tracking-tight truncate">
-              {language === 'vi' ? 'Âm thanh & Equalizer' : 'Audio & Equalizer'}
+              {pickLang(language, {
+                vi: 'Âm thanh & Equalizer',
+                en: 'Audio & Equalizer',
+                ja: 'オーディオ & イコライザー',
+                zh: '音频与均衡器',
+                ko: '오디오 및 이퀄라이저',
+              })}
             </h2>
             <span
               className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full ${
@@ -378,12 +411,20 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               />
               <span>
                 {eqState.enabled
-                  ? language === 'vi'
-                    ? 'Đang bật'
-                    : 'Active'
-                  : language === 'vi'
-                  ? 'Đã tắt'
-                  : 'Bypassed'}
+                  ? pickLang(language, {
+                      vi: 'Đang bật',
+                      en: 'Active',
+                      ja: '有効',
+                      zh: '已启用',
+                      ko: '활성',
+                    })
+                  : pickLang(language, {
+                      vi: 'Đã tắt',
+                      en: 'Bypassed',
+                      ja: 'バイパス',
+                      zh: '已停用',
+                      ko: '꺼짐',
+                    })}
               </span>
             </span>
           </div>
@@ -392,24 +433,54 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             <button
               type="button"
               onClick={handleToggleEnable}
-              title={eqState.enabled ? (language === 'vi' ? 'Tắt bộ lọc EQ' : 'Disable EQ') : (language === 'vi' ? 'Bật bộ lọc EQ' : 'Enable EQ')}
+              title={
+                eqState.enabled
+                  ? pickLang(language, {
+                      vi: 'Tắt bộ lọc EQ',
+                      en: 'Disable EQ',
+                      ja: 'EQを無効にする',
+                      zh: '关闭均衡器',
+                      ko: 'EQ 끄기',
+                    })
+                  : pickLang(language, {
+                      vi: 'Bật bộ lọc EQ',
+                      en: 'Enable EQ',
+                      ja: 'EQを有効にする',
+                      zh: '开启均衡器',
+                      ko: 'EQ 켜기',
+                    })
+              }
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 eqState.enabled ? segActive : segIdle
               }`}
             >
               {eqState.enabled
-                ? language === 'vi'
-                  ? 'EQ: Bật'
-                  : 'EQ: On'
-                : language === 'vi'
-                ? 'EQ: Tắt'
-                : 'EQ: Off'}
+                ? pickLang(language, {
+                    vi: 'EQ: Bật',
+                    en: 'EQ: On',
+                    ja: 'EQ: オン',
+                    zh: 'EQ: 开',
+                    ko: 'EQ: 켜짐',
+                  })
+                : pickLang(language, {
+                    vi: 'EQ: Tắt',
+                    en: 'EQ: Off',
+                    ja: 'EQ: オフ',
+                    zh: 'EQ: 关',
+                    ko: 'EQ: 꺼짐',
+                  })}
             </button>
 
             <button
               type="button"
               onClick={handleResetToFlat}
-              title={language === 'vi' ? 'Đặt lại về mặc định (0 dB)' : 'Reset to Flat (0 dB)'}
+              title={pickLang(language, {
+                vi: 'Đặt lại về mặc định (0 dB)',
+                en: 'Reset to Flat (0 dB)',
+                ja: 'フラット (0 dB) にリセット',
+                zh: '重置为默认 (0 dB)',
+                ko: '기본값(0 dB)으로 초기화',
+              })}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
                 isLight
                   ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
@@ -417,13 +488,27 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{language === 'vi' ? 'Đặt lại' : 'Reset'}</span>
+              <span className="hidden sm:inline">
+                {pickLang(language, {
+                  vi: 'Đặt lại',
+                  en: 'Reset',
+                  ja: 'リセット',
+                  zh: '重置',
+                  ko: '초기화',
+                })}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label={language === 'vi' ? 'Đóng' : 'Close'}
+              aria-label={pickLang(language, {
+                vi: 'Đóng',
+                en: 'Close',
+                ja: '閉じる',
+                zh: '关闭',
+                ko: '닫기',
+              })}
               className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                 isLight
                   ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
@@ -452,16 +537,28 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               />
               <span className={`truncate ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                 {isYoutubeSource
-                  ? language === 'vi'
-                    ? 'YouTube Iframe không hỗ trợ EQ — phát Audius hoặc nhạc máy để dùng EQ.'
-                    : 'YouTube iframe bypasses Web Audio — play Audius or local audio for EQ.'
+                  ? pickLang(language, {
+                      vi: 'YouTube Iframe không hỗ trợ EQ — phát Audius hoặc nhạc máy để dùng EQ.',
+                      en: 'YouTube iframe bypasses Web Audio — play Audius or local audio for EQ.',
+                      ja: 'YouTube再生ではEQが無効です — Audiusやローカル音源で有効になります。',
+                      zh: 'YouTube 播放器不支持 EQ — 请播放 Audius 或本地音乐。',
+                      ko: 'YouTube 재생은 EQ를 우회합니다 — Audius 또는 로컬 음악에서 작동합니다.',
+                    })
                   : isDirectAudioSource
-                  ? language === 'vi'
-                    ? `Đang xử lý âm thanh trực tiếp: ${currentTrack?.title}`
-                    : `Realtime DSP active: ${currentTrack?.title}`
-                  : language === 'vi'
-                  ? 'Chọn bài từ thư viện máy hoặc Audius để nghe rõ hiệu ứng EQ.'
-                  : 'Play local or Audius tracks to hear live EQ filtering.'}
+                  ? pickLang(language, {
+                      vi: `Đang xử lý âm thanh trực tiếp: ${currentTrack?.title}`,
+                      en: `Realtime DSP active: ${currentTrack?.title}`,
+                      ja: `リアルタイムDSP適用中: ${currentTrack?.title}`,
+                      zh: `实时 DSP 处理中: ${currentTrack?.title}`,
+                      ko: `실시간 DSP 적용 중: ${currentTrack?.title}`,
+                    })
+                  : pickLang(language, {
+                      vi: 'Chọn bài từ thư viện máy hoặc Audius để nghe rõ hiệu ứng EQ.',
+                      en: 'Play local or Audius tracks to hear live EQ filtering.',
+                      ja: 'ローカルやAudiusの曲を再生するとEQ効果が適用されます。',
+                      zh: '播放本地或 Audius 歌曲即可体验实时均衡器效果。',
+                      ko: '로컬 또는 Audius 트랙을 재생하면 실시간 EQ 효과가 적용됩니다.',
+                    })}
               </span>
             </div>
 
@@ -472,13 +569,25 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold whitespace-nowrap">
-                  {language === 'vi' ? 'Cấu hình âm thanh' : 'Sound Presets'}
+                  {pickLang(language, {
+                    vi: 'Cấu hình âm thanh',
+                    en: 'Sound Presets',
+                    ja: 'サウンドプリセット',
+                    zh: '音效预设',
+                    ko: '사운드 프리셋',
+                  })}
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => scrollPresets('left')}
-                    title={language === 'vi' ? 'Cuộn trái' : 'Scroll left'}
+                    title={pickLang(language, {
+                      vi: 'Cuộn trái',
+                      en: 'Scroll left',
+                      ja: '左へスクロール',
+                      zh: '向左滚动',
+                      ko: '왼쪽으로 스크롤',
+                    })}
                     className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                       isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                     }`}
@@ -488,7 +597,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                   <button
                     type="button"
                     onClick={() => scrollPresets('right')}
-                    title={language === 'vi' ? 'Cuộn phải' : 'Scroll right'}
+                    title={pickLang(language, {
+                      vi: 'Cuộn phải',
+                      en: 'Scroll right',
+                      ja: '右へスクロール',
+                      zh: '向右滚动',
+                      ko: '오른쪽으로 스크롤',
+                    })}
                     className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                       isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                     }`}
@@ -502,7 +617,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                       isSavingPreset ? segActive : segIdle
                     }`}
                   >
-                    {language === 'vi' ? 'Lưu mới' : 'Save'}
+                    {pickLang(language, {
+                      vi: 'Lưu mới',
+                      en: 'Save',
+                      ja: '保存',
+                      zh: '保存',
+                      ko: '저장',
+                    })}
                   </button>
                 </div>
               </div>
@@ -519,7 +640,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                     autoFocus
                     value={newPresetName}
                     onChange={e => setNewPresetName(e.target.value)}
-                    placeholder={language === 'vi' ? 'Tên cấu hình...' : 'Preset name...'}
+                    placeholder={pickLang(language, {
+                      vi: 'Tên cấu hình...',
+                      en: 'Preset name...',
+                      ja: 'プリセット名...',
+                      zh: '预设名称...',
+                      ko: '프리셋 이름...',
+                    })}
                     className={`flex-1 text-xs px-2 py-1 bg-transparent outline-none ${
                       isLight ? 'text-slate-900 placeholder-slate-400' : 'text-white placeholder-zinc-500'
                     }`}
@@ -529,7 +656,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                     disabled={!newPresetName.trim()}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-opacity disabled:opacity-35 cursor-pointer ${segActive}`}
                   >
-                    {language === 'vi' ? 'Lưu' : 'Save'}
+                    {pickLang(language, {
+                      vi: 'Lưu',
+                      en: 'Save',
+                      ja: '保存',
+                      zh: '保存',
+                      ko: '저장',
+                    })}
                   </button>
                   <button
                     type="button"
@@ -539,7 +672,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                     }}
                     className={`px-2 py-1 text-xs cursor-pointer ${subLabel}`}
                   >
-                    {language === 'vi' ? 'Hủy' : 'Cancel'}
+                    {pickLang(language, {
+                      vi: 'Hủy',
+                      en: 'Cancel',
+                      ja: 'キャンセル',
+                      zh: '取消',
+                      ko: '취소',
+                    })}
                   </button>
                 </form>
               )}
@@ -594,7 +733,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                       <button
                         type="button"
                         onClick={e => handleDeleteCustom(preset.id, e)}
-                        title={language === 'vi' ? 'Xóa cấu hình này' : 'Delete preset'}
+                        title={pickLang(language, {
+                          vi: 'Xóa cấu hình này',
+                          en: 'Delete preset',
+                          ja: 'プリセットを削除',
+                          zh: '删除预设',
+                          ko: '프리셋 삭제',
+                        })}
                         className="p-0.5 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400 transition-colors"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -628,15 +773,38 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold">
-                    {language === 'vi' ? 'Chuyển bài mượt' : 'Crossfade'}
+                    {pickLang(language, {
+                      vi: 'Chuyển bài mượt',
+                      en: 'Crossfade',
+                      ja: 'クロスフェード',
+                      zh: '淡入淡出',
+                      ko: '크로스페이드',
+                    })}
                   </span>
                   <span className={`text-xs font-medium tabular-nums ${subLabel}`}>
-                    {crossfadeDuration > 0 ? `${crossfadeDuration}s` : language === 'vi' ? 'Tắt' : 'Off'}
+                    {crossfadeDuration > 0
+                      ? `${crossfadeDuration}s`
+                      : pickLang(language, {
+                          vi: 'Tắt',
+                          en: 'Off',
+                          ja: 'オフ',
+                          zh: '关',
+                          ko: '끔',
+                        })}
                   </span>
                 </div>
                 <div className="grid grid-cols-5 gap-1.5">
                   {[
-                    { sec: 0, label: language === 'vi' ? 'Tắt' : 'Off' },
+                    {
+                      sec: 0,
+                      label: pickLang(language, {
+                        vi: 'Tắt',
+                        en: 'Off',
+                        ja: 'オフ',
+                        zh: '关',
+                        ko: '끔',
+                      }),
+                    },
                     { sec: 3, label: '3s' },
                     { sec: 5, label: '5s' },
                     { sec: 8, label: '8s' },
@@ -662,10 +830,22 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               <div className={`pt-2.5 border-t flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
                 <div>
                   <p className="text-xs font-semibold">
-                    {language === 'vi' ? 'Sóng nhạc động' : 'Visualizer'}
+                    {pickLang(language, {
+                      vi: 'Sóng nhạc động',
+                      en: 'Visualizer',
+                      ja: 'ビジュアライザー',
+                      zh: '音频波形',
+                      ko: '비주얼라이저',
+                    })}
                   </p>
                   <p className={`text-[11px] ${subLabel}`}>
-                    {language === 'vi' ? 'Hiển thị trên thanh phát nhạc' : 'Waveform on player bar'}
+                    {pickLang(language, {
+                      vi: 'Hiển thị trên thanh phát nhạc',
+                      en: 'Waveform on player bar',
+                      ja: '再生バーに波形を表示',
+                      zh: '在播放栏显示动态波形',
+                      ko: '재생 바에 파형 표시',
+                    })}
                   </p>
                 </div>
                 <button
@@ -697,33 +877,65 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
 
             {/* Sleep Timer Card */}
             {onSetSleepTimer && (
-              <div className={`p-3 rounded-xl border space-y-2 ${surfaceCard}`}>
-                <div className="flex items-center justify-between">
+              <div className={`p-3 rounded-xl border space-y-2.5 ${surfaceCard}`}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold">
-                    {language === 'vi' ? 'Hẹn giờ tắt nhạc' : 'Sleep Timer'}
+                    {pickLang(language, {
+                      vi: 'Hẹn giờ tắt nhạc',
+                      en: 'Sleep Timer',
+                      ja: 'スリープタイマー',
+                      zh: '睡眠定时',
+                      ko: '취침 타이머',
+                    })}
                   </span>
-                  <span className={`text-xs font-medium tabular-nums ${subLabel}`}>
-                    {sleepTimerMinutes === 0
-                      ? language === 'vi'
-                        ? 'Hết bài'
-                        : 'End of track'
-                      : sleepTimerRemainingSecs !== null && sleepTimerRemainingSecs > 0
-                      ? `${Math.floor(sleepTimerRemainingSecs / 60)}:${(sleepTimerRemainingSecs % 60)
-                          .toString()
-                          .padStart(2, '0')}`
-                      : language === 'vi'
-                      ? 'Tắt'
-                      : 'Off'}
+                  <span
+                    className={`text-xs font-medium tabular-nums ${
+                      sleepTimerMinutes !== null ? 'text-amber-400 font-semibold' : subLabel
+                    }`}
+                  >
+                    {formatSleepTimerRemaining(
+                      sleepTimerMinutes,
+                      sleepTimerRemainingSecs,
+                      language
+                    )}
                   </span>
                 </div>
-                <div className="grid grid-cols-6 gap-1">
+
+                <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { mins: null, label: language === 'vi' ? 'Tắt' : 'Off' },
+                    {
+                      mins: null,
+                      label: pickLang(language, {
+                        vi: 'Tắt',
+                        en: 'Off',
+                        ja: 'オフ',
+                        zh: '关',
+                        ko: '끔',
+                      }),
+                    },
                     { mins: 15, label: '15m' },
                     { mins: 30, label: '30m' },
-                    { mins: 45, label: '45m' },
                     { mins: 60, label: '60m' },
-                    { mins: 0, label: language === 'vi' ? 'Hết bài' : 'End' },
+                    {
+                      mins: SLEEP_TIMER_END_OF_TRACK,
+                      label: pickLang(language, {
+                        vi: 'Hết bài',
+                        en: 'End track',
+                        ja: '曲の終了後',
+                        zh: '本曲结束',
+                        ko: '곡 종료 시',
+                      }),
+                    },
+                    {
+                      mins: SLEEP_TIMER_END_OF_ALBUM,
+                      label: pickLang(language, {
+                        vi: 'Hết album',
+                        en: 'End album',
+                        ja: 'アルバム末',
+                        zh: '专辑结束',
+                        ko: '앨범 끝',
+                      }),
+                    },
                   ].map(opt => {
                     const isSelected =
                       opt.mins === null ? sleepTimerMinutes === null : sleepTimerMinutes === opt.mins;
@@ -732,7 +944,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                         key={String(opt.mins)}
                         type="button"
                         onClick={() => onSetSleepTimer(opt.mins)}
-                        className={`py-1.5 rounded-lg text-[11px] tabular-nums transition-colors cursor-pointer text-center ${
+                        className={`py-1.5 px-1 rounded-lg text-[11px] tabular-nums transition-colors cursor-pointer text-center truncate ${
                           isSelected ? segActive : segIdle
                         }`}
                       >
@@ -741,6 +953,139 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                     );
                   })}
                 </div>
+
+                {/* Custom Duration Input Row */}
+                <div
+                  className={`pt-2 border-t space-y-1.5 ${
+                    isLight ? 'border-slate-200' : 'border-white/[0.06]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[11px] font-medium ${subLabel}`}>
+                      {pickLang(language, {
+                        vi: 'Tùy chỉnh thời gian',
+                        en: 'Custom duration',
+                        ja: 'カスタム時間',
+                        zh: '自定义时间',
+                        ko: '사용자 지정 시간',
+                      })}
+                    </span>
+                    {isCustomTimerActive && (
+                      <span className="text-[10px] font-mono font-semibold text-amber-400">
+                        {sleepTimerMinutes}m
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className={`flex items-center gap-1.5 rounded-lg p-1 border transition-colors ${
+                      isCustomTimerActive
+                        ? 'border-amber-400/50 bg-amber-400/[0.06]'
+                        : isLight
+                        ? 'border-slate-200 bg-white'
+                        : 'border-white/[0.08] bg-white/[0.02]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1 flex-1 min-w-0">
+                      <input
+                        type="number"
+                        min={0}
+                        max={24}
+                        inputMode="numeric"
+                        value={customSleepHours}
+                        onChange={e => setCustomSleepHours(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyCustomSleepTimer();
+                          }
+                        }}
+                        placeholder="0"
+                        aria-label={pickLang(language, {
+                          vi: 'Số giờ hẹn giờ',
+                          en: 'Custom sleep hours',
+                          ja: '時間',
+                          zh: '小时',
+                          ko: '시간',
+                        })}
+                        className={`w-full min-w-0 px-2 py-1 rounded-md text-xs text-center tabular-nums focus:outline-none ${
+                          isLight
+                            ? 'bg-slate-100 text-slate-900 placeholder:text-slate-400'
+                            : 'bg-white/[0.06] text-white placeholder:text-zinc-500'
+                        }`}
+                      />
+                      <span className={`text-[11px] shrink-0 ${subLabel}`}>
+                        {pickLang(language, {
+                          vi: 'giờ',
+                          en: 'h',
+                          ja: '時',
+                          zh: '时',
+                          ko: '시간',
+                        })}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 flex-1 min-w-0">
+                      <input
+                        type="number"
+                        min={0}
+                        max={1440}
+                        inputMode="numeric"
+                        value={customSleepMinutes}
+                        onChange={e => setCustomSleepMinutes(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyCustomSleepTimer();
+                          }
+                        }}
+                        placeholder="20"
+                        aria-label={pickLang(language, {
+                          vi: 'Số phút hẹn giờ',
+                          en: 'Custom sleep minutes',
+                          ja: '分',
+                          zh: '分钟',
+                          ko: '분',
+                        })}
+                        className={`w-full min-w-0 px-2 py-1 rounded-md text-xs text-center tabular-nums focus:outline-none ${
+                          isLight
+                            ? 'bg-slate-100 text-slate-900 placeholder:text-slate-400'
+                            : 'bg-white/[0.06] text-white placeholder:text-zinc-500'
+                        }`}
+                      />
+                      <span className={`text-[11px] shrink-0 ${subLabel}`}>
+                        {pickLang(language, {
+                          vi: 'phút',
+                          en: 'm',
+                          ja: '分',
+                          zh: '分',
+                          ko: '분',
+                        })}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={parsedCustomMinutes === null}
+                      onClick={handleApplyCustomSleepTimer}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors shrink-0 ${
+                        parsedCustomMinutes !== null
+                          ? `${segActive} cursor-pointer`
+                          : isLight
+                          ? 'bg-slate-200/70 text-slate-400 cursor-not-allowed'
+                          : 'bg-white/[0.05] text-zinc-600 cursor-not-allowed'
+                      }`}
+                    >
+                      {pickLang(language, {
+                        vi: 'Đặt',
+                        en: 'Set',
+                        ja: '設定',
+                        zh: '设置',
+                        ko: '설정',
+                      })}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -748,17 +1093,27 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             <div className={`p-3 rounded-xl border space-y-2.5 mt-auto ${surfaceCard}`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold">
-                  {language === 'vi' ? 'Tốc độ phát' : 'Playback Speed'}
+                  {pickLang(language, {
+                    vi: 'Tốc độ & Hiệu ứng DSP',
+                    en: 'Playback Speed & FX',
+                    ja: '再生速度 & FX',
+                    zh: '倍速与音效',
+                    ko: '재생 속도 및 FX',
+                  })}
                 </span>
                 <span className={`text-xs font-medium tabular-nums ${subLabel}`}>
                   {playbackRate.toFixed(2)}x ·{' '}
                   {audioFxPreset === 'nightcore'
                     ? 'Nightcore'
                     : audioFxPreset === 'slowed'
-                    ? 'Slowed'
-                    : language === 'vi'
-                    ? 'Chuẩn'
-                    : 'Normal'}
+                    ? 'Slowed + Reverb'
+                    : pickLang(language, {
+                        vi: 'Chuẩn',
+                        en: 'Normal',
+                        ja: '標準',
+                        zh: '正常',
+                        ko: '기본',
+                      })}
                 </span>
               </div>
 
@@ -773,7 +1128,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                     audioFxPreset === 'normal' && playbackRate === 1.0 ? segActive : segIdle
                   }`}
                 >
-                  {language === 'vi' ? 'Chuẩn 1.0x' : 'Normal 1.0x'}
+                  {pickLang(language, {
+                    vi: 'Chuẩn 1.0x',
+                    en: 'Normal 1.0x',
+                    ja: '標準 1.0x',
+                    zh: '正常 1.0x',
+                    ko: '기본 1.0x',
+                  })}
                 </button>
 
                 <button
@@ -795,11 +1156,11 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                     onUpdatePlaybackRate?.(0.85);
                     onUpdateAudioFxPreset?.('slowed');
                   }}
-                  className={`py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-center ${
+                  className={`py-1.5 rounded-lg text-[11px] transition-colors cursor-pointer text-center ${
                     audioFxPreset === 'slowed' ? segActive : segIdle
                   }`}
                 >
-                  Slowed 0.85x
+                  Slowed + Reverb
                 </button>
               </div>
 
@@ -839,7 +1200,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             >
               <div className="flex items-center justify-between px-1.5 pb-1">
                 <span className={`text-[11px] font-medium ${subLabel}`}>
-                  {language === 'vi' ? 'Đáp tuyến tần số' : 'Frequency Response'}
+                  {pickLang(language, {
+                    vi: 'Đáp tuyến tần số',
+                    en: 'Frequency Response',
+                    ja: '周波数特性',
+                    zh: '频率响应',
+                    ko: '주파수 응답',
+                  })}
                 </span>
                 <span className={`text-[11px] font-medium ${subLabel}`}>{activePresetTitle}</span>
               </div>
@@ -1004,7 +1371,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               <div className={`p-3 rounded-xl border space-y-2 ${surfaceCard}`}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium">
-                    {language === 'vi' ? 'Tăng âm trầm' : 'Bass Boost'}
+                    {pickLang(language, {
+                      vi: 'Tăng âm trầm',
+                      en: 'Bass Boost',
+                      ja: '低音ブースト',
+                      zh: '低音增强',
+                      ko: '베이스 부스트',
+                    })}
                   </span>
                   <span className={`text-xs font-medium tabular-nums ${subLabel}`}>
                     {eqState.bassBoost}%
@@ -1031,10 +1404,22 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               <div className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${surfaceCard}`}>
                 <div className="min-w-0">
                   <p className="text-xs font-medium truncate">
-                    {language === 'vi' ? 'Âm thanh 3D' : '3D Audio'}
+                    {pickLang(language, {
+                      vi: 'Âm thanh 3D',
+                      en: '3D Audio',
+                      ja: '3Dオーディオ',
+                      zh: '3D 环绕',
+                      ko: '3D 오디오',
+                    })}
                   </p>
                   <p className={`text-[11px] truncate ${subLabel}`}>
-                    {language === 'vi' ? 'Không gian vòm' : 'Spatial surround'}
+                    {pickLang(language, {
+                      vi: 'Không gian vòm',
+                      en: 'Spatial surround',
+                      ja: '空間サラウンド',
+                      zh: '空间环绕声',
+                      ko: '공간 서라운드',
+                    })}
                   </p>
                 </div>
                 <button

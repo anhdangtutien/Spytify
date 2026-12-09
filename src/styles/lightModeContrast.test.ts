@@ -9,6 +9,7 @@ import whatsNewModalSource from '../components/WhatsNewModal.tsx?raw';
 import onboardingTourSource from '../components/OnboardingTour.tsx?raw';
 import audioVisualizerSource from '../components/AudioVisualizer.tsx?raw';
 import communityViewSource from '../components/CommunityView.tsx?raw';
+import trackTableSource from '../components/TrackTable.tsx?raw';
 import iconsSource from '../components/Icons.tsx?raw';
 import homeTrendingViewSource from '../components/HomeTrendingView.tsx?raw';
 import equalizerModalSource from '../components/EqualizerModal.tsx?raw';
@@ -16,7 +17,6 @@ import customTitleBarSource from '../components/CustomTitleBar.tsx?raw';
 import authModalSource from '../components/AuthModal.tsx?raw';
 import profileViewSource from '../components/ProfileView.tsx?raw';
 import playerBarSource from '../components/PlayerBar.tsx?raw';
-import trackTableSource from '../components/TrackTable.tsx?raw';
 import searchViewSource from '../components/SearchView.tsx?raw';
 import aiMixViewSource from '../components/AiMixView.tsx?raw';
 import christmasOverlaySource from '../components/ChristmasOverlay.tsx?raw';
@@ -395,5 +395,13 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(communityViewSource).toContain("vi: 'Xóa bot'");
     expect(communityViewSource).toContain('setIsBotModalOpen(true);');
     expect(communityViewSource).toContain('handleDeleteBot(mem.id, mem.name);');
+  });
+
+  it('uses theme-aware sticky header and clean localized sort pill in TrackTable', () => {
+    expect(trackTableSource).not.toContain('Rust: {sortBy}');
+    expect(trackTableSource).not.toContain('bg-black/90');
+    expect(trackTableSource).toContain('bg-[#09090d]/90');
+    expect(trackTableSource).toContain("vi: 'Sắp xếp'");
+    expect(trackTableSource).toContain('getSortFieldLabel(sortBy)');
   });
 });

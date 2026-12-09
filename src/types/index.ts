@@ -228,6 +228,25 @@ export interface CommunityUserProfile {
   joinedAt?: string;
 }
 
+export interface MessageReplyRef {
+  id: string;
+  display_name: string;
+  username?: string;
+  content_preview: string;
+  has_image?: boolean;
+  has_file?: boolean;
+  has_album?: boolean;
+}
+
+export interface SharedAlbumEmbed {
+  id: string;
+  name: string;
+  description?: string;
+  cover_image?: string | null;
+  creator_name?: string;
+  tracks: Track[];
+}
+
 export interface CommunityMessage {
   id: string;
   server_id: string;
@@ -241,6 +260,9 @@ export interface CommunityMessage {
   track_embed?: Track | null;
   image_url?: string | null;
   file_attachment?: CommunityFileAttachment | null;
+  reply_to?: MessageReplyRef | null;
+  reactions?: Record<string, string[]>;
+  album_embed?: SharedAlbumEmbed | null;
   edited?: boolean;
 }
 

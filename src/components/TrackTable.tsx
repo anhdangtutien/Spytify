@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, Zap, GripVertical, AudioLines } from 'lucide-react';
+import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, GripVertical, AudioLines } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 import { Track } from '../types';
 import { HoverMarquee } from './HoverMarquee';
 import { optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
-import { LanguageCode, getTranslation } from '../locales/i18n';
+import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 
 interface TrackTableProps {
   tracks: Track[];
@@ -294,6 +294,27 @@ export const TrackTable: React.FC<TrackTableProps> = ({
     return `${mins}:${remainingSecs < 10 ? '0' : ''}${remainingSecs}`;
   };
 
+  const getSortFieldLabel = (field: typeof sortBy): string => {
+    switch (field) {
+      case 'title':
+        return getTranslation(language, 'table.title');
+      case 'artist':
+        return getTranslation(language, 'table.artistAlbum');
+      case 'source':
+        return getTranslation(language, 'table.source');
+      case 'duration':
+        return pickLang(language, {
+          vi: 'Thời lượng',
+          en: 'Duration',
+          ja: '再生時間',
+          zh: '时长',
+          ko: '재생 시간',
+        });
+      default:
+        return '';
+    }
+  };
+
   const getSourceBadge = (source: string) => {
     switch (source) {
       case 'youtube':
@@ -358,7 +379,13 @@ export const TrackTable: React.FC<TrackTableProps> = ({
               data-tour="tracktable-search-input"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
-              placeholder={language === 'vi' ? 'Tìm kiếm bài hát...' : 'Search tracks...'}
+              placeholder={pickLang(language, {
+                vi: 'Tìm kiếm bài hát...',
+                en: 'Search tracks...',
+                ja: '曲を検索...',
+                zh: '搜索歌曲...',
+                ko: '곡 검색...',
+              })}
               className="w-full bg-[#101016] text-xs text-white placeholder-[#555] pl-8 pr-6 py-1.5 rounded-lg border border-[#1c1c28] focus:border-white/30 focus:outline-none font-mono"
             />
             {filterQuery && (
@@ -374,28 +401,61 @@ export const TrackTable: React.FC<TrackTableProps> = ({
           <div className="flex items-center gap-2.5 text-[10px] font-mono">
             {sortBy !== 'default' && (
               <button
+                type="button"
                 onClick={() => { setSortBy('default'); setSortAsc(true); }}
-                className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 cursor-pointer transition-colors"
-                title={language === 'vi' ? 'Đặt lại thứ tự ban đầu' : 'Reset default sort'}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#101016] text-zinc-200 border border-white/10 hover:bg-[#1a1a24] cursor-pointer transition-colors"
+                title={pickLang(language, {
+                  vi: 'Đặt lại thứ tự ban đầu',
+                  en: 'Reset default sort',
+                  ja: '並び順をリセット',
+                  zh: '重置默认排序',
+                  ko: '기본 정렬로 재설정',
+                })}
               >
-                <Zap className="w-2.5 h-2.5 fill-current" />
-                <span>Rust: {sortBy} ({sortAsc ? '▲' : '▼'})</span>
-                <span className="ml-1 text-xs leading-none">✕</span>
+                {sortAsc ? (
+                  <ArrowUp className="w-3 h-3 shrink-0 opacity-80" />
+                ) : (
+                  <ArrowDown className="w-3 h-3 shrink-0 opacity-80" />
+                )}
+                <span>
+                  {pickLang(language, {
+                    vi: 'Sắp xếp',
+                    en: 'Sort',
+                    ja: '並び替え',
+                    zh: '排序',
+                    ko: '정렬',
+                  })}
+                  : {getSortFieldLabel(sortBy)}
+                </span>
+                <span className="ml-0.5 text-xs leading-none opacity-70">✕</span>
               </button>
             )}
             <span className="text-[#666]">
-              {displayList.length} / {tracks.length} {language === 'vi' ? 'bài hát' : 'tracks'}
+              {displayList.length} / {tracks.length}{' '}
+              {pickLang(language, {
+                vi: 'bài hát',
+                en: 'tracks',
+                ja: '曲',
+                zh: '首歌曲',
+                ko: '곡',
+              })}
             </span>
           </div>
         </div>
       )}
 
-      {/* Header — Spy Minimalist with Rust native sorting */}
-      <div className="grid grid-cols-[36px_minmax(0,1fr)_auto] sm:grid-cols-[36px_minmax(0,1fr)_76px_96px] md:grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_90px_110px] px-2 sm:px-3 py-2 border-b border-[#141418] text-[10px] font-bold text-[#666677] uppercase tracking-wider sticky top-0 bg-black/90 backdrop-blur z-10 font-mono">
+      {/* Header — Spy Minimalist with native sorting */}
+      <div className="grid grid-cols-[36px_minmax(0,1fr)_auto] sm:grid-cols-[36px_minmax(0,1fr)_76px_96px] md:grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_90px_110px] px-2 sm:px-3 py-2 border-b border-[#141418] text-[10px] font-bold text-[#666677] uppercase tracking-wider sticky top-0 bg-[#09090d]/90 backdrop-blur z-10 font-mono">
         <span 
           onClick={() => { setSortBy('default'); setSortAsc(true); }}
           className="text-center cursor-pointer hover:text-white transition-colors"
-          title={language === 'vi' ? 'Thứ tự ban đầu' : 'Default index'}
+          title={pickLang(language, {
+            vi: 'Thứ tự ban đầu',
+            en: 'Default index',
+            ja: '初期順',
+            zh: '默认顺序',
+            ko: '기본 순서',
+          })}
         >
           #
         </span>

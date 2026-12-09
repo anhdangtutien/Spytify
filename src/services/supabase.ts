@@ -1,6 +1,15 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { invoke } from '@tauri-apps/api/core';
-import { UserAlbum, Track, HistoryItem, User, CommunityFileAttachment } from '../types';
+import {
+  UserAlbum,
+  Track,
+  HistoryItem,
+  User,
+  CommunityFileAttachment,
+  MessageReplyRef,
+  SharedAlbumEmbed,
+} from '../types';
+import { encodeMessageEnvelope, decodeMessageEnvelope } from './messageEnvelope';
 import {
   sanitizeUsernameInput,
   validateUsername,
@@ -342,7 +351,6 @@ export const MAX_CHAT_FILE_SIZE = 1024 * 1024;
 const CHAT_FILES_BUCKET = 'spytify-chat-files';
 const CHAT_IMAGES_BUCKET = 'spytify-chat-images';
 let chatImagesBucketUnavailable = false;
-const FILE_ATTACHMENT_CONTENT_PREFIX = '\u001fspytify-file-v1:';
 
 export async function uploadChatImage(
   scopeId: string,
@@ -1933,6 +1941,9 @@ export interface CloudDirectMessageRow {
   track_embed?: Track | null;
   image_url?: string | null;
   file_attachment?: CommunityFileAttachment | null;
+  reply_to?: MessageReplyRef | null;
+  reactions?: Record<string, string[]>;
+  album_embed?: SharedAlbumEmbed | null;
   created_at: string;
   sent_at?: string;
 }
@@ -1946,36 +1957,25 @@ function getServerIdFromChatRoom(roomId: string): string | null {
 }
 
 function encodeCloudMessageContent(msg: CloudDirectMessageRow): string {
-  if (!msg.file_attachment) return msg.content;
-  return `${FILE_ATTACHMENT_CONTENT_PREFIX}${JSON.stringify({
+  return encodeMessageEnvelope({
     content: msg.content,
     file_attachment: msg.file_attachment,
-  })}`;
+    reply_to: msg.reply_to,
+    reactions: msg.reactions,
+    album_embed: msg.album_embed,
+  });
 }
 
 function decodeCloudMessage(row: CloudDirectMessageRow): CloudDirectMessageRow {
-  if (!row.content.startsWith(FILE_ATTACHMENT_CONTENT_PREFIX)) return row;
-  try {
-    const payload = JSON.parse(row.content.slice(FILE_ATTACHMENT_CONTENT_PREFIX.length));
-    if (
-      typeof payload.content !== 'string' ||
-      typeof payload.file_attachment?.name !== 'string' ||
-      typeof payload.file_attachment?.mime_type !== 'string' ||
-      typeof payload.file_attachment?.storage_path !== 'string' ||
-      typeof payload.file_attachment?.size !== 'number' ||
-      payload.file_attachment.size < 0 ||
-      payload.file_attachment.size > MAX_CHAT_FILE_SIZE
-    ) {
-      return row;
-    }
-    return {
-      ...row,
-      content: payload.content,
-      file_attachment: payload.file_attachment as CommunityFileAttachment,
-    };
-  } catch {
-    return row;
-  }
+  const decoded = decodeMessageEnvelope(row.content, row.file_attachment || null);
+  return {
+    ...row,
+    content: decoded.content,
+    file_attachment: decoded.file_attachment,
+    reply_to: decoded.reply_to,
+    reactions: decoded.reactions,
+    album_embed: decoded.album_embed,
+  };
 }
 
 function mapCommunityRowToDirectRow(row: any, roomId: string): CloudDirectMessageRow {
@@ -2209,6 +2209,10 @@ export async function pushCloudDirectMessage(msg: CloudDirectMessageRow): Promis
     const sentAt = msg.sent_at || new Date().toISOString();
     const row = { ...msg };
     delete row.file_attachment;
+    delete row.reply_to;
+    delete row.reactions;
+    delete row.album_embed;
+    const encodedContent = encodeCloudMessageContent(msg);
     // TỐI ƯU HÓA EGRESS: Không lưu chuỗi Base64 avatar nặng vào từng tin nhắn.
     // Avatar luôn được lấy từ profile spytify_profiles theo sender_id.
     row.sender_avatar = null;
@@ -2216,7 +2220,7 @@ export async function pushCloudDirectMessage(msg: CloudDirectMessageRow): Promis
     let legacyResult = await client.from('spytify_direct_messages').upsert(
       {
         ...row,
-        content: encodeCloudMessageContent(msg),
+        content: encodedContent,
         sent_at: sentAt,
       },
       { onConflict: 'id' }
@@ -2227,7 +2231,7 @@ export async function pushCloudDirectMessage(msg: CloudDirectMessageRow): Promis
       legacyResult = await client.from('spytify_direct_messages').upsert(
         {
           ...withoutOptionalFields,
-          content: encodeCloudMessageContent(msg),
+          content: encodedContent,
           sent_at: sentAt,
         },
         { onConflict: 'id' }
@@ -2247,7 +2251,7 @@ export async function pushCloudDirectMessage(msg: CloudDirectMessageRow): Promis
           sender_username: msg.sender_username,
           sender_display_name: msg.sender_display_name,
           sender_avatar: null,
-          content: msg.content,
+          content: encodedContent,
           track_embed: msg.track_embed || null,
           image_url: msg.image_url || null,
           file_attachment: msg.file_attachment || null,

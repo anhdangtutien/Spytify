@@ -12,6 +12,7 @@ import { getContrastTextColor, optimizeThumbnailUrl, handleImageError } from '..
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { MarqueeText } from './MarqueeText';
 import { fetchLyrics, LyricsData } from '../services/lyricsService';
+import { MAX_CUSTOM_SLEEP_MINUTES, formatSleepTimerRemaining } from '../utils/sleepTimer';
 
 interface PlayerBarProps {
   currentTrack: Track | null;
@@ -250,16 +251,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   };
 
   const formatTimerRemaining = () => {
-    if (sleepTimerMinutes === 0) return getTranslation(language, 'timer.endOfTrack');
-    if (sleepTimerRemainingSecs === null || sleepTimerRemainingSecs <= 0) return '';
-    const m = Math.floor(sleepTimerRemainingSecs / 60);
-    const s = sleepTimerRemainingSecs % 60;
-    return `${m}:${s.toString().padStart(2, '0')}`;
+    if (sleepTimerMinutes === null) return '';
+    return formatSleepTimerRemaining(sleepTimerMinutes, sleepTimerRemainingSecs, language, true);
   };
 
   const handleApplyCustomTimer = () => {
     const mins = parseInt(customMinutesInput.trim(), 10);
-    if (!isNaN(mins) && mins > 0 && mins <= 720) {
+    if (!isNaN(mins) && mins > 0 && mins <= MAX_CUSTOM_SLEEP_MINUTES) {
       onSetSleepTimer?.(mins);
       setShowTimerMenu(false);
       setCustomMinutesInput('');
@@ -1036,11 +1034,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             {sleepTimerMinutes !== null ? (
               <span className="text-[10px] font-mono font-bold leading-none text-amber-400 flex items-center gap-0.5">
                 <Clock className="w-2.5 h-2.5 animate-pulse" />
-                {sleepTimerMinutes === 0
-                  ? (language === 'vi' ? 'Hết bài' : 'End')
-                  : sleepTimerRemainingSecs !== null && sleepTimerRemainingSecs > 0
-                  ? `${Math.floor(sleepTimerRemainingSecs / 60)}:${(sleepTimerRemainingSecs % 60).toString().padStart(2, '0')}`
-                  : `${sleepTimerMinutes}m`}
+                {formatTimerRemaining()}
               </span>
             ) : crossfadeDuration > 0 ? (
               <span className="hidden xl:inline text-[10px] font-mono font-bold leading-none">

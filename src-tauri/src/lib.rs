@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod audio;
 pub mod db;
+pub mod discord_rpc;
 pub mod downloader;
 pub mod models;
 pub mod oauth;
@@ -85,6 +86,45 @@ fn set_close_to_tray(enabled: bool) {
 #[tauri::command]
 fn get_close_to_tray() -> bool {
     CLOSE_TO_TRAY.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn set_tray_tooltip(app: tauri::AppHandle, tooltip: String) {
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
+}
+
+#[tauri::command]
+async fn discord_rpc_update(
+    client_id: String,
+    details: String,
+    state: String,
+    large_text: String,
+    is_playing: bool,
+    remaining_secs: Option<u64>,
+) -> Result<(), String> {
+    let _ = tokio::task::spawn_blocking(move || {
+        discord_rpc::update_presence_blocking(
+            client_id,
+            details,
+            state,
+            large_text,
+            is_playing,
+            remaining_secs,
+        );
+    })
+    .await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn discord_rpc_clear() -> Result<(), String> {
+    let _ = tokio::task::spawn_blocking(|| {
+        discord_rpc::clear_presence_blocking();
+    })
+    .await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -2278,7 +2318,7 @@ pub fn run() {
             let quit_i = MenuItem::with_id(app, "quit", "Thoát ứng dụng", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &toggle_play_i, &prev_i, &next_i, &quit_i])?;
 
-            let mut builder = TrayIconBuilder::new()
+            let mut builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .tooltip("Spytify - Spy Music")
@@ -2386,6 +2426,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_close_to_tray,
             get_close_to_tray,
+            set_tray_tooltip,
+            discord_rpc_update,
+            discord_rpc_clear,
             set_mini_player_mode,
             open_mini_player_window,
             close_mini_player_window,

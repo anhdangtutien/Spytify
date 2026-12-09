@@ -1,5 +1,5 @@
 // Plays Spytify's bundled custom call ringtone MP3 for incoming & outgoing Spy Jam calls,
-// falling back to synthesized Web Audio chimes if HTMLAudioElement playback is unavailable.
+// using gesture-primed HTMLAudioElement, Web Audio MP3 AudioBuffer fallback, and ref-counted owners.
 import callRingtoneUrl from '../assets/call-ringtone.mp3';
 
 export const CALL_RINGTONE_URL = callRingtoneUrl;
@@ -11,12 +11,24 @@ let isRinging = false;
 let activeCtx: AudioContext | null = null;
 let activeTimer: ReturnType<typeof setInterval> | null = null;
 let activeVariant: RingtoneVariant | null = null;
-let activeOwner: string | null = null;
+let activeBufferSource: AudioBufferSourceNode | null = null;
+let activeBufferGain: GainNode | null = null;
+let decodedRingtoneBuffer: AudioBuffer | null = null;
+let decodingRingtonePromise: Promise<AudioBuffer | null> | null = null;
+const activeOwners: Map<string, RingtoneVariant> = new Map();
 const activeNodes: Set<{ osc: OscillatorNode; gain: GainNode }> = new Set();
 let unlockAttached = false;
+let audioPrimed = false;
 
 function getVolumeForVariant(variant: RingtoneVariant): number {
   return variant === 'outgoing' ? 0.55 : 0.85;
+}
+
+function getEffectiveVariant(): RingtoneVariant {
+  const vals = Array.from(activeOwners.values());
+  if (vals.includes('dm')) return 'dm';
+  if (vals.includes('voice')) return 'voice';
+  return vals[0] || activeVariant || 'dm';
 }
 
 function getAudioContextConstructor(): typeof AudioContext | undefined {
@@ -37,22 +49,153 @@ function ensureRingtoneAudio(): HTMLAudioElement | null {
   return activeAudio;
 }
 
+async function decodeRingtoneBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+  if (decodedRingtoneBuffer) return decodedRingtoneBuffer;
+  if (typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') return null;
+  if (!decodingRingtonePromise) {
+    decodingRingtonePromise = fetch(callRingtoneUrl)
+      .then(res => (res.ok ? res.arrayBuffer() : null))
+      .then(buf => (buf ? ctx.decodeAudioData(buf.slice(0)) : null))
+      .then(decoded => {
+        if (decoded) decodedRingtoneBuffer = decoded;
+        return decoded;
+      })
+      .catch(() => null);
+  }
+  return decodingRingtonePromise;
+}
+
+function stopBufferPlayback(): void {
+  if (activeBufferSource) {
+    try {
+      activeBufferSource.stop();
+      activeBufferSource.disconnect();
+    } catch {}
+    activeBufferSource = null;
+  }
+  if (activeBufferGain) {
+    try {
+      activeBufferGain.disconnect();
+    } catch {}
+    activeBufferGain = null;
+  }
+}
+
+async function startBufferMp3Playback(variant: RingtoneVariant): Promise<boolean> {
+  const ctx = ensureAudioContext();
+  if (!ctx) return false;
+  if (ctx.state === 'suspended') {
+    try {
+      await ctx.resume();
+    } catch {}
+  }
+  if (ctx.state !== 'running') return false;
+  const buffer = await decodeRingtoneBuffer(ctx);
+  if (!buffer || !isRinging) return false;
+
+  stopBufferPlayback();
+  try {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = getVolumeForVariant(variant);
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start(0);
+    activeBufferSource = source;
+    activeBufferGain = gain;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function stopAllPlayback(): void {
+  isRinging = false;
+  activeVariant = null;
+
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio.currentTime = 0;
+      activeAudio.muted = false;
+    } catch {}
+  }
+
+  stopBufferPlayback();
+
+  if (activeTimer) {
+    clearInterval(activeTimer);
+    activeTimer = null;
+  }
+
+  activeNodes.forEach(({ osc, gain }) => {
+    try {
+      gain.gain.setValueAtTime(0.0001, activeCtx?.currentTime || 0);
+      osc.stop();
+      osc.disconnect();
+      gain.disconnect();
+    } catch {}
+  });
+  activeNodes.clear();
+}
+
 function attachUnlockListeners(): void {
   if (typeof window === 'undefined' || unlockAttached || typeof window.addEventListener !== 'function') {
     return;
   }
   unlockAttached = true;
   const unlock = () => {
-    if (isRinging && activeAudio && activeAudio.paused) {
-      activeAudio.play().catch(() => {});
-    }
     const AudioCtx = getAudioContextConstructor();
-    if (!AudioCtx) return;
-    if (!activeCtx || activeCtx.state === 'closed') {
-      activeCtx = new AudioCtx();
+    if (AudioCtx) {
+      if (!activeCtx || activeCtx.state === 'closed') {
+        activeCtx = new AudioCtx();
+      }
+      if (activeCtx.state === 'suspended') {
+        activeCtx.resume().catch(() => {});
+      }
     }
-    if (activeCtx.state === 'suspended') {
-      activeCtx.resume().catch(() => {});
+
+    if (isRinging) {
+      if (activeAudio && activeAudio.paused) {
+        activeAudio.muted = false;
+        activeAudio.play().catch(() => {});
+      }
+      return;
+    }
+
+    // Pre-prime the shared Audio element silently on first user gesture so future
+    // incoming calls (arriving asynchronously via Realtime without user gesture) can play!
+    if (!audioPrimed) {
+      audioPrimed = true;
+      const audio = ensureRingtoneAudio();
+      if (audio && audio.paused) {
+        const prevMuted = audio.muted;
+        audio.muted = true;
+        try {
+          const p = audio.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (!isRinging) {
+                try {
+                  audio.pause();
+                  audio.currentTime = 0;
+                } catch {}
+              }
+              audio.muted = prevMuted;
+            }).catch(() => {
+              audio.muted = prevMuted;
+              audioPrimed = false;
+            });
+          } else {
+            audio.muted = prevMuted;
+          }
+        } catch {
+          audio.muted = prevMuted;
+          audioPrimed = false;
+        }
+      }
     }
   };
   window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
@@ -74,7 +217,6 @@ function ensureAudioContext(): AudioContext | null {
 }
 
 function scheduleBurstNotes(ctx: AudioContext, variant: RingtoneVariant): void {
-  // Fallback synthesized chime if the MP3 audio element fails to decode
   const notes =
     variant === 'outgoing'
       ? [
@@ -155,7 +297,7 @@ function playMelodicBurst(variant: RingtoneVariant, owner: string): void {
     ctx
       .resume()
       .then(() => {
-        if (activeTimer && activeVariant === variant && activeOwner === owner && ctx.state === 'running') {
+        if (activeTimer && activeOwners.has(owner) && ctx.state === 'running') {
           scheduleBurstNotes(ctx, variant);
         }
       })
@@ -179,9 +321,21 @@ export function startIncomingRingtone(variant: RingtoneVariant = 'dm', owner = '
   if (typeof window === 'undefined') return;
   attachUnlockListeners();
 
-  if (isRinging && activeVariant === variant && activeOwner === owner) {
-    if (activeAudio && activeAudio.paused) {
-      activeAudio.play().catch(() => {});
+  const alreadyOwned = activeOwners.has(owner);
+  activeOwners.set(owner, variant);
+  const effectiveVariant = getEffectiveVariant();
+
+  if (isRinging) {
+    activeVariant = effectiveVariant;
+    if (activeAudio) {
+      activeAudio.muted = false;
+      activeAudio.volume = getVolumeForVariant(effectiveVariant);
+      if (activeAudio.paused && !activeBufferSource && !alreadyOwned) {
+        activeAudio.play().catch(() => {});
+      }
+    }
+    if (activeBufferGain) {
+      activeBufferGain.gain.value = getVolumeForVariant(effectiveVariant);
     }
     if (activeTimer) {
       ensureAudioContext()?.resume().catch(() => {});
@@ -189,64 +343,59 @@ export function startIncomingRingtone(variant: RingtoneVariant = 'dm', owner = '
     return;
   }
 
-  stopIncomingRingtone();
+  stopAllPlayback();
   isRinging = true;
-  activeVariant = variant;
-  activeOwner = owner;
+  activeVariant = effectiveVariant;
 
   const audio = ensureRingtoneAudio();
   if (audio) {
+    audio.muted = false;
     audio.loop = true;
-    audio.volume = getVolumeForVariant(variant);
+    audio.volume = getVolumeForVariant(effectiveVariant);
     try {
       audio.currentTime = 0;
     } catch {}
 
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch((err: unknown) => {
-        if (!isRinging || activeVariant !== variant || activeOwner !== owner) return;
+      playPromise.catch(async (err: unknown) => {
+        if (!isRinging || !activeOwners.has(owner)) return;
+        const playedMp3Buffer = await startBufferMp3Playback(effectiveVariant);
+        if (playedMp3Buffer) return;
         const errName = (err as { name?: string } | null)?.name;
         if (errName === 'NotAllowedError') {
           // Wait for pointerdown/keydown unlock listener while keeping isRinging = true
           return;
         }
-        startSynthFallback(variant, owner);
+        startSynthFallback(effectiveVariant, owner);
       });
     }
     return;
   }
 
-  startSynthFallback(variant, owner);
+  startSynthFallback(effectiveVariant, owner);
 }
 
 export function stopIncomingRingtone(owner?: string): void {
-  if (owner && activeOwner !== null && activeOwner !== owner) {
-    return;
+  if (owner) {
+    if (!activeOwners.has(owner)) {
+      return;
+    }
+    activeOwners.delete(owner);
+    if (activeOwners.size > 0) {
+      const remainingVariant = getEffectiveVariant();
+      activeVariant = remainingVariant;
+      if (activeAudio) {
+        activeAudio.volume = getVolumeForVariant(remainingVariant);
+      }
+      if (activeBufferGain) {
+        activeBufferGain.gain.value = getVolumeForVariant(remainingVariant);
+      }
+      return;
+    }
+  } else {
+    activeOwners.clear();
   }
-  isRinging = false;
-  activeVariant = null;
-  activeOwner = null;
 
-  if (activeAudio) {
-    try {
-      activeAudio.pause();
-      activeAudio.currentTime = 0;
-    } catch {}
-  }
-
-  if (activeTimer) {
-    clearInterval(activeTimer);
-    activeTimer = null;
-  }
-
-  activeNodes.forEach(({ osc, gain }) => {
-    try {
-      gain.gain.setValueAtTime(0.0001, activeCtx?.currentTime || 0);
-      osc.stop();
-      osc.disconnect();
-      gain.disconnect();
-    } catch {}
-  });
-  activeNodes.clear();
+  stopAllPlayback();
 }

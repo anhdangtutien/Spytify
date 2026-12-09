@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState, useRef } from 'react';
+﻿import React, { Suspense, lazy, useEffect, useState, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { User, UserStats, HistoryItem, Track, UserAlbum } from '../types';
@@ -55,11 +55,22 @@ import {
 } from '../services/accountLifecycle';
 import { clearAppCache } from '../services/cacheCleanup';
 import {
+  clearDiscordRpcPresence,
+  getDiscordRpcClientId,
+  isDiscordRpcEnabled,
+  setDiscordRpcClientId,
+  setDiscordRpcEnabled,
+} from '../services/discordRpc';
+import {
   resolveWebOAuthRedirectUrl,
   WEB_OAUTH_PENDING_KEY,
   WEB_OAUTH_RETURN_PATH_KEY,
   PENDING_GOOGLE_AVATAR_UID_KEY,
 } from '../utils/oauthRedirect';
+
+const RecapModal = lazy(() =>
+  import('./RecapModal').then(m => ({ default: m.RecapModal }))
+);
 
 interface ProfileViewProps {
   currentUser: User | null;
@@ -221,6 +232,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [showClearCacheModal, setShowClearCacheModal] = useState(false);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [clearCacheStatusMsg, setClearCacheStatusMsg] = useState<string | null>(null);
+  const [showRecapModal, setShowRecapModal] = useState(false);
+  const [recapHistory, setRecapHistory] = useState<HistoryItem[] | null>(null);
+  const [discordRpcEnabled, setDiscordRpcEnabledState] = useState<boolean>(() =>
+    isDiscordRpcEnabled()
+  );
+  const [discordRpcClientIdInput, setDiscordRpcClientIdInput] = useState<string>(() =>
+    getDiscordRpcClientId()
+  );
+  const [showDiscordRpcAdvanced, setShowDiscordRpcAdvanced] = useState(false);
+
+  const handleOpenRecap = async () => {
+    setShowRecapModal(true);
+    if (currentUser && !isWebShim) {
+      try {
+        const rows = await invoke<HistoryItem[]>('db_get_history', {
+          userId: currentUser.id,
+          limit: 200,
+        });
+        if (Array.isArray(rows) && rows.length > 0) {
+          setRecapHistory(rows);
+        }
+      } catch {}
+    }
+  };
+
+  const handleToggleDiscordRpc = (next: boolean) => {
+    setDiscordRpcEnabledState(next);
+    setDiscordRpcEnabled(next);
+    if (!next) {
+      clearDiscordRpcPresence().catch(() => {});
+    }
+    window.dispatchEvent(new CustomEvent('spytify:discord-rpc-changed', { detail: { enabled: next } }));
+  };
 
   const handleConfirmClearCache = async () => {
     if (isClearingCache) return;
@@ -1024,7 +1068,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       })}
       className={
         compact
-          ? 'relative w-full aspect-[3/1] overflow-hidden border-b border-black/10 cursor-pointer group/banner select-none'
+          ? 'relative w-full aspect-[3/1] max-h-[124px] sm:max-h-[144px] overflow-hidden border-b border-black/10 cursor-pointer group/banner select-none'
           : `relative w-full aspect-[3/1] rounded-2xl overflow-hidden border shadow-sm cursor-pointer group/banner select-none ${
               isLight ? 'border-black/10' : 'border-white/[0.08]'
             }`
@@ -1632,15 +1676,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             {seasonalTheme === 'christmas' && (
-              <div className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] ${
-                isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-white/[0.04] border-white/10 text-zinc-200'
+              <div className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-white/[0.03] border-white/[0.08] text-zinc-200'
               }`}>
-                <div className="flex items-center gap-1.5">
+                <div className={`inline-flex items-center p-0.5 rounded-lg border ${
+                  isLight ? 'bg-slate-200/60 border-slate-200' : 'bg-black/25 border-white/[0.06]'
+                }`}>
                   <button
                     type="button"
                     onClick={() => onSelectChristmasTheme?.('dark')}
-                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
-                      themeMode === 'dark' ? 'bg-emerald-600 text-white' : 'opacity-75'
+                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                      themeMode === 'dark'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : isLight
+                        ? 'text-slate-600 hover:text-slate-900'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     {pickLang(language, { vi: 'Đêm Noel', en: 'Silent Night', ja: '聖夜 (ダーク)', zh: '圣诞夜 (深色)', ko: '성야 (다크)' })}
@@ -1648,43 +1698,62 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectChristmasTheme?.('light')}
-                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
-                      themeMode === 'light' ? 'bg-slate-900 text-white' : 'opacity-75'
+                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                      themeMode === 'light'
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : isLight
+                        ? 'text-slate-600 hover:text-slate-900'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     {pickLang(language, { vi: 'Tuyết Trắng', en: 'Winter Frost', ja: '雪景色 (ライト)', zh: '冬雪 (浅色)', ko: '눈꽃 (라이트)' })}
                   </button>
                 </div>
-                {onToggleChristmasSnow && (
-                  <button
-                    type="button"
-                    onClick={onToggleChristmasSnow}
-                    className={`px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 cursor-pointer border ${
-                      christmasSnowEnabled
-                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-400'
-                        : 'border-transparent opacity-60'
-                    }`}
-                  >
-                    <Snowflake className="w-3 h-3" />
-                    <span>{pickLang(language, { vi: 'Tuyết rơi', en: 'Snow', ja: '降雪', zh: '飘雪', ko: '눈 효과' })}</span>
-                  </button>
-                )}
-                {onToggleChristmasSnowMelt && (
-                  <button
-                    type="button"
-                    disabled={!christmasSnowEnabled}
-                    onClick={onToggleChristmasSnowMelt}
-                    className={`px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 border ${
-                      !christmasSnowEnabled
-                        ? 'border-transparent opacity-40 cursor-not-allowed'
-                        : christmasSnowMeltEnabled
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400 cursor-pointer'
-                        : 'border-transparent opacity-60 cursor-pointer'
-                    }`}
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>{pickLang(language, { vi: 'Tan tuyết', en: 'Melt', ja: '雪解け', zh: '融雪', ko: '눈 녹기' })}</span>
-                  </button>
+
+                {(onToggleChristmasSnow || onToggleChristmasSnowMelt) && (
+                  <div className="flex items-center gap-1.5">
+                    {onToggleChristmasSnow && (
+                      <button
+                        type="button"
+                        onClick={onToggleChristmasSnow}
+                        className={`px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 cursor-pointer border transition-colors ${
+                          christmasSnowEnabled
+                            ? isLight
+                              ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                              : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                            : isLight
+                            ? 'bg-white border-slate-200 text-slate-500'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-400'
+                        }`}
+                      >
+                        <Snowflake className="w-3 h-3" />
+                        <span>{pickLang(language, { vi: 'Tuyết rơi', en: 'Snow', ja: '降雪', zh: '飘雪', ko: '눈 효과' })}</span>
+                      </button>
+                    )}
+                    {onToggleChristmasSnowMelt && (
+                      <button
+                        type="button"
+                        disabled={!christmasSnowEnabled}
+                        onClick={onToggleChristmasSnowMelt}
+                        className={`px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 border transition-colors ${
+                          !christmasSnowEnabled
+                            ? isLight
+                              ? 'bg-white/60 border-slate-200 text-slate-400 opacity-50 cursor-not-allowed'
+                              : 'bg-white/[0.02] border-white/5 text-zinc-500 opacity-50 cursor-not-allowed'
+                            : christmasSnowMeltEnabled
+                            ? isLight
+                              ? 'bg-emerald-100 border-emerald-300 text-emerald-900 cursor-pointer'
+                              : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200 cursor-pointer'
+                            : isLight
+                            ? 'bg-white border-slate-200 text-slate-500 cursor-pointer'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-400 cursor-pointer'
+                        }`}
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        <span>{pickLang(language, { vi: 'Tan tuyết', en: 'Melt', ja: '雪解け', zh: '融雪', ko: '눈 녹기' })}</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -1987,17 +2056,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             {/* Unified Profile Hero Studio Card (3:1 Banner + Avatar + Display Name) */}
-            <div className={`${cardCls} overflow-hidden`}>
+            <div className={`${cardCls} overflow-hidden @container`}>
               {renderProfileBannerCard(true)}
 
-              <div className="px-5 pb-4">
-                <div className="flex items-end justify-between gap-3 flex-wrap">
-                  <div className="flex items-end gap-3.5 min-w-0 flex-1">
+              <div className="px-4 pb-3">
+                <div className="flex items-end justify-between gap-2.5 flex-wrap">
+                  <div className="flex items-end gap-3 min-w-0 flex-1">
                     <button
                       type="button"
                       onClick={() => (currentUser ? fileInputRef.current?.click() : onOpenAuth())}
                       title={getTranslation(language, 'profile.uploadAvatar')}
-                      className={`relative w-20 h-20 rounded-full -mt-10 z-10 overflow-hidden shrink-0 cursor-pointer group/avatar ring-4 shadow-lg flex items-center justify-center text-white font-bold text-2xl transition-transform active:scale-95 ${
+                      className={`relative w-16 h-16 rounded-full -mt-8 z-10 overflow-hidden shrink-0 cursor-pointer group/avatar ring-[3px] shadow-lg flex items-center justify-center text-white font-bold text-lg transition-transform active:scale-95 ${
                         isLight ? 'ring-white' : 'ring-[#111115]'
                       }`}
                       style={{
@@ -2019,26 +2088,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <span>{currentUser ? currentUser.display_name.charAt(0).toUpperCase() : 'S'}</span>
                       )}
                       <span className="absolute inset-0 bg-black/55 opacity-0 group-hover/avatar:opacity-100 flex items-center justify-center transition-opacity">
-                        <Camera className="w-5 h-5 text-white" />
+                        <Camera className="w-4 h-4 text-white" />
                       </span>
                     </button>
 
-                    <div className="min-w-0 flex-1 pt-2">
-                      <h3 className={`text-base font-bold truncate leading-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    <div className="min-w-0 flex-1 pt-1.5">
+                      <h3 className={`text-sm font-bold truncate leading-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {currentUser ? currentUser.display_name : getTranslation(language, 'profile.guest')}
                       </h3>
-                      <p className={`text-xs truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                         @{currentUser ? currentUser.username : 'guest'}
                         {userBio ? ` • ${userBio}` : ''}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 pt-2">
+                  <div className="flex items-center gap-2 shrink-0 pt-1.5">
                     <button
                       type="button"
                       onClick={openEditMediaModal}
-                      className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                      className={`${btnSecondaryCls} px-2.5 py-1.5 text-xs flex items-center gap-1.5`}
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>{pickLang(language, { vi: 'Chỉnh sửa', en: 'Edit', ja: '編集', zh: '编辑', ko: '편집' })}</span>
@@ -2048,7 +2117,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               {/* Circular Spy Preset Avatars Strip */}
-              <div className={`px-5 py-3.5 border-t ${dividerCls} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+              <div className={`px-4 py-2.5 border-t ${dividerCls} flex flex-col @[460px]:flex-row @[460px]:items-center justify-between gap-2.5`}>
                 <div className="min-w-0">
                   <p className={`text-xs font-semibold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
                     {pickLang(language, {
@@ -2069,7 +2138,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     })}
                   </p>
                 </div>
-                <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
                   {themedPresets.map((preset) => {
                     const isSelected = activePresetId === preset.id || currentUser?.avatar === preset.svg;
                     return (
@@ -2078,7 +2147,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         type="button"
                         onClick={() => onUpdateAvatar(preset.svg)}
                         title={preset.name}
-                        className={`w-10 h-10 rounded-full overflow-hidden border transition-all cursor-pointer shrink-0 ${
+                        className={`w-8 h-8 rounded-full overflow-hidden border transition-all cursor-pointer shrink-0 ${
                           isSelected
                             ? isLight
                               ? 'ring-2 ring-slate-900 ring-offset-2 ring-offset-white scale-105 border-slate-900'
@@ -2097,7 +2166,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
               {/* Inline Display Name */}
               {currentUser && onUpdateDisplayName && (
-                <div className={`px-5 py-3.5 border-t ${dividerCls} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                <div className={`px-4 py-2.5 border-t ${dividerCls} flex flex-col @[460px]:flex-row @[460px]:items-center justify-between gap-2.5`}>
                   <div className="min-w-0">
                     <h3 className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                       {pickLang(language, { vi: 'Tên hiển thị', en: 'Display Name', ja: '表示名', zh: '显示名称', ko: '표시 이름' })}
@@ -2119,7 +2188,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         onUpdateDisplayName(displayNameInput.trim());
                       }
                     }}
-                    className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[280px]"
+                    className="flex items-center gap-2 w-full @[460px]:w-auto @[460px]:min-w-[230px]"
                   >
                     <input
                       type="text"
@@ -2156,28 +2225,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             {/* Theme Mode & Accent Color */}
-            <div className={`${cardCls} p-4 space-y-5`}>
+            <div className={`${cardCls} p-4 space-y-5 @container`}>
               <div>
                 <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'profile.themeMode')}
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 @[580px]:grid-cols-3 gap-2.5">
                   <button
                     type="button"
                     data-keep-dark="true"
                     onClick={() => onSelectChristmasTheme?.()}
-                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-[#0a1c15] ${
+                    className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer bg-[#0a1c15] ${
                       seasonalTheme === 'christmas'
                         ? 'border-emerald-400/70 ring-1 ring-emerald-400/35 shadow-md'
                         : 'border-[#1d3c2e] hover:border-emerald-500/50 shadow-sm'
                     }`}
                   >
-                    <div className="flex items-center gap-3 overflow-hidden">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-gradient-to-br from-red-500/25 via-emerald-500/20 to-amber-400/15 border border-emerald-400/30">
                         <TreePine className="w-4 h-4 text-emerald-300" />
                       </div>
-                      <div className="overflow-hidden">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <p className="text-xs font-semibold truncate text-white">
                             {pickLang(language, {
                               vi: 'Giáng sinh',
@@ -2222,17 +2291,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     type="button"
                     data-keep-dark="true"
                     onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('dark') : (themeMode === 'light' && onToggleThemeMode()))}
-                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-[#09090b] ${
+                    className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer bg-[#09090b] ${
                       seasonalTheme !== 'christmas' && themeMode === 'dark'
                         ? 'border-white/40 ring-1 ring-white/20'
                         : 'border-[#27272a] hover:border-zinc-500 shadow-sm'
                     }`}
                   >
-                    <div className="flex items-center gap-3 overflow-hidden">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-[#161620] border border-white/10">
                         <Moon className="w-4 h-4 text-zinc-200" />
                       </div>
-                      <div className="overflow-hidden">
+                      <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold truncate text-white">
                           {getTranslation(language, 'profile.darkStealth')}
                         </p>
@@ -2254,17 +2323,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <button
                     type="button"
                     onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('light') : (themeMode === 'dark' && onToggleThemeMode()))}
-                    className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer bg-white ${
+                    className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer bg-white ${
                       seasonalTheme !== 'christmas' && themeMode === 'light'
                         ? 'border-slate-900 ring-1 ring-slate-900/20'
                         : 'border-slate-300 opacity-85 hover:opacity-100'
                     }`}
                   >
-                    <div className="flex items-center gap-3 overflow-hidden">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-amber-50 border border-amber-200">
                         <Sun className="w-4 h-4 text-amber-500" />
                       </div>
-                      <div className="overflow-hidden">
+                      <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold truncate text-slate-900">
                           {getTranslation(language, 'profile.lightDossier')}
                         </p>
@@ -2285,138 +2354,161 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 {seasonalTheme === 'christmas' && (
-                  <div className={`mt-3 p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
-                    isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.08]'
+                  <div className={`mt-3 rounded-xl border divide-y overflow-hidden ${
+                    isLight
+                      ? 'bg-slate-50/80 border-slate-200 divide-slate-200/80'
+                      : 'bg-white/[0.025] border-white/[0.08] divide-white/[0.06]'
                   }`}>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-[11px] font-semibold mr-1 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {/* Row 1: Christmas Tone Segmented Control */}
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                      <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
                         {pickLang(language, {
-                          vi: 'Sắc thái Noel:',
-                          en: 'Christmas Tone:',
-                          ja: 'クリスマストーン:',
-                          zh: '圣诞色调：',
-                          ko: '크리스마스 톤:',
+                          vi: 'Sắc thái Noel',
+                          en: 'Christmas Tone',
+                          ja: 'クリスマストーン',
+                          zh: '圣诞色调',
+                          ko: '크리스마스 톤',
                         })}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onSelectChristmasTheme?.('dark')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1 ${
-                          themeMode === 'dark'
-                            ? 'bg-emerald-600 text-white border-emerald-500'
-                            : isLight
-                            ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
-                            : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white'
-                        }`}
-                      >
-                        <Moon className="w-3 h-3" />
-                        <span>
-                          {pickLang(language, {
-                            vi: 'Đêm Noel (Tối)',
-                            en: 'Silent Night (Dark)',
-                            ja: 'サイレントナイト（ダーク）',
-                            zh: '圣诞夜（深色）',
-                            ko: '사일런트 나이트 (다크)',
-                          })}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectChristmasTheme?.('light')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1 ${
-                          themeMode === 'light'
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : isLight
-                            ? 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
-                            : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white'
-                        }`}
-                      >
-                        <Snowflake className="w-3 h-3" />
-                        <span>
-                          {pickLang(language, {
-                            vi: 'Tuyết Trắng (Sáng)',
-                            en: 'Winter Frost (Light)',
-                            ja: 'ウィンターフロスト（ライト）',
-                            zh: '冬日霜雪（浅色）',
-                            ko: '윈터 프로스트 (라이트)',
-                          })}
-                        </span>
-                      </button>
+                      <div className={`inline-flex items-center p-0.5 rounded-lg border ${
+                        isLight ? 'bg-slate-200/60 border-slate-200' : 'bg-black/25 border-white/[0.06]'
+                      }`}>
+                        <button
+                          type="button"
+                          onClick={() => onSelectChristmasTheme?.('dark')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
+                            themeMode === 'dark'
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Moon className="w-3 h-3" />
+                          <span>
+                            {pickLang(language, {
+                              vi: 'Đêm Noel (Tối)',
+                              en: 'Silent Night (Dark)',
+                              ja: 'サイレントナイト（ダーク）',
+                              zh: '圣诞夜（深色）',
+                              ko: '사일런트 나이트 (다크)',
+                            })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectChristmasTheme?.('light')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
+                            themeMode === 'light'
+                              ? 'bg-slate-900 text-white shadow-sm'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Snowflake className="w-3 h-3" />
+                          <span>
+                            {pickLang(language, {
+                              vi: 'Tuyết Trắng (Sáng)',
+                              en: 'Winter Frost (Light)',
+                              ja: 'ウィンターフロスト（ライト）',
+                              zh: '冬日霜雪（浅色）',
+                              ko: '윈터 프로스트 (라이트)',
+                            })}
+                          </span>
+                        </button>
+                      </div>
                     </div>
 
-                    {onToggleChristmasSnow && (
-                      <button
-                        type="button"
-                        onClick={onToggleChristmasSnow}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1.5 ${
-                          christmasSnowEnabled
-                            ? isLight
-                              ? 'bg-sky-100 border-sky-300 text-sky-900'
-                              : 'bg-sky-500/20 border-sky-400/40 text-sky-200'
-                            : isLight
-                            ? 'bg-white border-slate-200 text-slate-500'
-                            : 'bg-white/[0.04] border-white/10 text-zinc-400'
-                        }`}
-                      >
-                        <Snowflake className="w-3.5 h-3.5" />
-                        <span>
-                          {christmasSnowEnabled
-                            ? pickLang(language, {
-                                vi: 'Hiệu ứng tuyết: Bật',
-                                en: 'Snowfall: On',
-                                ja: '降雪エフェクト：オン',
-                                zh: '飘雪特效：开启',
-                                ko: '눈 효과: 켜짐',
-                              })
-                            : pickLang(language, {
-                                vi: 'Hiệu ứng tuyết: Tắt',
-                                en: 'Snowfall: Off',
-                                ja: '降雪エフェクト：オフ',
-                                zh: '飘雪特效：关闭',
-                                ko: '눈 효과: 꺼짐',
-                              })}
+                    {/* Row 2: Snowfall & Melt Effects Grouped Together */}
+                    {(onToggleChristmasSnow || onToggleChristmasSnowMelt) && (
+                      <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                        <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                          {pickLang(language, {
+                            vi: 'Hiệu ứng mùa đông',
+                            en: 'Snow Effects',
+                            ja: '雪エフェクト',
+                            zh: '冬日雪景特效',
+                            ko: '겨울 눈 효과',
+                          })}
                         </span>
-                      </button>
-                    )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {onToggleChristmasSnow && (
+                            <button
+                              type="button"
+                              onClick={onToggleChristmasSnow}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1.5 ${
+                                christmasSnowEnabled
+                                  ? isLight
+                                    ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                                    : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                                  : isLight
+                                  ? 'bg-white border-slate-200 text-slate-500 hover:text-slate-800'
+                                  : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white'
+                              }`}
+                            >
+                              <Snowflake className="w-3.5 h-3.5" />
+                              <span>
+                                {christmasSnowEnabled
+                                  ? pickLang(language, {
+                                      vi: 'Hiệu ứng tuyết: Bật',
+                                      en: 'Snowfall: On',
+                                      ja: '降雪エフェクト：オン',
+                                      zh: '飘雪特效：开启',
+                                      ko: '눈 효과: 켜짐',
+                                    })
+                                  : pickLang(language, {
+                                      vi: 'Hiệu ứng tuyết: Tắt',
+                                      en: 'Snowfall: Off',
+                                      ja: '降雪エフェクト：オフ',
+                                      zh: '飘雪特效：关闭',
+                                      ko: '눈 효과: 꺼짐',
+                                    })}
+                              </span>
+                            </button>
+                          )}
 
-                    {onToggleChristmasSnowMelt && (
-                      <button
-                        type="button"
-                        disabled={!christmasSnowEnabled}
-                        onClick={onToggleChristmasSnowMelt}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors flex items-center gap-1.5 ${
-                          !christmasSnowEnabled
-                            ? isLight
-                              ? 'bg-white/60 border-slate-200 text-slate-400 opacity-50 cursor-not-allowed'
-                              : 'bg-white/[0.02] border-white/5 text-zinc-500 opacity-50 cursor-not-allowed'
-                            : christmasSnowMeltEnabled
-                            ? isLight
-                              ? 'bg-emerald-100 border-emerald-300 text-emerald-900 cursor-pointer'
-                              : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 cursor-pointer'
-                            : isLight
-                            ? 'bg-white border-slate-200 text-slate-500 cursor-pointer'
-                            : 'bg-white/[0.04] border-white/10 text-zinc-400 cursor-pointer'
-                        }`}
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>
-                          {christmasSnowMeltEnabled
-                            ? pickLang(language, {
-                                vi: 'Tan tuyết: Bật',
-                                en: 'Snow Melt: On',
-                                ja: '雪解け：オン',
-                                zh: '融雪效果：开启',
-                                ko: '눈 녹기: 켜짐',
-                              })
-                            : pickLang(language, {
-                                vi: 'Tan tuyết: Tắt',
-                                en: 'Snow Melt: Off',
-                                ja: '雪解け：オフ',
-                                zh: '融雪效果：关闭',
-                                ko: '눈 녹기: 꺼짐',
-                              })}
-                        </span>
-                      </button>
+                          {onToggleChristmasSnowMelt && (
+                            <button
+                              type="button"
+                              disabled={!christmasSnowEnabled}
+                              onClick={onToggleChristmasSnowMelt}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors flex items-center gap-1.5 ${
+                                !christmasSnowEnabled
+                                  ? isLight
+                                    ? 'bg-white/60 border-slate-200 text-slate-400 opacity-50 cursor-not-allowed'
+                                    : 'bg-white/[0.02] border-white/5 text-zinc-500 opacity-50 cursor-not-allowed'
+                                  : christmasSnowMeltEnabled
+                                  ? isLight
+                                    ? 'bg-emerald-100 border-emerald-300 text-emerald-900 cursor-pointer'
+                                    : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200 cursor-pointer'
+                                  : isLight
+                                  ? 'bg-white border-slate-200 text-slate-500 hover:text-slate-800 cursor-pointer'
+                                  : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white cursor-pointer'
+                              }`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>
+                                {christmasSnowMeltEnabled
+                                  ? pickLang(language, {
+                                      vi: 'Tan tuyết: Bật',
+                                      en: 'Snow Melt: On',
+                                      ja: '雪解け：オン',
+                                      zh: '融雪效果：开启',
+                                      ko: '눈 녹기: 켜짐',
+                                    })
+                                  : pickLang(language, {
+                                      vi: 'Tan tuyết: Tắt',
+                                      en: 'Snow Melt: Off',
+                                      ja: '雪解け：オフ',
+                                      zh: '融雪效果：关闭',
+                                      ko: '눈 녹기: 꺼짐',
+                                    })}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
@@ -2426,7 +2518,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'profile.accentColor')}
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 @[320px]:grid-cols-2 @[580px]:grid-cols-4 gap-2.5">
                   {THEME_PALETTE.map((theme) => {
                     const isSelected = rawAccentColor.toUpperCase() === theme.hex.toUpperCase();
                     return (
@@ -2434,7 +2526,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         key={theme.hex}
                         type="button"
                         onClick={() => onUpdateAccentColor(theme.hex)}
-                        className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                        className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer min-w-0 ${
                           isSelected
                             ? isLight
                               ? 'bg-slate-100 border-slate-900'
@@ -3569,6 +3661,93 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </button>
                   </div>
 
+                  {/* Discord Rich Presence (Desktop IPC) */}
+                  <div className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                          Discord Rich Presence
+                        </p>
+                        <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                          {pickLang(language, {
+                            vi: 'Hiển thị bài hát đang phát trên hồ sơ Discord Desktop của bạn.',
+                            en: 'Show your currently playing track on your Discord Desktop profile.',
+                            ja: '再生中の曲を Discord デスクトップのプロフィールに表示します。',
+                            zh: '在你的 Discord 桌面端个人资料中显示当前播放曲目。',
+                            ko: 'Discord 데스크톱 프로필에 현재 재생 중인 곡을 표시합니다.',
+                          })}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDiscordRpc(!discordRpcEnabled)}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
+                          discordRpcEnabled ? 'bg-emerald-500' : 'bg-zinc-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            discordRpcEnabled ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowDiscordRpcAdvanced(p => !p)}
+                        className={`text-[11px] underline underline-offset-2 cursor-pointer ${
+                          isLight ? 'text-slate-500 hover:text-slate-800' : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {pickLang(language, {
+                          vi: 'Tùy chỉnh Discord Application ID',
+                          en: 'Custom Discord Application ID',
+                          ja: 'Discord アプリケーション ID を設定',
+                          zh: '自定义 Discord 应用 ID',
+                          ko: 'Discord 애플리케이션 ID 설정',
+                        })}
+                      </button>
+                      {showDiscordRpcAdvanced && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={discordRpcClientIdInput}
+                            onChange={e => setDiscordRpcClientIdInput(e.target.value)}
+                            placeholder="1324567890123456789"
+                            className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs border outline-none ${
+                              isLight
+                                ? 'bg-slate-50 border-slate-200 text-slate-900'
+                                : 'bg-black/30 border-white/10 text-white'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDiscordRpcClientId(discordRpcClientIdInput);
+                              window.dispatchEvent(
+                                new CustomEvent('spytify:discord-rpc-changed', {
+                                  detail: { enabled: discordRpcEnabled },
+                                })
+                              );
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                              isLight ? 'bg-slate-900 text-white' : 'bg-white text-zinc-950'
+                            }`}
+                          >
+                            {pickLang(language, {
+                              vi: 'Lưu',
+                              en: 'Save',
+                              ja: '保存',
+                              zh: '保存',
+                              ko: '저장',
+                            })}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Version updater */}
                   <div className="p-4 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3870,13 +4049,36 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               }}
               className="space-y-4 scroll-mt-6"
             >
-              <div>
-                <h2 className={headingCls}>{getTranslation(language, 'settings.navHistory')}</h2>
-                <p className={subtextCls}>{getTranslation(language, 'settings.historyDescription')}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className={headingCls}>{getTranslation(language, 'settings.navHistory')}</h2>
+                  <p className={subtextCls}>{getTranslation(language, 'settings.historyDescription')}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenRecap}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90 shrink-0 shadow-sm"
+                  style={{
+                    backgroundColor: accentColor,
+                    color: getContrastTextColor(accentColor),
+                  }}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>
+                    {pickLang(language, {
+                      vi: 'Spytify Recap',
+                      en: 'Spytify Recap',
+                      ja: 'Spytify リキャップ',
+                      zh: 'Spytify 年度回顾',
+                      ko: 'Spytify 리캡',
+                    })}
+                  </span>
+                </button>
               </div>
 
               {currentUser && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="@container">
+                <div className="grid grid-cols-1 @[480px]:grid-cols-3 gap-3">
                   <div className={`${cardCls} p-4 flex items-center gap-3`}>
                     <div
                       className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
@@ -3927,6 +4129,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </p>
                     </div>
                   </div>
+                </div>
                 </div>
               )}
 
@@ -5267,6 +5470,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {showRecapModal && (
+        <Suspense fallback={null}>
+          <RecapModal
+            isOpen={showRecapModal}
+            onClose={() => setShowRecapModal(false)}
+            currentUser={currentUser}
+            history={recapHistory ?? history}
+            stats={stats}
+            favoritesCount={stats.favorite_count}
+            albumsCount={(() => {
+              try {
+                const raw = localStorage.getItem(albumsStorageKey);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed.length : 0;
+              } catch {
+                return 0;
+              }
+            })()}
+            accentColor={accentColor}
+            themeMode={themeMode}
+            language={language}
+          />
+        </Suspense>
       )}
     </div>
   );

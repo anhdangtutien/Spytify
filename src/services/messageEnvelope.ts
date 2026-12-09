@@ -1,0 +1,226 @@
+import {
+  CommunityFileAttachment,
+  MessageReplyRef,
+  SharedAlbumEmbed,
+  Track,
+} from '../types';
+
+export const FILE_ATTACHMENT_CONTENT_PREFIX = '\u001fspytify-file-v1:';
+export const MESSAGE_ENVELOPE_V2_PREFIX = '\u001fspytify-msg-v2:';
+
+export const MAX_CHAT_FILE_SIZE_LIMIT = 10 * 1024 * 1024;
+export const MAX_SHARED_ALBUM_TRACKS = 50;
+export const MAX_REACTION_EMOJIS = 12;
+export const MAX_REACTORS_PER_EMOJI = 200;
+
+export interface MessageEnvelopePayload {
+  content: string;
+  file_attachment?: CommunityFileAttachment | null;
+  reply_to?: MessageReplyRef | null;
+  reactions?: Record<string, string[]> | null;
+  album_embed?: SharedAlbumEmbed | null;
+}
+
+function sanitizeReactions(
+  raw?: Record<string, string[]> | null
+): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, string[]> = {};
+  let emojiCount = 0;
+  for (const [emoji, users] of Object.entries(raw)) {
+    if (emojiCount >= MAX_REACTION_EMOJIS) break;
+    if (typeof emoji !== 'string' || !emoji.trim() || emoji.length > 16) continue;
+    if (!Array.isArray(users) || users.length === 0) continue;
+    const deduped = Array.from(
+      new Set(users.filter((u): u is string => typeof u === 'string' && u.trim().length > 0))
+    ).slice(0, MAX_REACTORS_PER_EMOJI);
+    if (deduped.length > 0) {
+      result[emoji] = deduped;
+      emojiCount += 1;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function sanitizeReplyRef(raw?: MessageReplyRef | null): MessageReplyRef | undefined {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return undefined;
+  return {
+    id: raw.id.slice(0, 128),
+    display_name: typeof raw.display_name === 'string' ? raw.display_name.slice(0, 80) : 'User',
+    ...(typeof raw.username === 'string' && raw.username ? { username: raw.username.slice(0, 64) } : {}),
+    content_preview: typeof raw.content_preview === 'string' ? raw.content_preview.slice(0, 160) : '',
+    ...(raw.has_image ? { has_image: true } : {}),
+    ...(raw.has_file ? { has_file: true } : {}),
+    ...(raw.has_album ? { has_album: true } : {}),
+  };
+}
+
+function sanitizeSharedAlbum(raw?: SharedAlbumEmbed | null): SharedAlbumEmbed | undefined {
+  if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string' || !Array.isArray(raw.tracks)) {
+    return undefined;
+  }
+  const safeTracks: Track[] = raw.tracks.slice(0, MAX_SHARED_ALBUM_TRACKS).map(t => ({
+    id: String(t.id || ''),
+    title: String(t.title || 'Unknown Track').slice(0, 160),
+    artist: String(t.artist || 'Unknown Artist').slice(0, 120),
+    album: typeof t.album === 'string' ? t.album.slice(0, 120) : '',
+    duration_secs: typeof t.duration_secs === 'number' ? t.duration_secs : 0,
+    path_or_url: String(t.path_or_url || ''),
+    source: t.source || 'youtube',
+    cover_art:
+      typeof t.cover_art === 'string' && !t.cover_art.startsWith('data:')
+        ? t.cover_art.slice(0, 512)
+        : null,
+  }));
+
+  const safeCover =
+    typeof raw.cover_image === 'string' &&
+    (!raw.cover_image.startsWith('data:') || raw.cover_image.length <= 120_000)
+      ? raw.cover_image
+      : null;
+
+  return {
+    id: String(raw.id || `alb_${Date.now()}`).slice(0, 120),
+    name: raw.name.slice(0, 100),
+    ...(typeof raw.description === 'string' && raw.description
+      ? { description: raw.description.slice(0, 200) }
+      : {}),
+    ...(safeCover ? { cover_image: safeCover } : {}),
+    ...(typeof raw.creator_name === 'string' && raw.creator_name
+      ? { creator_name: raw.creator_name.slice(0, 80) }
+      : {}),
+    tracks: safeTracks,
+  };
+}
+
+function isValidFileAttachment(att: unknown): att is CommunityFileAttachment {
+  if (!att || typeof att !== 'object') return false;
+  const a = att as CommunityFileAttachment;
+  return (
+    typeof a.name === 'string' &&
+    typeof a.mime_type === 'string' &&
+    typeof a.storage_path === 'string' &&
+    typeof a.size === 'number' &&
+    a.size >= 0 &&
+    a.size <= MAX_CHAT_FILE_SIZE_LIMIT
+  );
+}
+
+export function encodeMessageEnvelope(input: MessageEnvelopePayload): string {
+  const safeContent = typeof input.content === 'string' ? input.content : '';
+  const safeFile = isValidFileAttachment(input.file_attachment) ? input.file_attachment : undefined;
+  const safeReply = sanitizeReplyRef(input.reply_to);
+  const safeReactions = sanitizeReactions(input.reactions);
+  const safeAlbum = sanitizeSharedAlbum(input.album_embed);
+
+  if (!safeFile && !safeReply && !safeReactions && !safeAlbum) {
+    return safeContent;
+  }
+
+  // Backward-compatible v1 format when only a file attachment is present
+  if (safeFile && !safeReply && !safeReactions && !safeAlbum) {
+    return `${FILE_ATTACHMENT_CONTENT_PREFIX}${JSON.stringify({
+      content: safeContent,
+      file_attachment: safeFile,
+    })}`;
+  }
+
+  const envelope: Record<string, unknown> = {
+    content: safeContent,
+  };
+  if (safeFile) envelope.file_attachment = safeFile;
+  if (safeReply) envelope.reply_to = safeReply;
+  if (safeReactions) envelope.reactions = safeReactions;
+  if (safeAlbum) envelope.album_embed = safeAlbum;
+
+  return `${MESSAGE_ENVELOPE_V2_PREFIX}${JSON.stringify(envelope)}`;
+}
+
+export function decodeMessageEnvelope(
+  rawContent: string,
+  existingFile?: CommunityFileAttachment | null
+): {
+  content: string;
+  file_attachment: CommunityFileAttachment | null;
+  reply_to: MessageReplyRef | null;
+  reactions: Record<string, string[]> | undefined;
+  album_embed: SharedAlbumEmbed | null;
+} {
+  const text = typeof rawContent === 'string' ? rawContent : '';
+
+  if (text.startsWith(MESSAGE_ENVELOPE_V2_PREFIX)) {
+    try {
+      const payload = JSON.parse(text.slice(MESSAGE_ENVELOPE_V2_PREFIX.length));
+      if (payload && typeof payload.content === 'string') {
+        return {
+          content: payload.content,
+          file_attachment: isValidFileAttachment(payload.file_attachment)
+            ? payload.file_attachment
+            : existingFile || null,
+          reply_to: sanitizeReplyRef(payload.reply_to) || null,
+          reactions: sanitizeReactions(payload.reactions),
+          album_embed: sanitizeSharedAlbum(payload.album_embed) || null,
+        };
+      }
+    } catch {
+      return {
+        content: text,
+        file_attachment: existingFile || null,
+        reply_to: null,
+        reactions: undefined,
+        album_embed: null,
+      };
+    }
+  }
+
+  if (text.startsWith(FILE_ATTACHMENT_CONTENT_PREFIX)) {
+    try {
+      const payload = JSON.parse(text.slice(FILE_ATTACHMENT_CONTENT_PREFIX.length));
+      if (payload && typeof payload.content === 'string' && isValidFileAttachment(payload.file_attachment)) {
+        return {
+          content: payload.content,
+          file_attachment: payload.file_attachment,
+          reply_to: null,
+          reactions: undefined,
+          album_embed: null,
+        };
+      }
+    } catch {}
+  }
+
+  return {
+    content: text,
+    file_attachment: existingFile || null,
+    reply_to: null,
+    reactions: undefined,
+    album_embed: null,
+  };
+}
+
+export function toggleReactionMap(
+  current: Record<string, string[]> | undefined,
+  emoji: string,
+  userId: string
+): Record<string, string[]> {
+  if (!emoji || !userId) return current ? { ...current } : {};
+  const next: Record<string, string[]> = {};
+  if (current) {
+    for (const [k, v] of Object.entries(current)) {
+      if (Array.isArray(v) && v.length > 0) {
+        next[k] = [...v];
+      }
+    }
+  }
+  const existingUsers = next[emoji] || [];
+  if (existingUsers.includes(userId)) {
+    const filtered = existingUsers.filter(id => id !== userId);
+    if (filtered.length > 0) {
+      next[emoji] = filtered;
+    } else {
+      delete next[emoji];
+    }
+  } else {
+    next[emoji] = [...existingUsers, userId].slice(0, MAX_REACTORS_PER_EMOJI);
+  }
+  return next;
+}

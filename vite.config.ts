@@ -76,6 +76,14 @@ export default defineConfig(() => ({
               name: 'vendor-lucide',
               test: /node_modules[\\/]lucide-react[\\/]/,
             },
+            {
+              name: 'chunk-locales',
+              test: /src[\\/]locales[\\/]/,
+            },
+            {
+              name: 'chunk-supabase-service',
+              test: /src[\\/]services[\\/]supabase\.ts$/,
+            },
           ],
         },
       },

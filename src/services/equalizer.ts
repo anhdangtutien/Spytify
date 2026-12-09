@@ -253,6 +253,37 @@ let vocalDiffR: GainNode | null = null;
 let vocalBassFilter: BiquadFilterNode | null = null;
 let isVocalCutActive = false;
 
+// Algorithmic Stereo Reverb (used by Slowed + Reverb DSP preset)
+let reverbConvolver: ConvolverNode | null = null;
+let reverbDryGain: GainNode | null = null;
+let reverbWetGain: GainNode | null = null;
+let reverbSumGain: GainNode | null = null;
+let reverbMixAmount = 0;
+
+function createSyntheticReverbImpulse(
+  ctx: AudioContext,
+  durationSec = 2.3,
+  decay = 2.5
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const length = Math.max(1, Math.floor(sampleRate * durationSec));
+  const impulse = ctx.createBuffer(2, length, sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const channelData = impulse.getChannelData(ch);
+    let lpState = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      // Exponential tail decay with soft initial attack envelope + warm low-pass damping
+      const attack = Math.min(1, i / Math.max(1, sampleRate * 0.018));
+      const envelope = attack * Math.pow(1 - t, decay);
+      const white = Math.random() * 2 - 1;
+      lpState = lpState * 0.65 + white * 0.35;
+      channelData[i] = lpState * envelope;
+    }
+  }
+  return impulse;
+}
+
 const connectedSources = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>();
 
 export function getOrCreateAudioContext(): AudioContext | null {
@@ -284,6 +315,7 @@ export function initAudioGraph(): boolean {
     masterGainNode &&
     spatialDryGain &&
     spatialWetGain &&
+    reverbSumGain &&
     vocalRemoverDryGain &&
     vocalRemoverWetGain
   ) {
@@ -454,9 +486,30 @@ export function initAudioGraph(): boolean {
     vocalBassFilter.type = 'lowpass';
     vocalBassFilter.frequency.value = 160;
 
-    // Connect input to dry path & vocal remover splitter
-    masterGainNode.connect(vocalRemoverDryGain);
-    masterGainNode.connect(vocalRemoverSplitter);
+    // --- Algorithmic Stereo Reverb Stage ---
+    reverbDryGain = ctx.createGain();
+    reverbDryGain.gain.value = Math.max(0, 1 - reverbMixAmount * 0.25);
+
+    reverbWetGain = ctx.createGain();
+    reverbWetGain.gain.value = reverbMixAmount;
+
+    reverbSumGain = ctx.createGain();
+    reverbSumGain.gain.value = 1.0;
+
+    reverbConvolver = ctx.createConvolver();
+    reverbConvolver.normalize = true;
+    reverbConvolver.buffer = createSyntheticReverbImpulse(ctx);
+
+    masterGainNode.connect(reverbDryGain);
+    reverbDryGain.connect(reverbSumGain);
+
+    masterGainNode.connect(reverbConvolver);
+    reverbConvolver.connect(reverbWetGain);
+    reverbWetGain.connect(reverbSumGain);
+
+    // Connect reverb-summed signal to dry path & vocal remover splitter
+    reverbSumGain.connect(vocalRemoverDryGain);
+    reverbSumGain.connect(vocalRemoverSplitter);
 
     // L -> diffL, R -> inverterR -> diffL (L - R)
     vocalRemoverSplitter.connect(vocalDiffL, 0);
@@ -640,6 +693,28 @@ export function getOrCreateMasterAudioStream(): MediaStream | null {
 
 export function isVocalCutEnabled(): boolean {
   return isVocalCutActive;
+}
+
+export function getAudioReverbMix(): number {
+  return reverbMixAmount;
+}
+
+export function setAudioReverbMix(mix: number): number {
+  const clamped = Number.isFinite(mix) ? Math.max(0, Math.min(1, mix)) : 0;
+  reverbMixAmount = clamped;
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) return reverbMixAmount;
+  initAudioGraph();
+  if (reverbDryGain && reverbWetGain) {
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const dryTarget = Math.max(0, 1 - clamped * 0.25);
+    reverbDryGain.gain.cancelScheduledValues(now);
+    reverbWetGain.gain.cancelScheduledValues(now);
+    reverbDryGain.gain.setTargetAtTime(dryTarget, now, 0.04);
+    reverbWetGain.gain.setTargetAtTime(clamped, now, 0.04);
+  }
+  return reverbMixAmount;
 }
 
 export function setVocalCutEnabled(enabled: boolean): boolean {

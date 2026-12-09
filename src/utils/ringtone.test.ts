@@ -104,4 +104,36 @@ describe('Call ringtone playback', () => {
     expect(audio.pause).toHaveBeenCalledTimes(1);
     expect(audio.currentTime).toBe(0);
   });
+
+  it('pre-primes HTMLAudioElement silently on first pointerdown user gesture before any call arrives', async () => {
+    const pointerDownHandler = (
+      window.addEventListener as unknown as ReturnType<typeof vi.fn>
+    ).mock.calls.find(call => call[0] === 'pointerdown')?.[1] as (() => void) | undefined;
+
+    expect(typeof pointerDownHandler).toBe('function');
+    pointerDownHandler?.();
+
+    expect(instances).toHaveLength(1);
+    const audio = instances[0];
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps ringing across dual owners (community + app) until all active owners stop', () => {
+    mod.startIncomingRingtone('dm', 'app');
+    const audio = instances[0];
+    audio.currentTime = 3.1;
+
+    mod.startIncomingRingtone('dm', 'community');
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    expect(audio.currentTime).toBe(3.1);
+
+    mod.stopIncomingRingtone('app');
+    expect(audio.pause).not.toHaveBeenCalled();
+
+    mod.stopIncomingRingtone('community');
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+    expect(audio.currentTime).toBe(0);
+  });
 });

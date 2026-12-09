@@ -14,6 +14,12 @@ import {
 import { AccessToken } from 'livekit-server-sdk';
 import { toPerceptualVolume } from '../utils/trackUtils';
 
+export const LIVEKIT_VIDEO_BITRATE_CAPS = {
+  camera: { maxBitrate: 900_000, maxFramerate: 24 },
+  screen30: { maxBitrate: 1_500_000, maxFramerate: 30 },
+  screen60: { maxBitrate: 2_400_000, maxFramerate: 60 },
+} as const;
+
 export interface LiveKitConfig {
   url: string;
   apiKey: string;
@@ -142,11 +148,14 @@ export class LiveKitVoiceEngine {
   private publishedOriginals: Map<Track.Source, MediaStreamTrack> = new Map();
   private activeClones: Map<Track.Source, MediaStreamTrack> = new Map();
   private videoSyncEpoch: number = 0;
+  private remoteVideoReceivingEnabled: boolean = true;
+  private preferredScreenFps: 30 | 60 = 30;
   private remoteVideoListener?: RemoteVideoListener;
   private remoteAudioPresenceListener?: (participantId: string, hasAudio: boolean) => void;
   private dataListener?: LiveKitDataListener;
   private activeSpeakersListener?: SpeakerChangeCallback;
   private participantConnectedListener?: (participant: RemoteParticipant) => void;
+  private participantDisconnectedListener?: (participant: RemoteParticipant) => void;
 
   private onActiveSpeakersChanged?: SpeakerChangeCallback;
   private onTrackSubscribed?: RemoteTrackCallback;
@@ -266,6 +275,11 @@ export class LiveKitVoiceEngine {
         this.applyParticipantAudioState(participant.identity);
         this.remoteAudioPresenceListener?.(participant.identity, true);
       } else if (track.kind === Track.Kind.Video) {
+        if (!this.remoteVideoReceivingEnabled) {
+          try {
+            (publication as any)?.setEnabled?.(false);
+          } catch {}
+        }
         const source = publication?.source === Track.Source.ScreenShare ? 'screen' : 'camera';
         this.remoteVideoListener?.(participant.identity, source, track.mediaStreamTrack);
       }
@@ -358,6 +372,7 @@ export class LiveKitVoiceEngine {
       this.remoteAudioPresenceListener?.(participant.identity, false);
       this.remoteVideoListener?.(participant.identity, 'camera', null);
       this.remoteVideoListener?.(participant.identity, 'screen', null);
+      this.participantDisconnectedListener?.(participant);
       this.onParticipantDisconnected?.(participant);
     });
 
@@ -391,6 +406,10 @@ export class LiveKitVoiceEngine {
 
   setParticipantConnectedListener(listener: ((participant: RemoteParticipant) => void) | undefined) {
     this.participantConnectedListener = listener;
+  }
+
+  setParticipantDisconnectedListener(listener: ((participant: RemoteParticipant) => void) | undefined) {
+    this.participantDisconnectedListener = listener;
   }
 
   publishData(
@@ -496,6 +515,23 @@ export class LiveKitVoiceEngine {
     return this.syncLocalVideo();
   }
 
+  setPreferredScreenFps(fps: 30 | 60) {
+    this.preferredScreenFps = fps;
+  }
+
+  /** Tạm dừng nhận video khi cửa sổ ẩn/thu gọn xuống tray để tiết kiệm băng thông SFU */
+  setRemoteVideoReceivingEnabled(enabled: boolean) {
+    this.remoteVideoReceivingEnabled = enabled;
+    if (!this.room) return;
+    this.room.remoteParticipants.forEach(participant => {
+      participant.videoTrackPublications.forEach(pub => {
+        try {
+          (pub as any)?.setEnabled?.(enabled);
+        } catch {}
+      });
+    });
+  }
+
   private async syncLocalVideo(): Promise<void> {
     const room = this.room;
     if (!room) return;
@@ -515,7 +551,29 @@ export class LiveKitVoiceEngine {
         const clone = wanted.clone();
         this.activeClones.set(source, clone);
         try {
-          await room.localParticipant.publishTrack(clone, { source, name });
+          const trackSettingsFps =
+            typeof wanted.getSettings === 'function' ? wanted.getSettings()?.frameRate : undefined;
+          const isHighFpsScreen =
+            source === Track.Source.ScreenShare &&
+            ((typeof trackSettingsFps === 'number' && trackSettingsFps >= 45) ||
+              this.preferredScreenFps >= 60);
+          const videoEncoding =
+            source === Track.Source.ScreenShare
+              ? isHighFpsScreen
+                ? LIVEKIT_VIDEO_BITRATE_CAPS.screen60
+                : LIVEKIT_VIDEO_BITRATE_CAPS.screen30
+              : LIVEKIT_VIDEO_BITRATE_CAPS.camera;
+
+          await room.localParticipant.publishTrack(clone, {
+            source,
+            name,
+            simulcast: true,
+            videoCodec: 'vp8',
+            videoEncoding: {
+              maxBitrate: videoEncoding.maxBitrate,
+              maxFramerate: videoEncoding.maxFramerate,
+            },
+          });
           const currentDesiredAfter = source === Track.Source.Camera ? this.localCameraTrack : this.localScreenTrack;
           if (myEpoch !== this.videoSyncEpoch || currentDesiredAfter !== desired || this.room !== room) {
             await this.unpublishSourceAsync(source, room);
