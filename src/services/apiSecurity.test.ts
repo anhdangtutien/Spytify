@@ -1496,4 +1496,116 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       channelCount: 1,
     });
   });
+
+  it('verifies build-time client attestation signatures and blocks unofficial requests when enforced', async () => {
+    const nowSec = 1_765_000_000;
+    const secret = 'official-client-attest-secret';
+
+    // Advisory mode (REQUIRE_CLIENT_ATTEST unset) passes without headers
+    expect(
+      sec.verifyClientAttestation(
+        { method: 'POST', headers: {} },
+        '/api/account',
+        { SPYTIFY_CLIENT_ATTEST_SECRET: secret },
+        nowSec
+      )
+    ).toEqual({ ok: true, enforced: false });
+
+    const enforcedEnv = {
+      REQUIRE_CLIENT_ATTEST: '1',
+      SPYTIFY_CLIENT_ATTEST_SECRET: secret,
+    };
+
+    // Missing or tampered signature -> 403
+    expect(
+      sec.verifyClientAttestation({ method: 'POST', headers: {} }, '/api/account', enforcedEnv, nowSec)
+        .status
+    ).toBe(403);
+    expect(
+      sec.verifyClientAttestation(
+        {
+          method: 'POST',
+          headers: {
+            'x-spytify-client-ts': String(nowSec),
+            'x-spytify-client-sig': '0'.repeat(64),
+          },
+        },
+        '/api/account',
+        enforcedEnv,
+        nowSec
+      ).status
+    ).toBe(403);
+
+    // Expired timestamp (> 5 minutes) -> 403
+    const expiredTs = String(nowSec - 400);
+    const expiredSig = sec.computeClientAttestationSignature(secret, expiredTs, 'POST', '/api/account');
+    expect(
+      sec.verifyClientAttestation(
+        {
+          method: 'POST',
+          headers: { 'x-spytify-client-ts': expiredTs, 'x-spytify-client-sig': expiredSig },
+        },
+        '/api/account',
+        enforcedEnv,
+        nowSec
+      ).status
+    ).toBe(403);
+
+    // Valid signature within 5-minute window passes
+    const validTs = String(nowSec - 10);
+    const validSig = sec.computeClientAttestationSignature(secret, validTs, 'POST', '/api/account');
+    expect(
+      sec.verifyClientAttestation(
+        {
+          method: 'POST',
+          headers: { 'x-spytify-client-ts': validTs, 'x-spytify-client-sig': validSig },
+        },
+        '/api/account',
+        enforcedEnv,
+        nowSec
+      )
+    ).toEqual({ ok: true, enforced: true });
+
+    // Real handler test: api/account.js rejects unsigned POST with 403 when REQUIRE_CLIENT_ATTEST=1
+    const env = nodeEnv();
+    env.REQUIRE_CLIENT_ATTEST = '1';
+    env.SPYTIFY_CLIENT_ATTEST_SECRET = secret;
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+
+    const res403 = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { action: 'lookup_account', identifier: 'alice' },
+      },
+      res403
+    );
+    expect(res403.statusCode).toBe(403);
+
+    const liveTs = String(Math.floor(Date.now() / 1000));
+    const liveSig = sec.computeClientAttestationSignature(secret, liveTs, 'POST', '/api/account');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify([]),
+      })
+    );
+    const res200 = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          'x-spytify-client-ts': liveTs,
+          'x-spytify-client-sig': liveSig,
+        },
+        body: { action: 'lookup_account', identifier: 'alice' },
+      },
+      res200
+    );
+    expect(res200.statusCode).toBe(200);
+  });
 });

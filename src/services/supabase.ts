@@ -12,7 +12,9 @@ import {
 import { encodeMessageEnvelope, decodeMessageEnvelope } from './messageEnvelope';
 import { sanitizeCloudMessageRow, sanitizeCloudServer } from '../utils/communitySanitizer';
 import {
+  DEFAULT_API_ORIGIN,
   getApiAuthToken,
+  getClientAttestationHeaders,
   registerSupabaseTokenProvider,
   resolveApiEndpoint,
   saveSpytifyApiToken,
@@ -29,9 +31,9 @@ import { uploadFileToR2, uploadImageToR2 } from './r2Storage';
 
 const DEFAULT_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggfbbmdyughnhrmyrwea.supabase.co';
 const DEFAULT_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
-const DEFAULT_ACCOUNT_API_ENDPOINT = 'https://www.spytify.stream/api/account';
-const DEFAULT_COMMUNITY_API_ENDPOINT = 'https://www.spytify.stream/api/community';
-const DEFAULT_LIBRARY_API_ENDPOINT = 'https://www.spytify.stream/api/library';
+const DEFAULT_ACCOUNT_API_ENDPOINT = `${DEFAULT_API_ORIGIN}/api/account`;
+const DEFAULT_COMMUNITY_API_ENDPOINT = `${DEFAULT_API_ORIGIN}/api/community`;
+const DEFAULT_LIBRARY_API_ENDPOINT = `${DEFAULT_API_ORIGIN}/api/library`;
 
 const pending2FaChallengeTokens = new Map<string, string>();
 
@@ -55,11 +57,13 @@ async function callCommunityApi(
   const timeoutId = controller ? setTimeout(() => controller.abort(), 9_000) : null;
 
   try {
+    const attestHeaders = await getClientAttestationHeaders('POST', '/api/community');
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
+        ...attestHeaders,
       },
       body: JSON.stringify({ action, ...payload }),
       signal: controller?.signal,
@@ -90,11 +94,13 @@ async function callLibraryApi(
   const timeoutId = controller ? setTimeout(() => controller.abort(), 9_000) : null;
 
   try {
+    const attestHeaders = await getClientAttestationHeaders('POST', '/api/library');
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
+        ...attestHeaders,
       },
       body: JSON.stringify({ action, ...payload }),
       signal: controller?.signal,
@@ -123,8 +129,10 @@ async function callAccountApi(
   const timeoutId = controller ? setTimeout(() => controller.abort(), 9_000) : null;
 
   try {
+    const attestHeaders = await getClientAttestationHeaders('POST', '/api/account');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      ...attestHeaders,
     };
     if (token) {
       headers.Authorization = `Bearer ${token}`;

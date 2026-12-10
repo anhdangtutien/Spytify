@@ -10,6 +10,7 @@ import {
   readJsonBody,
   sendJson,
   signSpytifySessionToken,
+  verifyClientAttestation,
   verifyPasswordHash,
 } from './_security.js';
 
@@ -19,12 +20,17 @@ const SESSION_TTL_SEC = 30 * 24 * 3600;
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'POST, OPTIONS',
-    allowHeaders: 'Content-Type, Authorization',
+    allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  const attest = verifyClientAttestation(req, '/api/auth-session');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
   if (!checkRateLimit(req, res, { bucket: 'auth_session', limit: 10, windowMs: 60_000 })) {

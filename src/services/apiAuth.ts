@@ -1,5 +1,10 @@
+import { invoke } from '@tauri-apps/api/core';
+
 const SPYTIFY_API_TOKEN_STORAGE_KEY = 'spytify_api_session_token';
-const DEFAULT_API_ORIGIN = 'https://www.spytify.stream';
+const CUSTOM_API_ORIGIN = String(import.meta.env?.VITE_API_ORIGIN || '')
+  .trim()
+  .replace(/\/+$/, '');
+export const DEFAULT_API_ORIGIN = CUSTOM_API_ORIGIN || 'https://www.spytify.stream';
 
 let supabaseTokenProvider: (() => Promise<string | null>) | null = null;
 let inMemoryApiToken: string | null = null;
@@ -14,6 +19,9 @@ export function resolveApiEndpoint(
     return custom.replace(/\/+$/, '');
   }
   const normalizedPath = relativePath.startsWith('/') ? relativePath : `/${relativePath}`;
+  if (CUSTOM_API_ORIGIN) {
+    return `${CUSTOM_API_ORIGIN}${normalizedPath}`;
+  }
   if (
     typeof window !== 'undefined' &&
     (window.location.hostname.includes('spytify.stream') ||
@@ -22,6 +30,58 @@ export function resolveApiEndpoint(
     return normalizedPath;
   }
   return defaultAbsoluteUrl || `${DEFAULT_API_ORIGIN}${normalizedPath}`;
+}
+
+export async function getClientAttestationHeaders(
+  method: string,
+  path: string
+): Promise<Record<string, string>> {
+  const cleanMethod = method.trim().toUpperCase() || 'POST';
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    try {
+      const pair = await invoke<[string, string] | null>('sign_client_attestation', {
+        method: cleanMethod,
+        path: cleanPath,
+      });
+      if (Array.isArray(pair) && pair[0] && pair[1]) {
+        return {
+          'x-spytify-client-ts': String(pair[0]),
+          'x-spytify-client-sig': String(pair[1]),
+        };
+      }
+    } catch {}
+  }
+
+  const webSecret = String(import.meta.env?.VITE_SPYTIFY_CLIENT_ATTEST_SECRET || '').trim();
+  if (webSecret && typeof crypto !== 'undefined' && crypto.subtle) {
+    try {
+      const ts = String(Math.floor(Date.now() / 1000));
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(webSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+      );
+      const sigBuf = await crypto.subtle.sign(
+        'HMAC',
+        key,
+        enc.encode(`${ts}:${cleanMethod}:${cleanPath}`)
+      );
+      const sigHex = Array.from(new Uint8Array(sigBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      return {
+        'x-spytify-client-ts': ts,
+        'x-spytify-client-sig': sigHex,
+      };
+    } catch {}
+  }
+
+  return {};
 }
 
 export function registerSupabaseTokenProvider(provider: () => Promise<string | null>): void {
@@ -83,10 +143,12 @@ export async function mintSpytifyApiSession(
   const timer = controller ? setTimeout(() => controller.abort(), 8_000) : null;
 
   try {
+    const attestHeaders = await getClientAttestationHeaders('POST', '/api/auth-session');
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...attestHeaders,
       },
       body: JSON.stringify({
         identifier: cleanId,

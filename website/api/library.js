@@ -7,6 +7,7 @@ import {
   readJsonBody,
   resolveVerifiedSpytifyUserId,
   sendJson,
+  verifyClientAttestation,
 } from './_security.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB for syncing large playlists/albums
@@ -82,12 +83,17 @@ function buildPostgrestInList(ids) {
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'POST, OPTIONS',
-    allowHeaders: 'Content-Type, Authorization',
+    allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  const attest = verifyClientAttestation(req, '/api/library');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
   res.setHeader('Cache-Control', 'no-store');

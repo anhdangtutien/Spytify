@@ -2009,10 +2009,112 @@ fn is_trusted_redirect_host(host: &str) -> bool {
     )
 }
 
+fn is_trusted_checksum_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || !trimmed.starts_with("https://github.com/anhdangtutien/Spytify/releases/download/")
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.contains('@')
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let path_only = trimmed.split(&['?', '#'][..]).next().unwrap_or("");
+    let lower = path_only.to_lowercase();
+    lower.ends_with("/sha256sums-windows.txt") || lower.ends_with("/sha256sums-macos.txt")
+}
+
+fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
+    use sha2::Digest;
+
+    let mut key_block = [0u8; 64];
+    if secret.len() > 64 {
+        let hashed = sha2::Sha256::digest(secret);
+        key_block[..32].copy_from_slice(&hashed);
+    } else {
+        key_block[..secret.len()].copy_from_slice(secret);
+    }
+
+    let mut o_key_pad = [0x5cu8; 64];
+    let mut i_key_pad = [0x36u8; 64];
+    for i in 0..64 {
+        o_key_pad[i] ^= key_block[i];
+        i_key_pad[i] ^= key_block[i];
+    }
+
+    let mut inner = sha2::Sha256::new();
+    inner.update(&i_key_pad);
+    inner.update(message);
+    let inner_hash = inner.finalize();
+
+    let mut outer = sha2::Sha256::new();
+    outer.update(&o_key_pad);
+    outer.update(&inner_hash);
+    format!("{:x}", outer.finalize())
+}
+
+#[tauri::command]
+fn sign_client_attestation(method: String, path: String) -> Option<(String, String)> {
+    let raw_secret = option_env!("SPYTIFY_CLIENT_ATTEST_SECRET")?;
+    let secret = raw_secret.trim();
+    if secret.is_empty() {
+        return None;
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let msg = format!("{}:{}:{}", ts, method.trim().to_uppercase(), path.trim());
+    let sig = hmac_sha256_hex(secret.as_bytes(), msg.as_bytes());
+    Some((ts.to_string(), sig))
+}
+
+fn parse_sha256sums_for_file(sums_text: &str, filename: &str) -> Option<String> {
+    let target_name = filename
+        .rsplit(&['/', '\\'][..])
+        .next()
+        .unwrap_or(filename)
+        .trim()
+        .to_ascii_lowercase();
+    if target_name.is_empty() {
+        return None;
+    }
+
+    for raw_line in sums_text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let hash_part = match parts.next() {
+            Some(h) => h.trim(),
+            None => continue,
+        };
+        if hash_part.len() != 64 || !hash_part.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        if let Some(file_part) = parts.next() {
+            let clean_file = file_part
+                .trim_start_matches('*')
+                .rsplit(&['/', '\\'][..])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if clean_file == target_name {
+                return Some(hash_part.to_ascii_lowercase());
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 async fn download_and_install_update(
     app: tauri::AppHandle,
     download_url: String,
+    expected_sha256: Option<String>,
 ) -> Result<(), String> {
     use std::io::Write;
     use tauri::Emitter;
@@ -2117,6 +2219,8 @@ async fn download_and_install_update(
     let mut downloaded: u64 = 0;
     let mut last_percent: u32 = 0;
     let mut magic_header: Vec<u8> = Vec::with_capacity(2);
+    use sha2::Digest;
+    let mut sha_hasher = sha2::Sha256::new();
 
     while let Some(chunk) = res.chunk().await.map_err(|e| format!("Lỗi khi đang tải file: {}", e))? {
         if magic_header.len() < 2 {
@@ -2126,6 +2230,7 @@ async fn download_and_install_update(
                 }
             }
         }
+        sha_hasher.update(&chunk);
         file.write_all(&chunk)
             .map_err(|e| format!("Lỗi ghi file vào ổ đĩa: {}", e))?;
         downloaded += chunk.len() as u64;
@@ -2150,6 +2255,8 @@ async fn download_and_install_update(
         .map_err(|e| format!("Lỗi hoàn tất file cập nhật: {}", e))?;
     drop(file);
 
+    let actual_sha256 = format!("{:x}", sha_hasher.finalize());
+
     // Verify downloaded installer matches target platform format
     if is_macos {
         // Reject tiny payloads or HTML error pages instead of a real .dmg image
@@ -2162,6 +2269,52 @@ async fn download_and_install_update(
         if magic_header.len() < 2 || magic_header[0] != 0x4D || magic_header[1] != 0x5A {
             let _ = std::fs::remove_file(&dest_path);
             return Err("Bản cập nhật đang được hệ thống đóng gói trên máy chủ. Vui lòng thử lại sau ít phút!".to_string());
+        }
+    }
+
+    // Verify SHA-256 against caller-supplied hash or sibling SHA256SUMS asset when published
+    let mut resolved_expected_sha256 = expected_sha256
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()));
+
+    if resolved_expected_sha256.is_none() {
+        let path_without_query = resolved_url.split(&['?', '#'][..]).next().unwrap_or("");
+        if let Some((base_dir, asset_filename)) = path_without_query.rsplit_once('/') {
+            let sums_name = if is_macos {
+                "SHA256SUMS-macos.txt"
+            } else {
+                "SHA256SUMS-windows.txt"
+            };
+            let sums_url = format!("{}/{}", base_dir, sums_name);
+            if is_trusted_checksum_url(&sums_url) {
+                if let Ok(sums_res) = client
+                    .get(&sums_url)
+                    .timeout(std::time::Duration::from_secs(8))
+                    .send()
+                    .await
+                {
+                    let sums_redirect_ok = sums_res.url().scheme() == "https"
+                        && sums_res
+                            .url()
+                            .host_str()
+                            .map(is_trusted_redirect_host)
+                            .unwrap_or(false);
+                    if sums_res.status().is_success() && sums_redirect_ok {
+                        if let Ok(sums_text) = sums_res.text().await {
+                            resolved_expected_sha256 =
+                                parse_sha256sums_for_file(&sums_text, asset_filename);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(expected_hex) = resolved_expected_sha256 {
+        if actual_sha256 != expected_hex {
+            let _ = std::fs::remove_file(&dest_path);
+            return Err("Mã kiểm tra SHA-256 của bản cập nhật không khớp — đã hủy cài đặt vì lý do bảo mật!".to_string());
         }
     }
 
@@ -2546,6 +2699,7 @@ pub fn run() {
             rust_dedup_tracks,
             check_for_updates,
             download_and_install_update,
+            sign_client_attestation,
             get_launch_on_startup,
             set_launch_on_startup,
             db_save_chat_image,
@@ -2571,5 +2725,31 @@ mod tests {
     async fn test_resolve_stream() {
         let res = sources::youtube::resolve_youtube_music_stream("5qm8PH4xAss", "Midsummer Madness", "88rising").await;
         println!("Resolve stream result: {:?}", res);
+    }
+
+    #[test]
+    fn hmac_sha256_matches_rfc_vector() {
+        // RFC 4231 Test Case 2
+        let sig = hmac_sha256_hex(b"Jefe", b"what do ya want for nothing?");
+        assert_eq!(
+            sig,
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+
+    #[test]
+    fn parse_sha256sums_matches_exact_filename() {
+        let sample = "\
+            0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  Spytify_1.3.9_x64-setup.exe\n\
+            fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210 *Spytify_1.3.9_universal.dmg\n";
+        assert_eq!(
+            parse_sha256sums_for_file(sample, "Spytify_1.3.9_x64-setup.exe").as_deref(),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(
+            parse_sha256sums_for_file(sample, "Spytify_1.3.9_universal.dmg").as_deref(),
+            Some("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
+        );
+        assert_eq!(parse_sha256sums_for_file(sample, "Other.exe"), None);
     }
 }

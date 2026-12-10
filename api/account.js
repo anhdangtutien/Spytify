@@ -14,6 +14,7 @@ import {
   signSpytifySessionToken,
   signTwoFactorChallengeToken,
   timingSafeEqualStrings,
+  verifyClientAttestation,
   verifyPasswordHash,
   verifyTwoFactorChallengeToken,
 } from './_security.js';
@@ -224,12 +225,17 @@ function isCustomOrR2Avatar(avatar) {
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'POST, OPTIONS',
-    allowHeaders: 'Content-Type, Authorization',
+    allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  const attest = verifyClientAttestation(req, '/api/account');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();

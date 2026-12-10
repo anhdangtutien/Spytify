@@ -8,6 +8,7 @@ import {
   resolveVerifiedSpytifyUserId,
   sendJson,
   signLiveKitJwt,
+  verifyClientAttestation,
 } from './_security.js';
 
 const LIVEKIT_ROOM_NAME_RE = /^spytify_(?:srv|dm)_[A-Za-z0-9_-]{3,120}$/;
@@ -333,12 +334,17 @@ export async function getAllActiveLiveKitPools() {
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'POST, OPTIONS',
-    allowHeaders: 'Content-Type, Authorization',
+    allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  const attest = verifyClientAttestation(req, '/api/livekit-token');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
   if (!checkRateLimit(req, res, { bucket: 'lk_ip', limit: 20, windowMs: 60_000 })) {

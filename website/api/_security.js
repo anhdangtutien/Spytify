@@ -90,7 +90,8 @@ export function isAllowedOrigin(origin, extraAllowedRaw = process.env.ALLOWED_OR
 export function applyCors(req, res, options = {}) {
   const methods = options.methods || 'GET, POST, OPTIONS';
   const allowHeaders =
-    options.allowHeaders || 'Content-Type, Authorization, x-spytify-upload-key';
+    options.allowHeaders ||
+    'Content-Type, Authorization, x-spytify-upload-key, x-spytify-client-ts, x-spytify-client-sig';
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -206,6 +207,55 @@ export function timingSafeEqualStrings(a, b) {
   const bufB = Buffer.from(b, 'utf8');
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function computeClientAttestationSignature(secret, timestampSec, method, path) {
+  const cleanSecret = String(secret || '').trim();
+  const cleanTs = String(timestampSec || '').trim();
+  const cleanMethod = String(method || 'POST').trim().toUpperCase();
+  const cleanPath = String(path || '').trim();
+  const signingInput = `${cleanTs}:${cleanMethod}:${cleanPath}`;
+  return crypto.createHmac('sha256', cleanSecret).update(signingInput).digest('hex');
+}
+
+export function verifyClientAttestation(
+  req,
+  expectedPath,
+  env = process.env,
+  nowSec = Math.floor(Date.now() / 1000)
+) {
+  const enforce = String(env?.REQUIRE_CLIENT_ATTEST || '').trim() === '1';
+  const secret = String(env?.SPYTIFY_CLIENT_ATTEST_SECRET || '').trim();
+  if (!enforce || !secret) {
+    return { ok: true, enforced: false };
+  }
+
+  const headers = req?.headers || {};
+  const rawTs = headers['x-spytify-client-ts'] ?? headers['X-Spytify-Client-Ts'];
+  const rawSig = headers['x-spytify-client-sig'] ?? headers['X-Spytify-Client-Sig'];
+  const tsStr = typeof rawTs === 'string' ? rawTs.trim() : '';
+  const sigStr = typeof rawSig === 'string' ? rawSig.trim().toLowerCase() : '';
+
+  if (!/^\d{9,13}$/.test(tsStr) || !/^[0-9a-f]{64}$/.test(sigStr)) {
+    return { ok: false, status: 403, error: 'Official Spytify client required' };
+  }
+
+  const tsNum = parseInt(tsStr, 10);
+  if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > 300) {
+    return { ok: false, status: 403, error: 'Official Spytify client required' };
+  }
+
+  const expectedSig = computeClientAttestationSignature(
+    secret,
+    tsStr,
+    req?.method || 'POST',
+    expectedPath
+  );
+  if (!timingSafeEqualStrings(sigStr, expectedSig)) {
+    return { ok: false, status: 403, error: 'Official Spytify client required' };
+  }
+
+  return { ok: true, enforced: true };
 }
 
 export const PBKDF2_ITERATIONS = 120_000;

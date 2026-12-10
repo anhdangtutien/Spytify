@@ -12,7 +12,7 @@ import {
   VideoPresets,
 } from 'livekit-client';
 import { toPerceptualVolume } from '../utils/trackUtils';
-import { getApiAuthToken, resolveApiEndpoint } from './apiAuth';
+import { DEFAULT_API_ORIGIN, getApiAuthToken, getClientAttestationHeaders, resolveApiEndpoint } from './apiAuth';
 
 export const LIVEKIT_VIDEO_BITRATE_CAPS = {
   camera: { maxBitrate: 900_000, maxFramerate: 24 },
@@ -26,7 +26,7 @@ export interface LiveKitConfig {
   apiSecret?: string;
 }
 
-const DEFAULT_LIVEKIT_TOKEN_ENDPOINT = 'https://www.spytify.stream/api/livekit-token';
+const DEFAULT_LIVEKIT_TOKEN_ENDPOINT = `${DEFAULT_API_ORIGIN}/api/livekit-token`;
 
 // URL metadata only; LiveKit API keys & secrets stay strictly on serverless backend (/api/livekit-token)
 export let LIVEKIT_CONFIGS: LiveKitConfig[] = [];
@@ -75,11 +75,13 @@ export async function createLiveKitToken(
   const timeoutId = controller ? setTimeout(() => controller.abort(), 10_000) : null;
 
   try {
+    const attestHeaders = await getClientAttestationHeaders('POST', '/api/livekit-token');
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${authToken}`,
+        ...attestHeaders,
       },
       body: JSON.stringify({
         roomName,
