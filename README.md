@@ -17,11 +17,22 @@
 
 ---
 
-## 📸 Giao diện Spytify v1.4.2 (Christmas Edition)
+## 📸 Giao diện Spytify v1.4.2 — 3 Chế độ hiển thị (Themes)
 
-| Trang chủ & Smart DJ (Smart Hero + Artist Mix) | Trạm sóng Spy Jam (Chat, Ghim tin & Phòng thoại) |
+### 🎄 Christmas Edition (Giáng Sinh)
+| Trang chủ & Smart DJ | Cộng đồng Spy Jam |
 | :---: | :---: |
-| ![Spytify Home Smart DJ](website/assets/preview-home-smartdj-christmas.png) | ![Spytify Spy Jam Community](website/assets/preview-spy-jam-christmas.png) |
+| ![Spytify Home Smart DJ - Christmas](website/assets/preview-home-smartdj-christmas.png) | ![Spytify Spy Jam - Christmas](website/assets/preview-spy-jam-christmas.png) |
+
+### 🌑 Obsidian Dark Mode (Đen mờ)
+| Trang chủ & Smart DJ | Cộng đồng Spy Jam |
+| :---: | :---: |
+| ![Spytify Home Smart DJ - Obsidian Dark](website/assets/preview-home-smartdj.png) | ![Spytify Spy Jam - Obsidian Dark](website/assets/preview-spy-jam-community.png) |
+
+### ☀️ Light Mode (Sáng)
+| Trang chủ & Smart DJ | Cộng đồng Spy Jam |
+| :---: | :---: |
+| ![Spytify Home Smart DJ - Light](website/assets/preview-home-smartdj-light.png) | ![Spytify Spy Jam - Light](website/assets/preview-spy-jam-community-light.png) |
 
 ---
 
