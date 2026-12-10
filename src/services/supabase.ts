@@ -3716,85 +3716,95 @@ export async function fetchCloudDmAutoDelete(roomId: string): Promise<number> {
 /**
  * Xóa một tin nhắn riêng cụ thể trên Supabase Cloud
  */
-export async function deleteCloudDirectMessage(messageId: string): Promise<void> {
-  if (!messageId) return;
+export async function deleteCloudDirectMessage(messageId: string): Promise<boolean> {
+  if (!messageId) return false;
   const apiRes = await callCommunityApi('delete_message', { messageId });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) return;
+  if (apiRes.status === 200 && apiRes.data?.ok) return true;
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
   const client = getSupabaseClient();
-  if (!client) return;
+  if (!client) return false;
   try {
-    await client.from('spytify_direct_messages').delete().eq('id', messageId);
+    const { error } = await client.from('spytify_direct_messages').delete().eq('id', messageId);
+    return !error;
   } catch (err) {
     console.warn('Could not delete cloud direct message:', err);
+    return false;
   }
 }
 
-export async function deleteCloudServerMessage(messageId: string): Promise<void> {
-  if (!messageId) return;
+export async function deleteCloudServerMessage(messageId: string): Promise<boolean> {
+  if (!messageId) return false;
   const apiRes = await callCommunityApi('delete_message', { messageId });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) return;
+  if (apiRes.status === 200 && apiRes.data?.ok) return true;
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
   const client = getSupabaseClient();
-  if (!client) return;
+  if (!client) return false;
   try {
-    await Promise.all([
+    const results = await Promise.all([
       client.from('spytify_community_messages').delete().eq('id', messageId),
       client.from('spytify_direct_messages').delete().eq('id', messageId),
     ]);
+    return results.some(r => !r.error);
   } catch (err) {
     console.warn('Could not delete cloud server message:', err);
+    return false;
   }
 }
 
 /**
  * Chỉnh sửa nội dung một tin nhắn riêng cụ thể trên Supabase Cloud
  */
-export async function editCloudDirectMessage(messageId: string, content: string): Promise<void> {
-  if (!messageId) return;
+export async function editCloudDirectMessage(messageId: string, content: string): Promise<boolean> {
+  if (!messageId) return false;
   const apiRes = await callCommunityApi('edit_message', { messageId, content });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) return;
+  if (apiRes.status === 200 && apiRes.data?.ok) return true;
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
   const client = getSupabaseClient();
-  if (!client) return;
+  if (!client) return false;
   try {
-    await client.from('spytify_direct_messages').update({ content }).eq('id', messageId);
+    const { error } = await client.from('spytify_direct_messages').update({ content }).eq('id', messageId);
+    return !error;
   } catch (err) {
     console.warn('Could not edit cloud direct message:', err);
+    return false;
   }
 }
 
-export async function editCloudServerMessage(messageId: string, content: string): Promise<void> {
-  if (!messageId) return;
+export async function editCloudServerMessage(messageId: string, content: string): Promise<boolean> {
+  if (!messageId) return false;
   const apiRes = await callCommunityApi('edit_message', { messageId, content });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) return;
+  if (apiRes.status === 200 && apiRes.data?.ok) return true;
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
   const client = getSupabaseClient();
-  if (!client) return;
+  if (!client) return false;
   try {
-    await Promise.all([
+    const results = await Promise.all([
       client.from('spytify_community_messages').update({ content }).eq('id', messageId),
       client.from('spytify_direct_messages').update({ content }).eq('id', messageId),
     ]);
+    return results.some(r => !r.error);
   } catch (err) {
     console.warn('Could not edit cloud server message:', err);
+    return false;
   }
 }
 
 /**
  * Xóa toàn bộ tin nhắn trong một phòng chat riêng 1-1 trên Supabase Cloud
  */
-export async function clearCloudDirectMessages(roomId: string): Promise<void> {
-  if (!roomId) return;
+export async function clearCloudDirectMessages(roomId: string): Promise<boolean> {
+  if (!roomId) return false;
   const apiRes = await callCommunityApi('clear_dm', { roomId });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) return;
+  if (apiRes.status === 200 && apiRes.data?.ok) return true;
+  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
   const client = getSupabaseClient();
-  if (!client) return;
+  if (!client) return false;
   try {
-    await client.from('spytify_direct_messages').delete().eq('room_id', roomId);
+    const { error } = await client.from('spytify_direct_messages').delete().eq('room_id', roomId);
+    return !error;
   } catch (err) {
     console.warn('Could not clear cloud direct messages:', err);
+    return false;
   }
 }
 

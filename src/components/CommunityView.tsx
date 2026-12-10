@@ -1621,16 +1621,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         console.error('Failed to delete server chat message from SQLite:', error);
       });
     }
-    deleteCloudServerMessage(msgId).catch(() => {});
+    const targetServerId = selectedServer.id;
+    deleteCloudServerMessage(msgId)
+      .then((ok) => {
+        if (!ok) return;
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'delete_message',
+          payload: { messageId: msgId, serverId: targetServerId },
+        });
+      })
+      .catch(() => {});
     setMessages(prev => {
       const next = sortMessagesChronologically(prev.filter(m => m.id !== msgId));
       persistServerMessagesCache(currentUser?.id, next);
       return next;
-    });
-    activeChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'delete_message',
-      payload: { messageId: msgId, serverId: selectedServer.id },
     });
   };
   const [editingServerMessageId, setEditingServerMessageId] = useState<string | null>(null);
@@ -1799,7 +1804,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       reactions: nextReactions,
       album_embed: msg.album_embed,
     });
-    editCloudServerMessage(msg.id, encoded).catch(() => {});
+    const targetServerId = msg.server_id || selectedServer.id;
+    editCloudServerMessage(msg.id, encoded)
+      .then((ok) => {
+        if (!ok) return;
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'message_reaction',
+          payload: {
+            messageId: msg.id,
+            serverId: targetServerId,
+            reactions: nextReactions,
+          },
+        });
+      })
+      .catch(() => {});
 
     setMessages(prev => {
       const next = sortMessagesChronologically(
@@ -1807,16 +1826,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       );
       persistServerMessagesCache(currentUser?.id, next);
       return next;
-    });
-
-    activeChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'message_reaction',
-      payload: {
-        messageId: msg.id,
-        serverId: msg.server_id || selectedServer.id,
-        reactions: nextReactions,
-      },
     });
   };
 
@@ -1833,7 +1842,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       reactions: nextReactions,
       album_embed: msg.album_embed,
     });
-    editCloudDirectMessage(msg.id, encoded).catch(() => {});
+    const targetRoomId = currentDmRoomId;
+    editCloudDirectMessage(msg.id, encoded)
+      .then((ok) => {
+        if (!ok) return;
+        const payload = { messageId: msg.id, roomId: targetRoomId, reactions: nextReactions };
+        activeDmChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'dm_message_reaction',
+          payload,
+        });
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'dm_message_reaction',
+          payload,
+        });
+      })
+      .catch(() => {});
 
     const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
     setDmMessages(prev => {
@@ -1843,24 +1868,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       } catch {}
       return next;
     });
-
-    const payload = { messageId: msg.id, roomId: currentDmRoomId, reactions: nextReactions };
-    activeDmChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'dm_message_reaction',
-      payload,
-    });
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'dm_message_reaction',
-      payload,
-    });
   };
 
   const handleEditServerMessage = (msgId: string, newContent: string) => {
     const clean = newContent.trim();
     if (!clean) return;
     const targetMsg = messagesRef.current.find(m => m.id === msgId);
+    if (targetMsg && targetMsg.user_id && targetMsg.user_id !== currentUser?.id) {
+      setEditingServerMessageId(null);
+      setEditingServerMessageText('');
+      return;
+    }
     const encoded = encodeMessageEnvelope({
       content: clean,
       file_attachment: targetMsg?.file_attachment,
@@ -1868,18 +1886,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       reactions: targetMsg?.reactions,
       album_embed: targetMsg?.album_embed,
     });
-    editCloudServerMessage(msgId, encoded).catch(() => {});
+    const targetServerId = selectedServer.id;
+    editCloudServerMessage(msgId, encoded)
+      .then((ok) => {
+        if (!ok) return;
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'edit_message',
+          payload: { messageId: msgId, serverId: targetServerId },
+        });
+      })
+      .catch(() => {});
     setMessages(prev => {
       const next = sortMessagesChronologically(
         prev.map(m => (m.id === msgId ? { ...m, content: clean, edited: true } : m))
       );
       persistServerMessagesCache(currentUser?.id, next);
       return next;
-    });
-    activeChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'edit_message',
-      payload: { messageId: msgId, serverId: selectedServer.id, content: clean },
     });
     setEditingServerMessageId(null);
     setEditingServerMessageText('');
@@ -6115,23 +6138,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     editCloudDirectMessage(
       log.messageId,
       encodeMessageEnvelope({ content: nextContent })
-    ).catch(() => {});
-
-    const payload = {
-      messageId: log.messageId,
-      roomId: log.roomId,
-      content: nextContent,
-    };
-    activeDmChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'edit_dm_message',
-      payload,
-    });
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'edit_dm_message',
-      payload,
-    });
+    )
+      .then((ok) => {
+        if (!ok) return;
+        const payload = {
+          messageId: log.messageId,
+          roomId: log.roomId,
+        };
+        activeDmChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'edit_dm_message',
+          payload,
+        });
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'edit_dm_message',
+          payload,
+        });
+      })
+      .catch(() => {});
   }, []);
 
   const markDmCallConnected = useCallback(() => {
@@ -6199,6 +6224,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   currentDmAutoDeleteHoursRef.current = currentDmAutoDeleteHours;
   const currentDmRoomIdRef = useRef<string | null>(null);
   const purgeDmExpiredMessagesRef = useRef<((roomId: string, hours: number) => void) | null>(null);
+  const resyncActiveDmFromCloudRef = useRef<
+    ((roomId: string, opts?: { keepOptimisticOwn?: boolean; markEditedOnDiff?: boolean }) => void) | null
+  >(null);
+  const resyncActiveDmAutoDeleteRef = useRef<((roomId: string) => void) | null>(null);
 
   // Danh sách các cuộc trò chuyện riêng bị đóng/tạm ẩn khỏi sidebar (bấm 'X')
   const [hiddenDmUserIds, setHiddenDmUserIds] = useState<string[]>(() => {
@@ -11476,6 +11505,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         if (prev.some(m => m.id === msg.id)) return prev;
         return [...prev, msg].slice(-MAX_CHAT_MESSAGES_LIMIT);
       });
+      resyncActiveDmFromCloudRef.current?.(roomId, { keepOptimisticOwn: true });
     } else if (!seenMessageIdsRef.current.has(msg.id)) {
       seenMessageIdsRef.current.add(msg.id);
       persistSeenMessageIds();
@@ -12789,63 +12819,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     socialCh.on('broadcast', { event: 'dm_auto_delete_update' }, ({ payload }) => {
-      if (!payload?.roomId || payload.hours === undefined) return;
-      const rawNum = Number(payload.hours);
-      const h = (rawNum === -1 || rawNum === 6 || rawNum === 12 || rawNum === 24) ? rawNum : 0;
-      try {
-        localStorage.setItem(`spytify_dm_auto_delete_${payload.roomId}`, String(h));
-      } catch {}
-      if (currentDmRoomIdRef.current === payload.roomId) {
-        setCurrentDmAutoDeleteHours(h as 0 | -1 | 6 | 12 | 24);
-        if (h > 0 || h === -1) {
-          purgeDmExpiredMessagesRef.current?.(payload.roomId, h);
-        }
-      }
+      if (!payload?.roomId || currentDmRoomIdRef.current !== payload.roomId) return;
+      resyncActiveDmAutoDeleteRef.current?.(payload.roomId);
     });
 
     socialCh.on('broadcast', { event: 'delete_dm_message' }, ({ payload }) => {
       if (!payload?.messageId || !payload?.roomId) return;
-      try {
-        const storageKey = `spytify_dm_messages_${payload.roomId}`;
-        const raw = localStorage.getItem(storageKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const next = parsed.filter((m: any) => m.id !== payload.messageId);
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        }
-      } catch {}
       if (currentDmRoomIdRef.current === payload.roomId) {
-        setDmMessages(prev => prev.filter(m => m.id !== payload.messageId));
+        resyncActiveDmFromCloudRef.current?.(payload.roomId, { keepOptimisticOwn: false });
       }
     });
 
     socialCh.on('broadcast', { event: 'edit_dm_message' }, ({ payload }) => {
-      if (!payload?.messageId || !payload?.roomId || payload.content === undefined) return;
-      try {
-        const storageKey = `spytify_dm_messages_${payload.roomId}`;
-        const raw = localStorage.getItem(storageKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const next = parsed.map((m: any) =>
-            m.id === payload.messageId ? { ...m, content: payload.content, edited: true } : m
-          );
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        }
-      } catch {}
+      if (!payload?.messageId || !payload?.roomId) return;
       if (currentDmRoomIdRef.current === payload.roomId) {
-        setDmMessages(prev =>
-          prev.map(m => (m.id === payload.messageId ? { ...m, content: payload.content, edited: true } : m))
-        );
+        resyncActiveDmFromCloudRef.current?.(payload.roomId, { keepOptimisticOwn: true, markEditedOnDiff: true });
       }
     });
 
     socialCh.on('broadcast', { event: 'clear_dm_messages' }, ({ payload }) => {
       if (!payload?.roomId) return;
-      try {
-        localStorage.removeItem(`spytify_dm_messages_${payload.roomId}`);
-      } catch {}
       if (currentDmRoomIdRef.current === payload.roomId) {
-        setDmMessages([]);
+        resyncActiveDmFromCloudRef.current?.(payload.roomId, { keepOptimisticOwn: false });
       }
     });
 
@@ -13555,6 +13550,71 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     activeChannelRef.current = channel;
+    let isServerChannelActive = true;
+    let serverMsgResyncTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleServerMessagesCloudResync = (markEditedOnDiff = false) => {
+      if (serverMsgResyncTimer) clearTimeout(serverMsgResyncTimer);
+      serverMsgResyncTimer = setTimeout(() => {
+        serverMsgResyncTimer = null;
+        fetchCloudDirectMessagesAuthoritative(`spytify_srv_chat_${currentSrvId}`)
+          .then(({ ok, rows: cloudRows }) => {
+            if (!isServerChannelActive || !ok) return;
+            const nowMs = Date.now();
+            setMessages(prev => {
+              const prevThisSrv = prev.filter(m => (m.server_id || selectedServer.id) === currentSrvId);
+              const prevById = new Map(prevThisSrv.map(m => [m.id, m]));
+              const cloudMap = new Map<string, CommunityMessage>();
+
+              cloudRows.forEach(row => {
+                const existing = prevById.get(row.id);
+                const wasEdited = Boolean(
+                  existing?.edited || (markEditedOnDiff && existing && existing.content !== row.content)
+                );
+                cloudMap.set(row.id, {
+                  id: row.id,
+                  server_id: currentSrvId,
+                  channel_id: row.receiver_id || getPreferredServerChannel(selectedServer, currentUser.id).id,
+                  user_id: row.sender_id,
+                  username: row.sender_username || 'operative',
+                  display_name: row.sender_display_name || row.sender_username || 'Operative',
+                  avatar: row.sender_avatar || null,
+                  content: row.content,
+                  track_embed: row.track_embed || null,
+                  image_url: row.image_url || existing?.image_url || null,
+                  file_attachment: row.file_attachment || existing?.file_attachment || null,
+                  reply_to: row.reply_to || existing?.reply_to || null,
+                  reactions: row.reactions,
+                  album_embed: row.album_embed || existing?.album_embed || null,
+                  created_at: row.created_at || '',
+                  ...(wasEdited ? { edited: true } : {}),
+                });
+              });
+
+              prevThisSrv.forEach(m => {
+                if (cloudMap.has(m.id)) return;
+                const ts = parseMsgTimestamp(m.created_at, m.id);
+                const ageMs = ts > 0 ? nowMs - ts : Infinity;
+                const isRecentLocalBot = m.id.startsWith('msg_bot_') && ageMs < 30 * 60 * 1000;
+                if (isRecentLocalBot) {
+                  cloudMap.set(m.id, m);
+                }
+              });
+
+              if (currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID && !cloudMap.has(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)) {
+                cloudMap.set(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID, buildOfficialWelcomeMessage());
+              }
+
+              const thisSrvMsgs = dedupeSystemNoticeMessages(Array.from(cloudMap.values()))
+                .slice(-MAX_CHAT_MESSAGES_LIMIT);
+              const otherSrvMsgs = prev.filter(m => (m.server_id || selectedServer.id) !== currentSrvId);
+              const merged = sortMessagesChronologically([...otherSrvMsgs, ...thisSrvMsgs]);
+              persistServerMessagesCache(currentUser.id, merged);
+              return merged;
+            });
+          })
+          .catch(() => {});
+      }, 120);
+    };
 
     // 0. Nhận cập nhật cấu hình Server real-time (đổi tên, phân quyền Mod, nhượng quyền Chủ Server, thêm phòng...)
     channel.on('broadcast', { event: 'server_updated' }, ({ payload }) => {
@@ -13665,33 +13725,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     channel.on('broadcast', { event: 'delete_message' }, ({ payload }) => {
       if (!payload?.messageId) return;
-      setMessages(prev => {
-        const next = sortMessagesChronologically(prev.filter(m => m.id !== payload.messageId));
-        persistServerMessagesCache(currentUser?.id, next);
-        return next;
-      });
+      scheduleServerMessagesCloudResync(false);
     });
 
     channel.on('broadcast', { event: 'edit_message' }, ({ payload }) => {
-      if (!payload?.messageId || typeof payload?.content !== 'string') return;
-      setMessages(prev => {
-        const next = sortMessagesChronologically(
-          prev.map(m => (m.id === payload.messageId ? { ...m, content: payload.content, edited: true } : m))
-        );
-        persistServerMessagesCache(currentUser?.id, next);
-        return next;
-      });
+      if (!payload?.messageId) return;
+      scheduleServerMessagesCloudResync(true);
     });
 
     channel.on('broadcast', { event: 'message_reaction' }, ({ payload }) => {
       if (!payload?.messageId) return;
-      setMessages(prev => {
-        const next = sortMessagesChronologically(
-          prev.map(m => (m.id === payload.messageId ? { ...m, reactions: payload.reactions || undefined } : m))
-        );
-        persistServerMessagesCache(currentUser?.id, next);
-        return next;
-      });
+      scheduleServerMessagesCloudResync(false);
     });
 
     // 2. Nhận tín hiệu Sân khấu Live Stage DJ
@@ -14026,6 +14070,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     return () => {
+      isServerChannelActive = false;
+      if (serverMsgResyncTimer) clearTimeout(serverMsgResyncTimer);
       client.removeChannel(channel).catch(() => {
         try { channel.unsubscribe(); } catch {}
       });
@@ -15600,62 +15646,115 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setDmMessages(localLoaded);
     markDmAsRead(activeDmFriend.id, localLoaded);
 
-    // Tải đối chiếu 1 chiều từ Supabase Cloud (kể cả khi rỗng -> ghi đè cache để không còn tin nhắn zombie)
-    fetchCloudDirectMessagesAuthoritative(currentDmRoomId).then(({ ok, rows: cloudRows }) => {
-      if (!isActiveRoom || !ok) return;
-      if (cloudRows.length > 0) {
-        rememberChattedDmPartner(activeDmFriend.id);
-      }
-      setDmMessages(prev => {
-        const hours = currentDmAutoDeleteHoursRef.current;
-        const curThresholdMs = hours > 0 ? Date.now() - hours * 3600 * 1000 : 0;
-        const nowMs = Date.now();
-        const map = new Map<string, CommunityMessage>();
-        cloudRows
-          .filter(r => !curThresholdMs || parseMsgTimestamp(r.created_at, r.id) >= curThresholdMs)
-          .forEach(r => {
-            map.set(r.id, {
-              id: r.id,
-              server_id: 'dm_private',
-              channel_id: r.room_id,
-              user_id: r.sender_id,
-              username: r.sender_username || 'operative',
-              display_name: r.sender_display_name || r.sender_username || 'Operative',
-              avatar: r.sender_avatar || null,
-              content: r.content,
-              track_embed: r.track_embed || null,
-              image_url: r.image_url || null,
-              file_attachment: r.file_attachment || null,
-              reply_to: r.reply_to || null,
-              reactions: r.reactions,
-              album_embed: r.album_embed || null,
-              created_at: r.created_at || '',
+    const runDmCloudSync = (opts?: { keepOptimisticOwn?: boolean; markEditedOnDiff?: boolean }) => {
+      fetchCloudDirectMessagesAuthoritative(currentDmRoomId).then(({ ok, rows: cloudRows }) => {
+        if (!isActiveRoom || !ok) return;
+        if (cloudRows.length > 0) {
+          rememberChattedDmPartner(activeDmFriend.id);
+        }
+        setDmMessages(prev => {
+          const hours = currentDmAutoDeleteHoursRef.current;
+          const curThresholdMs = hours > 0 ? Date.now() - hours * 3600 * 1000 : 0;
+          const nowMs = Date.now();
+          const prevById = new Map(prev.map(m => [m.id, m]));
+          const map = new Map<string, CommunityMessage>();
+          cloudRows
+            .filter(r => !curThresholdMs || parseMsgTimestamp(r.created_at, r.id) >= curThresholdMs)
+            .forEach(r => {
+              const prevMsg = prevById.get(r.id);
+              const wasEdited = Boolean(
+                prevMsg?.edited || (opts?.markEditedOnDiff && prevMsg && prevMsg.content !== r.content)
+              );
+              map.set(r.id, {
+                id: r.id,
+                server_id: 'dm_private',
+                channel_id: r.room_id,
+                user_id: r.sender_id,
+                username: r.sender_username || 'operative',
+                display_name: r.sender_display_name || r.sender_username || 'Operative',
+                avatar: r.sender_avatar || null,
+                content: r.content,
+                track_embed: r.track_embed || null,
+                image_url: r.image_url || null,
+                file_attachment: r.file_attachment || null,
+                reply_to: r.reply_to || null,
+                reactions: r.reactions,
+                album_embed: r.album_embed || null,
+                created_at: r.created_at || '',
+                ...(wasEdited ? { edited: true } : {}),
+              });
             });
-          });
-        // Chỉ giữ tin nhắn lạc quan do chính mình vừa gửi (<12s) chưa kịp lên Cloud
-        prev.forEach(m => {
-          if (map.has(m.id)) return;
-          if (m.user_id !== currentUser.id) return;
-          const ts = parseMsgTimestamp(m.created_at, m.id);
-          if (ts > 0 && nowMs - ts < 12000) {
-            map.set(m.id, m);
+          if (opts?.keepOptimisticOwn !== false) {
+            // Chỉ giữ tin nhắn lạc quan do chính mình vừa gửi (<12s) chưa kịp lên Cloud
+            prev.forEach(m => {
+              if (map.has(m.id)) return;
+              if (m.user_id !== currentUser.id) return;
+              const ts = parseMsgTimestamp(m.created_at, m.id);
+              if (ts > 0 && nowMs - ts < 12000) {
+                map.set(m.id, m);
+              }
+            });
           }
+          const merged = Array.from(map.values()).slice(-MAX_CHAT_MESSAGES_LIMIT);
+          try {
+            if (merged.length > 0) {
+              localStorage.setItem(storageKey, JSON.stringify(merged));
+            } else {
+              localStorage.removeItem(storageKey);
+            }
+          } catch {}
+          markDmAsRead(activeDmFriend.id, merged);
+          return merged;
         });
-        const merged = Array.from(map.values()).slice(-MAX_CHAT_MESSAGES_LIMIT);
-        try {
-          if (merged.length > 0) {
-            localStorage.setItem(storageKey, JSON.stringify(merged));
-          } else {
-            localStorage.removeItem(storageKey);
-          }
-        } catch {}
-        markDmAsRead(activeDmFriend.id, merged);
-        return merged;
       });
-    });
+    };
+
+    let dmCloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleDmCloudSync = (
+      opts?: { keepOptimisticOwn?: boolean; markEditedOnDiff?: boolean },
+      delayMs = 120
+    ) => {
+      if (dmCloudSyncTimer) clearTimeout(dmCloudSyncTimer);
+      dmCloudSyncTimer = setTimeout(() => {
+        dmCloudSyncTimer = null;
+        if (isActiveRoom) {
+          runDmCloudSync(opts);
+        }
+      }, delayMs);
+    };
+
+    resyncActiveDmFromCloudRef.current = (roomId, opts) => {
+      if (roomId === currentDmRoomId && isActiveRoom) {
+        scheduleDmCloudSync(opts);
+      }
+    };
+    resyncActiveDmAutoDeleteRef.current = (roomId) => {
+      if (roomId !== currentDmRoomId || !isActiveRoom) return;
+      fetchCloudDmAutoDelete(currentDmRoomId).then(cloudHours => {
+        if (!isActiveRoom) return;
+        const h = (cloudHours === -1 || cloudHours === 6 || cloudHours === 12 || cloudHours === 24) ? cloudHours : 0;
+        setCurrentDmAutoDeleteHours(h as 0 | -1 | 6 | 12 | 24);
+        try {
+          localStorage.setItem(`spytify_dm_auto_delete_${currentDmRoomId}`, String(h));
+        } catch {}
+        if (h > 0 || h === -1) {
+          purgeDmExpiredMessages(currentDmRoomId, h);
+        }
+      });
+    };
+
+    // Tải đối chiếu 1 chiều từ Supabase Cloud (kể cả khi rỗng -> ghi đè cache để không còn tin nhắn zombie)
+    runDmCloudSync({ keepOptimisticOwn: true });
 
     const client = getSupabaseClient();
-    if (!client) return;
+    if (!client) {
+      return () => {
+        isActiveRoom = false;
+        if (dmCloudSyncTimer) clearTimeout(dmCloudSyncTimer);
+        resyncActiveDmFromCloudRef.current = null;
+        resyncActiveDmAutoDeleteRef.current = null;
+      };
+    }
 
     const dmChannel = client.channel(`spytify_dm_${currentDmRoomId}`, {
       config: { broadcast: { ack: false } },
@@ -15663,121 +15762,62 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     activeDmChannelRef.current = dmChannel;
 
     dmChannel.on('broadcast', { event: 'dm_auto_delete_update' }, ({ payload }) => {
-      if (!payload?.roomId || payload.roomId !== currentDmRoomId || payload.hours === undefined) return;
-      const rawNum = Number(payload.hours);
-      const h = (rawNum === -1 || rawNum === 6 || rawNum === 12 || rawNum === 24) ? rawNum : 0;
-      setCurrentDmAutoDeleteHours(h as 0 | -1 | 6 | 12 | 24);
-      try {
-        localStorage.setItem(`spytify_dm_auto_delete_${payload.roomId}`, String(h));
-      } catch {}
-      if (h > 0 || h === -1) {
-        purgeDmExpiredMessages(payload.roomId, h);
-      }
+      if (!payload?.roomId || payload.roomId !== currentDmRoomId) return;
+      resyncActiveDmAutoDeleteRef.current?.(currentDmRoomId);
     });
 
     dmChannel.on('broadcast', { event: 'delete_dm_message' }, ({ payload }) => {
       if (!payload?.messageId || payload.roomId !== currentDmRoomId) return;
-      const incomingSenderId = typeof payload.senderId === 'string' ? payload.senderId.trim() : '';
-      setDmMessages(prev =>
-        prev.filter(m => {
-          if (m.id !== payload.messageId) return true;
-          if (incomingSenderId && m.user_id && m.user_id !== incomingSenderId) return true;
-          return false;
-        })
-      );
-      try {
-        const raw = localStorage.getItem(storageKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const next = parsed.filter((m: any) => {
-            if (m.id !== payload.messageId) return true;
-            const ownerId = m.user_id || m.sender_id;
-            if (incomingSenderId && ownerId && ownerId !== incomingSenderId) return true;
-            return false;
-          });
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        }
-      } catch {}
+      scheduleDmCloudSync({ keepOptimisticOwn: false });
     });
 
     dmChannel.on('broadcast', { event: 'edit_dm_message' }, ({ payload }) => {
-      if (
-        !payload?.messageId ||
-        payload.roomId !== currentDmRoomId ||
-        typeof payload.content !== 'string' ||
-        payload.content.length > 4000
-      ) {
-        return;
-      }
-      const incomingSenderId = typeof payload.senderId === 'string' ? payload.senderId.trim() : '';
-      setDmMessages(prev =>
-        prev.map(m => {
-          if (m.id !== payload.messageId) return m;
-          if (incomingSenderId && m.user_id && m.user_id !== incomingSenderId) return m;
-          return { ...m, content: payload.content, edited: true };
-        })
-      );
-      try {
-        const raw = localStorage.getItem(storageKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const next = parsed.map((m: any) => {
-            if (m.id !== payload.messageId) return m;
-            const ownerId = m.user_id || m.sender_id;
-            if (incomingSenderId && ownerId && ownerId !== incomingSenderId) return m;
-            return { ...m, content: payload.content, edited: true };
-          });
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        }
-      } catch {}
+      if (!payload?.messageId || payload.roomId !== currentDmRoomId) return;
+      scheduleDmCloudSync({ keepOptimisticOwn: true, markEditedOnDiff: true });
     });
 
     dmChannel.on('broadcast', { event: 'dm_message_reaction' }, ({ payload }) => {
       if (!payload?.messageId || payload.roomId !== currentDmRoomId) return;
+      scheduleDmCloudSync({ keepOptimisticOwn: true });
+    });
+
+    dmChannel.on('broadcast', { event: 'clear_dm_messages' }, ({ payload }) => {
+      if (payload?.roomId !== currentDmRoomId) return;
+      scheduleDmCloudSync({ keepOptimisticOwn: false });
+    });
+
+    dmChannel.on('broadcast', { event: 'new_dm_message' }, ({ payload }) => {
+      const safePayload = sanitizeRealtimeCommunityMessage(payload);
+      if (!safePayload) return;
+      if (safePayload.user_id !== activeDmFriend.id) {
+        scheduleDmCloudSync({ keepOptimisticOwn: true });
+        return;
+      }
+      seenMessageIdsRef.current.add(safePayload.id);
+      persistSeenMessageIds();
+      const hours = currentDmAutoDeleteHoursRef.current;
+      const curThresholdMs = hours > 0 ? Date.now() - hours * 3600 * 1000 : 0;
+      if (curThresholdMs && parseMsgTimestamp(safePayload.created_at, safePayload.id) < curThresholdMs) {
+        return;
+      }
       setDmMessages(prev => {
-        const next = prev.map(m =>
-          m.id === payload.messageId ? { ...m, reactions: payload.reactions || undefined } : m
-        );
+        if (prev.some(m => m.id === safePayload.id)) return prev;
+        const next = [...prev, safePayload].slice(-MAX_CHAT_MESSAGES_LIMIT);
         try {
           localStorage.setItem(storageKey, JSON.stringify(next));
         } catch {}
         return next;
       });
-    });
-
-    dmChannel.on('broadcast', { event: 'clear_dm_messages' }, ({ payload }) => {
-      if (payload?.roomId !== currentDmRoomId) return;
-      setDmMessages([]);
-      try {
-        localStorage.removeItem(storageKey);
-      } catch {}
-    });
-
-    dmChannel.on('broadcast', { event: 'new_dm_message' }, ({ payload }) => {
-      const safePayload = sanitizeRealtimeCommunityMessage(payload);
-      if (safePayload) {
-        seenMessageIdsRef.current.add(safePayload.id);
-        persistSeenMessageIds();
-        const hours = currentDmAutoDeleteHoursRef.current;
-        const curThresholdMs = hours > 0 ? Date.now() - hours * 3600 * 1000 : 0;
-        if (curThresholdMs && parseMsgTimestamp(safePayload.created_at, safePayload.id) < curThresholdMs) {
-          return;
-        }
-        setDmMessages(prev => {
-          if (prev.some(m => m.id === safePayload.id)) return prev;
-          const next = [...prev, safePayload].slice(-MAX_CHAT_MESSAGES_LIMIT);
-          try {
-            localStorage.setItem(storageKey, JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-      }
+      scheduleDmCloudSync({ keepOptimisticOwn: true }, 450);
     });
 
     dmChannel.subscribe();
 
     return () => {
       isActiveRoom = false;
+      if (dmCloudSyncTimer) clearTimeout(dmCloudSyncTimer);
+      resyncActiveDmFromCloudRef.current = null;
+      resyncActiveDmAutoDeleteRef.current = null;
       client.removeChannel(dmChannel).catch(() => {
         try { dmChannel.unsubscribe(); } catch {}
       });
@@ -15807,7 +15847,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const handleDeleteDmMessage = (msgId: string) => {
     if (!currentDmRoomId) return;
-    const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
+    const targetRoomId = currentDmRoomId;
+    const storageKey = `spytify_dm_messages_${targetRoomId}`;
     setDmMessages(prev => {
       const next = prev.filter(m => m.id !== msgId);
       try {
@@ -15816,26 +15857,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return next;
     });
 
-    deleteCloudDirectMessage(msgId).catch(() => {});
-
-    const payload = { messageId: msgId, roomId: currentDmRoomId };
-    activeDmChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'delete_dm_message',
-      payload,
-    });
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'delete_dm_message',
-      payload,
-    });
+    deleteCloudDirectMessage(msgId)
+      .then((ok) => {
+        if (!ok) return;
+        const payload = { messageId: msgId, roomId: targetRoomId };
+        activeDmChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'delete_dm_message',
+          payload,
+        });
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'delete_dm_message',
+          payload,
+        });
+      })
+      .catch(() => {});
   };
 
   const handleSaveEditDmMessage = (msgId: string) => {
     const clean = editingMessageText.trim();
     if (!clean || !currentDmRoomId) return;
+    const targetRoomId = currentDmRoomId;
 
     const targetMsg = dmMessages.find(m => m.id === msgId);
+    if (targetMsg && targetMsg.user_id && targetMsg.user_id !== currentUser?.id) {
+      setEditingMessageId(null);
+      return;
+    }
     if (targetMsg) {
       const msgAgeMs = Date.now() - parseMsgTimestamp(targetMsg.created_at, targetMsg.id);
       if (msgAgeMs > 3600 * 1000) {
@@ -15850,7 +15899,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
 
     setEditingMessageId(null);
-    const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
+    const storageKey = `spytify_dm_messages_${targetRoomId}`;
 
     setDmMessages(prev => {
       const next = prev.map(m => (m.id === msgId ? { ...m, content: clean, edited: true } : m));
@@ -15867,41 +15916,48 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       reactions: targetMsg?.reactions,
       album_embed: targetMsg?.album_embed,
     });
-    editCloudDirectMessage(msgId, encodedForCloud).catch(() => {});
-
-    const payload = { messageId: msgId, roomId: currentDmRoomId, content: clean };
-    activeDmChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'edit_dm_message',
-      payload,
-    });
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'edit_dm_message',
-      payload,
-    });
+    editCloudDirectMessage(msgId, encodedForCloud)
+      .then((ok) => {
+        if (!ok) return;
+        const payload = { messageId: msgId, roomId: targetRoomId };
+        activeDmChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'edit_dm_message',
+          payload,
+        });
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'edit_dm_message',
+          payload,
+        });
+      })
+      .catch(() => {});
   };
 
   const handleClearCurrentDmChat = () => {
     if (!currentDmRoomId) return;
+    const targetRoomId = currentDmRoomId;
     setShowClearDmModal(false);
     setDmMessages([]);
     try {
-      localStorage.removeItem(`spytify_dm_messages_${currentDmRoomId}`);
+      localStorage.removeItem(`spytify_dm_messages_${targetRoomId}`);
     } catch {}
-    clearCloudDirectMessages(currentDmRoomId).catch(() => {});
-
-    const payload = { roomId: currentDmRoomId };
-    activeDmChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'clear_dm_messages',
-      payload,
-    });
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'clear_dm_messages',
-      payload,
-    });
+    clearCloudDirectMessages(targetRoomId)
+      .then((ok) => {
+        if (!ok) return;
+        const payload = { roomId: targetRoomId };
+        activeDmChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'clear_dm_messages',
+          payload,
+        });
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'clear_dm_messages',
+          payload,
+        });
+      })
+      .catch(() => {});
 
     showVoiceToast(
       language === 'vi'
@@ -16376,35 +16432,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!newMsg) return;
 
     const broadcastDmMsg = { ...newMsg, avatar: null };
+    const sentRoomId = currentDmRoomId;
+    const recipientId = activeDmFriend.id;
 
-    if (activeDmChannelRef.current) {
-      activeDmChannelRef.current.send({
-        type: 'broadcast',
-        event: 'new_dm_message',
-        payload: broadcastDmMsg,
-      });
-    }
-
-    globalSocialChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'dm_message_notify',
-      payload: {
-        roomId: currentDmRoomId,
-        senderId: currentUser.id,
-        receiverId: activeDmFriend.id,
-        message: {
-          ...broadcastDmMsg,
-          image_url: stripDataUriForBroadcast(broadcastDmMsg.image_url),
-        },
-      },
-    });
-
-    // Lưu lên Supabase Cloud & tự động xóa tin nhắn cũ vượt quá 80 tin nhắn gần nhất
+    // Lưu lên Supabase Cloud trước rồi mới gửi tín hiệu Realtime để đối phương đối chiếu chính xác từ DB
     pushCloudDirectMessage({
       id: newMsg.id,
-      room_id: currentDmRoomId,
+      room_id: sentRoomId,
       sender_id: currentUser.id,
-      receiver_id: activeDmFriend.id,
+      receiver_id: recipientId,
       sender_username: newMsg.username,
       sender_display_name: newMsg.display_name,
       sender_avatar: null,
@@ -16416,7 +16452,31 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       album_embed: sharedAlbumEmbed || null,
       created_at: newMsg.created_at,
       sent_at: new Date().toISOString(),
-    });
+    })
+      .then(() => {
+        if (currentDmRoomIdRef.current === sentRoomId && activeDmChannelRef.current) {
+          activeDmChannelRef.current.send({
+            type: 'broadcast',
+            event: 'new_dm_message',
+            payload: broadcastDmMsg,
+          });
+        }
+
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'dm_message_notify',
+          payload: {
+            roomId: sentRoomId,
+            senderId: currentUser.id,
+            receiverId: recipientId,
+            message: {
+              ...broadcastDmMsg,
+              image_url: stripDataUriForBroadcast(broadcastDmMsg.image_url),
+            },
+          },
+        });
+      })
+      .catch(() => {});
 
     if (currentDmAutoDeleteHours > 0 || currentDmAutoDeleteHours === -1) {
       purgeCloudExpiredDirectMessages(currentDmRoomId, currentDmAutoDeleteHours).catch(() => {});

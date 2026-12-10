@@ -41,6 +41,25 @@ export function isReservedSystemRoom(roomId) {
   return false;
 }
 
+export function isReservedRecordId(id) {
+  if (typeof id !== 'string') return true;
+  const clean = id.trim();
+  if (!clean) return true;
+  if (clean === 'remote_config_current') return true;
+  if (
+    clean.startsWith('srv_reg_') ||
+    clean.startsWith('inv_') ||
+    clean.startsWith('follow_') ||
+    clean.startsWith('spytify_dm_auto_delete_') ||
+    clean.startsWith('spytify_read_state_') ||
+    clean.startsWith('settings_') ||
+    clean.startsWith('account_status_')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isUserInDmRoom(roomId, userId) {
   if (typeof roomId !== 'string' || typeof userId !== 'string') return false;
   const cleanRoom = roomId.trim();
@@ -466,6 +485,10 @@ export default async function handler(req, res) {
           ? msg.id.trim().slice(0, 160)
           : `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
+      if (isReservedRecordId(safeMsgId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden message ID' });
+      }
+
       if (safeMsgId === 'msg_spytify_official_welcome_v1' && serverId === OFFICIAL_SERVER_ID) {
         const existingWelcome = await supabaseServiceFetch(
           'spytify_community_messages?select=id&id=eq.msg_spytify_official_welcome_v1&limit=1'
@@ -510,16 +533,27 @@ export default async function handler(req, res) {
         sent_at: sentAt,
       };
 
-      await supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+      let legacyInsert = await supabaseServiceFetch('spytify_direct_messages', {
         method: 'POST',
-        prefer: 'resolution=merge-duplicates',
         body: legacyRow,
       });
+      if (!legacyInsert.ok && legacyInsert.status !== 409 && String(legacyInsert.rawText || '').includes('image_url')) {
+        const { image_url: _omitImg, ...legacyRowNoImg } = legacyRow;
+        legacyInsert = await supabaseServiceFetch('spytify_direct_messages', {
+          method: 'POST',
+          body: legacyRowNoImg,
+        });
+      }
+      if (legacyInsert.status === 409) {
+        return sendJson(res, 409, { ok: false, error: 'Message ID already exists' });
+      }
+      if (!legacyInsert.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to store message' });
+      }
 
       if (serverId) {
-        await supabaseServiceFetch('spytify_community_messages?on_conflict=id', {
+        const commInsert = await supabaseServiceFetch('spytify_community_messages', {
           method: 'POST',
-          prefer: 'resolution=merge-duplicates',
           body: {
             id: safeMsgId,
             server_id: serverId,
@@ -536,6 +570,9 @@ export default async function handler(req, res) {
             sent_at: sentAt,
           },
         });
+        if (commInsert.status === 409) {
+          return sendJson(res, 409, { ok: false, error: 'Message ID already exists' });
+        }
       }
 
       // Prune beyond latest 80 messages in background
@@ -611,29 +648,44 @@ export default async function handler(req, res) {
       if (!messageId || content === null) {
         return sendJson(res, 400, { ok: false, error: 'messageId and content are required' });
       }
+      if (isReservedRecordId(messageId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden message ID' });
+      }
 
       const [legCheck, commCheck] = await Promise.all([
-        supabaseServiceFetch(`spytify_direct_messages?select=id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
-        supabaseServiceFetch(`spytify_community_messages?select=id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+        supabaseServiceFetch(`spytify_direct_messages?select=id,room_id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+        supabaseServiceFetch(`spytify_community_messages?select=id,server_id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
       ]);
-      const existing = legCheck.data?.[0] || commCheck.data?.[0];
-      if (!existing) {
+      const legRow = legCheck.data?.[0] || null;
+      const commRow = commCheck.data?.[0] || null;
+      if (!legRow && !commRow) {
         return sendJson(res, 404, { ok: false, error: 'Message not found' });
       }
-      if (existing.sender_id !== verifiedUserId) {
+      if (legRow && isReservedSystemRoom(legRow.room_id)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden room target' });
+      }
+      if ((legRow && legRow.sender_id !== verifiedUserId) || (commRow && commRow.sender_id !== verifiedUserId)) {
         return sendJson(res, 403, { ok: false, error: 'You can only edit your own messages' });
       }
 
-      await Promise.all([
-        supabaseServiceFetch(`spytify_direct_messages?id=eq.${encodeURIComponent(messageId)}`, {
-          method: 'PATCH',
-          body: { content },
-        }),
-        supabaseServiceFetch(`spytify_community_messages?id=eq.${encodeURIComponent(messageId)}`, {
-          method: 'PATCH',
-          body: { content },
-        }),
-      ]);
+      const patchOps = [];
+      if (legRow) {
+        patchOps.push(
+          supabaseServiceFetch(
+            `spytify_direct_messages?id=eq.${encodeURIComponent(messageId)}&sender_id=eq.${encodeURIComponent(verifiedUserId)}`,
+            { method: 'PATCH', body: { content } }
+          )
+        );
+      }
+      if (commRow) {
+        patchOps.push(
+          supabaseServiceFetch(
+            `spytify_community_messages?id=eq.${encodeURIComponent(messageId)}&sender_id=eq.${encodeURIComponent(verifiedUserId)}`,
+            { method: 'PATCH', body: { content } }
+          )
+        );
+      }
+      await Promise.all(patchOps);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -642,35 +694,54 @@ export default async function handler(req, res) {
       if (!messageId) {
         return sendJson(res, 400, { ok: false, error: 'messageId is required' });
       }
+      if (isReservedRecordId(messageId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden message ID' });
+      }
       const [legCheck, commCheck] = await Promise.all([
         supabaseServiceFetch(`spytify_direct_messages?select=id,room_id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
         supabaseServiceFetch(`spytify_community_messages?select=id,server_id,sender_id&id=eq.${encodeURIComponent(messageId)}&limit=1`),
       ]);
-      const existing = legCheck.data?.[0] || commCheck.data?.[0];
-      if (!existing) {
+      const legRow = legCheck.data?.[0] || null;
+      const commRow = commCheck.data?.[0] || null;
+      if (!legRow && !commRow) {
         return sendJson(res, 200, { ok: true });
       }
-      let canDelete = existing.sender_id === verifiedUserId;
-      if (!canDelete) {
+      if (legRow && isReservedSystemRoom(legRow.room_id)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden room target' });
+      }
+      const canDeleteRow = async (row) => {
+        if (!row) return true;
+        if (row.sender_id === verifiedUserId) return true;
         const srvId =
-          existing.server_id ||
-          (typeof existing.room_id === 'string' && existing.room_id.startsWith(SERVER_CHAT_ROOM_PREFIX)
-            ? existing.room_id.slice(SERVER_CHAT_ROOM_PREFIX.length)
+          row.server_id ||
+          (typeof row.room_id === 'string' && row.room_id.startsWith(SERVER_CHAT_ROOM_PREFIX)
+            ? row.room_id.slice(SERVER_CHAT_ROOM_PREFIX.length)
             : null);
         if (srvId) {
           const srv = await fetchServerByIdService(srvId);
-          if (isUserServerManager(srv, verifiedUserId)) {
-            canDelete = true;
-          }
+          return isUserServerManager(srv, verifiedUserId);
         }
-      }
-      if (!canDelete) {
+        return false;
+      };
+      const [legAllowed, commAllowed] = await Promise.all([
+        canDeleteRow(legRow),
+        canDeleteRow(commRow),
+      ]);
+      if (!legAllowed || !commAllowed) {
         return sendJson(res, 403, { ok: false, error: 'Insufficient permissions to delete this message' });
       }
-      await Promise.all([
-        supabaseServiceFetch(`spytify_direct_messages?id=eq.${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
-        supabaseServiceFetch(`spytify_community_messages?id=eq.${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
-      ]);
+      const deleteOps = [];
+      if (legRow) {
+        deleteOps.push(
+          supabaseServiceFetch(`spytify_direct_messages?id=eq.${encodeURIComponent(messageId)}`, { method: 'DELETE' })
+        );
+      }
+      if (commRow) {
+        deleteOps.push(
+          supabaseServiceFetch(`spytify_community_messages?id=eq.${encodeURIComponent(messageId)}`, { method: 'DELETE' })
+        );
+      }
+      await Promise.all(deleteOps);
       return sendJson(res, 200, { ok: true });
     }
 

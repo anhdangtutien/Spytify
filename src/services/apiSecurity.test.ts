@@ -22,6 +22,7 @@ import supabaseSource from './supabase.ts?raw';
 import tauriWebShimSource from './tauriWebShim.ts?raw';
 import authModalSource from '../components/AuthModal.tsx?raw';
 import profileViewSource from '../components/ProfileView.tsx?raw';
+import communityViewSource from '../components/CommunityView.tsx?raw';
 import dbRsSource from '../../src-tauri/src/db.rs?raw';
 import hardeningSqlSource from '../../supabase_security_hardening.sql?raw';
 import hardeningPhase3SqlSource from '../../supabase_security_hardening_phase3.sql?raw';
@@ -1607,5 +1608,232 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       res200
     );
     expect(res200.statusCode).toBe(200);
+  });
+
+  it('prevents message overwrite via send_message upsert and cross-user DM edit/delete in api/community.js', async () => {
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'community-msg-secret';
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+
+    const attackerToken = signSpytifySessionToken({
+      userId: 'usr_attacker',
+      username: 'attacker',
+      secret: 'community-msg-secret',
+    });
+    const dmRoomId = 'dm_usr_attacker_usr_victim';
+
+    // 1. send_message rejects reserved record IDs (e.g. remote_config_current, srv_reg_*) with 403
+    for (const reservedId of ['remote_config_current', 'srv_reg_123', 'inv_123']) {
+      const resReserved = createMockRes();
+      await communityHandler(
+        {
+          method: 'POST',
+          headers: {
+            origin: 'https://www.spytify.stream',
+            authorization: `Bearer ${attackerToken}`,
+          },
+          body: {
+            action: 'send_message',
+            message: { id: reservedId, room_id: dmRoomId, content: 'pwn' },
+          },
+        },
+        resReserved
+      );
+      expect(resReserved.statusCode).toBe(403);
+    }
+
+    // 2. send_message uses pure INSERT (no on_conflict=id, no resolution=merge-duplicates) and returns 409 on duplicate ID
+    const fetchCalls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        fetchCalls.push({ url: String(url), init });
+        if (String(url).includes('spytify_profiles')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify([{ username: 'attacker', display_name: 'Attacker' }]),
+          };
+        }
+        if (String(url).includes('spytify_direct_messages') && init?.method === 'POST') {
+          return {
+            ok: false,
+            status: 409,
+            text: async () => JSON.stringify({ code: '23505', message: 'duplicate key value violates unique constraint' }),
+          };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+
+    const resDup = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${attackerToken}`,
+        },
+        body: {
+          action: 'send_message',
+          message: { id: 'msg_existing_victim_id', room_id: dmRoomId, content: 'overwritten!' },
+        },
+      },
+      resDup
+    );
+    expect(resDup.statusCode).toBe(409);
+    const dmPostCall = fetchCalls.find(
+      (c) => c.url.includes('spytify_direct_messages') && c.init?.method === 'POST'
+    );
+    expect(dmPostCall).toBeTruthy();
+    expect(dmPostCall!.url).not.toContain('on_conflict=');
+    expect(String((dmPostCall!.init?.headers as Record<string, string>)?.Prefer || '')).not.toContain(
+      'merge-duplicates'
+    );
+
+    // 3. edit_message rejects editing another user's DM (403) and reserved IDs (403)
+    const resEditReserved = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${attackerToken}`,
+        },
+        body: { action: 'edit_message', messageId: 'remote_config_current', content: '{}' },
+      },
+      resEditReserved
+    );
+    expect(resEditReserved.statusCode).toBe(403);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('spytify_direct_messages?select=')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([{ id: 'msg_victim_1', room_id: dmRoomId, sender_id: 'usr_victim' }]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+    const resEditOther403 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${attackerToken}`,
+        },
+        body: { action: 'edit_message', messageId: 'msg_victim_1', content: 'hacked' },
+      },
+      resEditOther403
+    );
+    expect(resEditOther403.statusCode).toBe(403);
+
+    // 4. edit_message succeeds only for own message and filters PATCH by verified sender_id
+    const ownPatchUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes('spytify_direct_messages?select=')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([{ id: 'msg_attacker_1', room_id: dmRoomId, sender_id: 'usr_attacker' }]),
+          };
+        }
+        if (init?.method === 'PATCH') {
+          ownPatchUrls.push(String(url));
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+    const resEditOwn200 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${attackerToken}`,
+        },
+        body: { action: 'edit_message', messageId: 'msg_attacker_1', content: 'clean edit' },
+      },
+      resEditOwn200
+    );
+    expect(resEditOwn200.statusCode).toBe(200);
+    expect(ownPatchUrls).toHaveLength(1);
+    expect(ownPatchUrls[0]).toContain('sender_id=eq.usr_attacker');
+
+    // 5. delete_message rejects deleting another user's DM (403) and reserved IDs (403)
+    const resDeleteReserved = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${attackerToken}`,
+        },
+        body: { action: 'delete_message', messageId: 'remote_config_current' },
+      },
+      resDeleteReserved
+    );
+    expect(resDeleteReserved.statusCode).toBe(403);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('spytify_direct_messages?select=')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([{ id: 'msg_victim_1', room_id: dmRoomId, sender_id: 'usr_victim' }]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+    const resDeleteOther403 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${attackerToken}`,
+        },
+        body: { action: 'delete_message', messageId: 'msg_victim_1' },
+      },
+      resDeleteOther403
+    );
+    expect(resDeleteOther403.statusCode).toBe(403);
+  });
+
+  it('does not let unauthenticated Realtime broadcast events directly mutate DM localStorage or state', () => {
+    const socialStart = communityViewSource.indexOf("socialCh.on('broadcast', { event: 'delete_dm_message' }");
+    const socialEnd = communityViewSource.indexOf('socialCh.subscribe(', socialStart);
+    expect(socialStart).toBeGreaterThan(-1);
+    expect(socialEnd).toBeGreaterThan(socialStart);
+    const socialDmBlock = communityViewSource.slice(socialStart, socialEnd);
+    expect(socialDmBlock).not.toContain('payload.content');
+    expect(socialDmBlock).not.toContain('edited: true');
+    expect(socialDmBlock).not.toContain('localStorage.setItem');
+    expect(socialDmBlock).not.toContain('localStorage.removeItem');
+    expect(socialDmBlock).toContain('resyncActiveDmFromCloudRef');
+
+    const dmChannelStart = communityViewSource.indexOf("dmChannel.on('broadcast', { event: 'delete_dm_message' }");
+    const dmChannelEnd = communityViewSource.indexOf("dmChannel.on('broadcast', { event: 'new_dm_message' }", dmChannelStart);
+    expect(dmChannelStart).toBeGreaterThan(-1);
+    expect(dmChannelEnd).toBeGreaterThan(dmChannelStart);
+    const dmChannelMutBlock = communityViewSource.slice(dmChannelStart, dmChannelEnd);
+    expect(dmChannelMutBlock).not.toContain('payload.content');
+    expect(dmChannelMutBlock).not.toContain('edited: true');
+    expect(dmChannelMutBlock).not.toContain('localStorage.setItem');
+    expect(dmChannelMutBlock).toContain('scheduleDmCloudSync');
   });
 });
