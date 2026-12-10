@@ -152,13 +152,10 @@ import {
 } from '../services/accountLifecycle';
 import { clearAppCache } from '../services/cacheCleanup';
 import {
-  DEFAULT_DISCORD_RPC_CLIENT_ID,
   DiscordRpcStatus,
   clearDiscordRpcPresence,
-  getDiscordRpcClientId,
   getDiscordRpcStatus,
   isDiscordRpcEnabled,
-  setDiscordRpcClientId,
   setDiscordRpcEnabled,
   testDiscordRpcConnection,
 } from '../services/discordRpc';
@@ -341,10 +338,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [discordRpcEnabled, setDiscordRpcEnabledState] = useState<boolean>(() =>
     isDiscordRpcEnabled()
   );
-  const [discordRpcClientIdInput, setDiscordRpcClientIdInput] = useState<string>(() =>
-    getDiscordRpcClientId()
-  );
-  const [showDiscordRpcAdvanced, setShowDiscordRpcAdvanced] = useState(false);
   const [discordRpcStatus, setDiscordRpcStatus] = useState<DiscordRpcStatus>(() =>
     getDiscordRpcStatus()
   );
@@ -4674,60 +4667,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </button>
                       </div>
                     )}
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setShowDiscordRpcAdvanced(p => !p)}
-                        className={`text-[11px] underline underline-offset-2 cursor-pointer ${
-                          isLight ? 'text-slate-500 hover:text-slate-800' : 'text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {pickLang(language, {
-                          vi: 'Tùy chỉnh Discord Application ID',
-                          en: 'Custom Discord Application ID',
-                          ja: 'Discord アプリケーション ID を設定',
-                          zh: '自定义 Discord 应用 ID',
-                          ko: 'Discord 애플리케이션 ID 설정',
-                        })}
-                      </button>
-                      {showDiscordRpcAdvanced && (
-                        <div className="mt-2 flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={discordRpcClientIdInput}
-                            onChange={e => setDiscordRpcClientIdInput(e.target.value)}
-                            placeholder={DEFAULT_DISCORD_RPC_CLIENT_ID}
-                            className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs border outline-none ${
-                              isLight
-                                ? 'bg-slate-50 border-slate-200 text-slate-900'
-                                : 'bg-black/30 border-white/10 text-white'
-                            }`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDiscordRpcClientId(discordRpcClientIdInput);
-                              window.dispatchEvent(
-                                new CustomEvent('spytify:discord-rpc-changed', {
-                                  detail: { enabled: discordRpcEnabled },
-                                })
-                              );
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                              isLight ? 'bg-slate-900 text-white' : 'bg-white text-zinc-950'
-                            }`}
-                          >
-                            {pickLang(language, {
-                              vi: 'Lưu',
-                              en: 'Save',
-                              ja: '保存',
-                              zh: '保存',
-                              ko: '저장',
-                            })}
-                          </button>
-                        </div>
-                      )}
-                    </div>
                   </div>
 
                   {/* Version updater */}

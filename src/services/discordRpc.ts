@@ -58,24 +58,16 @@ export function setDiscordRpcEnabled(enabled: boolean): void {
 
 export function getDiscordRpcClientId(): string {
   try {
-    const saved = localStorage.getItem(DISCORD_RPC_CLIENT_ID_KEY)?.trim();
-    if (saved === LEGACY_PLACEHOLDER_CLIENT_ID) {
+    if (localStorage.getItem(DISCORD_RPC_CLIENT_ID_KEY) !== null) {
       localStorage.removeItem(DISCORD_RPC_CLIENT_ID_KEY);
-      return DEFAULT_DISCORD_RPC_CLIENT_ID;
     }
-    if (saved && /^\d{15,22}$/.test(saved)) return saved;
   } catch {}
   return DEFAULT_DISCORD_RPC_CLIENT_ID;
 }
 
-export function setDiscordRpcClientId(clientId: string): void {
+export function setDiscordRpcClientId(_clientId: string): void {
   try {
-    const clean = clientId.trim();
-    if (!clean || clean === LEGACY_PLACEHOLDER_CLIENT_ID) {
-      localStorage.removeItem(DISCORD_RPC_CLIENT_ID_KEY);
-    } else {
-      localStorage.setItem(DISCORD_RPC_CLIENT_ID_KEY, clean);
-    }
+    localStorage.removeItem(DISCORD_RPC_CLIENT_ID_KEY);
   } catch {}
 }
 
