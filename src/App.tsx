@@ -317,6 +317,28 @@ export default function App() {
     } catch {}
   };
   const [currentTime, setCurrentTime] = useState(0);
+  const lastCommittedTimeRef = useRef<number>(-1);
+  const isKaraokeModalOpenRef = useRef<boolean>(false);
+  const commitDisplayTime = useCallback((nextSecs: number, force = false) => {
+    const safeSecs = Number.isFinite(nextSecs) && nextSecs >= 0 ? nextSecs : 0;
+    if (force) {
+      lastCommittedTimeRef.current = safeSecs;
+      setCurrentTime(safeSecs);
+      return;
+    }
+    const prev = lastCommittedTimeRef.current;
+    if (isKaraokeModalOpenRef.current) {
+      if (prev < 0 || Math.abs(safeSecs - prev) >= 0.25) {
+        lastCommittedTimeRef.current = safeSecs;
+        setCurrentTime(safeSecs);
+      }
+      return;
+    }
+    if (prev < 0 || Math.floor(safeSecs) !== Math.floor(prev)) {
+      lastCommittedTimeRef.current = safeSecs;
+      setCurrentTime(safeSecs);
+    }
+  }, []);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState<number>(() => {
     try {
@@ -2245,6 +2267,7 @@ export default function App() {
   const [isHostOnline, setIsHostOnline] = useState(false);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [isKaraokeModalOpen, setIsKaraokeModalOpen] = useState(false);
+  isKaraokeModalOpenRef.current = isKaraokeModalOpen;
   const [isQueueModalOpen, setIsQueueModalOpen] = useState(false);
   const [isWebProfileSettingsOpen, setIsWebProfileSettingsOpen] = useState(false);
   const [isWebRemoteOpen, setIsWebRemoteOpen] = useState(false);
@@ -4085,10 +4108,10 @@ export default function App() {
       // On Mobile Remote Client: smoothly advance timeline locally while Desktop is playing
       if (!isTauriApp && connectPlaybackTargetRef.current === 'desktop') {
         const maxDur = Math.max(durationRef.current || 0, track.duration_secs || 0);
-        const nextTime = (currentTimeRef.current || 0) + 0.25;
+        const nextTime = (currentTimeRef.current || 0) + 0.5;
         if (maxDur <= 0 || nextTime <= maxDur) {
           currentTimeRef.current = nextTime;
-          setCurrentTime(nextTime);
+          commitDisplayTime(nextTime);
         }
         return;
       }
@@ -4116,9 +4139,9 @@ export default function App() {
           }
           currentTimeRef.current = curTime;
           if (!isTrayModeRef.current) {
-            setCurrentTime(curTime);
+            commitDisplayTime(curTime);
           }
-          if (audio.duration > 0 && isFinite(audio.duration) && audio.duration !== durationRef.current) {
+          if (audio.duration > 0 && isFinite(audio.duration) && Math.abs(audio.duration - durationRef.current) > 0.5) {
             durationRef.current = audio.duration;
             if (!isTrayModeRef.current) setDuration(audio.duration);
           }
@@ -4145,7 +4168,7 @@ export default function App() {
             curTime = elapsed;
             currentTimeRef.current = elapsed;
             if (!isTrayModeRef.current) {
-              setCurrentTime(elapsed);
+              commitDisplayTime(elapsed);
             }
 
             // Safety fallback: auto-skip cleanly when elapsed exceeds true duration (+2.0s grace period)
@@ -4275,9 +4298,9 @@ export default function App() {
           }
         }
       }
-    }, 250);
+    }, 500);
     return () => clearInterval(interval);
-  }, [upcomingTrack]);
+  }, [upcomingTrack, commitDisplayTime]);
 
   // ─── INSTANT RESYNC WHEN SWITCHING BACK TO APP WINDOW ────────────────────
   const syncPlaybackStateNow = useCallback(async () => {
@@ -4291,7 +4314,7 @@ export default function App() {
         isPlayingRef.current = playing;
         setIsPlaying(playing);
         currentTimeRef.current = onlineAudioRef.current.currentTime;
-        setCurrentTime(onlineAudioRef.current.currentTime);
+        commitDisplayTime(onlineAudioRef.current.currentTime, true);
         if (onlineAudioRef.current.duration > 0 && !isNaN(onlineAudioRef.current.duration)) {
           durationRef.current = onlineAudioRef.current.duration;
           setDuration(onlineAudioRef.current.duration);
@@ -4302,7 +4325,7 @@ export default function App() {
           isPlayingRef.current = status.is_playing;
           setIsPlaying(status.is_playing);
           currentTimeRef.current = status.current_time_secs;
-          setCurrentTime(status.current_time_secs);
+          commitDisplayTime(status.current_time_secs, true);
           if (status.duration_secs > 0) {
             durationRef.current = status.duration_secs;
             setDuration(status.duration_secs);
@@ -4315,7 +4338,7 @@ export default function App() {
         isPlayingRef.current = playing;
         setIsPlaying(playing);
         currentTimeRef.current = onlineAudioRef.current.currentTime;
-        setCurrentTime(onlineAudioRef.current.currentTime);
+        commitDisplayTime(onlineAudioRef.current.currentTime, true);
         if (onlineAudioRef.current.duration > 0 && !isNaN(onlineAudioRef.current.duration)) {
           durationRef.current = onlineAudioRef.current.duration;
           setDuration(onlineAudioRef.current.duration);
@@ -4325,7 +4348,7 @@ export default function App() {
       // Instantly recalculate true elapsed time from real system clock!
       const elapsed = accumulatedTimeRef.current + (Date.now() - playStartTimestampRef.current) / 1000;
       currentTimeRef.current = elapsed;
-      setCurrentTime(elapsed);
+      commitDisplayTime(elapsed, true);
       // Ping YouTube to ensure state is fresh
       const activeYtTarget = activeYtChannelRef.current === 1 ? ytIframe1Ref.current : ytIframe2Ref.current;
       if (track.source === 'youtube' && activeYtTarget?.contentWindow) {
@@ -4334,11 +4357,11 @@ export default function App() {
         );
       }
     } else {
-      setCurrentTime(currentTimeRef.current || accumulatedTimeRef.current || 0);
+      commitDisplayTime(currentTimeRef.current || accumulatedTimeRef.current || 0, true);
       setIsPlaying(isPlayingRef.current);
       if (durationRef.current > 0) setDuration(durationRef.current);
     }
-  }, []);
+  }, [commitDisplayTime]);
 
   useEffect(() => {
     window.addEventListener('focus', syncPlaybackStateNow);
@@ -4628,7 +4651,7 @@ export default function App() {
                   currentTimeRef.current = rawCur;
                   accumulatedTimeRef.current = rawCur;
                   if (isPlayingRef.current) playStartTimestampRef.current = Date.now();
-                  if (!isTrayModeRef.current) setCurrentTime(rawCur);
+                  if (!isTrayModeRef.current) commitDisplayTime(rawCur);
                 }
               }
             }
@@ -4636,11 +4659,13 @@ export default function App() {
               const ignoreStaleDuration =
                 ytExpectStartNearZeroRef.current && !hasMatchingVideoId && elapsedSinceSwitchMs < 1500;
               if (isCurLive) {
+                const durChanged = durationRef.current !== 0;
                 durationRef.current = 0;
-                if (!isTrayModeRef.current) setDuration(0);
+                if (!isTrayModeRef.current && durChanged) setDuration(0);
               } else if (!ignoreStaleDuration && (isVideoConfirmed || !withinSwitchWindow) && data.info.duration > 0 && data.info.duration < 86400) {
+                const durChanged = Math.abs(data.info.duration - durationRef.current) > 0.5;
                 durationRef.current = data.info.duration;
-                if (!isTrayModeRef.current) setDuration(data.info.duration);
+                if (!isTrayModeRef.current && durChanged) setDuration(data.info.duration);
               }
             }
             if (data.info.muted === true && volumeRef.current > 0 && !crossfadeActiveRef.current) {
@@ -4652,9 +4677,10 @@ export default function App() {
                 ytHasStartedPlayingRef.current = true;
                 if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
                 if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
+                const wasPlaying = isPlayingRef.current;
                 isPlayingRef.current = true;
                 if (!playStartTimestampRef.current) playStartTimestampRef.current = Date.now();
-                if (!isTrayModeRef.current) setIsPlaying(true);
+                if (!isTrayModeRef.current && !wasPlaying) setIsPlaying(true);
                 if (!crossfadeActiveRef.current) {
                   const curVol = volumeRef.current;
                   const volPct = toPerceptualPlayerPercent(curVol);
@@ -4793,7 +4819,7 @@ export default function App() {
                 currentTimeRef.current = posSecs;
                 accumulatedTimeRef.current = posSecs;
                 if (isPlayingRef.current) playStartTimestampRef.current = Date.now();
-                if (!isTrayModeRef.current) setCurrentTime(posSecs);
+                if (!isTrayModeRef.current) commitDisplayTime(posSecs);
               }
             }
           }
@@ -4955,14 +4981,15 @@ export default function App() {
         ) {
           currentTimeRef.current = audio.currentTime;
           if (!isTrayModeRef.current) {
-            setCurrentTime(audio.currentTime);
+            commitDisplayTime(audio.currentTime);
           }
           const validDur = (audio.duration > 0 && isFinite(audio.duration)) 
             ? audio.duration 
             : (currentTrackRef.current?.duration_secs || 0);
           if (validDur > 0) {
+            const durChanged = Math.abs(validDur - durationRef.current) > 0.5;
             durationRef.current = validDur;
-            if (!isTrayModeRef.current) {
+            if (!isTrayModeRef.current && durChanged) {
               setDuration(validDur);
             }
           }
@@ -5079,13 +5106,17 @@ export default function App() {
       }
       try {
         const status = await invoke<PlaybackStatus>('get_playback_status');
+        const prevPlaying = isPlayingRef.current;
+        const prevDur = durationRef.current;
         isPlayingRef.current = status.is_playing;
         currentTimeRef.current = status.current_time_secs;
         if (status.duration_secs > 0) durationRef.current = status.duration_secs;
         if (!isTrayModeRef.current) {
-          setIsPlaying(status.is_playing);
-          setCurrentTime(status.current_time_secs);
-          if (status.duration_secs > 0) setDuration(status.duration_secs);
+          if (prevPlaying !== status.is_playing) setIsPlaying(status.is_playing);
+          commitDisplayTime(status.current_time_secs);
+          if (status.duration_secs > 0 && Math.abs(status.duration_secs - prevDur) > 0.5) {
+            setDuration(status.duration_secs);
+          }
         }
 
         // Auto-play next track when local audio finishes
@@ -5097,9 +5128,9 @@ export default function App() {
           triggerTrackEndedOnceRef.current();
         }
       } catch (e) { console.error(e); }
-    }, 250);
+    }, 500);
     return () => clearInterval(interval);
-  }, [handleNext]);
+  }, [handleNext, commitDisplayTime]);
 
   const showNotification = (msg: string) => {
     const cleanMsg = formatCleanNotificationText(msg);
@@ -5457,8 +5488,9 @@ export default function App() {
     };
   }, [activeAccentColor]);
 
-  // Broadcast state updates to mini window
+  // Broadcast state updates to mini window only when active
   useEffect(() => {
+    if (!isMiniWidget) return;
     try {
       miniSyncChannelRef.current?.postMessage({
         type: 'SYNC',
@@ -5468,15 +5500,21 @@ export default function App() {
         duration,
         accentColor: activeAccentColor,
       });
+    } catch {}
+  }, [isMiniWidget, currentTrack, isPlaying, currentTime, duration, activeAccentColor]);
+
+  // Persist last playback snapshot on discrete metadata/state changes (not every time tick)
+  useEffect(() => {
+    try {
       localStorage.setItem('spytify_last_playback_sync', JSON.stringify({
         track: currentTrack,
         isPlaying,
-        currentTime,
+        currentTime: currentTimeRef.current,
         duration,
         accentColor: activeAccentColor,
       }));
     } catch {}
-  }, [currentTrack, isPlaying, currentTime, duration, activeAccentColor]);
+  }, [currentTrack, isPlaying, duration, activeAccentColor]);
 
   const handleEnterDesktopMiniBar = useCallback(async () => {
     setIsKaraokeModalOpen(false);
@@ -6326,7 +6364,7 @@ export default function App() {
           !onlineAudioRef.current.src.startsWith('data:audio/wav')
         ) {
           if (!onlineAudioRef.current.paused) {
-            setCurrentTime(onlineAudioRef.current.currentTime);
+            commitDisplayTime(onlineAudioRef.current.currentTime, true);
             currentTimeRef.current = onlineAudioRef.current.currentTime;
             setIsPlaying(true);
             isPlayingRef.current = true;
@@ -7182,7 +7220,7 @@ export default function App() {
       currentTrackRef.current = rawTrack;
       setIsPlaying(true);
       isPlayingRef.current = true;
-      setCurrentTime(0);
+      commitDisplayTime(0, true);
       currentTimeRef.current = 0;
       spytifyConnect.sendCommand({ type: 'PLAY_TRACK', track: rawTrack });
       return;
@@ -7194,7 +7232,7 @@ export default function App() {
     pendingYtSeekRef.current = null;
     ytVideoToggleResolvingRef.current = false;
     currentTimeRef.current = 0;
-    setCurrentTime(0);
+    commitDisplayTime(0, true);
     accumulatedTimeRef.current = 0;
     playStartTimestampRef.current = null;
     ytHasStartedPlayingRef.current = false;
@@ -7434,7 +7472,7 @@ export default function App() {
     currentTrackRef.current = track;
     setCurrentTrack(track);
     currentTimeRef.current = 0;
-    setCurrentTime(0);
+    commitDisplayTime(0, true);
     ytMusicFallbackActiveRef.current = false;
     ytMusicFallbackTriedRef.current = false;
     ytRecoveringSessionRef.current = null;
@@ -8559,7 +8597,7 @@ export default function App() {
       mobileSeekTargetRef.current = secs;
       remoteSeekTimestampRef.current = now;
       remoteSeekCooldownRef.current = now + 2000;
-      setCurrentTime(secs);
+      commitDisplayTime(secs, true);
       currentTimeRef.current = secs;
       spytifyConnect.sendCommand({ type: 'SEEK', time: secs });
       return;
@@ -8574,7 +8612,7 @@ export default function App() {
       targetTime: secs,
       expiresAt: Date.now() + 2000,
     };
-    setCurrentTime(secs);
+    commitDisplayTime(secs, true);
     currentTimeRef.current = secs;
     accumulatedTimeRef.current = secs;
     if (isPlayingRef.current) {
@@ -9191,7 +9229,7 @@ export default function App() {
           setCurrentTrack(remoteState.currentTrack);
           currentTrackRef.current = remoteState.currentTrack;
           const initTime = typeof remoteState.currentTime === 'number' ? remoteState.currentTime : 0;
-          setCurrentTime(initTime);
+          commitDisplayTime(initTime, true);
           currentTimeRef.current = initTime;
         }
       }
@@ -9205,12 +9243,12 @@ export default function App() {
         if (mobileSeekTargetRef.current !== null && Date.now() < remoteSeekCooldownRef.current) {
           if (Math.abs(remoteState.currentTime - mobileSeekTargetRef.current) <= 3.0) {
             mobileSeekTargetRef.current = null;
-            setCurrentTime(remoteState.currentTime);
+            commitDisplayTime(remoteState.currentTime, true);
             currentTimeRef.current = remoteState.currentTime;
           }
         } else {
           mobileSeekTargetRef.current = null;
-          setCurrentTime(remoteState.currentTime);
+          commitDisplayTime(remoteState.currentTime, true);
           currentTimeRef.current = remoteState.currentTime;
         }
       }

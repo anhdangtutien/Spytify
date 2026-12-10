@@ -147,7 +147,7 @@ function renderSnowdrift(
   ctx.stroke();
 }
 
-export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
+export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
   themeMode,
   showSnow,
   snowMeltEnabled = true,
@@ -325,7 +325,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
 
     scanLedges();
 
-    const FLAKE_COUNT = 28;
+    const FLAKE_COUNT = 20;
     const flakes: SnowflakeParticle[] = Array.from({ length: FLAKE_COUNT }, (_, idx) => ({
       x: Math.random() * width,
       y: Math.random() * height,
@@ -372,7 +372,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
 
     let rafId = 0;
     let lastTime = performance.now();
-    const FRAME_INTERVAL = 1000 / 24; // Smooth & lightweight 24fps snow drift
+    const FRAME_INTERVAL = 1000 / 18; // Smooth & lightweight 18fps snow drift
     const isPaused = () =>
       document.hidden || document.documentElement.classList.contains('app-minimized');
 
@@ -393,7 +393,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
-      if (needsRescan || now - lastScanAt > 1200) {
+      if (needsRescan || now - lastScanAt > 4000) {
         scanLedges();
       }
 
@@ -626,4 +626,4 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
       )}
     </>
   );
-};
+});
