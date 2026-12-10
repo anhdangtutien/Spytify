@@ -11,6 +11,8 @@ import communityHandler, * as communityHelpers from '../../api/community.js';
 import adminConfigHandler, * as adminConfigHelpers from '../../api/admin-config.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import r2UploadHandler from '../../api/r2-upload.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import authSessionHandler from '../../api/auth-session.js';
 import livekitSource from './livekit.ts?raw';
 import remoteConfigSource from './remoteConfigListener.ts?raw';
 import { isTrustedReleaseDownloadUrl } from './updater';
@@ -907,5 +909,196 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(body200.ok).toBe(true);
     expect(body200.config.livekitServers).toEqual([]);
     expect(body200.config.updatedBy).toBe('Spytify Admin');
+  });
+
+  it('blocks register account takeover, non-hex hashes, null-email reset, email leak & auth-session 2FA bypass', async () => {
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.SPYTIFY_SESSION_SECRET = 'takeover-session-secret';
+
+    const makeMockResp = (payload: any, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => JSON.stringify(payload),
+      json: async () => payload,
+    });
+
+    // 1. Register with existing userId must return 409 and never call on_conflict=id or return a token
+    const fetchTakeoverMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('id=eq.usr_victim_1')) {
+        return makeMockResp([{ id: 'usr_victim_1', username: 'victim', display_name: 'Victim' }]);
+      }
+      return makeMockResp([]);
+    });
+    vi.stubGlobal('fetch', fetchTakeoverMock);
+
+    const validHash = accountHelpers.hashPasswordSha256('StrongPass123!', 'salt-1');
+    const takeoverRes = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {
+          action: 'register',
+          id: 'usr_victim_1',
+          username: 'victim_hijack',
+          displayName: 'Hijacked Name',
+          passwordHash: validHash,
+          salt: 'salt-1',
+        },
+      },
+      takeoverRes
+    );
+    expect(takeoverRes.statusCode).toBe(409);
+    expect(takeoverRes.json().token).toBeUndefined();
+    expect(fetchTakeoverMock.mock.calls.some(([u]) => String(u).includes('on_conflict'))).toBe(false);
+
+    // 2. Register with fake passwordHash ('GOOGLE_OAUTH' / 'x') must be rejected with 400
+    const badHashRes = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {
+          action: 'register',
+          username: 'newuser_test',
+          passwordHash: 'GOOGLE_OAUTH',
+          salt: 'GOOGLE_OAUTH',
+        },
+      },
+      badHashRes
+    );
+    expect(badHashRes.statusCode).toBe(400);
+
+    // 3. Register colliding with existing Google OAuth username (even without password) must return 409
+    const fetchGoogleConflictMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('username=ilike.googleuser')) {
+        return makeMockResp([{ id: 'usr_google_1' }]);
+      }
+      return makeMockResp([]);
+    });
+    vi.stubGlobal('fetch', fetchGoogleConflictMock);
+
+    const googleCollisionRes = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {
+          action: 'register',
+          username: 'googleuser',
+          passwordHash: validHash,
+          salt: 'salt-1',
+        },
+      },
+      googleCollisionRes
+    );
+    expect(googleCollisionRes.statusCode).toBe(409);
+
+    // 4. reset_password rejects Supabase Google token when target profile has email = null (401)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/auth/v1/user')) {
+          return makeMockResp({ id: 'google-sub-1', email: 'attacker@gmail.com' });
+        }
+        if (url.includes('id=eq.usr_no_email')) {
+          return makeMockResp([{ id: 'usr_no_email', username: 'noemail', email: null }]);
+        }
+        return makeMockResp([]);
+      })
+    );
+    const nullEmailResetRes = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: 'Bearer supa-google-jwt' },
+        body: {
+          action: 'reset_password',
+          userId: 'usr_no_email',
+          newPassword: 'AttackerPassword123',
+        },
+      },
+      nullEmailResetRes
+    );
+    expect(nullEmailResetRes.statusCode).toBe(401);
+
+    // 5. lookup_account by username must not return plaintext email
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        makeMockResp([
+          {
+            id: 'usr_target',
+            username: 'targetuser',
+            display_name: 'Target',
+            email: 'secretowner@gmail.com',
+            two_factor_enabled: true,
+            two_factor_secret: 'JBSWY3DPEHPK3PXP',
+          },
+        ])
+      )
+    );
+    const lookupRes = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { action: 'lookup_account', identifier: 'targetuser' },
+      },
+      lookupRes
+    );
+    expect(lookupRes.statusCode).toBe(200);
+    expect(lookupRes.json().email).toBe('');
+    expect(lookupRes.json().maskedEmail).toBe('se***@gmail.com');
+
+    // 6. api/auth-session.js requires valid 2FA TOTP when 2FA is enabled
+    const totpSecret = 'JBSWY3DPEHPK3PXP';
+    const userSalt = 'auth-salt-1';
+    const userHash = accountHelpers.hashPasswordSha256('UserSecret123!', userSalt);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () =>
+        makeMockResp([
+          {
+            id: 'usr_2fa_1',
+            username: 'twofa_user',
+            email: 'twofa@example.com',
+            password_hash: userHash,
+            salt: userSalt,
+            two_factor_enabled: true,
+            two_factor_secret: totpSecret,
+            two_factor_scope: 'both',
+          },
+        ])
+      )
+    );
+
+    const bypassRes = createMockRes();
+    await authSessionHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { identifier: 'twofa_user', password: 'UserSecret123!' },
+      },
+      bypassRes
+    );
+    expect(bypassRes.statusCode).toBe(403);
+    expect(bypassRes.json().requires2fa).toBe(true);
+    expect(bypassRes.json().token).toBeUndefined();
+
+    const validCode = await computeTestTotp(totpSecret, Date.now());
+    const ok2faRes = createMockRes();
+    await authSessionHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { identifier: 'twofa_user', password: 'UserSecret123!', totpCode: validCode },
+      },
+      ok2faRes
+    );
+    expect(ok2faRes.statusCode).toBe(200);
+    expect(ok2faRes.json().ok).toBe(true);
+    expect(ok2faRes.json().token.startsWith('spytify_v1.')).toBe(true);
   });
 });

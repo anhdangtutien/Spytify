@@ -192,13 +192,20 @@ async function findProfileById(userId) {
 
 async function findProfileByIdentifier(identifier) {
   const raw = String(identifier || '').trim().toLowerCase();
-  if (!raw) return null;
-  const cleanUsername = raw.replace(/^@+/, '');
+  if (!raw || raw.length > 160 || /[,()*%\\\s]/.test(raw)) return null;
   const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
-  const filter = isEmail
-    ? `email.ilike.${encodeURIComponent(raw)}`
-    : `or=(username.ilike.${encodeURIComponent(cleanUsername)},email.ilike.${encodeURIComponent(raw)})`;
-  const res = await supabaseServiceFetch(`spytify_profiles?select=*&${filter}&limit=1`);
+  if (isEmail) {
+    const res = await supabaseServiceFetch(
+      `spytify_profiles?select=*&email=ilike.${encodeURIComponent(raw)}&limit=1`
+    );
+    if (!res.ok || !Array.isArray(res.data)) return null;
+    return res.data[0] || null;
+  }
+  const cleanUsername = raw.replace(/^@+/, '');
+  if (!/^[a-z0-9._-]{1,64}$/.test(cleanUsername)) return null;
+  const res = await supabaseServiceFetch(
+    `spytify_profiles?select=*&username=ilike.${encodeURIComponent(cleanUsername)}&limit=1`
+  );
   if (!res.ok || !Array.isArray(res.data)) return null;
   return res.data[0] || null;
 }
@@ -281,7 +288,14 @@ export default async function handler(req, res) {
         return;
       }
       const rawUsername = typeof body?.username === 'string' ? body.username.trim().toLowerCase().replace(/^@+/, '') : '';
-      const rawEmail = typeof body?.email === 'string' && body.email.trim() ? body.email.trim().toLowerCase() : null;
+      if (!/^[a-z0-9._-]{2,32}$/.test(rawUsername)) {
+        return sendJson(res, 400, { ok: false, error: 'Username không hợp lệ (2–32 ký tự chữ, số, ., _, -).' });
+      }
+      const rawEmailInput = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (rawEmailInput && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmailInput) || /[,()*%\\\s]/.test(rawEmailInput))) {
+        return sendJson(res, 400, { ok: false, error: 'Email không hợp lệ.' });
+      }
+      const rawEmail = rawEmailInput || null;
       const displayName = typeof body?.displayName === 'string' && body.displayName.trim()
         ? body.displayName.trim().slice(0, 64)
         : rawUsername;
@@ -297,55 +311,68 @@ export default async function handler(req, res) {
         passwordHash = hashPasswordSha256(rawPassword, salt);
       }
 
-      if (!rawUsername || !passwordHash || !salt) {
-        return sendJson(res, 400, { ok: false, error: 'Missing required registration fields' });
+      if (!isRealPasswordHash(passwordHash) || !salt || salt.length > 128) {
+        return sendJson(res, 400, { ok: false, error: 'Missing or invalid registration password credentials' });
       }
 
-      const userId =
-        typeof body?.id === 'string' && body.id.trim()
-          ? body.id.trim()
-          : generateDeterministicUserId(rawEmail || rawUsername);
+      const rawIdInput = typeof body?.id === 'string' ? body.id.trim() : '';
+      if (rawIdInput && !/^usr_[a-zA-Z0-9_-]{6,64}$/.test(rawIdInput)) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid user ID format' });
+      }
+      const userId = rawIdInput || generateDeterministicUserId(rawEmail || rawUsername);
 
       const existing = await findProfileById(userId);
-      const keepExistingPassword =
-        Boolean(existing) &&
-        isRealPasswordHash(existing?.password_hash) &&
-        !isRealPasswordHash(passwordHash);
+      if (existing) {
+        return sendJson(res, 409, { ok: false, error: 'Tài khoản đã tồn tại.' });
+      }
 
       const byUsernameRes = await supabaseServiceFetch(
-        `spytify_profiles?select=id,password_hash&username=ilike.${encodeURIComponent(rawUsername)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+        `spytify_profiles?select=id&username=ilike.${encodeURIComponent(rawUsername)}&limit=1`
       );
-      const conflict = Array.isArray(byUsernameRes.data) ? byUsernameRes.data[0] : null;
-      if (conflict && isRealPasswordHash(conflict.password_hash)) {
+      if (!byUsernameRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to validate username availability' });
+      }
+      if (Array.isArray(byUsernameRes.data) && byUsernameRes.data[0]) {
         return sendJson(res, 409, { ok: false, error: 'Username đã có người sử dụng. Vui lòng chọn tên khác.' });
+      }
+
+      if (rawEmail) {
+        const byEmailRes = await supabaseServiceFetch(
+          `spytify_profiles?select=id&email=ilike.${encodeURIComponent(rawEmail)}&limit=1`
+        );
+        if (!byEmailRes.ok) {
+          return sendJson(res, 502, { ok: false, error: 'Failed to validate email availability' });
+        }
+        if (Array.isArray(byEmailRes.data) && byEmailRes.data[0]) {
+          return sendJson(res, 409, { ok: false, error: 'Email đã được sử dụng cho tài khoản khác.' });
+        }
       }
 
       const payload = {
         id: userId,
         username: rawUsername,
         display_name: displayName,
-        email: rawEmail ?? existing?.email ?? null,
-        password_hash: keepExistingPassword ? existing.password_hash : passwordHash,
-        salt: keepExistingPassword ? existing.salt : salt,
-        google_id: typeof body?.googleId === 'string' && body.googleId.trim()
-          ? body.googleId.trim()
-          : existing?.google_id || null,
-        avatar: typeof body?.avatar === 'string' && body.avatar.trim()
-          ? body.avatar.trim()
-          : existing?.avatar || null,
+        email: rawEmail,
+        password_hash: passwordHash,
+        salt,
+        google_id: null,
+        avatar: typeof body?.avatar === 'string' && body.avatar.trim() ? body.avatar.trim() : null,
         updated_at: new Date().toISOString(),
       };
 
-      const upsertRes = await supabaseServiceFetch('spytify_profiles?on_conflict=id', {
+      const insertRes = await supabaseServiceFetch('spytify_profiles', {
         method: 'POST',
-        prefer: 'resolution=merge-duplicates,return=representation',
+        prefer: 'return=representation',
         body: payload,
       });
-      if (!upsertRes.ok) {
+      if (!insertRes.ok) {
+        if (insertRes.status === 409) {
+          return sendJson(res, 409, { ok: false, error: 'Tài khoản đã tồn tại.' });
+        }
         return sendJson(res, 502, { ok: false, error: 'Failed to register profile' });
       }
 
-      const saved = Array.isArray(upsertRes.data) && upsertRes.data[0] ? upsertRes.data[0] : payload;
+      const saved = Array.isArray(insertRes.data) && insertRes.data[0] ? insertRes.data[0] : payload;
       const token = mintOptionalSessionToken(saved.id, saved.username || rawUsername);
       return sendJson(res, 200, {
         ok: true,
@@ -508,15 +535,15 @@ export default async function handler(req, res) {
 
       if (typeof updatePayload.username === 'string') {
         const cleanUname = updatePayload.username.trim().replace(/^@+/, '').toLowerCase();
-        if (!cleanUname) {
+        if (!/^[a-z0-9._-]{2,32}$/.test(cleanUname)) {
           return sendJson(res, 400, { ok: false, error: 'Invalid username' });
         }
         updatePayload.username = cleanUname;
         const conflictRes = await supabaseServiceFetch(
-          `spytify_profiles?select=id,password_hash&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+          `spytify_profiles?select=id&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
         );
         const conflict = Array.isArray(conflictRes.data) ? conflictRes.data[0] : null;
-        if (conflict && isRealPasswordHash(conflict.password_hash)) {
+        if (conflict) {
           return sendJson(res, 409, { ok: false, error: 'Username đã tồn tại. Vui lòng chọn tên khác.' });
         }
       }
@@ -557,7 +584,7 @@ export default async function handler(req, res) {
         return sendJson(res, 404, { ok: false, error: 'Profile not found' });
       }
 
-      if (action === 'change_password' && isRealPasswordHash(profile.password_hash)) {
+      if ((action === 'change_password' || action === 'setup_credentials') && isRealPasswordHash(profile.password_hash)) {
         const currentPwd = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
         if (!currentPwd || !profile.salt) {
           return sendJson(res, 401, { ok: false, error: 'Mật khẩu hiện tại không chính xác.' });
@@ -591,11 +618,14 @@ export default async function handler(req, res) {
 
       if (typeof body?.newUsername === 'string' && body.newUsername.trim()) {
         const cleanUname = body.newUsername.trim().replace(/^@+/, '').toLowerCase();
+        if (!/^[a-z0-9._-]{2,32}$/.test(cleanUname)) {
+          return sendJson(res, 400, { ok: false, error: 'Username không hợp lệ (2–32 ký tự chữ, số, ., _, -).' });
+        }
         const conflictRes = await supabaseServiceFetch(
-          `spytify_profiles?select=id,password_hash&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+          `spytify_profiles?select=id&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
         );
         const conflict = Array.isArray(conflictRes.data) ? conflictRes.data[0] : null;
-        if (conflict && isRealPasswordHash(conflict.password_hash)) {
+        if (conflict) {
           return sendJson(res, 409, { ok: false, error: 'Username này đã có người sử dụng. Vui lòng chọn tên khác.' });
         }
         updateFields.username = cleanUname;
@@ -649,7 +679,7 @@ export default async function handler(req, res) {
           if (!profile) {
             profile = await findProfileByIdentifier(auth.email);
           }
-          if (profile && (!profile.email || profile.email.toLowerCase() === auth.email)) {
+          if (profile && profile.email && profile.email.trim().toLowerCase() === auth.email) {
             proofVerified = true;
           }
         }
@@ -775,13 +805,16 @@ export default async function handler(req, res) {
         return sendJson(res, 200, { ok: true, found: false });
       }
       const resolvedEmail = profile.email || '';
+      const callerMatchedEmail = Boolean(
+        resolvedEmail && identifier.trim().toLowerCase() === resolvedEmail.trim().toLowerCase()
+      );
       return sendJson(res, 200, {
         ok: true,
         found: true,
         id: profile.id,
         username: profile.username || '',
         displayName: profile.display_name || profile.username || 'Operative',
-        email: resolvedEmail,
+        email: callerMatchedEmail ? resolvedEmail : '',
         maskedEmail: maskEmail(resolvedEmail),
         has2Fa: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
         twoFactorScope: profile.two_factor_scope || 'both',

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { verifyTotpCode } from './account.js';
 import {
   applyCors,
   buildSupabaseRestHeaders,
@@ -52,9 +53,17 @@ export default async function handler(req, res) {
   const rawIdentifier = typeof body?.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
   const cleanUsername = rawIdentifier.replace(/^@+/, '');
   const password = typeof body?.password === 'string' ? body.password : '';
+  const totpCode = typeof body?.totpCode === 'string' ? body.totpCode.trim() : '';
 
   if (!rawIdentifier || !password) {
     return sendJson(res, 400, { ok: false, error: 'Identifier and password are required' });
+  }
+  if (rawIdentifier.length > 160 || /[,()*%\\\s]/.test(rawIdentifier)) {
+    return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
+  }
+  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawIdentifier);
+  if (!isEmail && !/^[a-z0-9._-]{1,64}$/.test(cleanUsername)) {
+    return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
   }
 
   const { url, restKey } = getSupabaseServerConfig();
@@ -65,9 +74,11 @@ export default async function handler(req, res) {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
-    const orFilter = `username.ilike.${encodeURIComponent(cleanUsername)},email.ilike.${encodeURIComponent(rawIdentifier)}`;
+    const queryFilter = isEmail
+      ? `email=ilike.${encodeURIComponent(rawIdentifier)}`
+      : `username=ilike.${encodeURIComponent(cleanUsername)}`;
     const profileRes = await fetch(
-      `${url}/rest/v1/spytify_profiles?select=id,username,email,password_hash,salt&or=(${orFilter})&limit=1`,
+      `${url}/rest/v1/spytify_profiles?select=id,username,email,password_hash,salt,two_factor_enabled,two_factor_secret,two_factor_scope&${queryFilter}&limit=1`,
       {
         method: 'GET',
         headers: buildSupabaseRestHeaders(restKey),
@@ -93,6 +104,17 @@ export default async function handler(req, res) {
 
     if (!timingSafeEqualStrings(computedHash.toLowerCase(), String(profile.password_hash).trim().toLowerCase())) {
       return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
+    }
+
+    const scope = profile.two_factor_scope || 'both';
+    if (profile.two_factor_enabled && profile.two_factor_secret && scope !== 'reset_password') {
+      if (!totpCode || !verifyTotpCode(profile.two_factor_secret, totpCode)) {
+        return sendJson(res, 403, {
+          ok: false,
+          requires2fa: true,
+          error: '2FA verification required',
+        });
+      }
     }
 
     const nowSec = Math.floor(Date.now() / 1000);
