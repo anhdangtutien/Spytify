@@ -1349,4 +1349,151 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       'wss://env1.livekit.cloud',
     ]);
   });
+
+  it('allows admins to inspect safe Supabase table views via /api/admin-config without leaking secrets', async () => {
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.SPYTIFY_SESSION_SECRET = 'inspect-session-secret';
+
+    const nonAdminToken = sec.signSpytifySessionToken({
+      userId: 'usr_random_user',
+      username: 'randomuser',
+      secret: 'inspect-session-secret',
+    });
+    const adminToken = sec.signSpytifySessionToken({
+      userId: 'usr_ea9b7b2f6f64c38be1',
+      username: 'anhdangtutien',
+      secret: 'inspect-session-secret',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        const u = String(url);
+        if (u.includes('id=eq.usr_random_user')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            text: async () =>
+              JSON.stringify([{ id: 'usr_random_user', username: 'randomuser', email: 'u@example.com' }]),
+          };
+        }
+        if (u.includes('id=eq.usr_ea9b7b2f6f64c38be1')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'usr_ea9b7b2f6f64c38be1',
+                  username: 'anhdangtutien',
+                  email: 'lenguyenminhtriet2077@gmail.com',
+                },
+              ]),
+          };
+        }
+        if (u.includes('spytify_profiles?select=')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-range': '0-0/1' }),
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'usr_ea9b7b2f6f64c38be1',
+                  username: 'anhdangtutien',
+                  display_name: 'AnhDangTuTien',
+                  email: 'lenguyenminhtriet2077@gmail.com',
+                  google_id: 'goog_123',
+                  two_factor_enabled: true,
+                  password_hash: 'SHOULD_NEVER_BE_RETURNED',
+                  salt: 'SHOULD_NEVER_BE_RETURNED',
+                  two_factor_secret: 'SHOULD_NEVER_BE_RETURNED',
+                  updated_at: '2026-12-10T00:00:00Z',
+                },
+              ]),
+          };
+        }
+        if (u.includes('room_id=eq.spytify_servers_registry')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-range': '0-0/1' }),
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'srv_reg_srv_1',
+                  sender_id: 'usr_ea9b7b2f6f64c38be1',
+                  sent_at: '2026-12-10T01:00:00Z',
+                  content: JSON.stringify({
+                    id: 'srv_1',
+                    name: 'Welcome To Night City',
+                    owner_id: 'usr_ea9b7b2f6f64c38be1',
+                    member_ids: ['usr_1', 'usr_2'],
+                    channels: [{ id: 'c1' }],
+                  }),
+                },
+              ]),
+          };
+        }
+        return { ok: true, status: 200, headers: new Headers(), text: async () => '[]' };
+      })
+    );
+
+    const res403 = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${nonAdminToken}` },
+        body: { action: 'inspect_data', table: 'profiles' },
+      },
+      res403
+    );
+    expect(res403.statusCode).toBe(403);
+
+    const resBadTable = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: { action: 'inspect_data', table: 'secrets_table' },
+      },
+      resBadTable
+    );
+    expect(resBadTable.statusCode).toBe(400);
+
+    const profRes = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: { action: 'inspect_data', table: 'profiles' },
+      },
+      profRes
+    );
+    expect(profRes.statusCode).toBe(200);
+    expect(profRes.json().rows).toHaveLength(1);
+    expect(profRes.json().rows[0].username).toBe('anhdangtutien');
+    expect(JSON.stringify(profRes.json())).not.toContain('SHOULD_NEVER_BE_RETURNED');
+
+    const srvRes = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: { action: 'inspect_data', table: 'servers' },
+      },
+      srvRes
+    );
+    expect(srvRes.statusCode).toBe(200);
+    expect(srvRes.json().rows[0]).toMatchObject({
+      id: 'srv_1',
+      name: 'Welcome To Night City',
+      owner_id: 'usr_ea9b7b2f6f64c38be1',
+      memberCount: 2,
+      channelCount: 1,
+    });
+  });
 });

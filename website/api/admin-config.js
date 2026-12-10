@@ -555,6 +555,205 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true, id: poolId });
     }
 
+    if (action === 'inspect_data') {
+      const table = typeof body?.table === 'string' ? body.table.trim() : '';
+      const limit = Math.max(1, Math.min(100, Math.floor(Number(body?.limit) || 50)));
+      const search = typeof body?.search === 'string' ? body.search.trim().toLowerCase().slice(0, 80) : '';
+
+      if (table === 'profiles') {
+        let profInspectRes = await supabaseServiceFetch(
+          'spytify_profiles?select=id,username,display_name,email,google_id,two_factor_enabled,updated_at&order=updated_at.desc&limit=100',
+          { prefer: 'count=exact' }
+        );
+        if (!profInspectRes.ok) {
+          profInspectRes = await supabaseServiceFetch(
+            'spytify_profiles?select=id,username,display_name,email,google_id,updated_at&order=updated_at.desc&limit=100',
+            { prefer: 'count=exact' }
+          );
+        }
+        if (!profInspectRes.ok) {
+          return sendJson(res, profInspectRes.status || 502, { ok: false, error: 'Failed to inspect profiles' });
+        }
+        const total = parseExactCount(profInspectRes.contentRange);
+        const mapped = (Array.isArray(profInspectRes.data) ? profInspectRes.data : [])
+          .map((r) => ({
+            id: String(r?.id || ''),
+            username: String(r?.username || ''),
+            display_name: String(r?.display_name || ''),
+            email: r?.email ? String(r.email) : '',
+            hasGoogle: Boolean(r?.google_id),
+            twoFactorEnabled: Boolean(r?.two_factor_enabled),
+            updated_at: r?.updated_at || null,
+          }))
+          .filter((r) => {
+            if (!search) return true;
+            return (
+              r.id.toLowerCase().includes(search) ||
+              r.username.toLowerCase().includes(search) ||
+              r.display_name.toLowerCase().includes(search) ||
+              r.email.toLowerCase().includes(search)
+            );
+          })
+          .slice(0, limit);
+
+        return sendJson(res, 200, {
+          ok: true,
+          table: 'profiles',
+          total: total || mapped.length,
+          rows: mapped,
+        });
+      }
+
+      if (table === 'servers') {
+        const srvInspectRes = await supabaseServiceFetch(
+          'spytify_direct_messages?select=id,sender_id,content,sent_at&room_id=eq.spytify_servers_registry&order=sent_at.desc&limit=100',
+          { prefer: 'count=exact' }
+        );
+        if (!srvInspectRes.ok) {
+          return sendJson(res, 502, { ok: false, error: 'Failed to inspect servers' });
+        }
+        const total = parseExactCount(srvInspectRes.contentRange);
+        const mapped = (Array.isArray(srvInspectRes.data) ? srvInspectRes.data : [])
+          .map((row) => {
+            let srv = null;
+            try {
+              srv = typeof row?.content === 'string' ? JSON.parse(row.content) : row?.content;
+            } catch {}
+            return {
+              id: String(srv?.id || row?.id || ''),
+              name: String(srv?.name || 'Unnamed'),
+              owner_id: String(srv?.owner_id || row?.sender_id || ''),
+              memberCount: Array.isArray(srv?.member_ids) ? srv.member_ids.length : 0,
+              channelCount: Array.isArray(srv?.channels) ? srv.channels.length : 0,
+              deleted: Boolean(srv?.deleted),
+              updated_at: row?.sent_at || null,
+            };
+          })
+          .filter((r) => {
+            if (!search) return true;
+            return (
+              r.id.toLowerCase().includes(search) ||
+              r.name.toLowerCase().includes(search) ||
+              r.owner_id.toLowerCase().includes(search)
+            );
+          })
+          .slice(0, limit);
+
+        return sendJson(res, 200, {
+          ok: true,
+          table: 'servers',
+          total: total || mapped.length,
+          rows: mapped,
+        });
+      }
+
+      if (table === 'albums') {
+        const albInspectRes = await supabaseServiceFetch(
+          'spytify_albums?select=id,user_id,title,description,tracks,updated_at&order=updated_at.desc&limit=100',
+          { prefer: 'count=exact' }
+        );
+        if (!albInspectRes.ok) {
+          return sendJson(res, 502, { ok: false, error: 'Failed to inspect albums' });
+        }
+        const total = parseExactCount(albInspectRes.contentRange);
+        const mapped = (Array.isArray(albInspectRes.data) ? albInspectRes.data : [])
+          .map((r) => ({
+            id: String(r?.id || ''),
+            user_id: String(r?.user_id || ''),
+            title: String(r?.title || 'Untitled'),
+            description: String(r?.description || '').slice(0, 120),
+            trackCount: Array.isArray(r?.tracks) ? r.tracks.length : 0,
+            updated_at: r?.updated_at || null,
+          }))
+          .filter((r) => {
+            if (!search) return true;
+            return (
+              r.id.toLowerCase().includes(search) ||
+              r.user_id.toLowerCase().includes(search) ||
+              r.title.toLowerCase().includes(search)
+            );
+          })
+          .slice(0, limit);
+
+        return sendJson(res, 200, {
+          ok: true,
+          table: 'albums',
+          total: total || mapped.length,
+          rows: mapped,
+        });
+      }
+
+      if (table === 'livekit_pools') {
+        const envPools = getVercelEnvLiveKitPools();
+        const dbRes = await supabaseServiceFetch(
+          'spytify_livekit_pools?select=id,name,url,api_key,enabled,is_primary,updated_at&order=is_primary.desc,updated_at.asc'
+        ).catch(() => ({ ok: false, data: [] }));
+
+        const dbPools =
+          dbRes.ok && Array.isArray(dbRes.data)
+            ? dbRes.data.map((row) => ({
+                id: String(row?.id || ''),
+                name: String(row?.name || 'LiveKit Vault Node'),
+                url: String(row?.url || ''),
+                apiKeyPreview: maskApiKey(row?.api_key),
+                enabled: Boolean(row?.enabled),
+                isPrimary: Boolean(row?.is_primary),
+                source: 'database',
+                updated_at: row?.updated_at || null,
+              }))
+            : [];
+
+        const combined = [...dbPools, ...envPools]
+          .filter((r) => {
+            if (!search) return true;
+            return (
+              r.id.toLowerCase().includes(search) ||
+              r.name.toLowerCase().includes(search) ||
+              r.url.toLowerCase().includes(search)
+            );
+          })
+          .slice(0, limit);
+
+        return sendJson(res, 200, {
+          ok: true,
+          table: 'livekit_pools',
+          total: combined.length,
+          rows: combined,
+        });
+      }
+
+      if (table === 'remote_config') {
+        const cfgRes = await supabaseServiceFetch(
+          'spytify_direct_messages?select=id,content,sent_at&id=eq.remote_config_current&limit=1'
+        );
+        if (!cfgRes.ok) {
+          return sendJson(502, { ok: false, error: 'Failed to inspect remote config' });
+        }
+        const rows = (Array.isArray(cfgRes.data) ? cfgRes.data : []).map((row) => {
+          let parsed = null;
+          try {
+            parsed = typeof row?.content === 'string' ? JSON.parse(row.content) : row?.content;
+            if (parsed && typeof parsed === 'object') {
+              parsed.livekitServers = [];
+            }
+          } catch {}
+          return {
+            id: String(row?.id || 'remote_config_current'),
+            sent_at: row?.sent_at || null,
+            config: parsed,
+          };
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          table: 'remote_config',
+          total: rows.length,
+          rows,
+        });
+      }
+
+      return sendJson(res, 400, { ok: false, error: 'Unsupported table for inspection' });
+    }
+
     if (action === 'stats') {
       const [usersRes, serversRes, dbPoolsRes] = await Promise.all([
         supabaseServiceFetch('spytify_profiles?select=id&limit=1', {
