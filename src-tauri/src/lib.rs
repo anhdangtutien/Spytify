@@ -31,6 +31,118 @@ static RELATED_CACHE: Mutex<Option<HashMap<String, Vec<SearchResult>>>> = Mutex:
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static IS_EXITING: AtomicBool = AtomicBool::new(false);
 
+struct PendingDeepLinkState(Mutex<Option<String>>);
+
+fn extract_deep_link_arg<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for arg in args {
+        let trimmed = arg.as_ref().trim().trim_matches('"');
+        if trimmed.len() <= 1024 && trimmed.to_ascii_lowercase().starts_with("spytify://") {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn register_spytify_url_protocol() {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegCreateKeyExW(
+            h_key: isize,
+            lp_sub_key: *const u16,
+            reserved: u32,
+            lp_class: *const u16,
+            dw_options: u32,
+            sam_desired: u32,
+            lp_security_attributes: *const std::ffi::c_void,
+            phk_result: *mut isize,
+            lpdw_disposition: *mut u32,
+        ) -> i32;
+        fn RegSetValueExW(
+            h_key: isize,
+            lp_value_name: *const u16,
+            reserved: u32,
+            dw_type: u32,
+            lp_data: *const u8,
+            cb_data: u32,
+        ) -> i32;
+        fn RegCloseKey(h_key: isize) -> i32;
+    }
+
+    const HKEY_CURRENT_USER: isize = 0x80000001u32 as isize;
+    const KEY_WRITE: u32 = 0x20006;
+    const REG_SZ: u32 = 1;
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn set_sz_value(sub_key: &str, value_name: Option<&str>, data: &str) {
+        let wide_sub = to_wide(sub_key);
+        let wide_name = value_name.map(to_wide);
+        let wide_data = to_wide(data);
+        let mut hkey: isize = 0;
+        let mut disp: u32 = 0;
+        unsafe {
+            let status = RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                wide_sub.as_ptr(),
+                0,
+                std::ptr::null(),
+                0,
+                KEY_WRITE,
+                std::ptr::null(),
+                &mut hkey,
+                &mut disp,
+            );
+            if status == 0 && hkey != 0 {
+                let name_ptr = wide_name
+                    .as_ref()
+                    .map(|v| v.as_ptr())
+                    .unwrap_or(std::ptr::null());
+                let byte_len = (wide_data.len() * std::mem::size_of::<u16>()) as u32;
+                let _ = RegSetValueExW(
+                    hkey,
+                    name_ptr,
+                    0,
+                    REG_SZ,
+                    wide_data.as_ptr() as *const u8,
+                    byte_len,
+                );
+                let _ = RegCloseKey(hkey);
+            }
+        }
+    }
+
+    let Ok(exe_path) = std::env::current_exe() else {
+        return;
+    };
+    let exe_str = exe_path.to_string_lossy();
+    let command_val = format!("\"{}\" \"%1\"", exe_str);
+    let icon_val = format!("\"{}\",0", exe_str);
+
+    set_sz_value(r"Software\Classes\spytify", None, "URL:Spytify Protocol");
+    set_sz_value(r"Software\Classes\spytify", Some("URL Protocol"), "");
+    set_sz_value(r"Software\Classes\spytify\DefaultIcon", None, &icon_val);
+    set_sz_value(
+        r"Software\Classes\spytify\shell\open\command",
+        None,
+        &command_val,
+    );
+}
+
+#[cfg(not(target_os = "windows"))]
+fn register_spytify_url_protocol() {}
+
+#[tauri::command]
+fn consume_pending_deep_link(state: State<'_, PendingDeepLinkState>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut g| g.take())
+}
+
 #[tauri::command]
 fn open_mini_player_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(mini) = app.get_webview_window("mini") {
@@ -105,6 +217,7 @@ async fn discord_rpc_update(
     is_playing: bool,
     elapsed_secs: Option<u64>,
     remaining_secs: Option<u64>,
+    buttons: Option<Vec<discord_rpc::DiscordRpcButton>>,
 ) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         discord_rpc::update_presence_blocking(
@@ -116,6 +229,7 @@ async fn discord_rpc_update(
             is_playing,
             elapsed_secs,
             remaining_secs,
+            buttons,
         )
     })
     .await
@@ -2416,17 +2530,33 @@ pub fn run() {
         .manage(db_manager)
         .manage(rust_ui_engine)
         .manage(oauth::OAuthCallbackState::default())
+        .manage(PendingDeepLinkState(Mutex::new(None)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let deep_link = extract_deep_link_arg(args.iter().skip(1));
+            if let Some(ref url) = deep_link {
+                if let Ok(mut pending) = app.state::<PendingDeepLinkState>().0.lock() {
+                    *pending = Some(url.clone());
+                }
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
                 let _ = window.emit("app-window-state", "normal");
+                if let Some(url) = deep_link {
+                    let _ = window.emit("spytify-deep-link", url);
+                }
             }
         }))
         .setup(|app| {
+            register_spytify_url_protocol();
+            if let Some(url) = extract_deep_link_arg(std::env::args().skip(1)) {
+                if let Ok(mut pending) = app.state::<PendingDeepLinkState>().0.lock() {
+                    *pending = Some(url);
+                }
+            }
             // Start authenticated audio CORS streaming proxy & register default downloads directory
             proxy::register_allowed_audio_root(downloader::Downloader::get_default_download_dir());
             proxy::start_audio_proxy();
@@ -2505,20 +2635,6 @@ pub fn run() {
 
             builder.build(app)?;
 
-            // Background dynamic RAM watchdog (Keeps foreground RAM around ~200MB, tray ~30-60MB)
-            #[cfg(target_os = "windows")]
-            {
-                std::thread::spawn(|| {
-                    loop {
-                        std::thread::sleep(std::time::Duration::from_secs(15));
-                        // If total process tree exceeds ~210MB, gently trim back down to maintain ~200MB range
-                        if get_tree_working_set() > 210 * 1024 * 1024 {
-                            trim_single_process_tree();
-                        }
-                    }
-                });
-            }
-
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -2557,6 +2673,7 @@ pub fn run() {
             set_tray_tooltip,
             discord_rpc_update,
             discord_rpc_clear,
+            consume_pending_deep_link,
             set_mini_player_mode,
             open_mini_player_window,
             close_mini_player_window,

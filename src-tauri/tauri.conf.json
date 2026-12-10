@@ -22,7 +22,7 @@
         "transparent": false,
         "backgroundColor": "#060608",
         "theme": "Dark",
-        "additionalBrowserArgs": "--hide-media-capture-notification --disable-features=Translate,OptimizationHints,MediaRouter,TabCaptureNotification --disk-cache-size=20971520 --media-cache-size=20971520 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync"
+        "additionalBrowserArgs": "--hide-media-capture-notification --disable-features=Translate,OptimizationHints,MediaRouter,TabCaptureNotification --disk-cache-size=20971520 --media-cache-size=20971520 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --js-flags=--max-old-space-size=192 --disable-extensions --disable-speech-api --disable-breakpad"
       }
     ],
     "security": {

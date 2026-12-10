@@ -34,7 +34,25 @@ import {
 import { loadEqualizerState, attachAudioElementToEqualizer, ensureAudioContextRunning, applyEqualizerStateToGraph, getOrCreateMasterAudioStream, setVocalCutEnabled, setAudioReverbMix } from './services/equalizer';
 import { livekitVoice } from './services/livekit';
 import { clearSpytifyApiToken } from './services/apiAuth';
-import { syncDiscordRpcPresence, clearDiscordRpcPresence } from './services/discordRpc';
+import {
+  syncDiscordRpcPresence,
+  clearDiscordRpcPresence,
+  isDiscordRpcEnabled,
+} from './services/discordRpc';
+import {
+  ListenTogetherPayload,
+  parseListenTogetherDeepLink,
+} from './utils/listenTogether';
+import {
+  ListenTogetherSnapshot,
+  broadcastHostListenState,
+  getOrCreateListenRoomId,
+  joinListenRoom,
+  leaveListenRoom,
+  serializeListenTrack,
+  startHostingListenRoom,
+  stopHostingListenRoom,
+} from './services/listenTogether';
 import { spytifyConnect, ConnectCommand, ConnectPlaybackState } from './services/spytifyConnect';
 import { SplashScreen, SpyJamLoadingScreen } from './components/SplashScreen';
 import { ChristmasOverlay } from './components/ChristmasOverlay';
@@ -573,6 +591,10 @@ export default function App() {
   });
   const userManuallyMinimizedRef = useRef(false);
   const spyJamAutoMinimizeRef = useRef<boolean>(loadSpyJamAutoMinimizePreference());
+  const listenRoomIdRef = useRef<string>(getOrCreateListenRoomId());
+  const [listenTogetherGuest, setListenTogetherGuest] = useState<{ roomId: string; hostName: string } | null>(null);
+  const listenSeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleListenTogetherDeepLinkRef = useRef<(rawUrl: string) => void>(() => {});
   const previousViewRef = useRef(currentView);
 
   // Auto-collapse sidebar & respect Spy Jam PlayerBar auto-minimize preference
@@ -8574,15 +8596,22 @@ export default function App() {
 
   useEffect(() => {
     if (!isTauriApp) return;
-    syncDiscordRpcPresence(currentTrack, isPlaying, currentTimeRef.current).catch(() => {});
+    const rpcOptions = {
+      roomId: listenRoomIdRef.current,
+      hostName: currentUser?.display_name || currentUser?.username || 'Spytify',
+    };
+    syncDiscordRpcPresence(currentTrack, isPlaying, currentTimeRef.current, rpcOptions).catch(() => {});
     const onRpcSettingChanged = () => {
-      syncDiscordRpcPresence(currentTrackRef.current, isPlayingRef.current, currentTimeRef.current).catch(() => {});
+      syncDiscordRpcPresence(currentTrackRef.current, isPlayingRef.current, currentTimeRef.current, {
+        roomId: listenRoomIdRef.current,
+        hostName: currentUser?.display_name || currentUser?.username || 'Spytify',
+      }).catch(() => {});
     };
     window.addEventListener('spytify:discord-rpc-changed', onRpcSettingChanged);
     return () => {
       window.removeEventListener('spytify:discord-rpc-changed', onRpcSettingChanged);
     };
-  }, [isTauriApp, currentTrack?.id, currentTrack?.title, currentTrack?.artist, isPlaying]);
+  }, [isTauriApp, currentTrack?.id, currentTrack?.title, currentTrack?.artist, isPlaying, currentUser?.display_name, currentUser?.username]);
 
   useEffect(() => {
     if (!isTauriApp) return;
@@ -8655,9 +8684,257 @@ export default function App() {
     }
 
     if (isTauriApp && currentTrackRef.current) {
-      syncDiscordRpcPresence(currentTrackRef.current, isPlayingRef.current, secs).catch(() => {});
+      syncDiscordRpcPresence(currentTrackRef.current, isPlayingRef.current, secs, {
+        roomId: listenRoomIdRef.current,
+        hostName: currentUser?.display_name || currentUser?.username || 'Spytify',
+      }).catch(() => {});
+    }
+    if (isTauriApp && isDiscordRpcEnabled() && currentTrackRef.current && !listenTogetherGuest) {
+      broadcastHostListenState({
+        roomId: listenRoomIdRef.current,
+        hostName: currentUser?.display_name || currentUser?.username || 'Spytify',
+        track: serializeListenTrack(currentTrackRef.current),
+        isPlaying: isPlayingRef.current,
+        currentTime: secs,
+        updatedAt: Date.now(),
+      });
     }
   };
+
+  // ─── Discord Listen Together Host & Deep Link Sync ───────────────────────
+  const buildCurrentListenSnapshot = useCallback((): ListenTogetherSnapshot | null => {
+    const t = currentTrackRef.current;
+    if (!t) return null;
+    return {
+      roomId: listenRoomIdRef.current,
+      hostName: currentUser?.display_name || currentUser?.username || 'Spytify',
+      track: serializeListenTrack(t),
+      isPlaying: isPlayingRef.current,
+      currentTime: currentTimeRef.current || 0,
+      updatedAt: Date.now(),
+    };
+  }, [currentUser?.display_name, currentUser?.username]);
+
+  const applyListenTrackAndTime = async (
+    info: {
+      source: 'youtube' | 'soundcloud' | 'audius' | 'local';
+      id?: string | null;
+      path_or_url?: string | null;
+      title: string;
+      artist: string;
+      album?: string;
+      duration_secs?: number;
+      cover_art?: string | null;
+    },
+    targetTimeSecs: number,
+    shouldPlay: boolean
+  ) => {
+    const safeTime = Math.max(0, Number(targetTimeSecs) || 0);
+    const cur = currentTrackRef.current;
+    const desiredPathOrId = String(info.path_or_url || info.id || '').trim();
+    const isSameTrack = Boolean(
+      cur &&
+        ((info.source !== 'local' &&
+          desiredPathOrId &&
+          (cur.id === desiredPathOrId ||
+            cur.path_or_url === desiredPathOrId ||
+            cur.id === `youtube_${desiredPathOrId}` ||
+            extractCleanYtId(cur.path_or_url || cur.id) === extractCleanYtId(desiredPathOrId))) ||
+          (cur.title?.trim().toLowerCase() === info.title.trim().toLowerCase() &&
+            (!info.artist || cur.artist?.trim().toLowerCase() === info.artist.trim().toLowerCase())))
+    );
+
+    if (isSameTrack) {
+      if (Math.abs((currentTimeRef.current || 0) - safeTime) > 3.5) {
+        await handleSeek(safeTime);
+      }
+      if (shouldPlay && !isPlayingRef.current) {
+        await handleTogglePlay();
+      } else if (!shouldPlay && isPlayingRef.current) {
+        await handleTogglePlay();
+      }
+      return;
+    }
+
+    let resolvedTrack: Track | null = null;
+    if (info.source !== 'local' && desiredPathOrId) {
+      const cleanYt = info.source === 'youtube' ? extractCleanYtId(desiredPathOrId) : desiredPathOrId;
+      resolvedTrack = {
+        id:
+          info.id && info.id.trim()
+            ? info.id.trim()
+            : info.source === 'youtube'
+              ? `youtube_${cleanYt}`
+              : `${info.source}_${desiredPathOrId}`,
+        title: info.title || 'Spytify Track',
+        artist: info.artist || 'Spytify',
+        album: info.album || '',
+        duration_secs: Number(info.duration_secs) || 0,
+        path_or_url: info.source === 'youtube' ? cleanYt : desiredPathOrId,
+        cover_art:
+          info.cover_art ||
+          (info.source === 'youtube' ? `https://i.ytimg.com/vi/${cleanYt}/hqdefault.jpg` : null),
+        source: info.source,
+        is_downloaded: false,
+      };
+    } else if (info.title) {
+      try {
+        const query = `${info.title} ${info.artist || ''}`.trim();
+        const results = await invoke<SearchResult[]>('search_online', { query, source: 'youtube' });
+        const hit = results?.[0];
+        if (hit && hit.url_or_id) {
+          resolvedTrack = {
+            id: `${hit.source}_${hit.url_or_id}`,
+            title: hit.title || info.title,
+            artist: hit.artist || info.artist || 'Spytify',
+            album: info.album || '',
+            duration_secs: Number(hit.duration_secs || info.duration_secs) || 0,
+            path_or_url: hit.url_or_id,
+            cover_art: hit.thumbnail || info.cover_art || null,
+            source: (hit.source as any) || 'youtube',
+            is_downloaded: false,
+          };
+        }
+      } catch {}
+    }
+
+    if (!resolvedTrack) {
+      showNotification(
+        language === 'vi'
+          ? '⚠️ Không tìm thấy bài hát tương ứng để cùng nghe.'
+          : '⚠️ Could not resolve track for Listen Together.'
+      );
+      return;
+    }
+
+    if (listenSeekTimerRef.current) {
+      clearTimeout(listenSeekTimerRef.current);
+      listenSeekTimerRef.current = null;
+    }
+
+    await playTrackInternal(resolvedTrack);
+    if (safeTime > 3) {
+      listenSeekTimerRef.current = setTimeout(() => {
+        listenSeekTimerRef.current = null;
+        handleSeek(safeTime).catch(() => {});
+      }, 850);
+    }
+    if (!shouldPlay && isPlayingRef.current) {
+      setTimeout(() => {
+        if (isPlayingRef.current) handleTogglePlay().catch(() => {});
+      }, 950);
+    }
+  };
+
+  const handleListenTogetherDeepLink = async (rawUrl: string) => {
+    const parsed: ListenTogetherPayload | null = parseListenTogetherDeepLink(rawUrl);
+    if (!parsed) return;
+
+    await applyListenTrackAndTime(
+      {
+        source: parsed.source,
+        id: parsed.trackId,
+        path_or_url: parsed.trackId,
+        title: parsed.title,
+        artist: parsed.artist,
+      },
+      parsed.effectiveTimeSecs,
+      parsed.isPlaying
+    );
+
+    if (parsed.roomId && parsed.roomId !== listenRoomIdRef.current) {
+      const guestId = currentUser?.id || `guest_${listenRoomIdRef.current}`;
+      const hostLabel = parsed.hostName || 'Spytify';
+      setListenTogetherGuest({ roomId: parsed.roomId, hostName: hostLabel });
+      joinListenRoom(parsed.roomId, guestId, (snapshot) => {
+        if (!snapshot?.track) return;
+        const drift =
+          snapshot.isPlaying && snapshot.updatedAt
+            ? Math.max(0, Math.min(30, (Date.now() - snapshot.updatedAt) / 1000))
+            : 0;
+        applyListenTrackAndTime(
+          {
+            source: snapshot.track.source,
+            id: snapshot.track.id,
+            path_or_url: snapshot.track.path_or_url,
+            title: snapshot.track.title,
+            artist: snapshot.track.artist,
+            album: snapshot.track.album,
+            duration_secs: snapshot.track.duration_secs,
+            cover_art: snapshot.track.cover_art,
+          },
+          (snapshot.currentTime || 0) + drift,
+          Boolean(snapshot.isPlaying)
+        ).catch(() => {});
+      });
+      showNotification(
+        language === 'vi'
+          ? `🎧 Đang cùng nghe với ${hostLabel}`
+          : `🎧 Listening along with ${hostLabel}`
+      );
+    }
+  };
+
+  handleListenTogetherDeepLinkRef.current = (rawUrl: string) => {
+    handleListenTogetherDeepLink(rawUrl).catch(() => {});
+  };
+
+  useEffect(() => {
+    const rpcActive = isTauriApp && isDiscordRpcEnabled() && Boolean(currentTrack) && !listenTogetherGuest;
+    if (!rpcActive) {
+      stopHostingListenRoom();
+      return;
+    }
+    const hostLabel = currentUser?.display_name || currentUser?.username || 'Spytify';
+    startHostingListenRoom(listenRoomIdRef.current, hostLabel, buildCurrentListenSnapshot);
+    const snapshot = buildCurrentListenSnapshot();
+    if (snapshot) {
+      broadcastHostListenState(snapshot);
+    }
+  }, [
+    isTauriApp,
+    currentTrack?.id,
+    isPlaying,
+    listenTogetherGuest,
+    currentUser?.display_name,
+    currentUser?.username,
+    buildCurrentListenSnapshot,
+  ]);
+
+  useEffect(() => {
+    if (isTauriApp) {
+      let unlistenDeepLink: (() => void) | undefined;
+      listen<string>('spytify-deep-link', (event) => {
+        if (event.payload) {
+          handleListenTogetherDeepLinkRef.current(event.payload);
+        }
+      }).then((fn) => {
+        unlistenDeepLink = fn;
+      });
+      invoke<string | null>('consume_pending_deep_link')
+        .then((pendingUrl) => {
+          if (pendingUrl) {
+            handleListenTogetherDeepLinkRef.current(pendingUrl);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        if (unlistenDeepLink) unlistenDeepLink();
+        stopHostingListenRoom();
+        leaveListenRoom();
+        if (listenSeekTimerRef.current) clearTimeout(listenSeekTimerRef.current);
+      };
+    } else if (typeof window !== 'undefined' && window.location.search) {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('s') || qs.get('r')) {
+        handleListenTogetherDeepLinkRef.current(window.location.href);
+      }
+      return () => {
+        leaveListenRoom();
+        if (listenSeekTimerRef.current) clearTimeout(listenSeekTimerRef.current);
+      };
+    }
+  }, [isTauriApp]);
 
   const handleVolumeChange = async (v: number) => {
     const clamped = Math.max(0, Math.min(1, isNaN(v) ? 0.8 : v));
@@ -9990,6 +10267,26 @@ export default function App() {
           showSnow={christmasSnowEnabled}
           snowMeltEnabled={christmasSnowMeltEnabled}
         />
+      )}
+      {listenTogetherGuest && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-3 px-4 py-2 rounded-full bg-[#12121a]/95 border border-white/15 shadow-2xl backdrop-blur-md text-xs text-zinc-100">
+          <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="font-medium truncate max-w-[240px]">
+            {language === 'vi'
+              ? `Đang cùng nghe với ${listenTogetherGuest.hostName}`
+              : `Listening along with ${listenTogetherGuest.hostName}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              leaveListenRoom();
+              setListenTogetherGuest(null);
+            }}
+            className="px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white transition"
+          >
+            {language === 'vi' ? 'Rời phòng' : 'Leave'}
+          </button>
+        </div>
       )}
       {/* iOS Safari Add-to-Home-Screen PWA Banner (iPhone & iPad) */}
       {showIosInstallBanner && (

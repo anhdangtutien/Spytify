@@ -1,5 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { Track } from '../types';
+import {
+  DOWNLOAD_SPYTIFY_URL,
+  buildDiscordRpcButtons,
+  buildListenTogetherUrl,
+} from '../utils/listenTogether';
 
 const DISCORD_RPC_ENABLED_KEY = 'spytify_discord_rpc_enabled';
 const DISCORD_RPC_CLIENT_ID_KEY = 'spytify_discord_rpc_client_id';
@@ -81,7 +86,8 @@ export async function clearDiscordRpcPresence(): Promise<void> {
 export async function syncDiscordRpcPresence(
   track: Track | null,
   isPlaying: boolean,
-  currentTimeSecs = 0
+  currentTimeSecs = 0,
+  options?: { roomId?: string | null; hostName?: string | null }
 ): Promise<DiscordRpcStatus> {
   const updatedAt = Date.now();
   if (!isDesktopTauriRuntime()) {
@@ -107,6 +113,15 @@ export async function syncDiscordRpcPresence(
       ? track.cover_art.trim()
       : DEFAULT_SPYTIFY_RPC_IMAGE_URL;
 
+  const listenUrl = buildListenTogetherUrl({
+    roomId: options?.roomId,
+    hostName: options?.hostName,
+    track,
+    currentTimeSecs,
+    isPlaying,
+  });
+  const buttons = buildDiscordRpcButtons(listenUrl);
+
   try {
     await invoke('discord_rpc_update', {
       clientId: getDiscordRpcClientId(),
@@ -117,6 +132,7 @@ export async function syncDiscordRpcPresence(
       isPlaying,
       elapsedSecs,
       remainingSecs: remaining,
+      buttons,
     });
     return publishDiscordRpcStatus({ state: 'connected', updatedAt: Date.now() });
   } catch (err) {
@@ -143,6 +159,7 @@ export async function testDiscordRpcConnection(): Promise<DiscordRpcStatus> {
       isPlaying: false,
       elapsedSecs: 0,
       remainingSecs: null,
+      buttons: [{ label: 'Tải Spytify', url: DOWNLOAD_SPYTIFY_URL }],
     });
     return publishDiscordRpcStatus({ state: 'connected', updatedAt: Date.now() });
   } catch (err) {

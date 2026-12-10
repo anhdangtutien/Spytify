@@ -16,6 +16,38 @@ type IpcStream = UnixStream;
 
 const DEFAULT_LARGE_IMAGE_URL: &str = "https://www.spytify.stream/assets/spytify-logo.png";
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct DiscordRpcButton {
+    pub label: String,
+    pub url: String,
+}
+
+pub fn sanitize_buttons(raw: Option<&[DiscordRpcButton]>) -> Vec<DiscordRpcButton> {
+    let Some(items) = raw else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(2);
+    for item in items {
+        if out.len() >= 2 {
+            break;
+        }
+        let label: String = item.label.trim().chars().take(32).collect();
+        let url = item.url.trim();
+        let lower = url.to_ascii_lowercase();
+        if label.is_empty()
+            || url.len() > 512
+            || !(lower.starts_with("https://") || lower.starts_with("http://"))
+        {
+            continue;
+        }
+        out.push(DiscordRpcButton {
+            label,
+            url: url.to_string(),
+        });
+    }
+    out
+}
+
 struct DiscordIpcConnection {
     stream: IpcStream,
     client_id: String,
@@ -138,11 +170,13 @@ pub fn build_activity_payload(
     elapsed_secs: Option<u64>,
     remaining_secs: Option<u64>,
     now_secs: u64,
+    buttons: Option<&[DiscordRpcButton]>,
 ) -> serde_json::Value {
     let safe_details = clamp_rpc_field(details, "Spytify Music");
     let safe_state = clamp_rpc_field(state, "Spy Music");
     let safe_large_text = clamp_rpc_field(large_text, "Spytify");
     let safe_large_image = resolve_large_image(large_image);
+    let safe_buttons = sanitize_buttons(buttons);
 
     let mut activity = json!({
         "type": 2,
@@ -155,6 +189,10 @@ pub fn build_activity_payload(
             "small_text": if is_playing { "Playing on Spytify" } else { "Paused on Spytify" }
         }
     });
+
+    if !safe_buttons.is_empty() {
+        activity["buttons"] = json!(safe_buttons);
+    }
 
     if is_playing {
         let start = now_secs.saturating_sub(elapsed_secs.unwrap_or(0));
@@ -254,6 +292,7 @@ pub fn update_presence_blocking(
     is_playing: bool,
     elapsed_secs: Option<u64>,
     remaining_secs: Option<u64>,
+    buttons: Option<Vec<DiscordRpcButton>>,
 ) -> Result<String, String> {
     let clean_id = client_id.trim();
     if clean_id.is_empty() {
@@ -279,6 +318,7 @@ pub fn update_presence_blocking(
         elapsed_secs,
         remaining_secs,
         now_secs,
+        buttons.as_deref(),
     );
 
     for attempt in 0..2 {
@@ -394,6 +434,7 @@ mod tests {
             Some(30),
             Some(120),
             1_000,
+            None,
         );
         assert_eq!(playing["type"], 2);
         assert_eq!(playing["details"], "Attention");
@@ -412,9 +453,61 @@ mod tests {
             Some(30),
             Some(120),
             1_000,
+            None,
         );
         assert!(paused.get("timestamps").is_none());
         assert_eq!(paused["assets"]["large_image"], DEFAULT_LARGE_IMAGE_URL);
         assert_eq!(paused["assets"]["small_text"], "Paused on Spytify");
+    }
+
+    #[test]
+    fn sanitize_buttons_enforces_http_max_two_and_label_limit() {
+        let long_label = "Nghe chung nhạc trên Spytify ngay bây giờ nhé bạn";
+        let inputs = vec![
+            DiscordRpcButton {
+                label: "Bad scheme".to_string(),
+                url: "spytify://listen?s=yt&id=abc".to_string(),
+            },
+            DiscordRpcButton {
+                label: "Javascript".to_string(),
+                url: "javascript:alert(1)".to_string(),
+            },
+            DiscordRpcButton {
+                label: long_label.to_string(),
+                url: "https://www.spytify.stream/listen.html?s=yt&id=dQw4w9WgXcQ".to_string(),
+            },
+            DiscordRpcButton {
+                label: "Tải Spytify".to_string(),
+                url: "https://www.spytify.stream/#download".to_string(),
+            },
+            DiscordRpcButton {
+                label: "Extra third button".to_string(),
+                url: "https://www.spytify.stream".to_string(),
+            },
+        ];
+
+        let sanitized = sanitize_buttons(Some(&inputs));
+        assert_eq!(sanitized.len(), 2);
+        assert_eq!(sanitized[0].label.chars().count(), 32);
+        assert_eq!(
+            sanitized[0].url,
+            "https://www.spytify.stream/listen.html?s=yt&id=dQw4w9WgXcQ"
+        );
+        assert_eq!(sanitized[1].label, "Tải Spytify");
+        assert_eq!(sanitized[1].url, "https://www.spytify.stream/#download");
+
+        let payload = build_activity_payload(
+            "PIXELATED KISSES",
+            "by Joji",
+            "Joji Mix",
+            None,
+            true,
+            Some(24),
+            Some(87),
+            1_000,
+            Some(&inputs),
+        );
+        let btns = payload["buttons"].as_array().expect("buttons array");
+        assert_eq!(btns.len(), 2);
     }
 }
