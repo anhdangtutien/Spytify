@@ -1,10 +1,20 @@
 -- ============================================================================
--- SPYTIFY SECURITY HARDENING SQL (PHASE 4: MUSIC LIBRARY RLS & LIVEKIT VAULT)
+-- SPYTIFY SECURITY HARDENING SQL (PHASE 4: 2FA COLUMNS, LIBRARY RLS & LIVEKIT VAULT)
 -- ============================================================================
 -- Chạy script này trong Supabase SQL Editor SAU KHI Vercel đã deploy code mới
 -- (có biến SUPABASE_SERVICE_ROLE_KEY trên Vercel).
 -- Script dùng `DO $$ ... IF to_regclass(...)` nên an toàn, chạy lại nhiều lần không lỗi.
 -- ============================================================================
+
+-- 0) ĐẢM BẢO `spytify_profiles` CÓ ĐỦ CỘT 2FA (chỉ service_role đọc được nhờ RLS trước đó)
+DO $$
+BEGIN
+  IF to_regclass('public.spytify_profiles') IS NOT NULL THEN
+    EXECUTE 'ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false';
+    EXECUTE 'ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS two_factor_secret TEXT';
+    EXECUTE 'ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS two_factor_scope TEXT NOT NULL DEFAULT ''both''';
+  END IF;
+END $$;
 
 -- 1) KHOÁ 3 BẢNG THƯ VIỆN NHẠC (`spytify_albums`, `spytify_favorites`, `spytify_history`):
 -- Ngăn người giữ anon key ghi đè / xóa album, danh sách yêu thích hoặc lịch sử nghe nhạc

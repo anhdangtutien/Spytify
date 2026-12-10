@@ -134,7 +134,7 @@ async function findServerRecordMatchingRoomFromSupabase(roomName) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(
-      `${url}/rest/v1/spytify_direct_messages?select=content&room_id=eq.spytify_servers_registry_v1&limit=250`,
+      `${url}/rest/v1/spytify_direct_messages?select=content&room_id=eq.spytify_servers_registry&limit=250`,
       { method: 'GET', headers, signal: controller.signal }
     );
     clearTimeout(timer);

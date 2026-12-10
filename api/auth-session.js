@@ -79,7 +79,7 @@ export default async function handler(req, res) {
       ? `email=ilike.${encodeURIComponent(rawIdentifier)}`
       : `username=ilike.${encodeURIComponent(cleanUsername)}`;
     const profileRes = await fetch(
-      `${url}/rest/v1/spytify_profiles?select=id,username,email,password_hash,salt,two_factor_enabled,two_factor_secret,two_factor_scope&${queryFilter}&limit=1`,
+      `${url}/rest/v1/spytify_profiles?select=*&${queryFilter}&limit=1`,
       {
         method: 'GET',
         headers: buildSupabaseRestHeaders(restKey),
