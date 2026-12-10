@@ -26,11 +26,11 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
     {
       icon: <ShieldCheck className="w-5 h-5 text-emerald-400" />,
       tag: pickLang(language, {
-        vi: 'Bảo mật Toàn diện • v1.3.10',
-        en: 'End-to-End Hardening • v1.3.10',
-        ja: '全面セキュリティ強化 • v1.3.10',
-        zh: '全面安全加固 • v1.3.10',
-        ko: '전면 보안 강화 • v1.3.10',
+        vi: 'Bảo mật Toàn diện • v1.4.0',
+        en: 'End-to-End Hardening • v1.4.0',
+        ja: '全面セキュリティ強化 • v1.4.0',
+        zh: '全面安全加固 • v1.4.0',
+        ko: '전면 보안 강화 • v1.4.0',
       }),
       title: pickLang(language, {
         vi: 'Chữ ký Client chính thức, SHA-256 OTA, Khóa Realtime Chat & Đổi mật khẩu Email OTP',
