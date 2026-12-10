@@ -715,6 +715,45 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(selfLeave.mergedServer.moderator_ids).toEqual(['usr_mod']);
     expect(selfLeave.mergedServer.member_ids).toEqual(['usr_owner']);
 
+    // Official Admin (@spytifycorp) can update srv_spytify_official icon while preserving existing human members
+    const officialExisting = {
+      id: 'srv_spytify_official',
+      name: 'Cộng đồng Spytify',
+      icon: '🎧',
+      owner_id: 'usr_9481e0971887170122',
+      member_ids: ['usr_9481e0971887170122', 'usr_alice', 'usr_bob', 'usr_music_bot'],
+      moderator_ids: [],
+      kicked_ids: ['usr_kicked'],
+      opted_out_ids: [],
+      channels: [{ id: 'ch_official_welcome', name: 'chào-mừng', type: 'text' }],
+    };
+    const officialUpdate = communityHelpers.validateServerMutation({
+      existingServer: officialExisting,
+      incomingServer: {
+        ...officialExisting,
+        icon: 'https://cdn.example.com/spytify-official.png',
+        member_ids: ['usr_admin_corp', 'usr_music_bot'],
+      },
+      actorId: 'usr_admin_corp',
+      isOfficialAdmin: true,
+    });
+    expect(officialUpdate.ok).toBe(true);
+    expect(officialUpdate.mergedServer.icon).toBe('https://cdn.example.com/spytify-official.png');
+    expect(officialUpdate.mergedServer.member_ids).toContain('usr_alice');
+    expect(officialUpdate.mergedServer.member_ids).toContain('usr_bob');
+    expect(officialUpdate.mergedServer.member_ids).not.toContain('usr_kicked');
+
+    // Rejected oversized data:image URL falls back to existing icon instead of truncating to 24 chars
+    const oversizedDataUrl = `data:image/png;base64,${'A'.repeat(400_500)}`;
+    const iconFallback = communityHelpers.validateServerMutation({
+      existingServer: officialExisting,
+      incomingServer: { ...officialExisting, icon: oversizedDataUrl },
+      actorId: 'usr_admin_corp',
+      isOfficialAdmin: true,
+    });
+    expect(iconFallback.ok).toBe(true);
+    expect(iconFallback.mergedServer.icon).toBe('🎧');
+
     // api/community.js rejects reserved system rooms, DM outsiders, and enforces sender_id = verifiedUserId
     const env = nodeEnv();
     env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';

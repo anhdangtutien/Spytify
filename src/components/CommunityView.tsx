@@ -81,6 +81,7 @@ import {
   OFFICIAL_COMMUNITY_OWNER_ID,
   OFFICIAL_COMMUNITY_SERVER_ID,
   OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID,
+  isOfficialCommunityAdmin,
   hasOptedOutOfficialServer,
   markOfficialServerOptedOut,
   clearOfficialServerOptOut,
@@ -872,14 +873,13 @@ const sanitizeModeratorIds = (
   );
 };
 
-const resolveServerRoleFlags = (srv: CommunityServer, userId?: string | null) => {
+const resolveServerRoleFlags = (srv: CommunityServer, userId?: string | null, username?: string | null) => {
   if (!srv || srv.id === 'srv_none') {
     return { isOwner: false, isMod: false, canManage: false, badge: 'MEMBER' as const };
   }
   const isOfficialAdmin =
     srv.id === OFFICIAL_COMMUNITY_SERVER_ID &&
-    Boolean(userId) &&
-    userId === OFFICIAL_COMMUNITY_OWNER_ID;
+    isOfficialCommunityAdmin(userId, username);
   const isOwner = userId
     ? srv.owner_id === userId || isOfficialAdmin
     : (!srv.owner_id || srv.owner_id === 'usr_me');
@@ -7690,7 +7690,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     setServers(updatedList);
     setSelectedServer(updatedSrv);
     persistServers(updatedList);
-    pushCloudServer(updatedSrv).catch(() => {});
+    pushCloudServer(updatedSrv)
+      .then(ok => {
+        if (!ok) {
+          showVoiceToast(
+            language === 'vi'
+              ? 'Không thể lưu thay đổi máy chủ lên Cloud — kiểm tra quyền hoặc phiên đăng nhập.'
+              : 'Could not save server changes to Cloud — please check permissions or session.'
+          );
+        }
+      })
+      .catch(() => {
+        showVoiceToast(
+          language === 'vi'
+            ? 'Lỗi kết nối khi lưu cài đặt máy chủ lên Cloud.'
+            : 'Network error while saving server settings to Cloud.'
+        );
+      });
     purgeServerExpiredMessages(updatedSrv);
     if (editServerAutoDeleteHours > 0) {
       setUnreadChannelCounts(prev => {
@@ -7916,7 +7932,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   // ──────── QUYỀN HẠN TRONG SERVER (CHỦ SERVER / MOD / THÀNH VIÊN) ────────
   const myAccountUserId = currentUser?.id || null;
   const hasActiveServer = !isFriendsTabActive && servers.length > 0 && selectedServer.id !== 'srv_none';
-  const mySelectedServerRoles = resolveServerRoleFlags(selectedServer, currentUser?.id);
+  const mySelectedServerRoles = resolveServerRoleFlags(selectedServer, currentUser?.id, currentUser?.username);
   const isServerOwner = mySelectedServerRoles.isOwner;
   const isServerMod = mySelectedServerRoles.isMod;
   const canManageServer = mySelectedServerRoles.canManage;
@@ -7924,7 +7940,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const isMemberModerator = (memberId: string, srv: CommunityServer = selectedServer): boolean => {
     if (srv.id === 'srv_none') return false;
     if (memberId === 'usr_me' || (currentUser?.id && memberId === currentUser.id)) {
-      return resolveServerRoleFlags(srv, currentUser?.id).isMod;
+      return resolveServerRoleFlags(srv, currentUser?.id, currentUser?.username).isMod;
     }
     return srv.owner_id !== memberId && Array.isArray(srv.moderator_ids) && srv.moderator_ids.includes(memberId);
   };
@@ -7935,7 +7951,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return true;
     }
     if (memberId === 'usr_me' || (currentUser?.id && memberId === currentUser.id)) {
-      return resolveServerRoleFlags(srv, currentUser?.id).isOwner;
+      return resolveServerRoleFlags(srv, currentUser?.id, currentUser?.username).isOwner;
     }
     return srv.owner_id === memberId;
   };
@@ -8411,7 +8427,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const handleLeaveServer = (srvId: string) => {
     const serverToLeave = servers.find(server => server.id === srvId);
-    if (!serverToLeave || resolveServerRoleFlags(serverToLeave, currentUser?.id).isOwner) return;
+    if (!serverToLeave || resolveServerRoleFlags(serverToLeave, currentUser?.id, currentUser?.username).isOwner) return;
 
     const userId = currentUser?.id || 'usr_me';
     const departingName = myServerDisplayName || currentUser?.display_name || currentUser?.username || 'Thành viên';
@@ -8648,7 +8664,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
       const cleanedMods = sanitizeModeratorIds(cloudSrv.moderator_ids, cloudSrv.owner_id, cloudSrv.kicked_ids, currentUser.id);
       const normalizedUpd: CommunityServer = { ...cloudSrv, moderator_ids: cleanedMods };
-      const { canManage, badge: myBadge } = resolveServerRoleFlags(normalizedUpd, currentUser.id);
+      const { canManage, badge: myBadge } = resolveServerRoleFlags(normalizedUpd, currentUser.id, currentUser.username);
       const isMyServer =
         normalizedUpd.owner_id === currentUser.id ||
         (Array.isArray(normalizedUpd.member_ids) && normalizedUpd.member_ids.includes(currentUser.id)) ||

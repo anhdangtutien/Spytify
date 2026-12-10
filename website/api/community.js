@@ -15,6 +15,7 @@ const MAX_CHAT_MESSAGES_LIMIT = 80;
 const MAX_CONTENT_LEN = 24_000;
 const OFFICIAL_SERVER_ID = 'srv_spytify_official';
 const OFFICIAL_ADMIN_USER_ID = 'usr_9481e0971887170122';
+const OFFICIAL_ADMIN_USERNAMES = new Set(['anhdangtutien', 'spytify', 'spytifycorp']);
 const OFFICIAL_ADMIN_DISPLAY_NAME = 'Spytify Administration';
 const LEGACY_OFFICIAL_WELCOME_TS = '2026-01-01T00:00:00.000Z';
 const SERVER_CHAT_ROOM_PREFIX = 'spytify_srv_chat_';
@@ -86,6 +87,18 @@ export function sanitizeServerSafeUrl(raw, allowDataImage = false) {
     return trimmed;
   }
   return null;
+}
+
+export function sanitizeServerIcon(incomingIcon, fallbackIcon = '🎧') {
+  if (typeof incomingIcon !== 'string') return fallbackIcon;
+  const trimmed = incomingIcon.trim();
+  if (!trimmed) return fallbackIcon;
+  const safeUrl = sanitizeServerSafeUrl(trimmed, true);
+  if (safeUrl) return safeUrl;
+  if (/^(?:https?:|data:|blob:|javascript:)/i.test(trimmed)) {
+    return fallbackIcon;
+  }
+  return trimmed.slice(0, 24);
 }
 
 function sanitizeServerTrackPathOrUrl(rawPath, source) {
@@ -191,7 +204,28 @@ function sanitizeServerChannels(channels) {
     }));
 }
 
-export function validateServerMutation({ existingServer, incomingServer, actorId }) {
+function isBotUserId(id) {
+  return typeof id === 'string' && /^usr_(?:music_bot|bot_|dj_|host|agent_01|luna_lofi)/.test(id);
+}
+
+function mergePreservedServerMembers(existingMembers, incomingMembers, kickedIds = [], optedOutIds = [], ownerId = '') {
+  const excluded = new Set([...normalizeIdList(kickedIds), ...normalizeIdList(optedOutIds)]);
+  const next = new Set();
+  for (const id of normalizeIdList(incomingMembers)) {
+    if (!excluded.has(id)) next.add(id);
+  }
+  for (const id of normalizeIdList(existingMembers)) {
+    if (!excluded.has(id) && !isBotUserId(id)) {
+      next.add(id);
+    }
+  }
+  if (typeof ownerId === 'string' && ownerId.trim() && ownerId.trim() !== 'usr_me') {
+    next.add(ownerId.trim().slice(0, 160));
+  }
+  return Array.from(next).slice(0, 500);
+}
+
+export function validateServerMutation({ existingServer, incomingServer, actorId, isOfficialAdmin = false }) {
   const cleanActor = String(actorId || '').trim();
   if (!cleanActor || !incomingServer || typeof incomingServer !== 'object' || Array.isArray(incomingServer)) {
     return { ok: false, status: 400, error: 'Invalid server payload' };
@@ -218,13 +252,15 @@ export function validateServerMutation({ existingServer, incomingServer, actorId
       moderator_ids: [],
       kicked_ids: [],
       channels: sanitizeServerChannels(incomingServer.channels),
-      icon: sanitizeServerSafeUrl(incomingServer.icon, true) || (typeof incomingServer.icon === 'string' ? incomingServer.icon.slice(0, 24) : '🎧'),
+      icon: sanitizeServerIcon(incomingServer.icon, '🎧'),
       banner: sanitizeServerSafeUrl(incomingServer.banner, true) || undefined,
     };
     return { ok: true, mergedServer };
   }
 
-  const isOwner = existingServer.owner_id === cleanActor;
+  const isOwner =
+    existingServer.owner_id === cleanActor ||
+    (serverId === OFFICIAL_SERVER_ID && Boolean(isOfficialAdmin));
   const existingMods = normalizeIdList(existingServer.moderator_ids);
   const existingMembers = normalizeIdList(existingServer.member_ids);
   const existingKicked = normalizeIdList(existingServer.kicked_ids);
@@ -237,8 +273,17 @@ export function validateServerMutation({ existingServer, incomingServer, actorId
       typeof incomingServer.owner_id === 'string' && incomingServer.owner_id.trim()
         ? incomingServer.owner_id.trim().slice(0, 160)
         : existingServer.owner_id;
-    const nextMembers = normalizeIdList(incomingServer.member_ids);
-    if (!nextMembers.includes(nextOwner)) nextMembers.push(nextOwner);
+    const nextKicked = normalizeIdList(incomingServer.kicked_ids).filter((id) => id !== nextOwner);
+    const nextOptedOut = Array.isArray(incomingServer.opted_out_ids)
+      ? normalizeIdList(incomingServer.opted_out_ids).filter((id) => id !== nextOwner)
+      : existingOptedOut;
+    const nextMembers = mergePreservedServerMembers(
+      existingMembers,
+      incomingServer.member_ids,
+      nextKicked,
+      nextOptedOut,
+      nextOwner
+    );
     const mergedServer = {
       ...existingServer,
       ...incomingServer,
@@ -247,9 +292,10 @@ export function validateServerMutation({ existingServer, incomingServer, actorId
       owner_id: nextOwner,
       member_ids: nextMembers,
       moderator_ids: normalizeIdList(incomingServer.moderator_ids).filter((id) => id !== nextOwner),
-      kicked_ids: normalizeIdList(incomingServer.kicked_ids).filter((id) => id !== nextOwner),
+      kicked_ids: nextKicked,
+      ...(serverId === OFFICIAL_SERVER_ID ? { opted_out_ids: nextOptedOut } : {}),
       channels: Array.isArray(incomingServer.channels) ? sanitizeServerChannels(incomingServer.channels) : sanitizeServerChannels(existingServer.channels),
-      icon: sanitizeServerSafeUrl(incomingServer.icon, true) || (typeof incomingServer.icon === 'string' ? incomingServer.icon.slice(0, 24) : existingServer.icon),
+      icon: sanitizeServerIcon(incomingServer.icon, existingServer.icon || '🎧'),
       banner: incomingServer.banner === null ? undefined : (sanitizeServerSafeUrl(incomingServer.banner, true) || existingServer.banner),
     };
     return { ok: true, mergedServer };
@@ -266,10 +312,13 @@ export function validateServerMutation({ existingServer, incomingServer, actorId
     const nextKicked = normalizeIdList(incomingServer.kicked_ids).filter(
       (id) => id !== existingServer.owner_id && !existingMods.includes(id)
     );
-    const nextMembers = normalizeIdList(incomingServer.member_ids);
-    if (existingServer.owner_id && !nextMembers.includes(existingServer.owner_id)) {
-      nextMembers.push(existingServer.owner_id);
-    }
+    const nextMembers = mergePreservedServerMembers(
+      existingMembers,
+      incomingServer.member_ids,
+      nextKicked,
+      existingOptedOut,
+      existingServer.owner_id
+    );
     const mergedServer = {
       ...existingServer,
       ...incomingServer,
@@ -280,6 +329,8 @@ export function validateServerMutation({ existingServer, incomingServer, actorId
       kicked_ids: nextKicked,
       member_ids: nextMembers,
       channels: Array.isArray(incomingServer.channels) ? sanitizeServerChannels(incomingServer.channels) : sanitizeServerChannels(existingServer.channels),
+      icon: sanitizeServerIcon(incomingServer.icon, existingServer.icon || '🎧'),
+      banner: incomingServer.banner === null ? undefined : (sanitizeServerSafeUrl(incomingServer.banner, true) || existingServer.banner),
     };
     return { ok: true, mergedServer };
   }
@@ -461,9 +512,18 @@ export function applyPinToEncodedContent(rawContent, pinned, pinnedBy, pinnedAt)
   return `${MESSAGE_V2_ENVELOPE_PREFIX}${JSON.stringify(envelope)}`;
 }
 
-function isUserServerManager(server, userId) {
+async function isVerifiedOfficialAdmin(userId) {
+  const clean = String(userId || '').trim();
+  if (!clean) return false;
+  if (clean === OFFICIAL_ADMIN_USER_ID) return true;
+  const profile = await fetchProfileBasic(clean);
+  const uname = String(profile?.username || '').trim().toLowerCase();
+  return Boolean(uname && OFFICIAL_ADMIN_USERNAMES.has(uname));
+}
+
+function isUserServerManager(server, userId, isOfficialAdmin = false) {
   if (!server || server.deleted) return false;
-  if (server.id === OFFICIAL_SERVER_ID && userId === OFFICIAL_ADMIN_USER_ID) return true;
+  if (server.id === OFFICIAL_SERVER_ID && (userId === OFFICIAL_ADMIN_USER_ID || isOfficialAdmin)) return true;
   return server.owner_id === userId || (Array.isArray(server.moderator_ids) && server.moderator_ids.includes(userId));
 }
 
@@ -833,7 +893,7 @@ export default async function handler(req, res) {
             ? row.room_id.slice(SERVER_CHAT_ROOM_PREFIX.length)
             : null);
         if (srvId) {
-          if (srvId === OFFICIAL_SERVER_ID && verifiedUserId === OFFICIAL_ADMIN_USER_ID) {
+          if (srvId === OFFICIAL_SERVER_ID && (await isVerifiedOfficialAdmin(verifiedUserId))) {
             return true;
           }
           const srv = await fetchServerByIdService(srvId);
@@ -899,7 +959,7 @@ export default async function handler(req, res) {
             ? row.room_id.slice(SERVER_CHAT_ROOM_PREFIX.length)
             : null);
         if (srvId) {
-          if (srvId === OFFICIAL_SERVER_ID && verifiedUserId === OFFICIAL_ADMIN_USER_ID) {
+          if (srvId === OFFICIAL_SERVER_ID && (await isVerifiedOfficialAdmin(verifiedUserId))) {
             return true;
           }
           const srv = await fetchServerByIdService(srvId);
@@ -982,7 +1042,8 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'serverId and channelId required' });
       }
       const srv = await fetchServerByIdService(serverId);
-      if (!isUserServerManager(srv, verifiedUserId)) {
+      const isOfficialAdmin = serverId === OFFICIAL_SERVER_ID ? await isVerifiedOfficialAdmin(verifiedUserId) : false;
+      if (!isUserServerManager(srv, verifiedUserId, isOfficialAdmin)) {
         return sendJson(res, 403, { ok: false, error: 'Only server managers can delete channel messages' });
       }
       await Promise.all([
@@ -1068,10 +1129,12 @@ export default async function handler(req, res) {
       const incoming = body?.server;
       const serverId = typeof incoming?.id === 'string' ? incoming.id.trim() : '';
       const existing = serverId ? await fetchServerByIdService(serverId) : null;
+      const isOfficialAdmin = serverId === OFFICIAL_SERVER_ID ? await isVerifiedOfficialAdmin(verifiedUserId) : false;
       const validation = validateServerMutation({
         existingServer: existing,
         incomingServer: incoming,
         actorId: verifiedUserId,
+        isOfficialAdmin,
       });
       if (!validation.ok) {
         return sendJson(res, validation.status || 403, { ok: false, error: validation.error });
@@ -1163,6 +1226,56 @@ export default async function handler(req, res) {
       const server = await fetchServerByIdService(serverId);
       if (!server || server.deleted) {
         return sendJson(res, 200, { ok: true, server: null });
+      }
+      if (serverId === OFFICIAL_SERVER_ID) {
+        try {
+          const profilesRes = await supabaseServiceFetch('spytify_profiles?select=id&limit=500');
+          if (profilesRes.ok && Array.isArray(profilesRes.data)) {
+            const existingMembers = normalizeIdList(server.member_ids);
+            const excluded = new Set([
+              ...normalizeIdList(server.kicked_ids),
+              ...normalizeIdList(server.opted_out_ids),
+            ]);
+            const allProfileIds = profilesRes.data
+              .map((row) => (typeof row?.id === 'string' ? row.id.trim() : ''))
+              .filter((id) => id && id !== 'usr_me' && !excluded.has(id));
+            const merged = Array.from(new Set([...existingMembers, 'usr_music_bot', ...allProfileIds])).slice(0, 500);
+            if (merged.length !== existingMembers.length || merged.some((id, idx) => existingMembers[idx] !== id)) {
+              const updatedServer = { ...server, member_ids: merged };
+              const updatedAt = new Date().toISOString();
+              await Promise.all([
+                supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
+                  method: 'POST',
+                  prefer: 'resolution=merge-duplicates',
+                  body: {
+                    id: updatedServer.id,
+                    owner_id: updatedServer.owner_id || OFFICIAL_ADMIN_USER_ID,
+                    server_data: updatedServer,
+                    deleted: false,
+                    updated_at: updatedAt,
+                  },
+                }),
+                supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+                  method: 'POST',
+                  prefer: 'resolution=merge-duplicates',
+                  body: {
+                    id: `srv_reg_${updatedServer.id}`,
+                    room_id: SERVERS_REGISTRY_ROOM_ID,
+                    sender_id: updatedServer.owner_id || OFFICIAL_ADMIN_USER_ID,
+                    receiver_id: updatedServer.id,
+                    sender_username: updatedServer.name || 'Server',
+                    sender_display_name: updatedServer.name || 'Server',
+                    sender_avatar: updatedServer.icon || '🎧',
+                    content: JSON.stringify(updatedServer),
+                    created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    sent_at: updatedAt,
+                  },
+                }),
+              ]).catch(() => {});
+              return sendJson(res, 200, { ok: true, server: updatedServer });
+            }
+          }
+        } catch {}
       }
       return sendJson(res, 200, { ok: true, server });
     }
@@ -1261,7 +1374,8 @@ export default async function handler(req, res) {
       let allowed = targetUserId === verifiedUserId;
       if (!allowed) {
         const srv = await fetchServerByIdService(serverId);
-        if (isUserServerManager(srv, verifiedUserId)) {
+        const isOfficialAdmin = serverId === OFFICIAL_SERVER_ID ? await isVerifiedOfficialAdmin(verifiedUserId) : false;
+        if (isUserServerManager(srv, verifiedUserId, isOfficialAdmin)) {
           allowed = true;
         } else {
           const check = await supabaseServiceFetch(

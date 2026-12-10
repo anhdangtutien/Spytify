@@ -357,35 +357,36 @@
 
   <!-- Header -->
   <header class="sticky top-0 z-50 bg-[#09090b]/90 backdrop-blur-md border-b border-white/[0.07]">
-    <div class="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
-      <a href="#" class="flex items-center gap-2.5 shrink-0">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <a href="#" class="flex items-center gap-2 shrink-0 whitespace-nowrap">
         <img src="assets/spytify-logo.png" alt="Spytify" class="w-7 h-7 object-contain">
         <span class="text-base font-bold tracking-tight text-white">Spytify</span>
       </a>
 
-      <nav class="hidden md:flex items-center gap-7 text-sm text-zinc-400">
-        <a href="#features" data-i18n="nav.features" class="hover:text-white transition-colors">Tính năng</a>
-        <a href="#mobile" data-i18n="nav.mobile" class="hover:text-white transition-colors">Trên điện thoại</a>
-        <a href="#problems" data-i18n="nav.problems" class="hover:text-white transition-colors">Giải pháp</a>
-        <a href="#faq" data-i18n="nav.faq" class="hover:text-white transition-colors">Hỏi đáp</a>
-        <a href="#contact" data-i18n="nav.contact" class="hover:text-white transition-colors">Liên hệ</a>
+      <nav class="hidden lg:flex items-center gap-5 text-[13px] font-medium text-zinc-400 shrink-0">
+        <a href="#features" data-i18n="nav.features" class="hover:text-white transition-colors whitespace-nowrap">Tính năng</a>
+        <a href="#mobile" data-i18n="nav.mobile" class="hover:text-white transition-colors whitespace-nowrap">Trên điện thoại</a>
+        <a href="#problems" data-i18n="nav.problems" class="hover:text-white transition-colors whitespace-nowrap">Giải pháp</a>
+        <a href="#faq" data-i18n="nav.faq" class="hover:text-white transition-colors whitespace-nowrap">Hỏi đáp</a>
+        <a href="#security" data-i18n="nav.security" class="hover:text-white transition-colors whitespace-nowrap">Chính sách &amp; Bảo mật</a>
+        <a href="#contact" data-i18n="nav.contact" class="hover:text-white transition-colors whitespace-nowrap">Liên hệ</a>
       </nav>
 
-      <div class="flex items-center gap-2">
-        <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono" role="group" aria-label="Theme switcher">
-          <button type="button" data-theme-btn="christmas" onclick="setLandingTheme('christmas', true)" class="theme-pill-btn theme-pill-btn-active px-2 py-1 rounded-md cursor-pointer" data-i18n="theme.christmasBtn">Giáng sinh</button>
-          <button type="button" data-theme-btn="christmas-light" onclick="setLandingTheme('christmas-light', true)" class="theme-pill-btn px-2 py-1 rounded-md cursor-pointer" data-i18n="theme.lightBtn">Sáng</button>
-          <button type="button" data-theme-btn="obsidian" onclick="setLandingTheme('obsidian', true)" class="theme-pill-btn px-2 py-1 rounded-md cursor-pointer" data-i18n="theme.obsidianBtn">Obsidian</button>
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono shrink-0" role="group" aria-label="Theme switcher">
+          <button type="button" data-theme-btn="christmas" onclick="setLandingTheme('christmas', true)" class="theme-pill-btn theme-pill-btn-active px-2 py-1 rounded-md cursor-pointer whitespace-nowrap" data-i18n="theme.christmasBtn">Giáng sinh</button>
+          <button type="button" data-theme-btn="christmas-light" onclick="setLandingTheme('christmas-light', true)" class="theme-pill-btn px-2 py-1 rounded-md cursor-pointer whitespace-nowrap" data-i18n="theme.lightBtn">Sáng</button>
+          <button type="button" data-theme-btn="obsidian" onclick="setLandingTheme('obsidian', true)" class="theme-pill-btn px-2 py-1 rounded-md cursor-pointer whitespace-nowrap" data-i18n="theme.obsidianBtn">Obsidian</button>
         </div>
-        <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono" role="group" aria-label="Language switcher">
-          <button type="button" data-lang-btn="vi" onclick="setLandingLanguage('vi')" class="lang-btn lang-btn-active px-2 py-1 rounded-md cursor-pointer">VI</button>
-          <button type="button" data-lang-btn="en" onclick="setLandingLanguage('en')" class="lang-btn px-2 py-1 rounded-md cursor-pointer">EN</button>
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono shrink-0" role="group" aria-label="Language switcher">
+          <button type="button" data-lang-btn="vi" onclick="setLandingLanguage('vi')" class="lang-btn lang-btn-active px-2 py-1 rounded-md cursor-pointer whitespace-nowrap">VI</button>
+          <button type="button" data-lang-btn="en" onclick="setLandingLanguage('en')" class="lang-btn px-2 py-1 rounded-md cursor-pointer whitespace-nowrap">EN</button>
         </div>
-        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors" title="GitHub">
+        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors shrink-0" title="GitHub">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
         </a>
-        <a href="app/" class="px-3 py-1.5 rounded-lg bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-xs font-semibold flex items-center gap-2 transition-colors">
-          <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover">
+        <a href="app/" class="px-3 py-1.5 rounded-lg bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-xs font-semibold flex items-center gap-2 transition-colors shrink-0 whitespace-nowrap">
+          <img src="assets/spy-jam-brand-logo.png" alt="Spy Jam" class="w-4 h-4 rounded object-cover shrink-0">
           <span>Spy Jam Web</span>
         </a>
       </div>
@@ -799,6 +800,49 @@
       </div>
     </section>
 
+    <!-- Security & Privacy Policy -->
+    <section id="security" class="py-12 sm:py-16 border-t border-white/[0.07]">
+      <div class="max-w-5xl mx-auto px-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
+          <div>
+            <h2 data-i18n="security.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Chính sách &amp; Bảo mật</h2>
+            <p data-i18n="security.desc" class="text-sm text-zinc-400 mt-1.5 max-w-2xl">
+              Minh bạch dữ liệu, lưu trữ cục bộ ưu tiên quyền riêng tư và kiến trúc bảo mật Phase 6 trên phiên bản v1.4.2.
+            </p>
+          </div>
+          <a href="terms.html" data-i18n="security.cta" class="px-3.5 py-2 rounded-lg bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-xs font-semibold text-white shrink-0 whitespace-nowrap transition-colors">
+            Xem đầy đủ Điều khoản &amp; Chính sách bảo mật
+          </a>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 space-y-2">
+            <span class="text-xs font-semibold text-emerald-400" data-i18n="security.c1Tag">Quyền riêng tư</span>
+            <h3 class="text-base font-bold text-white" data-i18n="security.c1Title">Local-First &amp; Không quảng cáo</h3>
+            <p class="text-xs text-zinc-400 leading-relaxed" data-i18n-html="security.c1Desc">
+              Kho nhạc và album lưu cục bộ SQLite (<code class="text-zinc-300 font-mono text-[11px]">spytify.db</code>) trên máy bạn; không bán dữ liệu cá nhân, không quảng cáo, không theo dõi bên thứ ba.
+            </p>
+          </div>
+
+          <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 space-y-2">
+            <span class="text-xs font-semibold text-rose-300" data-i18n="security.c2Tag">Phase 6 · v1.4.2</span>
+            <h3 class="text-base font-bold text-white" data-i18n="security.c2Title">Bảo mật Phase 6 (v1.4.2)</h3>
+            <p class="text-xs text-zinc-400 leading-relaxed" data-i18n-html="security.c2Desc">
+              Bật Tauri CSP chặt chẽ, khóa <code class="text-zinc-300 font-mono text-[11px]">assetProtocol</code> theo đúng định dạng nhạc/video, xác thực <b>SHA-256 bắt buộc (Fail-Closed)</b> cho OTA Updater / yt-dlp / ffmpeg, phiên HMAC + 2FA TOTP và chống spam phân tán bằng <b>Upstash Redis</b>.
+            </p>
+          </div>
+
+          <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 space-y-2">
+            <span class="text-xs font-semibold text-zinc-300" data-i18n="security.c3Tag">Quyền tài khoản</span>
+            <h3 class="text-base font-bold text-white" data-i18n="security.c3Title">Toàn quyền kiểm soát tài khoản</h3>
+            <p class="text-xs text-zinc-400 leading-relaxed" data-i18n="security.c3Desc">
+              Bạn có thể đổi mật khẩu, bật 2FA, rời phòng/máy chủ bất cứ lúc nào hoặc yêu cầu xóa toàn bộ dữ liệu tài khoản đám mây.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- About & Contact -->
     <section id="contact" class="py-12 sm:py-16 border-t border-white/[0.07]">
       <div class="max-w-5xl mx-auto px-5">
@@ -869,8 +913,8 @@
               <a href="app/" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-semibold text-white transition-colors">
                 Spy Jam Web
               </a>
-              <a href="terms.html" data-i18n="contact.termsBtn" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition-colors">
-                Điều khoản
+              <a href="terms.html" data-i18n="contact.termsBtn" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition-colors whitespace-nowrap">
+                Chính sách &amp; Bảo mật
               </a>
             </div>
           </div>
@@ -917,7 +961,7 @@
         <a href="app/" class="hover:text-zinc-200 transition-colors">Spy Jam Web</a>
         <a href="#contact" data-i18n="footer.contact" class="hover:text-zinc-200 transition-colors">Liên hệ</a>
         <a href="mailto:spytifycorp@gmail.com" class="font-mono hover:text-zinc-200 transition-colors">spytifycorp@gmail.com</a>
-        <a href="terms.html" data-i18n="footer.terms" class="hover:text-zinc-200 transition-colors">Điều khoản</a>
+        <a href="terms.html" data-i18n="footer.terms" class="hover:text-zinc-200 transition-colors whitespace-nowrap">Chính sách &amp; Bảo mật</a>
         <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-200 transition-colors">GitHub</a>
         <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues" class="hover:text-zinc-200 transition-colors">Báo lỗi</a>
       </div>
@@ -942,6 +986,7 @@
       'nav.mobile': 'Trên điện thoại',
       'nav.problems': 'Giải pháp',
       'nav.faq': 'Hỏi đáp',
+      'nav.security': 'Chính sách & Bảo mật',
       'nav.contact': 'Liên hệ',
       'hero.title': 'Nghe nhạc, gọi thoại và xem chung — gọn trong một app nhẹ.',
       'hero.desc': 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
@@ -1013,8 +1058,20 @@
       'faq.q3Body': 'Kho nhạc và album lưu cục bộ trong SQLite trên máy bạn (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). Tài khoản chỉ cần dùng khi bạn muốn đồng bộ hồ sơ/album sang máy khác hoặc vào phòng Spy Jam.',
       'footer.download': 'Tải xuống',
       'footer.contact': 'Liên hệ',
-      'footer.terms': 'Điều khoản',
+      'footer.terms': 'Chính sách & Bảo mật',
       'footer.issues': 'Báo lỗi',
+      'security.title': 'Chính sách & Bảo mật',
+      'security.desc': 'Minh bạch dữ liệu, lưu trữ cục bộ ưu tiên quyền riêng tư và kiến trúc bảo mật Phase 6 trên phiên bản v1.4.2.',
+      'security.cta': 'Xem đầy đủ Điều khoản & Chính sách bảo mật',
+      'security.c1Tag': 'Quyền riêng tư',
+      'security.c1Title': 'Local-First & Không quảng cáo',
+      'security.c1Desc': 'Kho nhạc và album lưu cục bộ SQLite (<code class="text-zinc-300 font-mono text-[11px]">spytify.db</code>) trên máy bạn; không bán dữ liệu cá nhân, không quảng cáo, không theo dõi bên thứ ba.',
+      'security.c2Tag': 'Phase 6 · v1.4.2',
+      'security.c2Title': 'Bảo mật Phase 6 (v1.4.2)',
+      'security.c2Desc': 'Bật Tauri CSP chặt chẽ, khóa <code class="text-zinc-300 font-mono text-[11px]">assetProtocol</code> theo đúng định dạng nhạc/video, xác thực <b>SHA-256 bắt buộc (Fail-Closed)</b> cho OTA Updater / yt-dlp / ffmpeg, phiên HMAC + 2FA TOTP và chống spam phân tán bằng <b>Upstash Redis</b>.',
+      'security.c3Tag': 'Quyền tài khoản',
+      'security.c3Title': 'Toàn quyền kiểm soát tài khoản',
+      'security.c3Desc': 'Bạn có thể đổi mật khẩu, bật 2FA, rời phòng/máy chủ bất cứ lúc nào hoặc yêu cầu xóa toàn bộ dữ liệu tài khoản đám mây.',
       'contact.title': 'Hỗ trợ & Liên hệ',
       'contact.desc': 'Spytify được phát triển độc lập bởi anhdangtutien — hỗ trợ nhanh qua Email (spytifycorp@gmail.com) và GitHub.',
       'contact.emailLabel': 'Email hỗ trợ',
@@ -1027,7 +1084,7 @@
       'contact.reportBtn': 'Báo lỗi',
       'contact.appLabel': 'Spy Jam Web & Chính sách',
       'contact.appHint': 'Nghe nhạc và gọi thoại ngay trên trình duyệt, hoặc xem điều khoản & quyền riêng tư của ứng dụng.',
-      'contact.termsBtn': 'Điều khoản',
+      'contact.termsBtn': 'Chính sách & Bảo mật',
       'christmas.badge': 'v1.4.2 Big Update · Giáng sinh An lành',
       'christmas.wishTitle': 'Chúc bạn một mùa Giáng sinh an lành, ấm áp bên những giai điệu yêu thích.',
       'christmas.wishBody': 'Cảm ơn bạn đã tin tưởng, lắng nghe nhạc và cùng bạn bè trò chuyện trên Spy Jam suốt thời gian qua. Chúc bạn một mùa lễ hội tràn ngập niềm vui, bình an và thật nhiều năng lượng cho năm mới sắp tới!',
@@ -1046,6 +1103,7 @@
       'nav.mobile': 'Mobile & iPad',
       'nav.problems': 'Solutions',
       'nav.faq': 'FAQ',
+      'nav.security': 'Privacy & Security',
       'nav.contact': 'Contact',
       'hero.title': 'Music, voice chat, and watch parties in one light app.',
       'hero.desc': 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
@@ -1117,8 +1175,20 @@
       'faq.q3Body': 'Your library and albums live locally in SQLite (<code class="text-zinc-300 font-mono text-xs">spytify.db</code>). An account is only used if you sync profiles/albums across devices or join Spy Jam.',
       'footer.download': 'Download',
       'footer.contact': 'Contact',
-      'footer.terms': 'Terms & Privacy',
+      'footer.terms': 'Privacy & Terms',
       'footer.issues': 'Report bug',
+      'security.title': 'Privacy & Security',
+      'security.desc': 'Transparent data handling, privacy-first local storage, and Phase 6 security hardening in v1.4.2.',
+      'security.cta': 'Read full Terms & Privacy Policy',
+      'security.c1Tag': 'Privacy First',
+      'security.c1Title': 'Local-First & Zero Ads',
+      'security.c1Desc': 'Your library and albums live locally in SQLite (<code class="text-zinc-300 font-mono text-[11px]">spytify.db</code>); no personal data sales, no ads, and no third-party ad trackers.',
+      'security.c2Tag': 'Phase 6 · v1.4.2',
+      'security.c2Title': 'Phase 6 Security Hardening',
+      'security.c2Desc': 'Strict Tauri CSP, media-extension-scoped <code class="text-zinc-300 font-mono text-[11px]">assetProtocol</code>, <b>fail-closed SHA-256</b> verification for OTA updates / yt-dlp / ffmpeg, HMAC sessions + 2FA TOTP, and <b>Upstash Redis</b> distributed rate limiting.',
+      'security.c3Tag': 'Account Control',
+      'security.c3Title': 'Full Account Ownership',
+      'security.c3Desc': 'Change passwords, enable 2FA, leave any server or Spy Jam room anytime, or delete your cloud account data permanently.',
       'contact.title': 'Support & Contact',
       'contact.desc': 'Spytify is independently built by anhdangtutien — reach out directly via Email (spytifycorp@gmail.com) and GitHub.',
       'contact.emailLabel': 'Support Email',
@@ -1131,7 +1201,7 @@
       'contact.reportBtn': 'Report bug',
       'contact.appLabel': 'Spy Jam Web & Terms',
       'contact.appHint': 'Stream music and join voice rooms in the browser, or review our terms and privacy policy.',
-      'contact.termsBtn': 'Terms & Privacy',
+      'contact.termsBtn': 'Privacy & Terms',
       'christmas.badge': 'v1.4.2 Big Update · Christmas Edition',
       'christmas.wishTitle': 'Wishing you a peaceful, warm Christmas filled with your favorite music.',
       'christmas.wishBody': 'Thank you for listening, sharing songs, and hanging out in Spy Jam rooms with us. May your holidays bring calm moments, great tunes, and an inspiring start to the New Year!',

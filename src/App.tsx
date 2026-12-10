@@ -11786,23 +11786,21 @@ export default function App() {
           isCompact={true}
           isMinimized={isPlayerBarMinimized}
           onToggleMinimize={() => {
-            setIsPlayerBarMinimized(prev => {
-              const nextState = applyManualPlayerBarToggle(
-                {
-                  isMinimized: prev,
-                  autoMinimizeInSpyJam: spyJamAutoMinimizeRef.current,
-                  manuallyMinimizedOutsideSpyJam: userManuallyMinimizedRef.current,
-                },
-                currentView
-              );
-              if (nextState.autoMinimizeInSpyJam !== spyJamAutoMinimizeRef.current) {
-                spyJamAutoMinimizeRef.current = nextState.autoMinimizeInSpyJam;
-                saveSpyJamAutoMinimizePreference(nextState.autoMinimizeInSpyJam);
-              }
-              userManuallyMinimizedRef.current = nextState.manuallyMinimizedOutsideSpyJam;
-              isPlayerBarMinimizedRef.current = nextState.isMinimized;
-              return nextState.isMinimized;
-            });
+            const nextState = applyManualPlayerBarToggle(
+              {
+                isMinimized: isPlayerBarMinimizedRef.current,
+                autoMinimizeInSpyJam: spyJamAutoMinimizeRef.current,
+                manuallyMinimizedOutsideSpyJam: userManuallyMinimizedRef.current,
+              },
+              currentView
+            );
+            if (nextState.autoMinimizeInSpyJam !== spyJamAutoMinimizeRef.current) {
+              spyJamAutoMinimizeRef.current = nextState.autoMinimizeInSpyJam;
+              saveSpyJamAutoMinimizePreference(nextState.autoMinimizeInSpyJam);
+            }
+            userManuallyMinimizedRef.current = nextState.manuallyMinimizedOutsideSpyJam;
+            isPlayerBarMinimizedRef.current = nextState.isMinimized;
+            setIsPlayerBarMinimized(nextState.isMinimized);
           }}
           currentTrack={currentTrack}
           upcomingTrack={effectiveUpcomingTrack}
