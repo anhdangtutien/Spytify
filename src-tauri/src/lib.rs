@@ -436,8 +436,12 @@ fn get_lan_stream_info() -> Option<String> {
 
 #[tauri::command]
 async fn resolve_audius_stream(url_or_id: String) -> Result<String, String> {
-    if url_or_id.contains("/tracks/cidstream/") && url_or_id.contains("signature=") {
-        return Ok(url_or_id);
+    let trimmed = url_or_id.trim();
+    if trimmed.contains("/tracks/cidstream/") && trimmed.contains("signature=") {
+        if proxy::is_allowed_upstream_stream_url(trimmed) {
+            return Ok(trimmed.to_string());
+        }
+        return Err("Blocked unsafe Audius stream URL".to_string());
     }
 
     let client = reqwest::Client::builder()
@@ -447,14 +451,29 @@ async fn resolve_audius_stream(url_or_id: String) -> Result<String, String> {
         .build()
         .map_err(|e| e.to_string())?;
 
-    let stream_url = if url_or_id.starts_with("http") {
-        url_or_id
+    let stream_url = if trimmed.to_ascii_lowercase().starts_with("http") {
+        if !proxy::is_allowed_upstream_stream_url(trimmed) {
+            return Err("Blocked unsafe Audius stream URL".to_string());
+        }
+        trimmed.to_string()
     } else {
-        format!("https://api.audius.co/v1/tracks/{}/stream?app_name=Spytify", url_or_id)
+        if trimmed.is_empty()
+            || trimmed.len() > 64
+            || !trimmed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err("Invalid Audius track ID".to_string());
+        }
+        format!("https://api.audius.co/v1/tracks/{}/stream?app_name=Spytify", trimmed)
     };
 
     let res = client.get(&stream_url).send().await.map_err(|e| e.to_string())?;
-    Ok(res.url().to_string())
+    let final_url = res.url().as_str();
+    if !proxy::is_allowed_upstream_stream_url(final_url) {
+        return Err("Blocked unsafe Audius redirect target".to_string());
+    }
+    Ok(final_url.to_string())
 }
 
 #[tauri::command]

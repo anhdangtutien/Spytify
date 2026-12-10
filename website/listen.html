@@ -3,6 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none';"
+  />
   <title>Cùng nghe trên Spytify</title>
   <link rel="icon" type="image/png" href="./assets/spytify-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -160,13 +165,13 @@
     </p>
 
     <div class="actions">
-      <a id="downloadBtn" class="btn btn-download hidden" href="https://www.spytify.stream/#download">
+      <a id="downloadBtn" class="btn btn-download hidden" href="https://www.spytify.stream/#download" rel="noopener noreferrer">
         Tải Spytify miễn phí (Windows / macOS)
       </a>
       <a id="openAppBtn" class="btn btn-primary" href="spytify://listen">
         Mở bằng ứng dụng Spytify
       </a>
-      <a id="openWebBtn" class="btn btn-ghost" href="https://www.spytify.stream/app/">
+      <a id="openWebBtn" class="btn btn-ghost" href="https://www.spytify.stream/app/" rel="noopener noreferrer">
         Nghe nhanh trên bản Web
       </a>
     </div>
@@ -176,12 +181,18 @@
     (function () {
       var params = new URLSearchParams(window.location.search || '');
       var ALLOWED_KEYS = ['r', 'h', 's', 'id', 't', 'ts', 'p', 'ti', 'ar'];
+      var ALLOWED_SOURCES = { yt: 1, sc: 1, au: 1, lc: 1 };
       var safeParams = new URLSearchParams();
       for (var i = 0; i < ALLOWED_KEYS.length; i++) {
         var k = ALLOWED_KEYS[i];
         var v = params.get(k);
         if (v !== null && v.trim() !== '') {
-          safeParams.set(k, v.slice(0, 256));
+          if (k === 's') {
+            var norm = v.trim().toLowerCase();
+            safeParams.set(k, ALLOWED_SOURCES[norm] ? norm : 'yt');
+          } else {
+            safeParams.set(k, v.slice(0, 256));
+          }
         }
       }
 

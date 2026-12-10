@@ -42,6 +42,8 @@ import {
 import {
   ListenTogetherPayload,
   parseListenTogetherDeepLink,
+  sanitizeHttpsImageUrl,
+  sanitizeListenTrackId,
 } from './utils/listenTogether';
 import {
   ListenTogetherSnapshot,
@@ -8731,7 +8733,9 @@ export default function App() {
   ) => {
     const safeTime = Math.max(0, Number(targetTimeSecs) || 0);
     const cur = currentTrackRef.current;
-    const desiredPathOrId = String(info.path_or_url || info.id || '').trim();
+    const rawCandidateId = String(info.path_or_url || info.id || '').trim();
+    const desiredPathOrId = sanitizeListenTrackId(info.source, rawCandidateId) || '';
+    const safeCoverArt = sanitizeHttpsImageUrl(info.cover_art);
     const isSameTrack = Boolean(
       cur &&
         ((info.source !== 'local' &&
@@ -8761,18 +8765,16 @@ export default function App() {
       const cleanYt = info.source === 'youtube' ? extractCleanYtId(desiredPathOrId) : desiredPathOrId;
       resolvedTrack = {
         id:
-          info.id && info.id.trim()
-            ? info.id.trim()
-            : info.source === 'youtube'
-              ? `youtube_${cleanYt}`
-              : `${info.source}_${desiredPathOrId}`,
+          info.source === 'youtube'
+            ? `youtube_${cleanYt}`
+            : `${info.source}_${cleanYt}`,
         title: info.title || 'Spytify Track',
         artist: info.artist || 'Spytify',
         album: info.album || '',
         duration_secs: Number(info.duration_secs) || 0,
         path_or_url: info.source === 'youtube' ? cleanYt : desiredPathOrId,
         cover_art:
-          info.cover_art ||
+          safeCoverArt ||
           (info.source === 'youtube' ? `https://i.ytimg.com/vi/${cleanYt}/hqdefault.jpg` : null),
         source: info.source,
         is_downloaded: false,
@@ -8790,7 +8792,7 @@ export default function App() {
             album: info.album || '',
             duration_secs: Number(hit.duration_secs || info.duration_secs) || 0,
             path_or_url: hit.url_or_id,
-            cover_art: hit.thumbnail || info.cover_art || null,
+            cover_art: sanitizeHttpsImageUrl(hit.thumbnail) || safeCoverArt || null,
             source: (hit.source as any) || 'youtube',
             is_downloaded: false,
           };

@@ -59,6 +59,74 @@ function normalizeYoutubeId(raw: string): string {
   return v.slice(0, 64);
 }
 
+const SOUNDCLOUD_ALLOWED_HOSTS = new Set([
+  'soundcloud.com',
+  'www.soundcloud.com',
+  'm.soundcloud.com',
+  'on.soundcloud.com',
+]);
+
+export function sanitizeListenRoomId(raw: string | null | undefined): string | null {
+  const clean = String(raw || '').trim();
+  return /^spy_[A-Za-z0-9_-]{6,32}$/.test(clean) ? clean : null;
+}
+
+export function sanitizeListenTrackId(
+  source: ListenTrackSource,
+  raw: string | null | undefined
+): string | null {
+  const clean = String(raw || '').trim();
+  if (!clean || clean.length > 256) return null;
+  if (source === 'local') return null;
+
+  if (source === 'youtube') {
+    const normalized = normalizeYoutubeId(clean);
+    return /^[A-Za-z0-9_-]{11}$/.test(normalized) ? normalized : null;
+  }
+
+  if (source === 'soundcloud') {
+    try {
+      const parsed = new URL(clean);
+      if (parsed.protocol !== 'https:') return null;
+      if (!SOUNDCLOUD_ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  if (source === 'audius') {
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(clean)) {
+      return clean;
+    }
+    try {
+      const parsed = new URL(clean);
+      if (parsed.protocol !== 'https:') return null;
+      const host = parsed.hostname.toLowerCase();
+      if (host !== 'audius.co' && !host.endsWith('.audius.co')) return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+export function sanitizeHttpsImageUrl(raw: string | null | undefined): string | null {
+  const clean = String(raw || '').trim();
+  if (!clean || clean.length > 512) return null;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function encodeParams(input: {
   roomId: string;
   hostName: string;
@@ -189,15 +257,9 @@ export function parseListenTogetherDeepLink(
   const params = new URLSearchParams(searchStr);
   const rawSource = (params.get('s') || '').trim().toLowerCase();
   const source: ListenTrackSource = SHORT_TO_SOURCE[rawSource] || 'youtube';
-  const roomId = clampStr(params.get('r'), 48) || null;
+  const roomId = sanitizeListenRoomId(params.get('r'));
   const hostName = clampStr(params.get('h'), 48) || null;
-  const rawTrackId = clampStr(params.get('id'), 256);
-  const trackId =
-    source === 'local'
-      ? null
-      : source === 'youtube' && rawTrackId
-        ? normalizeYoutubeId(rawTrackId)
-        : rawTrackId || null;
+  const trackId = sanitizeListenTrackId(source, params.get('id'));
   const title = clampStr(params.get('ti'), 120);
   const artist = clampStr(params.get('ar'), 80);
 

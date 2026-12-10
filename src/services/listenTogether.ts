@@ -36,8 +36,15 @@ let currentGuestId: string | null = null;
 
 export function getOrCreateListenRoomId(): string {
   if (!sessionRoomId) {
-    const rand = Math.random().toString(36).slice(2, 10);
-    sessionRoomId = `spy_${rand}`;
+    let hex = '';
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      const bytes = new Uint8Array(8);
+      globalThis.crypto.getRandomValues(bytes);
+      hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    } else {
+      hex = `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 16);
+    }
+    sessionRoomId = `spy_${hex}`;
   }
   return sessionRoomId;
 }

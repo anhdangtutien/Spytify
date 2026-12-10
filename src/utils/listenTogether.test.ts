@@ -6,6 +6,9 @@ import {
   buildListenTogetherUrl,
   buildSpytifyDeepLinkFromSearch,
   parseListenTogetherDeepLink,
+  sanitizeHttpsImageUrl,
+  sanitizeListenRoomId,
+  sanitizeListenTrackId,
 } from './listenTogether';
 
 describe('listenTogether utilities', () => {
@@ -108,5 +111,35 @@ describe('listenTogether utilities', () => {
         url: DOWNLOAD_SPYTIFY_URL,
       },
     ]);
+  });
+
+  it('strictly validates track IDs, room IDs, and HTTPS cover images against SSRF/injection payloads', () => {
+    expect(sanitizeListenTrackId('audius', 'http://127.0.0.1:8080/admin')).toBeNull();
+    expect(sanitizeListenTrackId('soundcloud', 'https://evil.com/track')).toBeNull();
+    expect(sanitizeListenTrackId('youtube', '../../bad-yt-id')).toBeNull();
+    expect(sanitizeListenTrackId('youtube', 'dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ');
+    expect(sanitizeListenTrackId('soundcloud', 'https://soundcloud.com/joji/slow-dancing')).toBe(
+      'https://soundcloud.com/joji/slow-dancing'
+    );
+    expect(sanitizeListenTrackId('audius', 'D7KyD')).toBe('D7KyD');
+    expect(sanitizeListenTrackId('audius', 'https://dn1.audius.co/v1/tracks/123/stream')).toBe(
+      'https://dn1.audius.co/v1/tracks/123/stream'
+    );
+
+    expect(sanitizeListenRoomId('spy_0a1b2c3d4e5f6789')).toBe('spy_0a1b2c3d4e5f6789');
+    expect(sanitizeListenRoomId('../bad_room')).toBeNull();
+
+    expect(sanitizeHttpsImageUrl('javascript:alert(1)')).toBeNull();
+    expect(sanitizeHttpsImageUrl('http://127.0.0.1/a.png')).toBeNull();
+    expect(sanitizeHttpsImageUrl('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
+
+    const dirtyDeepLink = parseListenTogetherDeepLink(
+      'spytify://listen?r=bad_room&s=au&id=http://127.0.0.1:8080/admin&ti=TestSong'
+    );
+    expect(dirtyDeepLink?.roomId).toBeNull();
+    expect(dirtyDeepLink?.trackId).toBeNull();
+    expect(dirtyDeepLink?.title).toBe('TestSong');
   });
 });
