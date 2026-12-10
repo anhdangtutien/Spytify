@@ -29,6 +29,22 @@ let hostChannel: RealtimeChannel | null = null;
 let hostRoomId: string | null = null;
 let hostIsSubscribed = false;
 const activeGuests = new Map<string, number>();
+let hostGuestCountListener: ((count: number) => void) | null = null;
+let lastEmittedGuestCount = -1;
+
+function emitHostGuestCount() {
+  pruneExpiredGuests();
+  const count = activeGuests.size;
+  if (count !== lastEmittedGuestCount) {
+    lastEmittedGuestCount = count;
+    hostGuestCountListener?.(count);
+  }
+}
+
+export function getActiveHostGuestCount(): number {
+  pruneExpiredGuests();
+  return activeGuests.size;
+}
 
 let guestChannel: RealtimeChannel | null = null;
 let guestRoomId: string | null = null;
@@ -85,16 +101,23 @@ function pruneExpiredGuests(nowMs: number = Date.now()) {
 export function startHostingListenRoom(
   roomId: string,
   _hostName: string,
-  getSnapshot: () => ListenTogetherSnapshot | null
+  getSnapshot: () => ListenTogetherSnapshot | null,
+  onGuestCountChange?: (count: number) => void
 ): void {
   const client = getSupabaseClient();
   if (!client || !roomId) return;
 
+  if (onGuestCountChange) {
+    hostGuestCountListener = onGuestCountChange;
+  }
+
   if (hostChannel && hostRoomId === roomId) {
+    emitHostGuestCount();
     return;
   }
 
   stopHostingListenRoom();
+  hostGuestCountListener = onGuestCountChange ?? null;
 
   hostRoomId = roomId;
   hostIsSubscribed = false;
@@ -105,6 +128,7 @@ export function startHostingListenRoom(
   channel.on('broadcast', { event: 'request_sync' }, ({ payload }) => {
     const guestId = String(payload?.guestId || '').trim() || 'guest';
     activeGuests.set(guestId, Date.now());
+    emitHostGuestCount();
     const snapshot = getSnapshot();
     if (snapshot && hostIsSubscribed) {
       channel
@@ -121,6 +145,7 @@ export function startHostingListenRoom(
     const guestId = String(payload?.guestId || '').trim();
     if (guestId) {
       activeGuests.delete(guestId);
+      emitHostGuestCount();
     }
   });
 
@@ -133,7 +158,7 @@ export function startHostingListenRoom(
 }
 
 export function broadcastHostListenState(snapshot: ListenTogetherSnapshot): void {
-  pruneExpiredGuests();
+  emitHostGuestCount();
   // Zero Supabase egress when no friends are listening along
   if (!hostChannel || !hostIsSubscribed || activeGuests.size === 0) {
     return;
@@ -149,6 +174,11 @@ export function broadcastHostListenState(snapshot: ListenTogetherSnapshot): void
 
 export function stopHostingListenRoom(): void {
   activeGuests.clear();
+  if (lastEmittedGuestCount !== 0) {
+    lastEmittedGuestCount = 0;
+    hostGuestCountListener?.(0);
+  }
+  hostGuestCountListener = null;
   hostIsSubscribed = false;
   hostRoomId = null;
   if (hostChannel) {

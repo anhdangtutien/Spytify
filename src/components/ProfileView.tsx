@@ -152,6 +152,10 @@ import {
 } from '../services/accountLifecycle';
 import { clearAppCache } from '../services/cacheCleanup';
 import {
+  isLoudnessNormalizationEnabled,
+  setLoudnessNormalizationEnabled,
+} from '../services/equalizer';
+import {
   DiscordRpcStatus,
   clearDiscordRpcPresence,
   getDiscordRpcStatus,
@@ -338,6 +342,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [discordRpcEnabled, setDiscordRpcEnabledState] = useState<boolean>(() =>
     isDiscordRpcEnabled()
   );
+  const [loudnessNormEnabled, setLoudnessNormEnabledState] = useState<boolean>(() =>
+    isLoudnessNormalizationEnabled()
+  );
   const [lowPowerMode, setLowPowerMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('spytify_low_power_mode') === 'true';
@@ -394,6 +401,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     if (typeof document !== 'undefined') {
       document.documentElement.classList.toggle('low-power-mode', next);
     }
+  };
+
+  const handleToggleLoudnessNorm = (next: boolean) => {
+    setLoudnessNormEnabledState(next);
+    setLoudnessNormalizationEnabled(next);
   };
 
   const handleConfirmClearCache = async () => {
@@ -4684,6 +4696,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </button>
                       </div>
                     )}
+                  </div>
+
+                  {/* Loudness Normalization */}
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {pickLang(language, {
+                          vi: 'Cân bằng âm lượng giữa các nguồn nhạc',
+                          en: 'Loudness Normalization',
+                          ja: 'ラウドネスノーマライゼーション',
+                          zh: '跨音源响度均衡 (Loudness Normalization)',
+                          ko: '음량 자동 평준화 (Loudness Normalization)',
+                        })}
+                      </p>
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {pickLang(language, {
+                          vi: 'Giữ mức âm lượng đồng đều giữa YouTube, Audius và nhạc máy khi chuyển bài.',
+                          en: 'Keeps playback volume consistent across YouTube, Audius, and local tracks.',
+                          ja: 'YouTube・Audius・ローカル曲の音量差を抑えて聴きやすくします。',
+                          zh: '切歌时保持 YouTube、Audius 与本地音乐音量平稳一致。',
+                          ko: 'YouTube, Audius 및 로컬 트랙 간 음량 차이를 자동으로 일정하게 유지합니다.',
+                        })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleLoudnessNorm(!loudnessNormEnabled)}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
+                        loudnessNormEnabled ? 'bg-emerald-500' : 'bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          loudnessNormEnabled ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
                   </div>
 
                   {/* Low-Power / Reduced Blur Mode */}

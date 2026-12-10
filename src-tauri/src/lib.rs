@@ -1385,14 +1385,48 @@ fn auth_check_2fa_by_identifier(
     db.get_user_2fa_by_identifier(&identifier)
 }
 
+const MAX_JSON_FILE_BYTES: u64 = 15 * 1024 * 1024;
+
+fn validate_json_file_path(raw: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("Đường dẫn tệp JSON không hợp lệ.".to_string());
+    }
+    let path = std::path::PathBuf::from(trimmed);
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Không cho phép truy cập đường dẫn chứa '..'.".to_string());
+    }
+    let ext_ok = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.eq_ignore_ascii_case("json"))
+        .unwrap_or(false);
+    if !ext_ok {
+        return Err("Chỉ hỗ trợ đọc/ghi tệp định dạng .json.".to_string());
+    }
+    Ok(path)
+}
+
 #[tauri::command]
 fn save_text_file(path: String, content: String) -> Result<(), String> {
-    std::fs::write(&path, content).map_err(|e| e.to_string())
+    let valid_path = validate_json_file_path(&path)?;
+    if (content.len() as u64) > MAX_JSON_FILE_BYTES {
+        return Err("Tệp JSON vượt quá giới hạn dung lượng 15 MB.".to_string());
+    }
+    std::fs::write(&valid_path, content).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn read_text_file(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+    let valid_path = validate_json_file_path(&path)?;
+    let meta = std::fs::metadata(&valid_path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_JSON_FILE_BYTES {
+        return Err("Tệp JSON vượt quá giới hạn dung lượng 15 MB.".to_string());
+    }
+    std::fs::read_to_string(&valid_path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2597,6 +2631,8 @@ fn clear_app_cache() -> Result<u64, String> {
         }
     }
 
+    cleared += proxy::prune_cover_cache(100, 20 * 1024 * 1024);
+
     Ok(cleared)
 }
 
@@ -2907,5 +2943,15 @@ mod tests {
             Some("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
         );
         assert_eq!(parse_sha256sums_for_file(sample, "Other.exe"), None);
+    }
+
+    #[test]
+    fn json_file_path_validator_blocks_non_json_and_traversal() {
+        assert!(validate_json_file_path(r"C:\Users\scout\backup.json").is_ok());
+        assert!(validate_json_file_path(r"C:\Users\scout\backup.JSON").is_ok());
+        assert!(validate_json_file_path(r"C:\Users\scout\secrets.env").is_err());
+        assert!(validate_json_file_path(r"C:\Users\scout\..\other\backup.json").is_err());
+        assert!(validate_json_file_path(r"\\evil\share\backup.json").is_err());
+        assert!(validate_json_file_path("").is_err());
     }
 }

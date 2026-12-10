@@ -165,6 +165,15 @@ export const EQ_PRESETS: EqualizerPreset[] = [
 
 const STORAGE_KEY = 'spytify_equalizer_settings_v1';
 const CUSTOM_PRESETS_KEY = 'spytify_custom_eq_presets_v1';
+const LOUDNESS_NORM_STORAGE_KEY = 'spytify_loudness_normalization';
+
+function readLoudnessNormPref(): boolean {
+  try {
+    return localStorage.getItem(LOUDNESS_NORM_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 export function loadCustomPresets(): CustomEqualizerPreset[] {
   try {
@@ -221,6 +230,9 @@ let preampNode: GainNode | null = null;
 let filterNodes: BiquadFilterNode[] = [];
 let bassBoostNode: BiquadFilterNode | null = null;
 let masterGainNode: GainNode | null = null;
+let loudnessCompressorNode: DynamicsCompressorNode | null = null;
+let loudnessMakeupNode: GainNode | null = null;
+let loudnessNormalizationEnabled = readLoudnessNormPref();
 let analyserNode: AnalyserNode | null = null;
 
 // 3D Spatial Audio Engine Nodes (Binaural Haas Crossfeed + Diffuse Atmosphere)
@@ -402,6 +414,10 @@ export function initAudioGraph(): boolean {
     spatialRoomGain.gain.value = 0.22;
 
     // Analyser node for real-time visual response
+    loudnessCompressorNode = ctx.createDynamicsCompressor();
+    loudnessMakeupNode = ctx.createGain();
+    applyLoudnessNormParameters(ctx, loudnessNormalizationEnabled);
+
     analyserNode = ctx.createAnalyser();
     analyserNode.fftSize = 256;
     analyserNode.smoothingTimeConstant = 0.8;
@@ -531,9 +547,11 @@ export function initAudioGraph(): boolean {
 
     vocalRemoverMerger.connect(vocalRemoverWetGain);
 
-    // Dry & Wet outputs -> Analyser -> Destination
-    vocalRemoverDryGain.connect(analyserNode);
-    vocalRemoverWetGain.connect(analyserNode);
+    // Dry & Wet outputs -> Loudness Normalization -> Analyser -> Destination
+    vocalRemoverDryGain.connect(loudnessCompressorNode);
+    vocalRemoverWetGain.connect(loudnessCompressorNode);
+    loudnessCompressorNode.connect(loudnessMakeupNode);
+    loudnessMakeupNode.connect(analyserNode);
     analyserNode.connect(ctx.destination);
 
     // Initialize with saved state
@@ -731,4 +749,33 @@ export function setVocalCutEnabled(enabled: boolean): boolean {
     vocalRemoverWetGain.gain.setValueAtTime(enabled ? 1.0 : 0.0, now);
   }
   return isVocalCutActive;
+}
+
+function applyLoudnessNormParameters(ctx: AudioContext, enabled: boolean): void {
+  if (!loudnessCompressorNode || !loudnessMakeupNode) return;
+  const now = ctx.currentTime;
+  loudnessCompressorNode.threshold.setTargetAtTime(enabled ? -18 : 0, now, 0.03);
+  loudnessCompressorNode.knee.setTargetAtTime(enabled ? 24 : 0, now, 0.03);
+  loudnessCompressorNode.ratio.setTargetAtTime(enabled ? 4 : 1, now, 0.03);
+  loudnessCompressorNode.attack.setTargetAtTime(enabled ? 0.008 : 0.003, now, 0.02);
+  loudnessCompressorNode.release.setTargetAtTime(0.25, now, 0.02);
+  loudnessMakeupNode.gain.setTargetAtTime(enabled ? 1.22 : 1.0, now, 0.04);
+}
+
+export function isLoudnessNormalizationEnabled(): boolean {
+  return loudnessNormalizationEnabled;
+}
+
+export function setLoudnessNormalizationEnabled(enabled: boolean): void {
+  loudnessNormalizationEnabled = Boolean(enabled);
+  try {
+    localStorage.setItem(LOUDNESS_NORM_STORAGE_KEY, loudnessNormalizationEnabled ? 'true' : 'false');
+  } catch {}
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) return;
+  if (!initAudioGraph()) return;
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+  applyLoudnessNormParameters(ctx, loudnessNormalizationEnabled);
 }

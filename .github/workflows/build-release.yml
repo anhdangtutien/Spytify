@@ -88,8 +88,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Big Update (Christmas Edition)'
-          releaseBody: 'Spytify v__VERSION__ Big Update (Christmas Edition): Giao diện Trang chủ & Smart DJ mới (Daily/Weekly Mix, Top 10 banner), quét & phát Video MP4 cục bộ nhãn LOSSLESS kèm popup tải Audio/MP4 + Checklist Album, ghim & xem lịch sử tin nhắn Spy Jam, Support Desk dán ảnh Ctrl+V và bảo mật Phase 6 (CSP, SHA-256 bắt buộc, Upstash Redis toàn bộ API).'
+          releaseName: 'Spytify v__VERSION__ — Performance & Listen Together Update'
+          releaseBody: 'Spytify v__VERSION__: Audio-Only YouTube Desktop mặc định (giảm mạnh RAM/GPU), Windows EcoQoS khi thu nhỏ, cache ảnh bìa ra ổ đĩa có tự dọn, Loudness Normalization, Discord Listen Together kèm bộ đếm người nghe & giao thức spytify://, cùng gia cố bảo mật toàn diện.'
           releaseDraft: false
           prerelease: false
 
@@ -202,8 +202,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Big Update (Christmas Edition)'
-          releaseBody: 'Spytify v__VERSION__ Big Update (Christmas Edition): Redesigned Home & Smart DJ (Daily/Weekly Mix, Top 10 banners), Local MP4 Floating Video (LOSSLESS) + Audio/MP4 Download & Album Checklist Popup, Spy Jam Pin & Edit History, Ctrl+V Support Screenshots, and Phase 6 Security Hardening (CSP, mandatory SHA-256, full Upstash rate limiting). Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseName: 'Spytify v__VERSION__ — Performance & Listen Together Update'
+          releaseBody: 'Spytify v__VERSION__: Desktop Audio-Only YouTube default (cuts iframe RAM/GPU drain), Windows EcoQoS Efficiency Mode on minimize/tray, auto-pruned disk cover cache, Low-Power blur toggle, WebAudio Loudness Normalization, Discord Listen Together (spytify:// + live host listener count), and defense-in-depth security hardening. Supports macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

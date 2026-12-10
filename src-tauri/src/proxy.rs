@@ -46,6 +46,61 @@ pub fn get_local_cover_url(filename: &str) -> String {
     format!("http://127.0.0.1:{}/cover/{}", PROXY_PORT, filename)
 }
 
+pub fn prune_cover_cache_in_dir(dir: &Path, max_files: usize, max_bytes: u64) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !is_valid_cover_filename(name) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let len = meta.len();
+        let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        total_bytes = total_bytes.saturating_add(len);
+        files.push((path, len, modified));
+    }
+
+    if files.len() <= max_files && total_bytes <= max_bytes {
+        return 0;
+    }
+
+    // Evict oldest modified files first
+    files.sort_by_key(|item| item.2);
+    let mut remaining_files = files.len();
+    let mut removed: u64 = 0;
+
+    for (path, len, _) in files {
+        if remaining_files <= max_files && total_bytes <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            remaining_files = remaining_files.saturating_sub(1);
+            total_bytes = total_bytes.saturating_sub(len);
+            removed += 1;
+        }
+    }
+
+    removed
+}
+
+pub fn prune_cover_cache(max_files: usize, max_bytes: u64) -> u64 {
+    prune_cover_cache_in_dir(&get_cover_cache_dir(), max_files, max_bytes)
+}
+
 pub fn get_proxy_token() -> &'static str {
     PROXY_TOKEN
         .get_or_init(|| {
@@ -733,6 +788,37 @@ mod tests {
         assert!(!is_valid_cover_filename("a1b2c3d4e5f60718.exe"));
         assert!(!is_valid_cover_filename("short.jpg"));
         assert!(!is_valid_cover_filename("a1b2c3d4e5f60718.jpg?x=1"));
+    }
+
+    #[test]
+    fn prune_cover_cache_evicts_oldest_files_over_limit() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(1);
+        let dir = std::env::temp_dir().join(format!("spytify_cover_prune_test_{}", nonce));
+        std::fs::create_dir_all(&dir).expect("create temp cover dir");
+
+        let f1 = dir.join("0000000000000001.jpg");
+        let f2 = dir.join("0000000000000002.jpg");
+        let f3 = dir.join("0000000000000003.jpg");
+        let unrelated = dir.join("keep_me.txt");
+
+        std::fs::write(&f1, vec![b'a'; 100]).expect("write f1");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&f2, vec![b'b'; 100]).expect("write f2");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&f3, vec![b'c'; 100]).expect("write f3");
+        std::fs::write(&unrelated, b"keep").expect("write unrelated");
+
+        let removed = prune_cover_cache_in_dir(&dir, 2, 1024);
+        assert_eq!(removed, 1);
+        assert!(!f1.exists());
+        assert!(f2.exists());
+        assert!(f3.exists());
+        assert!(unrelated.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

@@ -589,6 +589,14 @@ pub async fn perform_google_oauth(
         );
     }
 
+    if client_id.len() > 200
+        || !client_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err("Google Client ID không hợp lệ.".to_string());
+    }
+
     // 1. Bind local listener on 127.0.0.1:8989
     let redirect_uri = "http://127.0.0.1:8989/oauth/callback";
     let listener = TcpListener::bind("127.0.0.1:8989")
@@ -601,11 +609,14 @@ pub async fn perform_google_oauth(
         client_id, redirect_uri
     );
 
-    // Open user's default browser to Google login page
+    // Open user's default browser to Google login page (without spawning cmd.exe shell)
     #[cfg(target_os = "windows")]
     {
-        let _ = std::process::Command::new("cmd")
-            .args(&["/C", "start", &auth_url])
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &auth_url])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn();
     }
     #[cfg(target_os = "macos")]

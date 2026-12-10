@@ -74,10 +74,13 @@ pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
         .collect();
 
     // Step 2: Extract metadata in parallel across all CPU cores with Rayon
-    audio_files
+    let tracks: Vec<Track> = audio_files
         .par_iter()
         .filter_map(|file_path| extract_track_info(file_path))
-        .collect()
+        .collect();
+
+    crate::proxy::prune_cover_cache(400, 80 * 1024 * 1024);
+    tracks
 }
 
 pub fn scan_files(file_paths: Vec<String>) -> Vec<Track> {
@@ -97,10 +100,13 @@ pub fn scan_files(file_paths: Vec<String>) -> Vec<Track> {
         crate::proxy::register_allowed_audio_file(p);
     }
 
-    valid_files
+    let tracks: Vec<Track> = valid_files
         .par_iter()
         .filter_map(|file_path| extract_track_info(file_path))
-        .collect()
+        .collect();
+
+    crate::proxy::prune_cover_cache(400, 80 * 1024 * 1024);
+    tracks
 }
 
 pub fn extract_track_info(file_path: &Path) -> Option<Track> {

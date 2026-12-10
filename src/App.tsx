@@ -595,6 +595,7 @@ export default function App() {
   const spyJamAutoMinimizeRef = useRef<boolean>(loadSpyJamAutoMinimizePreference());
   const listenRoomIdRef = useRef<string>(getOrCreateListenRoomId());
   const [listenTogetherGuest, setListenTogetherGuest] = useState<{ roomId: string; hostName: string } | null>(null);
+  const [listenTogetherHostGuestCount, setListenTogetherHostGuestCount] = useState<number>(0);
   const listenSeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleListenTogetherDeepLinkRef = useRef<(rawUrl: string) => void>(() => {});
   const previousViewRef = useRef(currentView);
@@ -9113,10 +9114,16 @@ export default function App() {
     const rpcActive = isTauriApp && isDiscordRpcEnabled() && Boolean(currentTrack) && !listenTogetherGuest;
     if (!rpcActive) {
       stopHostingListenRoom();
+      setListenTogetherHostGuestCount(0);
       return;
     }
     const hostLabel = currentUser?.display_name || currentUser?.username || 'Spytify';
-    startHostingListenRoom(listenRoomIdRef.current, hostLabel, buildCurrentListenSnapshot);
+    startHostingListenRoom(
+      listenRoomIdRef.current,
+      hostLabel,
+      buildCurrentListenSnapshot,
+      setListenTogetherHostGuestCount
+    );
     const snapshot = buildCurrentListenSnapshot();
     if (snapshot) {
       broadcastHostListenState(snapshot);
@@ -10516,6 +10523,16 @@ export default function App() {
           >
             {language === 'vi' ? 'Rời phòng' : 'Leave'}
           </button>
+        </div>
+      )}
+      {!listenTogetherGuest && listenTogetherHostGuestCount > 0 && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#12121a]/95 border border-emerald-500/30 shadow-2xl backdrop-blur-md text-xs text-zinc-100">
+          <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="font-medium">
+            {language === 'vi'
+              ? `🎧 ${listenTogetherHostGuestCount} người đang cùng nghe với bạn`
+              : `🎧 ${listenTogetherHostGuestCount} listening along with you`}
+          </span>
         </div>
       )}
       {/* iOS Safari Add-to-Home-Screen PWA Banner (iPhone & iPad) */}
