@@ -609,6 +609,16 @@ export const WatchPartyStage: React.FC<WatchPartyStageProps> = ({
     };
 
     if (!mountPlayer()) {
+      if (
+        typeof document !== 'undefined' &&
+        !(window as any).YT?.Player &&
+        !document.querySelector('script[src="https://www.youtube.com/iframe_api"]')
+      ) {
+        const script = document.createElement('script');
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+        document.head.appendChild(script);
+      }
       pollTimer = window.setInterval(() => {
         if (mountPlayer() && pollTimer) {
           window.clearInterval(pollTimer);

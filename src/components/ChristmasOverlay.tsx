@@ -170,7 +170,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
 
     let width = window.innerWidth || 1280;
     let height = window.innerHeight || 720;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = 1;
 
     const ledgeHeightmaps = new WeakMap<Element, Float32Array>();
     let floorHeights = createSnowHeightmap(width, true);
@@ -252,7 +252,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
     const resize = () => {
       width = window.innerWidth || 1280;
       height = window.innerHeight || 720;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = 1;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -325,7 +325,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
 
     scanLedges();
 
-    const FLAKE_COUNT = 36;
+    const FLAKE_COUNT = 28;
     const flakes: SnowflakeParticle[] = Array.from({ length: FLAKE_COUNT }, (_, idx) => ({
       x: Math.random() * width,
       y: Math.random() * height,
@@ -372,11 +372,23 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
 
     let rafId = 0;
     let lastTime = performance.now();
-    const FRAME_INTERVAL = 1000 / 30; // Smooth & lightweight 30fps snow drift
+    const FRAME_INTERVAL = 1000 / 24; // Smooth & lightweight 24fps snow drift
+    const isPaused = () =>
+      document.hidden || document.documentElement.classList.contains('app-minimized');
+
+    const stopLoop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
 
     const tick = (now: number) => {
+      if (isPaused()) {
+        rafId = 0;
+        return;
+      }
       rafId = requestAnimationFrame(tick);
-      if (document.hidden || document.documentElement.classList.contains('app-minimized')) return;
       if (now - lastTime < FRAME_INTERVAL) return;
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
@@ -524,17 +536,45 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = ({
       }
     };
 
-    rafId = requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (rafId || isPaused()) return;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const syncPauseState = () => {
+      if (isPaused()) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    };
+
+    let classObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      classObserver = new MutationObserver(syncPauseState);
+      classObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
+
+    startLoop();
+    document.addEventListener('visibilitychange', syncPauseState);
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
 
     return () => {
-      cancelAnimationFrame(rafId);
+      stopLoop();
+      classObserver?.disconnect();
+      document.removeEventListener('visibilitychange', syncPauseState);
       playerBarObserver?.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [showSnow, isLight, snowMeltEnabled]);
 

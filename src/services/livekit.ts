@@ -1,7 +1,6 @@
-import {
+import type {
   Room,
-  RoomEvent,
-  Track,
+  Track as LiveKitTrack,
   RemoteTrack,
   RemoteAudioTrack,
   RemoteVideoTrack,
@@ -9,7 +8,6 @@ import {
   LocalParticipant,
   Participant,
   TrackPublication,
-  VideoPresets,
 } from 'livekit-client';
 import { toPerceptualVolume } from '../utils/trackUtils';
 import { DEFAULT_API_ORIGIN, getApiAuthToken, getClientAttestationHeaders, resolveApiEndpoint } from './apiAuth';
@@ -144,6 +142,7 @@ export type LiveKitDataListener = (
 ) => void;
 
 export class LiveKitVoiceEngine {
+  private lk: typeof import('livekit-client') | null = null;
   private room: Room | null = null;
   private currentRoomName: string | null = null;
   private isJoining: boolean = false;
@@ -163,8 +162,8 @@ export class LiveKitVoiceEngine {
   private localCameraTrack: MediaStreamTrack | null = null;
   private localScreenTrack: MediaStreamTrack | null = null;
   private localScreenAudioTrack: MediaStreamTrack | null = null;
-  private publishedOriginals: Map<Track.Source, MediaStreamTrack> = new Map();
-  private activeClones: Map<Track.Source, MediaStreamTrack> = new Map();
+  private publishedOriginals: Map<LiveKitTrack.Source, MediaStreamTrack> = new Map();
+  private activeClones: Map<LiveKitTrack.Source, MediaStreamTrack> = new Map();
   private videoSyncEpoch: number = 0;
   private remoteVideoReceivingEnabled: boolean = true;
   private preferredScreenFps: 30 | 60 = 30;
@@ -192,6 +191,13 @@ export class LiveKitVoiceEngine {
       this.onTrackUnsubscribed = callbacks.onTrackUnsubscribed;
       this.onParticipantDisconnected = callbacks.onParticipantDisconnected;
     }
+  }
+
+  private async loadLiveKitSdk(): Promise<typeof import('livekit-client')> {
+    if (!this.lk) {
+      this.lk = await import('livekit-client');
+    }
+    return this.lk;
   }
 
   /**
@@ -231,6 +237,7 @@ export class LiveKitVoiceEngine {
           maxAttempts = Math.max(1, Math.min(3, poolCount));
           console.log(`[LiveKit SFU] Connecting to ${serverUrl} (Weekly Pool #${poolIndex + 1})...`);
 
+          const { Room, Track, VideoPresets } = await this.loadLiveKitSdk();
           const room = new Room({
             adaptiveStream: false,
             dynacast: false,
@@ -422,6 +429,9 @@ export class LiveKitVoiceEngine {
   }
 
   private setupRoomListeners(room: Room) {
+    const lk = this.lk;
+    if (!lk) return;
+    const { RoomEvent, Track } = lk;
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, publication, participant: RemoteParticipant) => {
       console.log(`[LiveKit SFU] Remote track subscribed: ${track.kind} from ${participant.identity}`);
 
@@ -498,7 +508,7 @@ export class LiveKitVoiceEngine {
     room.on(RoomEvent.TrackMuted, (publication: TrackPublication, participant: Participant) => {
       if (
         publication.source === Track.Source.Microphone &&
-        (participant instanceof RemoteParticipant || participant.identity !== room.localParticipant.identity)
+        (participant instanceof lk.RemoteParticipant || participant.identity !== room.localParticipant.identity)
       ) {
         this.dataListener?.(
           { event: 'voice_mute', payload: { userId: participant.identity, isMuted: true }, ts: Date.now() },
@@ -510,7 +520,7 @@ export class LiveKitVoiceEngine {
     room.on(RoomEvent.TrackUnmuted, (publication: TrackPublication, participant: Participant) => {
       if (
         publication.source === Track.Source.Microphone &&
-        (participant instanceof RemoteParticipant || participant.identity !== room.localParticipant.identity)
+        (participant instanceof lk.RemoteParticipant || participant.identity !== room.localParticipant.identity)
       ) {
         this.dataListener?.(
           { event: 'voice_mute', payload: { userId: participant.identity, isMuted: false }, ts: Date.now() },
@@ -621,7 +631,7 @@ export class LiveKitVoiceEngine {
     return Boolean((trks && trks.size > 0) || (els && els.size > 0));
   }
 
-  private stopAndReleaseSource(source: Track.Source, room?: Room | null) {
+  private stopAndReleaseSource(source: LiveKitTrack.Source, room?: Room | null) {
     this.activeClones.delete(source);
     this.publishedOriginals.delete(source);
 
@@ -638,7 +648,7 @@ export class LiveKitVoiceEngine {
     }
   }
 
-  private async unpublishSourceAsync(source: Track.Source, room: Room) {
+  private async unpublishSourceAsync(source: LiveKitTrack.Source, room: Room) {
     this.activeClones.delete(source);
     const pub = room.localParticipant.getTrackPublication(source);
     if (pub?.track) {
@@ -652,7 +662,10 @@ export class LiveKitVoiceEngine {
     this.localCameraTrack = track;
     if (!track) {
       this.videoSyncEpoch += 1;
-      this.stopAndReleaseSource(Track.Source.Camera, this.room);
+      if (this.lk) {
+        const { Track } = this.lk;
+        this.stopAndReleaseSource(Track.Source.Camera, this.room);
+      }
     }
     return this.syncLocalVideo();
   }
@@ -663,9 +676,13 @@ export class LiveKitVoiceEngine {
     this.localScreenAudioTrack = track ? (audioTrack ?? null) : null;
     if (!track) {
       this.videoSyncEpoch += 1;
-      this.stopAndReleaseSource(Track.Source.ScreenShare, this.room);
-      this.stopAndReleaseSource(Track.Source.ScreenShareAudio, this.room);
-    } else if (!this.localScreenAudioTrack) {
+      if (this.lk) {
+        const { Track } = this.lk;
+        this.stopAndReleaseSource(Track.Source.ScreenShare, this.room);
+        this.stopAndReleaseSource(Track.Source.ScreenShareAudio, this.room);
+      }
+    } else if (!this.localScreenAudioTrack && this.lk) {
+      const { Track } = this.lk;
       this.stopAndReleaseSource(Track.Source.ScreenShareAudio, this.room);
     }
     return this.syncLocalVideo();
@@ -674,7 +691,8 @@ export class LiveKitVoiceEngine {
   setPreferredScreenFps(fps: 30 | 60) {
     this.preferredScreenFps = fps;
     const room = this.room;
-    if (!room) return;
+    if (!room || !this.lk) return;
+    const { Track } = this.lk;
     const pub = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
     const sender = (pub?.track as any)?.sender as RTCRtpSender | undefined;
     if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
@@ -705,9 +723,10 @@ export class LiveKitVoiceEngine {
 
   private async syncLocalVideo(): Promise<void> {
     const room = this.room;
-    if (!room) return;
+    if (!room || !this.lk) return;
+    const { Track } = this.lk;
     const myEpoch = ++this.videoSyncEpoch;
-    const sync = async (source: Track.Source, desired: MediaStreamTrack | null, name: string) => {
+    const sync = async (source: LiveKitTrack.Source, desired: MediaStreamTrack | null, name: string) => {
       const wanted = desired && desired.readyState === 'live' ? desired : null;
       const publishedOriginal = this.publishedOriginals.get(source) || null;
       const pub = room.localParticipant.getTrackPublication(source);
@@ -779,7 +798,8 @@ export class LiveKitVoiceEngine {
   async setLocalMicTrack(track: MediaStreamTrack | null, isMuted: boolean = false): Promise<void> {
     this.localMicTrack = track;
     const room = this.room;
-    if (!room) return;
+    if (!room || !this.lk) return;
+    const { Track } = this.lk;
     if (!track || track.readyState !== 'live') {
       if (this.publishedOriginals.has(Track.Source.Microphone)) {
         await this.unpublishSourceAsync(Track.Source.Microphone, room);
@@ -818,7 +838,8 @@ export class LiveKitVoiceEngine {
     echoCancellation: boolean;
   }): Promise<void> {
     const room = this.room;
-    if (!room) return;
+    if (!room || !this.lk) return;
+    const { Track } = this.lk;
     const trimmedDevice = (opts.deviceId || '').trim();
     if (trimmedDevice && typeof room.switchActiveDevice === 'function') {
       await room.switchActiveDevice('audioinput', trimmedDevice, true).catch(() => {});
@@ -837,7 +858,8 @@ export class LiveKitVoiceEngine {
   }
 
   setMicrophoneEnabled(enabled: boolean): Promise<void> {
-    if (!this.room) return Promise.resolve();
+    if (!this.room || !this.lk) return Promise.resolve();
+    const { Track } = this.lk;
     if (enabled) {
       this.room.startAudio().catch(() => {});
     }
@@ -967,6 +989,8 @@ export class LiveKitVoiceEngine {
 
   /** Gỡ camera / màn hình / mic rời khỏi SFU và giải phóng toàn bộ track clone. */
   private async detachLocalVideo(room: Room) {
+    if (!this.lk) return;
+    const { Track } = this.lk;
     if (this.publishedOriginals.has(Track.Source.Microphone)) {
       await this.unpublishSourceAsync(Track.Source.Microphone, room);
     }

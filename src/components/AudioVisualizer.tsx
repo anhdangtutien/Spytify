@@ -168,6 +168,13 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   currentTimeRef.current = currentTime;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
+  const wakeLoopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (isPlaying) {
+      wakeLoopRef.current?.();
+    }
+  }, [isPlaying]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -185,16 +192,21 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
     let animationId = 0;
     let lastTime = performance.now();
-    const FRAME_INTERVAL = 1000 / 60; // 60fps smooth physics
+    const FRAME_INTERVAL = 1000 / 30; // 30fps smooth physics
+    const isPaused = () =>
+      document.hidden || document.documentElement.classList.contains('app-minimized');
 
     const renderLoop = (now: number) => {
-      animationId = requestAnimationFrame(renderLoop);
-      if (document.hidden || document.documentElement.classList.contains('app-minimized')) return;
-      if (now - lastTime < FRAME_INTERVAL) return;
+      animationId = 0;
+      if (isPaused()) return;
+      if (now - lastTime < FRAME_INTERVAL) {
+        animationId = requestAnimationFrame(renderLoop);
+        return;
+      }
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
-      const dpr = Math.min(Math.max(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 2, 2), 3);
+      const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 2);
       const targetBufW = Math.round(CSS_WIDTH * dpr);
       const targetBufH = Math.round(CSS_HEIGHT * dpr);
       if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
@@ -276,7 +288,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       const amp = energyRef.current * (height * 0.42);
 
       // ─── Multi-Layer Fluid Waveform Rendering ───
-      const points = 120;
+      const points = 72;
       const step = width / (points - 1);
 
       // Layer 1: Ambient Under-Glow Translucent Area Fill
@@ -333,7 +345,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       // Layer 3: Primary Crest Wave
       ctx.save();
       ctx.shadowColor = isLight ? 'transparent' : effectiveAccent;
-      ctx.shadowBlur = isLight ? 0 : (isPlayingRef.current ? 9 : 4);
+      ctx.shadowBlur = isLight ? 0 : (isPlayingRef.current ? 4 : 0);
       ctx.strokeStyle = effectiveAccent;
       ctx.lineWidth = isLight ? 1.85 : 2.0;
       ctx.lineCap = 'round';
@@ -377,10 +389,50 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
         ctx.stroke();
         ctx.restore();
       }
+
+      if (isPlayingRef.current || energyRef.current > 0.085) {
+        animationId = requestAnimationFrame(renderLoop);
+      }
     };
 
-    animationId = requestAnimationFrame(renderLoop);
-    return () => cancelAnimationFrame(animationId);
+    const startLoop = () => {
+      if (animationId || isPaused()) return;
+      lastTime = performance.now() - FRAME_INTERVAL;
+      animationId = requestAnimationFrame(renderLoop);
+    };
+
+    const handleVisibilityChange = () => {
+      if (isPaused()) {
+        if (animationId) {
+          cancelAnimationFrame(animationId);
+          animationId = 0;
+        }
+      } else {
+        startLoop();
+      }
+    };
+
+    let classObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      classObserver = new MutationObserver(handleVisibilityChange);
+      classObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
+
+    wakeLoopRef.current = startLoop;
+    startLoop();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      if (animationId) cancelAnimationFrame(animationId);
+      classObserver?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      wakeLoopRef.current = null;
+      canvas.width = 0;
+      canvas.height = 0;
+    };
   }, [effectiveAccent, audioElement, isLight]);
 
   const sourceLabel = source ? SOURCE_LABELS[source] || source.toUpperCase() : '—';

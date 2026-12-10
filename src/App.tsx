@@ -449,11 +449,11 @@ export default function App() {
       return;
     }
     if (hasMountedCommunity && !isCommunityBackgroundBusy) {
-      // Sau 30 giây rời khỏi Spy Jam và không có cuộc gọi thoại, tự động giải phóng RAM (listener nền vẫn giữ thông báo)
+      // Sau 15 giây rời khỏi Spy Jam và không có cuộc gọi thoại, tự động giải phóng RAM (listener nền vẫn giữ thông báo)
       const unmountTimer = setTimeout(() => {
         setHasMountedCommunity(false);
         setCommunityServerColor(null);
-      }, 30_000);
+      }, 15_000);
       return () => clearTimeout(unmountTimer);
     }
   }, [currentView, isWebSpyJamOnly, hasMountedCommunity, isCommunityBackgroundBusy]);
