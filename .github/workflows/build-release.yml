@@ -56,7 +56,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.6: Bảo mật toàn diện phía máy chủ (/api/livekit-token, /api/account, bỏ password_cipher, siết CORS & Rate Limit); chuyển bài mượt hết nháy khung hình & thanh tiến trình; quét đủ thư mục cục bộ khi mở app và lọc lịch sử đã nghe; kích hoạt thật bộ cài đặt Thoại & Video (Noise Gate, Mic/Loa, FPS), sửa chia sẻ màn hình & chống dán trùng ảnh; thêm nút Sửa ứng dụng 1 chạm, đồng bộ Album Sáng/Giáng sinh và mục Giới thiệu & Liên hệ.'
+          releaseBody: 'Spytify v__VERSION__: Bảo mật toàn diện phía máy chủ, phát nhạc Hi-Fi đa nguồn không quảng cáo và phòng cộng đồng Spy Jam (LiveKit WebRTC, chia sẻ màn hình 1080p 60fps & Watch Party).'
           releaseDraft: false
           prerelease: false
 
@@ -114,7 +114,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Spytify v__VERSION__'
-          releaseBody: 'Spytify v1.3.6: Bảo mật toàn diện phía máy chủ (/api/livekit-token, /api/account, bỏ password_cipher, siết CORS & Rate Limit); chuyển bài mượt hết nháy khung hình & thanh tiến trình; quét đủ thư mục cục bộ khi mở app và lọc lịch sử đã nghe; kích hoạt thật bộ cài đặt Thoại & Video (Noise Gate, Mic/Loa, FPS), sửa chia sẻ màn hình & chống dán trùng ảnh; thêm nút Sửa ứng dụng 1 chạm, đồng bộ Album Sáng/Giáng sinh và mục Giới thiệu & Liên hệ. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
+          releaseBody: 'Spytify v__VERSION__: Bảo mật toàn diện phía máy chủ, phát nhạc Hi-Fi đa nguồn không quảng cáo và phòng cộng đồng Spy Jam. Hỗ trợ macOS Universal (Apple Silicon & Intel).'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

@@ -1,0 +1,91 @@
+name: Hide Old Releases (Keep Latest 10)
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_count:
+        description: 'Number of latest published releases to keep public'
+        required: false
+        default: '10'
+        type: string
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hide-old-releases.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  hide-old-releases:
+    name: Archive Old Releases to Draft
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep latest releases public and move older ones to draft
+        uses: actions/github-script@v7
+        env:
+          KEEP_COUNT: ${{ github.event.inputs.keep_count || '10' }}
+        with:
+          script: |
+            const rawKeep = parseInt(process.env.KEEP_COUNT || '10', 10);
+            const keepCount = Math.max(1, Number.isFinite(rawKeep) ? rawKeep : 10);
+            const { owner, repo } = context.repo;
+
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+
+            const published = releases.filter((r) => !r.draft);
+
+            const parseSemVer = (tag) => {
+              const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/i.exec(String(tag || '').trim());
+              if (!m) return null;
+              return {
+                major: parseInt(m[1], 10) || 0,
+                minor: parseInt(m[2], 10) || 0,
+                patch: parseInt(m[3], 10) || 0,
+                pre: m[4] || '',
+              };
+            };
+
+            published.sort((a, b) => {
+              const va = parseSemVer(a.tag_name);
+              const vb = parseSemVer(b.tag_name);
+              if (va && vb) {
+                if (vb.major !== va.major) return vb.major - va.major;
+                if (vb.minor !== va.minor) return vb.minor - va.minor;
+                if (vb.patch !== va.patch) return vb.patch - va.patch;
+                if (va.pre !== vb.pre) {
+                  if (!vb.pre) return 1;
+                  if (!va.pre) return -1;
+                  return vb.pre.localeCompare(va.pre);
+                }
+              } else if (vb && !va) {
+                return 1;
+              } else if (va && !vb) {
+                return -1;
+              }
+              const ta = Date.parse(a.published_at || a.created_at || '') || 0;
+              const tb = Date.parse(b.published_at || b.created_at || '') || 0;
+              return tb - ta;
+            });
+
+            const kept = published.slice(0, keepCount);
+            const toHide = published.slice(keepCount);
+
+            core.info(`Keeping latest ${kept.length} releases public: ${kept.map((r) => r.tag_name).join(', ')}`);
+            core.info(`Moving ${toHide.length} older releases to draft...`);
+
+            for (const rel of toHide) {
+              await github.rest.repos.updateRelease({
+                owner,
+                repo,
+                release_id: rel.id,
+                draft: true,
+              });
+              core.info(`Moved ${rel.tag_name} (id=${rel.id}) -> draft`);
+            }
