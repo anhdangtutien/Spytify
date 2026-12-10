@@ -1647,7 +1647,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     const fetchCalls: Array<{ url: string; init: RequestInit | undefined }> = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
         fetchCalls.push({ url: String(url), init });
         if (String(url).includes('spytify_profiles')) {
           return {
@@ -1739,7 +1739,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     const ownPatchUrls: string[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
         if (String(url).includes('spytify_direct_messages?select=')) {
           return {
             ok: true,
@@ -1890,7 +1890,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     let patchedPwd = false;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
         if (init?.method === 'PATCH' && String(url).includes('spytify_profiles?id=eq.usr_owner_1')) {
           patchedPwd = true;
           return { ok: true, status: 200, text: async () => JSON.stringify([]) };
@@ -1926,7 +1926,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     let otpPatched = false;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
         if (String(url).includes('/auth/v1/user')) {
           const userPayload = {
             id: 'sb_uid_1',
@@ -1978,5 +1978,74 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(profileViewSource).toContain('otpAccessToken: verifiedOtpAccessToken');
     expect(profileViewSource).toContain('totpCode: verifiedTotpCode');
     expect(profileViewSource).toContain('if (!cloudOk)');
+  });
+
+  it('falls back to service_role/default anon key on /auth/v1/user when SUPABASE_ANON_KEY is stale and returns fresh token on reset_password', async () => {
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'otp-fallback-session-secret';
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.SUPABASE_ANON_KEY = 'stale-revoked-anon-key';
+    env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+
+    const authHeadersSeen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
+        if (String(url).includes('/auth/v1/user')) {
+          const headers = (init?.headers || {}) as Record<string, string>;
+          authHeadersSeen.push(headers.apikey || '');
+          if (headers.apikey === 'stale-revoked-anon-key') {
+            return {
+              ok: false,
+              status: 401,
+              json: async () => ({ message: 'Invalid API key' }),
+              text: async () => '{"message":"Invalid API key"}',
+            };
+          }
+          const userPayload = { id: 'sb_uid_2', email: 'owner1@example.com' };
+          return {
+            ok: true,
+            status: 200,
+            json: async () => userPayload,
+            text: async () => JSON.stringify(userPayload),
+          };
+        }
+        if (init?.method === 'PATCH' && String(url).includes('spytify_profiles?id=eq.usr_owner_1')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+        if (String(url).includes('spytify_profiles?')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([{ id: 'usr_owner_1', username: 'owner1', email: 'owner1@example.com' }]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+
+    const resOtpFallback = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: 'Bearer supabase-email-otp-fallback-token',
+        },
+        body: {
+          action: 'reset_password',
+          userId: 'usr_owner_1',
+          newPassword: 'NewStrongPassword3!',
+        },
+      },
+      resOtpFallback
+    );
+
+    expect(authHeadersSeen).toContain('stale-revoked-anon-key');
+    expect(authHeadersSeen).toContain('srv-role-secret');
+    expect(resOtpFallback.statusCode).toBe(200);
+    expect(resOtpFallback.json().ok).toBe(true);
+    expect(String(resOtpFallback.json().token || '')).toMatch(/^spytify_v1\./);
   });
 });

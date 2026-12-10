@@ -795,9 +795,10 @@ export default async function handler(req, res) {
         }
       );
       if (!patchRes.ok) {
-        return sendJson(res, 502, { ok: false, error: 'Failed to reset password' });
+        return sendJson(res, 502, { ok: false, error: 'Failed to update new password in database' });
       }
-      return sendJson(res, 200, { ok: true });
+      const token = mintOptionalSessionToken(profile.id, profile.username || '');
+      return sendJson(res, 200, { ok: true, ...(token ? { token } : {}) });
     }
 
     if (action === 'set_two_factor') {

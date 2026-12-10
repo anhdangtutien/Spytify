@@ -463,30 +463,42 @@ export async function authenticateApiCaller(req) {
     return cached.value;
   }
 
-  const { url, anonKey } = getSupabaseServerConfig();
-  if (!url || !anonKey) {
+  const { url, anonKey, restKey } = getSupabaseServerConfig();
+  const candidateKeys = Array.from(
+    new Set([anonKey, restKey, DEFAULT_SUPABASE_ANON_KEY].filter(Boolean))
+  );
+  if (!url || candidateKeys.length === 0) {
     return { ok: false, status: 401, error: 'Invalid or expired authentication token' };
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(`${url}/auth/v1/user`, {
-      method: 'GET',
-      headers: {
-        apikey: anonKey,
-        Authorization: `Bearer ${token}`,
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      return { ok: false, status: 401, error: 'Invalid or expired authentication token' };
+    let user = null;
+    for (const candidateKey of candidateKeys) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(`${url}/auth/v1/user`, {
+          method: 'GET',
+          headers: {
+            apikey: candidateKey,
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          continue;
+        }
+        const parsed = await res.json();
+        if (parsed && typeof parsed.id === 'string' && parsed.id.trim()) {
+          user = parsed;
+          break;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
-    const user = await res.json();
-    if (!user || typeof user.id !== 'string' || !user.id.trim()) {
+    if (!user) {
       return { ok: false, status: 401, error: 'Invalid or expired authentication token' };
     }
 

@@ -894,6 +894,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
 
     setChangePasswordLoading(true);
+    let shouldClearTempOtpSession = false;
     try {
       let verifiedOtpAccessToken: string | null = null;
       let verifiedTotpCode: string | null = null;
@@ -934,33 +935,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           throw new Error('Chưa kết nối Supabase Cloud để xác minh mã Email OTP.');
         }
         try {
-          try {
-            sessionStorage.setItem(PASSWORD_RESET_OTP_ACTIVE_KEY, '1');
-          } catch {}
-          const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
-            email: cleanMail,
-            token: cleanOtp,
-            type: 'email',
-          });
-          const accessToken = !verifyErr ? (verifyData?.session?.access_token || null) : null;
-          await client.auth.signOut({ scope: 'local' }).catch(() => {});
-          if (!accessToken || !(verifyData?.session || verifyData?.user)) {
-            throw new Error(
-              pickLang(language, {
-                vi: 'Mã OTP qua Email không chính xác hoặc đã hết hạn.',
-                en: 'Email OTP code is incorrect or expired.',
-                ja: 'メール OTP コードが正しくないか、有効期限が切れています。',
-                zh: '邮箱验证码不正确或已过期。',
-                ko: '이메일 OTP 코드가 올바르지 않거나 만료되었습니다.',
-              })
-            );
-          }
-          verifiedOtpAccessToken = accessToken;
-        } finally {
-          try {
-            sessionStorage.removeItem(PASSWORD_RESET_OTP_ACTIVE_KEY);
-          } catch {}
+          sessionStorage.setItem(PASSWORD_RESET_OTP_ACTIVE_KEY, '1');
+        } catch {}
+        shouldClearTempOtpSession = true;
+        const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
+          email: cleanMail,
+          token: cleanOtp,
+          type: 'email',
+        });
+        const accessToken = !verifyErr ? (verifyData?.session?.access_token || null) : null;
+        if (!accessToken || !(verifyData?.session || verifyData?.user)) {
+          throw new Error(
+            pickLang(language, {
+              vi: 'Mã OTP qua Email không chính xác hoặc đã hết hạn.',
+              en: 'Email OTP code is incorrect or expired.',
+              ja: 'メール OTP コードが正しくないか、有効期限が切れています。',
+              zh: '邮箱验证码不正确或已过期。',
+              ko: '이메일 OTP 코드가 올바르지 않거나 만료되었습니다.',
+            })
+          );
         }
+        verifiedOtpAccessToken = accessToken;
       } else {
         // Xác thực qua mật khẩu hiện tại
         if (!currentPasswordInput) {
@@ -978,22 +973,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       // 2. Đồng bộ mật khẩu mới lên Cloud trước (máy chủ xác thực bắt buộc trước khi coi là thành công)
       if (isSupabaseConfigured()) {
+        let serverErrorDetail = '';
         const cloudOk = await cloudResetUserPassword(currentUser.id, '', '', {
           newPasswordPlain: newPasswordInput,
           currentPasswordPlain: changePasswordVerifyMode === 'password' ? currentPasswordInput : undefined,
           otpAccessToken: verifiedOtpAccessToken,
           totpCode: verifiedTotpCode,
+          onError: (msg, status) => {
+            serverErrorDetail = msg ? `${msg} (HTTP ${status})` : `HTTP ${status}`;
+          },
         });
         if (!cloudOk) {
-          throw new Error(
-            pickLang(language, {
-              vi: 'Xác minh trên máy chủ thất bại. Vui lòng kiểm tra lại thông tin xác thực và thử lại.',
-              en: 'Server verification failed. Please double-check your credentials and try again.',
-              ja: 'サーバーでの本人確認に失敗しました。認証情報をご確認のうえ再試行してください。',
-              zh: '服务器验证失败，请核对您的凭据后重试。',
-              ko: '서버 인증에 실패했습니다. 인증 정보를 확인한 후 다시 시도하세요.',
-            })
-          );
+          const baseErr = pickLang(language, {
+            vi: 'Xác minh trên máy chủ thất bại. Vui lòng kiểm tra lại thông tin xác thực và thử lại.',
+            en: 'Server verification failed. Please double-check your credentials and try again.',
+            ja: 'サーバーでの本人確認に失敗しました。認証情報をご確認のうえ再試行してください。',
+            zh: '服务器验证失败，请核对您的凭据后重试。',
+            ko: '서버 인증에 실패했습니다. 인증 정보를 확인한 후 다시 시도하세요.',
+          });
+          throw new Error(serverErrorDetail ? `${baseErr} [${serverErrorDetail}]` : baseErr);
         }
       }
 
@@ -1035,6 +1033,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     } catch (err: any) {
       setChangePasswordError(err?.message || 'Không thể đổi mật khẩu lúc này.');
     } finally {
+      if (shouldClearTempOtpSession) {
+        await getSupabaseClient()?.auth.signOut({ scope: 'local' }).catch(() => {});
+        try {
+          sessionStorage.removeItem(PASSWORD_RESET_OTP_ACTIVE_KEY);
+        } catch {}
+      }
       setChangePasswordLoading(false);
     }
   };

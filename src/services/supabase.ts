@@ -894,6 +894,7 @@ export async function cloudResetUserPassword(
     currentPasswordPlain?: string;
     otpAccessToken?: string | null;
     totpCode?: string | null;
+    onError?: (message: string, status: number) => void;
   }
 ): Promise<boolean> {
   if (!userId) return false;
@@ -918,6 +919,7 @@ export async function cloudResetUserPassword(
     return true;
   }
   if (apiRes.status !== 503 && apiRes.status !== 404) {
+    options?.onError?.(apiRes.data?.error || `HTTP ${apiRes.status}`, apiRes.status);
     return false;
   }
 
