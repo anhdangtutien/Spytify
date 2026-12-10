@@ -1,15 +1,18 @@
-name: Hide Old Releases (Keep Latest 10)
+name: Prune Old Releases (Keep Latest Only)
 
 on:
   workflow_dispatch:
     inputs:
       keep_count:
-        description: 'Number of latest published releases to keep public'
+        description: 'Number of latest published releases to keep'
         required: false
-        default: '10'
+        default: '1'
         type: string
   release:
     types: [published]
+  workflow_run:
+    workflows: ['Build & Release Spytify (Windows, macOS DMG)']
+    types: [completed]
   push:
     branches: [main]
     paths:
@@ -18,19 +21,24 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: prune-old-releases
+  cancel-in-progress: false
+
 jobs:
-  hide-old-releases:
-    name: Archive Old Releases to Draft
+  prune-old-releases:
+    name: Delete Old Releases (Keep Latest)
     runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     steps:
-      - name: Keep latest releases public and move older ones to draft
+      - name: Delete old published releases and archived drafts
         uses: actions/github-script@v7
         env:
-          KEEP_COUNT: ${{ github.event.inputs.keep_count || '10' }}
+          KEEP_COUNT: ${{ github.event.inputs.keep_count || '1' }}
         with:
           script: |
-            const rawKeep = parseInt(process.env.KEEP_COUNT || '10', 10);
-            const keepCount = Math.max(1, Number.isFinite(rawKeep) ? rawKeep : 10);
+            const rawKeep = parseInt(process.env.KEEP_COUNT || '1', 10);
+            const keepCount = Math.max(1, Number.isFinite(rawKeep) ? rawKeep : 1);
             const { owner, repo } = context.repo;
 
             const releases = await github.paginate(github.rest.repos.listReleases, {
@@ -40,6 +48,7 @@ jobs:
             });
 
             const published = releases.filter((r) => !r.draft);
+            const drafts = releases.filter((r) => r.draft);
 
             const parseSemVer = (tag) => {
               const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/i.exec(String(tag || '').trim());
@@ -74,18 +83,36 @@ jobs:
               return tb - ta;
             });
 
+            if (published.length === 0 || !Array.isArray(published[0].assets) || published[0].assets.length === 0) {
+              core.info('Latest published release missing or has no uploaded assets yet; skipping cleanup to keep installers available.');
+              return;
+            }
+
             const kept = published.slice(0, keepCount);
-            const toHide = published.slice(keepCount);
+            const oldPublished = published.slice(keepCount);
+            const cutoffMs = Date.now() - 30 * 60 * 1000;
+            const staleDrafts = drafts.filter((r) => {
+              const t = Date.parse(r.created_at || '');
+              return !Number.isFinite(t) || t < cutoffMs;
+            });
+            const toDelete = [...oldPublished, ...staleDrafts];
 
-            core.info(`Keeping latest ${kept.length} releases public: ${kept.map((r) => r.tag_name).join(', ')}`);
-            core.info(`Moving ${toHide.length} older releases to draft...`);
+            core.info(`Keeping latest ${kept.length} release(s): ${kept.map((r) => r.tag_name).join(', ')}`);
+            core.info(`Deleting ${oldPublished.length} old release(s) and ${staleDrafts.length} stale draft(s)...`);
 
-            for (const rel of toHide) {
-              await github.rest.repos.updateRelease({
-                owner,
-                repo,
-                release_id: rel.id,
-                draft: true,
-              });
-              core.info(`Moved ${rel.tag_name} (id=${rel.id}) -> draft`);
+            for (const rel of toDelete) {
+              try {
+                await github.rest.repos.deleteRelease({
+                  owner,
+                  repo,
+                  release_id: rel.id,
+                });
+                core.info(`Deleted release ${rel.tag_name || '(untagged)'} (id=${rel.id}, draft=${Boolean(rel.draft)})`);
+              } catch (err) {
+                if (err && err.status === 404) {
+                  core.info(`Release ${rel.tag_name || '(untagged)'} (id=${rel.id}) was already deleted.`);
+                  continue;
+                }
+                throw err;
+              }
             }

@@ -298,3 +298,68 @@ jobs:
         with:
           name: Spytify-Android-APK
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+
+  # ─────────────────────────────────────────────────────────────
+  # 4. CLEANUP OLD RELEASES (Keep only current tag release)
+  # ─────────────────────────────────────────────────────────────
+  cleanup-old-releases:
+    name: Delete Old Releases (Keep Current Only)
+    needs: [build-windows, build-macos]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete previous releases after new installers are uploaded
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const currentTag = context.ref.replace('refs/tags/', '');
+            const currentRelease = (
+              await github.rest.repos.getReleaseByTag({
+                owner,
+                repo,
+                tag: currentTag,
+              })
+            ).data;
+
+            if (currentRelease.draft || !Array.isArray(currentRelease.assets) || currentRelease.assets.length === 0) {
+              core.info(`Release ${currentTag} is draft or has no uploaded assets yet; skipping old release deletion.`);
+              return;
+            }
+
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+
+            const cutoffMs = Date.now() - 30 * 60 * 1000;
+            const toDelete = releases.filter((r) => {
+              if (r.id === currentRelease.id) return false;
+              if (r.draft) {
+                const createdMs = Date.parse(r.created_at || '');
+                if (Number.isFinite(createdMs) && createdMs >= cutoffMs) {
+                  return false;
+                }
+              }
+              return true;
+            });
+
+            core.info(`Keeping current release ${currentTag} (id=${currentRelease.id}); deleting ${toDelete.length} older release(s)...`);
+
+            for (const rel of toDelete) {
+              try {
+                await github.rest.repos.deleteRelease({
+                  owner,
+                  repo,
+                  release_id: rel.id,
+                });
+                core.info(`Deleted release ${rel.tag_name || '(untagged)'} (id=${rel.id}, draft=${Boolean(rel.draft)})`);
+              } catch (err) {
+                if (err && err.status === 404) {
+                  core.info(`Release ${rel.tag_name || '(untagged)'} (id=${rel.id}) was already deleted.`);
+                  continue;
+                }
+                throw err;
+              }
+            }
