@@ -1084,7 +1084,7 @@ const PROFILE_BANNER_COLORS = [
   '#0f172a',
 ];
 
-export const CommunityView: React.FC<CommunityViewProps> = ({
+export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   currentUser,
   albums = [],
   currentTrack,
@@ -30919,4 +30919,4 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       />
     </div>
   );
-};
+});

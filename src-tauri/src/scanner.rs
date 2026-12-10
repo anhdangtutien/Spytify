@@ -7,11 +7,47 @@ use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, Tag, TagExt};
 use rayon::prelude::*;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "mp4", "aac", "opus", "wma", "webm"];
+
+fn cache_local_cover_art(data: &[u8], mime: &str) -> Option<String> {
+    if data.is_empty() || data.len() > 5 * 1024 * 1024 {
+        return None;
+    }
+
+    let ext = if mime.contains("png") {
+        "png"
+    } else if mime.contains("webp") {
+        "webp"
+    } else {
+        "jpg"
+    };
+
+    let digest = Sha256::digest(data);
+    let mut hex_prefix = String::with_capacity(16);
+    for b in &digest[..8] {
+        use std::fmt::Write;
+        let _ = write!(&mut hex_prefix, "{:02x}", b);
+    }
+    let filename = format!("{}.{}", hex_prefix, ext);
+    let dir = crate::proxy::get_cover_cache_dir();
+
+    if fs::create_dir_all(&dir).is_ok() {
+        let dest = dir.join(&filename);
+        if dest.exists() || fs::write(&dest, data).is_ok() {
+            return Some(crate::proxy::get_local_cover_url(&filename));
+        }
+    }
+
+    if data.len() <= 256 * 1024 {
+        return Some(format!("data:{};base64,{}", mime, BASE64.encode(data)));
+    }
+    None
+}
 
 pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
     let path = folder_path.as_ref();
@@ -111,8 +147,7 @@ pub fn extract_track_info(file_path: &Path) -> Option<Track> {
 
                 if let Some(pic) = t.pictures().first() {
                     let mime = pic.mime_type().map(|m| m.as_str()).unwrap_or("image/jpeg");
-                    let b64 = BASE64.encode(pic.data());
-                    cover_art = Some(format!("data:{};base64,{}", mime, b64));
+                    cover_art = cache_local_cover_art(pic.data(), mime);
                 }
             }
 
@@ -136,8 +171,10 @@ pub fn extract_track_info(file_path: &Path) -> Option<Track> {
                                     } else {
                                         "image/jpeg"
                                     };
-                                    cover_art = Some(format!("data:{};base64,{}", mime, BASE64.encode(&data)));
-                                    break;
+                                    cover_art = cache_local_cover_art(&data, mime);
+                                    if cover_art.is_some() {
+                                        break;
+                                    }
                                 }
                             }
                         }

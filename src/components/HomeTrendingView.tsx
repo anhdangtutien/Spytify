@@ -894,7 +894,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
 
 // Curated artist avatars and default recommendations are imported from ../utils/artistAvatars
 
-export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
+export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   currentUser,
   onPlaySearchResult,
   currentTrack,
@@ -2517,4 +2517,4 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
       )}
     </div>
   );
-};
+});

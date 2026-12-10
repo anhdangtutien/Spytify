@@ -21,6 +21,11 @@
     } else {
       document.documentElement.classList.remove('christmas-theme');
     }
+    if (localStorage.getItem('spytify_low_power_mode') === 'true') {
+      document.documentElement.classList.add('low-power-mode');
+    } else {
+      document.documentElement.classList.remove('low-power-mode');
+    }
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute(

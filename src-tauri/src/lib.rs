@@ -286,6 +286,13 @@ mod win_mem {
         pub peak_pagefile_usage: usize,
     }
 
+    #[repr(C)]
+    pub struct ProcessPowerThrottlingState {
+        pub version: u32,
+        pub control_mask: u32,
+        pub state_mask: u32,
+    }
+
     #[link(name = "kernel32")]
     extern "system" {
         pub fn GetCurrentProcess() -> isize;
@@ -297,6 +304,13 @@ mod win_mem {
         pub fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> isize;
         pub fn Process32FirstW(snapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
         pub fn Process32NextW(snapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        pub fn SetProcessInformation(
+            h_process: isize,
+            process_information_class: u32,
+            process_information: *const std::ffi::c_void,
+            process_information_size: u32,
+        ) -> i32;
+        pub fn SetPriorityClass(h_process: isize, dw_priority_class: u32) -> i32;
     }
 }
 
@@ -405,6 +419,69 @@ pub fn trim_process_memory() {}
 #[tauri::command]
 fn trim_memory() -> Result<(), String> {
     trim_process_memory();
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+pub fn set_process_tree_efficiency_mode(enabled: bool) {
+    use win_mem::*;
+    const PROCESS_SET_INFORMATION: u32 = 0x0200;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const PROCESS_POWER_THROTTLING: u32 = 4;
+    const PROCESS_POWER_THROTTLING_EXECUTION_SPEED: u32 = 0x1;
+    const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+    const PROCESS_MODE_BACKGROUND_END_FALLBACK: u32 = 0x0000_4000; // BELOW_NORMAL_PRIORITY_CLASS
+
+    let throttling = ProcessPowerThrottlingState {
+        version: 1,
+        control_mask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        state_mask: if enabled {
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
+    };
+    let priority = if enabled {
+        PROCESS_MODE_BACKGROUND_END_FALLBACK
+    } else {
+        NORMAL_PRIORITY_CLASS
+    };
+
+    unsafe {
+        let root_pid = GetCurrentProcessId();
+        let tree_pids = get_tree_pids(root_pid);
+        for pid in tree_pids {
+            let h_proc = if pid == root_pid {
+                GetCurrentProcess()
+            } else {
+                OpenProcess(
+                    PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+                    0,
+                    pid,
+                )
+            };
+            if h_proc != 0 {
+                let _ = SetProcessInformation(
+                    h_proc,
+                    PROCESS_POWER_THROTTLING,
+                    (&throttling as *const ProcessPowerThrottlingState).cast(),
+                    std::mem::size_of::<ProcessPowerThrottlingState>() as u32,
+                );
+                let _ = SetPriorityClass(h_proc, priority);
+                if pid != root_pid {
+                    CloseHandle(h_proc);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_process_tree_efficiency_mode(_enabled: bool) {}
+
+#[tauri::command]
+fn set_efficiency_mode(enabled: bool) -> Result<(), String> {
+    set_process_tree_efficiency_mode(enabled);
     Ok(())
 }
 
@@ -2560,6 +2637,7 @@ pub fn run() {
                 }
             }
             if let Some(window) = app.get_webview_window("main") {
+                set_process_tree_efficiency_mode(false);
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -2603,6 +2681,7 @@ pub fn run() {
                     match event.id.as_ref() {
                         "show" => {
                             if let Some(window) = app.get_webview_window("main") {
+                                set_process_tree_efficiency_mode(false);
                                 let _ = window.show();
                                 let _ = window.unminimize();
                                 let _ = window.set_focus();
@@ -2640,6 +2719,7 @@ pub fn run() {
                     {
                         let app = tray.app_handle();
                         if let Some(window) = app.get_webview_window("main") {
+                            set_process_tree_efficiency_mode(false);
                             let _ = window.show();
                             let _ = window.unminimize();
                             let _ = window.set_focus();
@@ -2664,6 +2744,7 @@ pub fn run() {
                         let _ = window.hide();
                         let _ = window.emit("app-window-state", "hidden");
                         trim_process_memory();
+                        set_process_tree_efficiency_mode(true);
                     } else {
                         let _ = window.emit("app-close-requested", ());
                         api.prevent_close();
@@ -2679,7 +2760,9 @@ pub fn run() {
                     if let Ok(true) = window.is_minimized() {
                         let _ = window.emit("app-window-state", "minimized");
                         trim_process_memory();
+                        set_process_tree_efficiency_mode(true);
                     } else {
+                        set_process_tree_efficiency_mode(false);
                         let _ = window.emit("app-window-state", "normal");
                     }
                 }
@@ -2749,6 +2832,7 @@ pub fn run() {
             get_default_download_directory,
             download_track,
             trim_memory,
+            set_efficiency_mode,
             get_lan_stream_info,
             resolve_youtube_music_stream,
             check_youtube_embeddable,

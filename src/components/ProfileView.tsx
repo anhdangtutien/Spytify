@@ -338,6 +338,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [discordRpcEnabled, setDiscordRpcEnabledState] = useState<boolean>(() =>
     isDiscordRpcEnabled()
   );
+  const [lowPowerMode, setLowPowerMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('spytify_low_power_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [discordRpcStatus, setDiscordRpcStatus] = useState<DiscordRpcStatus>(() =>
     getDiscordRpcStatus()
   );
@@ -377,6 +384,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       clearDiscordRpcPresence().catch(() => {});
     }
     window.dispatchEvent(new CustomEvent('spytify:discord-rpc-changed', { detail: { enabled: next } }));
+  };
+
+  const handleToggleLowPowerMode = (next: boolean) => {
+    setLowPowerMode(next);
+    try {
+      localStorage.setItem('spytify_low_power_mode', next ? 'true' : 'false');
+    } catch {}
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('low-power-mode', next);
+    }
   };
 
   const handleConfirmClearCache = async () => {
@@ -4667,6 +4684,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </button>
                       </div>
                     )}
+                  </div>
+
+                  {/* Low-Power / Reduced Blur Mode */}
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {pickLang(language, {
+                          vi: 'Chế độ hiệu năng nhẹ (Giảm tải GPU / RAM)',
+                          en: 'Low-Power Mode (Reduce GPU & RAM usage)',
+                          ja: '省電力モード (GPU / RAM 負荷軽減)',
+                          zh: '轻量节能模式 (降低 GPU / 内存占用)',
+                          ko: '저전력 모드 (GPU / RAM 사용량 감소)',
+                        })}
+                      </p>
+                      <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {pickLang(language, {
+                          vi: 'Tắt làm mờ kính (backdrop-blur) và hiệu ứng nền giúp máy yếu mượt hơn.',
+                          en: 'Disable glass blur effects and decorative animations for lighter resource usage.',
+                          ja: 'ガラスのぼかし効果や背景アニメーションを無効化して軽量化します。',
+                          zh: '关闭毛玻璃模糊和背景装饰动画以减少资源占用。',
+                          ko: '배경 블러 효과와 장식 애니메이션을 꺼서 리소스를 절약합니다.',
+                        })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleLowPowerMode(!lowPowerMode)}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
+                        lowPowerMode ? 'bg-emerald-500' : 'bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          lowPowerMode ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
                   </div>
 
                   {/* Version updater */}

@@ -108,9 +108,12 @@ export async function syncDiscordRpcPresence(
       ? Math.max(0, Math.round(track.duration_secs - currentTimeSecs))
       : null;
 
+  const rawCover = (track.cover_art || '').trim();
   const largeImage =
-    track.cover_art && /^https?:\/\//i.test(track.cover_art.trim())
-      ? track.cover_art.trim()
+    rawCover &&
+    /^https?:\/\//i.test(rawCover) &&
+    !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(rawCover)
+      ? rawCover
       : DEFAULT_SPYTIFY_RPC_IMAGE_URL;
 
   const listenUrl = buildListenTogetherUrl({

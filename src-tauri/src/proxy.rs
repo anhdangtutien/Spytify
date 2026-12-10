@@ -14,6 +14,38 @@ static PROXY_TOKEN: OnceLock<String> = OnceLock::new();
 static ALLOWED_AUDIO_ROOTS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
 static ALLOWED_AUDIO_FILES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
+pub fn get_cover_cache_dir() -> PathBuf {
+    std::env::var("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            std::env::var("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| std::env::temp_dir())
+        })
+        .join("Spytify")
+        .join("covers")
+}
+
+pub fn is_valid_cover_filename(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 40 || trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains("..") {
+        return false;
+    }
+    let Some((stem, ext)) = trimmed.rsplit_once('.') else {
+        return false;
+    };
+    let valid_ext = matches!(ext, "jpg" | "png" | "webp");
+    let valid_stem = (16..=32).contains(&stem.len())
+        && stem
+            .chars()
+            .all(|c| matches!(c, '0'..='9' | 'a'..='f'));
+    valid_ext && valid_stem
+}
+
+pub fn get_local_cover_url(filename: &str) -> String {
+    format!("http://127.0.0.1:{}/cover/{}", PROXY_PORT, filename)
+}
+
 pub fn get_proxy_token() -> &'static str {
     PROXY_TOKEN
         .get_or_init(|| {
@@ -343,6 +375,20 @@ async fn handle_socket(
                 header_token = Some(line[idx + 1..].trim().to_string());
             }
         }
+    }
+
+    // Route 0: Local loopback-only cached album cover art (/cover/<sha256>.jpg|png|webp)
+    if raw_uri.starts_with("/cover/") {
+        let is_loopback = socket
+            .peer_addr()
+            .map(|addr| addr.ip().is_loopback())
+            .unwrap_or(false);
+        if !is_loopback {
+            let response = "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden";
+            socket.write_all(response.as_bytes()).await?;
+            return Ok(());
+        }
+        return handle_cover_file(socket, &raw_uri["/cover/".len()..], method == "HEAD").await;
     }
 
     // Require valid per-session token on EVERY request (blocks unauthenticated LAN sniffing/downloads)
@@ -678,4 +724,59 @@ mod tests {
             Some("/local?path=song.mp3&token=test_secret_token_value_123456".to_string())
         );
     }
+
+    #[test]
+    fn cover_filename_validator_blocks_traversal_and_bad_extensions() {
+        assert!(is_valid_cover_filename("a1b2c3d4e5f60718.jpg"));
+        assert!(is_valid_cover_filename("0123456789abcdef0123456789abcdef.webp"));
+        assert!(!is_valid_cover_filename("../spytify.db"));
+        assert!(!is_valid_cover_filename("a1b2c3d4e5f60718.exe"));
+        assert!(!is_valid_cover_filename("short.jpg"));
+        assert!(!is_valid_cover_filename("a1b2c3d4e5f60718.jpg?x=1"));
+    }
+}
+
+async fn handle_cover_file(
+    socket: &mut tokio::net::TcpStream,
+    raw_filename: &str,
+    head_only: bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let filename = raw_filename.split('?').next().unwrap_or("").trim();
+    if !is_valid_cover_filename(filename) {
+        let response = "HTTP/1.1 400 Bad Request\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nInvalid cover path";
+        socket.write_all(response.as_bytes()).await?;
+        return Ok(());
+    }
+
+    let path = get_cover_cache_dir().join(filename);
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        let response = "HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCover not found";
+        socket.write_all(response.as_bytes()).await?;
+        return Ok(());
+    };
+
+    let content_type = if filename.ends_with(".png") {
+        "image/png"
+    } else if filename.ends_with(".webp") {
+        "image/webp"
+    } else {
+        "image/jpeg"
+    };
+
+    let header = format!(
+        "HTTP/1.1 200 OK\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Content-Type: {}\r\n\
+         Content-Length: {}\r\n\
+         Cache-Control: public, max-age=31536000, immutable\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         Connection: close\r\n\r\n",
+        content_type,
+        bytes.len()
+    );
+    socket.write_all(header.as_bytes()).await?;
+    if !head_only {
+        socket.write_all(&bytes).await?;
+    }
+    Ok(())
 }

@@ -35,7 +35,7 @@ interface TrackTableProps {
 const ROW_HEIGHT = 54;
 const OVERSCAN = 6;
 
-export const TrackTable: React.FC<TrackTableProps> = ({
+export const TrackTable: React.FC<TrackTableProps> = React.memo(({
   tracks,
   currentTrack,
   isPlaying,
@@ -803,4 +803,4 @@ export const TrackTable: React.FC<TrackTableProps> = ({
       </div>
     </div>
   );
-};
+});

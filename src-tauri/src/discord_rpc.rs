@@ -154,7 +154,11 @@ pub fn resolve_large_image(raw: Option<&str>) -> String {
     if let Some(s) = raw {
         let trimmed = s.trim();
         let lower = trimmed.to_ascii_lowercase();
-        if (lower.starts_with("https://") || lower.starts_with("http://")) && trimmed.len() <= 256 {
+        if (lower.starts_with("https://") || lower.starts_with("http://"))
+            && !lower.contains("://127.0.0.1")
+            && !lower.contains("://localhost")
+            && trimmed.len() <= 256
+        {
             return trimmed.to_string();
         }
     }

@@ -25,7 +25,7 @@ interface SidebarProps {
   communityUnreadCount?: number;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
+export const Sidebar: React.FC<SidebarProps> = React.memo(({
   currentView,
   onViewChange,
   onSelectFolder,
@@ -345,4 +345,4 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
     </aside>
   );
-};
+});
