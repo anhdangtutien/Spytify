@@ -1,6 +1,6 @@
 [package]
 name = "snutify"
-version = "1.3.8"
+version = "1.3.9"
 description = "Spytify - Spy Music"
 authors = ["Spytify Team", "anhdangtutien"]
 edition = "2021"

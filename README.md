@@ -1,8 +1,8 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.3.8 · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.3.9 · Christmas Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.3.8_CHRISTMAS-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.3.9_CHRISTMAS-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_STUDIO-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-NATIVE_AUDIO_&_OTA-DEA584?style=for-the-badge&logo=rust&logoColor=black)
@@ -11,15 +11,19 @@
 
 **Ultra-lightweight Hi-Fi Music Player & Real-time Spy Jam Community Hub — Holiday Christmas Edition.**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v138) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v138)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v139) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v139)
 
 </div>
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.3.8
+## 🇻🇳 Tiếng Việt — Điểm mới trong v1.3.9
 
-Spytify **v1.3.8** kế thừa trọn vẹn lớp **gia cố bảo mật toàn diện (v1.3.7)** và bổ sung các bản vá đồng bộ & độ ổn định máy chủ quan trọng:
+Spytify **v1.3.9** hoàn thiện **bảo mật Phase 4** kết hợp toàn bộ lớp bảo vệ & đồng bộ từ v1.3.7–v1.3.8:
+
+- **🔐 Bảo mật Phase 4 (PBKDF2, 2FA Challenge Gating, `/api/library` & LiveKit Vault)**:
+  - Khóa tuyệt đối hành vi ghi đè tài khoản ở `/api/account` (`register`), nâng cấp băm mật khẩu lên PBKDF2-SHA256 và chỉ cấp session token sau khi vượt qua bước 2FA (`challengeToken`).
+  - Bảo vệ thư viện nhạc (`spytify_albums`, `spytify_favorites`, `spytify_history`) qua `/api/library`, giới hạn tần suất lời mời Realtime và hỗ trợ không giới hạn node LiveKit bảo mật từ Server Vault.
 
 - **🔄 Đồng bộ Server tự phục hồi, API Theo dõi & Sửa lỗi gửi tin nhắn (`502`)**:
   - Đồng bộ hóa mã phòng hệ thống & API `follow_graph` trên `/api/community`, tự động khôi phục danh sách máy chủ bị ẩn nhầm khi lỗi mạng tạm thời.
@@ -38,9 +42,12 @@ Spytify **v1.3.8** kế thừa trọn vẹn lớp **gia cố bảo mật toàn d
 
 ---
 
-## 🇬🇧 English — What's New in v1.3.8
+## 🇬🇧 English — What's New in v1.3.9
 
-Spytify **v1.3.8** builds on the **end-to-end security hardening (v1.3.7)** with key server-sync and API reliability fixes:
+Spytify **v1.3.9** completes **Phase 4 security hardening** on top of the security and server-sync fixes in v1.3.7–v1.3.8:
+
+- **🔐 Phase 4 Security (PBKDF2, 2FA Challenge Gating, `/api/library` & LiveKit Vault)**:
+  - Locks `register` against account takeover, upgrades passwords to PBKDF2-SHA256, gates `spytify_v1.` session tokens behind server-verified 2FA `challengeToken`s, moves music library sync behind `/api/library`, throttles Realtime invites, and adds unlimited Vault LiveKit pools.
 
 - **🔄 Self-Healing Server Sync, Follow-Graph API & Messaging Reliability (`502` Fix)**:
   - Aligns server registry & follow-graph endpoints in `/api/community` with automatic self-healing restoration for transiently missed servers.
@@ -71,8 +78,8 @@ Spytify **v1.3.8** builds on the **end-to-end security hardening (v1.3.7)** with
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.3.8)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.3.8)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.3.9)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.3.9)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)
