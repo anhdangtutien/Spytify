@@ -83,6 +83,99 @@ function sanitizeActionUrl(rawUrl) {
   return undefined;
 }
 
+export function maskApiKey(key) {
+  const clean = String(key || '').trim();
+  if (!clean) return '***';
+  if (clean.length <= 8) return `${clean.slice(0, 2)}***`;
+  return `${clean.slice(0, 5)}***${clean.slice(-3)}`;
+}
+
+export function isValidLiveKitWssUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.includes('@') || /[\s\u0000-\u001f\u007f]/.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'wss:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || !host.includes('.')) return false;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+      host.startsWith('[')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getVercelEnvLiveKitPools(env = process.env) {
+  const pools = [];
+  const rawPoolsJson = String(env?.LIVEKIT_POOLS_JSON || '').trim();
+  if (rawPoolsJson) {
+    try {
+      const parsed = JSON.parse(rawPoolsJson);
+      if (Array.isArray(parsed)) {
+        parsed.forEach((item, idx) => {
+          const url = String(item?.url || '').trim();
+          const apiKey = String(item?.apiKey || '').trim();
+          const apiSecret = String(item?.apiSecret || '').trim();
+          if (url && apiKey && apiSecret) {
+            pools.push({
+              id: `env_json_${idx + 1}`,
+              name: String(item?.name || `Vercel Pool #${idx + 1}`).trim(),
+              url,
+              apiKeyPreview: maskApiKey(apiKey),
+              enabled: true,
+              isPrimary: idx === 0,
+              source: 'vercel',
+            });
+          }
+        });
+      }
+    } catch {}
+  }
+
+  const pUrl = String(env?.LIVEKIT_URL || '').trim();
+  const pKey = String(env?.LIVEKIT_API_KEY || '').trim();
+  const pSec = String(env?.LIVEKIT_API_SECRET || '').trim();
+  if (pUrl && pKey && pSec && !pools.some((p) => p.url.toLowerCase() === pUrl.toLowerCase())) {
+    pools.push({
+      id: 'env_primary',
+      name: 'LiveKit SFU 1 (Vercel Primary)',
+      url: pUrl,
+      apiKeyPreview: maskApiKey(pKey),
+      enabled: true,
+      isPrimary: pools.length === 0,
+      source: 'vercel',
+    });
+  }
+
+  const bUrl = String(env?.LIVEKIT_BACKUP_URL || '').trim();
+  const bKey = String(env?.LIVEKIT_BACKUP_API_KEY || '').trim();
+  const bSec = String(env?.LIVEKIT_BACKUP_API_SECRET || '').trim();
+  if (bUrl && bKey && bSec && !pools.some((p) => p.url.toLowerCase() === bUrl.toLowerCase())) {
+    pools.push({
+      id: 'env_backup',
+      name: 'LiveKit SFU 2 (Vercel Backup)',
+      url: bUrl,
+      apiKeyPreview: maskApiKey(bKey),
+      enabled: true,
+      isPrimary: pools.length === 0,
+      source: 'vercel',
+    });
+  }
+
+  return pools;
+}
+
 export function sanitizePublishedRemoteConfig(rawConfig) {
   if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
     return { ok: false, error: 'Config object is required' };
@@ -199,7 +292,7 @@ async function supabaseServiceFetch(path, options = {}) {
       ok: res.ok,
       status: res.status,
       data,
-      contentRange: res.headers.get('content-range'),
+      contentRange: res.headers?.get?.('content-range') || null,
     };
   } finally {
     clearTimeout(timer);
@@ -332,8 +425,138 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true, config: cleanConfig });
     }
 
+    if (action === 'list_livekit_pools') {
+      const envPools = getVercelEnvLiveKitPools();
+      const dbRes = await supabaseServiceFetch(
+        'spytify_livekit_pools?select=id,name,url,api_key,enabled,is_primary,updated_at&order=is_primary.desc,updated_at.asc'
+      ).catch(() => ({ ok: false, data: [] }));
+
+      const dbPools =
+        dbRes.ok && Array.isArray(dbRes.data)
+          ? dbRes.data.map((row) => ({
+              id: String(row.id),
+              name: String(row.name || 'LiveKit Vault Node'),
+              url: String(row.url || ''),
+              apiKeyPreview: maskApiKey(row.api_key),
+              enabled: Boolean(row.enabled),
+              isPrimary: Boolean(row.is_primary),
+              source: 'database',
+              updatedAt: row.updated_at || undefined,
+            }))
+          : [];
+
+      const mergedMap = new Map();
+      for (const p of [...dbPools, ...envPools]) {
+        const key = p.url.toLowerCase();
+        if (!mergedMap.has(key) && p.enabled) {
+          mergedMap.set(key, p);
+        }
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        pools: dbPools,
+        envPools,
+        totalActive: mergedMap.size,
+      });
+    }
+
+    if (action === 'upsert_livekit_pool') {
+      const rawPool = body?.pool && typeof body.pool === 'object' ? body.pool : body;
+      const rawId = typeof rawPool?.id === 'string' ? rawPool.id.trim() : '';
+      const poolId = rawId && /^lk_[a-zA-Z0-9_-]{3,64}$/.test(rawId)
+        ? rawId
+        : `lk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const name = String(rawPool?.name || '').trim().slice(0, 80);
+      const url = String(rawPool?.url || '').trim();
+      const apiKey = typeof rawPool?.apiKey === 'string' ? rawPool.apiKey.trim() : '';
+      const apiSecret = typeof rawPool?.apiSecret === 'string' ? rawPool.apiSecret.trim() : '';
+      const enabled = rawPool?.enabled !== false;
+      const isPrimary = Boolean(rawPool?.isPrimary);
+
+      if (!name) {
+        return sendJson(res, 400, { ok: false, error: 'Tên máy chủ LiveKit không được để trống' });
+      }
+      if (!isValidLiveKitWssUrl(url)) {
+        return sendJson(res, 400, { ok: false, error: 'URL LiveKit phải bắt đầu bằng wss:// và là domain công khai hợp lệ' });
+      }
+
+      const existingRes = await supabaseServiceFetch(
+        `spytify_livekit_pools?select=id,api_key,api_secret&id=eq.${encodeURIComponent(poolId)}&limit=1`
+      );
+      const existing = existingRes.ok && Array.isArray(existingRes.data) ? existingRes.data[0] : null;
+      const finalKey = apiKey || existing?.api_key || '';
+      const finalSecret = apiSecret || existing?.api_secret || '';
+
+      if (!finalKey || !finalSecret) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Vui lòng nhập đầy đủ API Key và API Secret cho node LiveKit mới',
+        });
+      }
+
+      if (isPrimary) {
+        await supabaseServiceFetch(
+          `spytify_livekit_pools?id=neq.${encodeURIComponent(poolId)}`,
+          { method: 'PATCH', body: { is_primary: false } }
+        ).catch(() => {});
+      }
+
+      const nowIso = new Date().toISOString();
+      const upsertRes = await supabaseServiceFetch('spytify_livekit_pools?on_conflict=id', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates,return=representation',
+        body: {
+          id: poolId,
+          name,
+          url,
+          api_key: finalKey,
+          api_secret: finalSecret,
+          enabled,
+          is_primary: isPrimary,
+          updated_at: nowIso,
+        },
+      });
+      if (!upsertRes.ok) {
+        return sendJson(res, 502, {
+          ok: false,
+          error: 'Không thể lưu node vào bảng spytify_livekit_pools (hãy chạy SQL Phase 4 nếu chưa tạo bảng)',
+        });
+      }
+
+      const savedRow = Array.isArray(upsertRes.data) && upsertRes.data[0] ? upsertRes.data[0] : null;
+      return sendJson(res, 200, {
+        ok: true,
+        pool: {
+          id: savedRow?.id || poolId,
+          name: savedRow?.name || name,
+          url: savedRow?.url || url,
+          apiKeyPreview: maskApiKey(finalKey),
+          enabled: savedRow?.enabled ?? enabled,
+          isPrimary: savedRow?.is_primary ?? isPrimary,
+          source: 'database',
+          updatedAt: savedRow?.updated_at || nowIso,
+        },
+      });
+    }
+
+    if (action === 'delete_livekit_pool') {
+      const poolId = typeof body?.id === 'string' ? body.id.trim() : '';
+      if (!poolId || !/^lk_[a-zA-Z0-9_-]{3,64}$/.test(poolId)) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid LiveKit pool id' });
+      }
+      const delRes = await supabaseServiceFetch(
+        `spytify_livekit_pools?id=eq.${encodeURIComponent(poolId)}`,
+        { method: 'DELETE' }
+      );
+      if (!delRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to delete LiveKit pool' });
+      }
+      return sendJson(res, 200, { ok: true, id: poolId });
+    }
+
     if (action === 'stats') {
-      const [usersRes, serversRes] = await Promise.all([
+      const [usersRes, serversRes, dbPoolsRes] = await Promise.all([
         supabaseServiceFetch('spytify_profiles?select=id&limit=1', {
           prefer: 'count=exact',
         }),
@@ -341,11 +564,21 @@ export default async function handler(req, res) {
           'spytify_direct_messages?select=id&room_id=eq.spytify_servers_registry&limit=1',
           { prefer: 'count=exact' }
         ),
+        supabaseServiceFetch(
+          'spytify_livekit_pools?select=id,url&enabled=eq.true'
+        ).catch(() => ({ ok: false, data: [] })),
       ]);
 
       const userCount = parseExactCount(usersRes.contentRange);
       const serverCount = parseExactCount(serversRes.contentRange);
       const onlineCount = Math.max(1, Math.floor((userCount || 5) * 0.4));
+
+      const envPools = getVercelEnvLiveKitPools();
+      const dbPoolRows = dbPoolsRes.ok && Array.isArray(dbPoolsRes.data) ? dbPoolsRes.data : [];
+      const uniqueUrls = new Set([
+        ...envPools.map((p) => p.url.toLowerCase()),
+        ...dbPoolRows.map((r) => String(r?.url || '').trim().toLowerCase()).filter(Boolean),
+      ]);
 
       const livekitPool = {
         primary: Boolean(
@@ -358,6 +591,9 @@ export default async function handler(req, res) {
             String(process.env.LIVEKIT_BACKUP_API_KEY || '').trim() &&
             String(process.env.LIVEKIT_BACKUP_API_SECRET || '').trim()
         ),
+        envCount: envPools.length,
+        dbCount: dbPoolRows.length,
+        totalActive: uniqueUrls.size,
       };
 
       return sendJson(res, 200, {

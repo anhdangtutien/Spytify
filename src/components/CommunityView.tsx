@@ -2892,6 +2892,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const voiceInviteCooldownsRef = useRef<Record<string, VoiceDeclineEntry>>({});
   voiceInviteCooldownsRef.current = voiceInviteCooldowns;
   const receivedVoiceDeclineRef = useRef<Record<string, VoiceDeclineEntry>>({});
+  const lastVoiceInviteBySenderRef = useRef<Record<string, number>>({});
   const [voiceInviteModalChannel, setVoiceInviteModalChannel] = useState<CommunityChannel | null>(null);
   const [, setInviteCooldownTick] = useState(0);
 
@@ -13968,9 +13969,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     channel.on('broadcast', { event: 'voice_call_invite' }, ({ payload }) => {
       if (payload && (payload.targetUserId === myParticipantIdRef.current || (currentUser && payload.targetUserId === currentUser.id))) {
-        if (!payload.isDmCall && payload.serverId !== 'dm_private' && payload.fromUserId) {
-          const recDecline = receivedVoiceDeclineRef.current[payload.fromUserId];
-          if (recDecline && recDecline.blockedUntil > Date.now()) {
+        const senderKey = String(payload.fromUserId || '').trim();
+        if (!senderKey) return;
+        const now = Date.now();
+        const lastInviteAt = lastVoiceInviteBySenderRef.current[senderKey] || 0;
+        if (now - lastInviteAt < 8_000) {
+          return;
+        }
+        lastVoiceInviteBySenderRef.current[senderKey] = now;
+
+        if (!payload.isDmCall && payload.serverId !== 'dm_private') {
+          const isKnownServer = serversRef.current.some(s => s.id === payload.serverId);
+          if (!isKnownServer) {
+            return;
+          }
+          const recDecline = receivedVoiceDeclineRef.current[senderKey];
+          if (recDecline && recDecline.blockedUntil > now) {
             return;
           }
         }
@@ -15663,29 +15677,56 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     dmChannel.on('broadcast', { event: 'delete_dm_message' }, ({ payload }) => {
       if (!payload?.messageId || payload.roomId !== currentDmRoomId) return;
-      setDmMessages(prev => prev.filter(m => m.id !== payload.messageId));
+      const incomingSenderId = typeof payload.senderId === 'string' ? payload.senderId.trim() : '';
+      setDmMessages(prev =>
+        prev.filter(m => {
+          if (m.id !== payload.messageId) return true;
+          if (incomingSenderId && m.user_id && m.user_id !== incomingSenderId) return true;
+          return false;
+        })
+      );
       try {
         const raw = localStorage.getItem(storageKey);
         if (raw) {
           const parsed = JSON.parse(raw);
-          const next = parsed.filter((m: any) => m.id !== payload.messageId);
+          const next = parsed.filter((m: any) => {
+            if (m.id !== payload.messageId) return true;
+            const ownerId = m.user_id || m.sender_id;
+            if (incomingSenderId && ownerId && ownerId !== incomingSenderId) return true;
+            return false;
+          });
           localStorage.setItem(storageKey, JSON.stringify(next));
         }
       } catch {}
     });
 
     dmChannel.on('broadcast', { event: 'edit_dm_message' }, ({ payload }) => {
-      if (!payload?.messageId || payload.roomId !== currentDmRoomId || payload.content === undefined) return;
+      if (
+        !payload?.messageId ||
+        payload.roomId !== currentDmRoomId ||
+        typeof payload.content !== 'string' ||
+        payload.content.length > 4000
+      ) {
+        return;
+      }
+      const incomingSenderId = typeof payload.senderId === 'string' ? payload.senderId.trim() : '';
       setDmMessages(prev =>
-        prev.map(m => (m.id === payload.messageId ? { ...m, content: payload.content, edited: true } : m))
+        prev.map(m => {
+          if (m.id !== payload.messageId) return m;
+          if (incomingSenderId && m.user_id && m.user_id !== incomingSenderId) return m;
+          return { ...m, content: payload.content, edited: true };
+        })
       );
       try {
         const raw = localStorage.getItem(storageKey);
         if (raw) {
           const parsed = JSON.parse(raw);
-          const next = parsed.map((m: any) =>
-            m.id === payload.messageId ? { ...m, content: payload.content, edited: true } : m
-          );
+          const next = parsed.map((m: any) => {
+            if (m.id !== payload.messageId) return m;
+            const ownerId = m.user_id || m.sender_id;
+            if (incomingSenderId && ownerId && ownerId !== incomingSenderId) return m;
+            return { ...m, content: payload.content, edited: true };
+          });
           localStorage.setItem(storageKey, JSON.stringify(next));
         }
       } catch {}

@@ -265,6 +265,71 @@ export function getWeeklyPoolOrder(count, nowMs = Date.now()) {
   return Array.from({ length: count }, (_, offset) => (startIndex + offset) % count);
 }
 
+const DB_POOL_CACHE_TTL_MS = 60_000;
+let cachedDbLiveKitPools = [];
+let cachedDbLiveKitPoolsAt = 0;
+
+export function resetLiveKitPoolCacheForTests() {
+  cachedDbLiveKitPools = [];
+  cachedDbLiveKitPoolsAt = 0;
+}
+
+export async function getDatabaseLiveKitPools() {
+  const now = Date.now();
+  if (cachedDbLiveKitPoolsAt > 0 && now - cachedDbLiveKitPoolsAt < DB_POOL_CACHE_TTL_MS) {
+    return cachedDbLiveKitPools;
+  }
+
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const { url } = getSupabaseServerConfig();
+  if (!serviceRoleKey || !url) return [];
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(
+      `${url}/rest/v1/spytify_livekit_pools?select=id,url,api_key,api_secret,enabled,is_primary&enabled=eq.true&order=is_primary.desc,updated_at.asc`,
+      {
+        method: 'GET',
+        headers: buildSupabaseRestHeaders(serviceRoleKey),
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return cachedDbLiveKitPools;
+    const rows = await res.json();
+    const clean = Array.isArray(rows)
+      ? rows
+          .map((row) => ({
+            url: String(row?.url || '').trim(),
+            apiKey: String(row?.api_key || '').trim(),
+            apiSecret: String(row?.api_secret || '').trim(),
+          }))
+          .filter((item) => item.url && item.apiKey && item.apiSecret)
+      : [];
+    cachedDbLiveKitPools = clean;
+    cachedDbLiveKitPoolsAt = now;
+    return clean;
+  } catch {
+    return cachedDbLiveKitPools;
+  }
+}
+
+export async function getAllActiveLiveKitPools() {
+  const envPools = getServerLiveKitPools();
+  const dbPools = await getDatabaseLiveKitPools();
+  const combined = [];
+  const seen = new Set();
+  for (const pool of [...dbPools, ...envPools]) {
+    const key = pool.url.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      combined.push(pool);
+    }
+  }
+  return combined;
+}
+
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'POST, OPTIONS',
@@ -312,7 +377,7 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { ok: false, error: 'Invalid LiveKit roomName' });
   }
 
-  const pools = getServerLiveKitPools();
+  const pools = await getAllActiveLiveKitPools();
   if (pools.length === 0) {
     return sendJson(res, 503, {
       ok: false,

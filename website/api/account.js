@@ -6,16 +6,23 @@ import {
   checkRateLimit,
   getSessionSecret,
   getSupabaseServerConfig,
+  hashPasswordPbkdf2,
+  isRealPasswordHash,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
   sendJson,
   signSpytifySessionToken,
+  signTwoFactorChallengeToken,
   timingSafeEqualStrings,
+  verifyPasswordHash,
+  verifyTwoFactorChallengeToken,
 } from './_security.js';
 
 const MAX_BODY_BYTES = 128 * 1024;
 const SESSION_TTL_SEC = 30 * 24 * 3600;
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export { isRealPasswordHash };
 
 const PUBLIC_PROFILE_FIELDS = [
   'id',
@@ -45,10 +52,7 @@ const WRITABLE_PUBLIC_PROFILE_FIELDS = [
   'language',
 ];
 
-export function isRealPasswordHash(hash) {
-  return typeof hash === 'string' && /^[0-9a-f]{64}$/i.test(hash.trim());
-}
-
+// Exported for backwards test compatibility with _security.js isRealPasswordHash
 export function hashPasswordSha256(password, salt) {
   return crypto
     .createHash('sha256')
@@ -267,9 +271,60 @@ export default async function handler(req, res) {
       if (!profile || !profile.password_hash || !profile.salt) {
         return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
       }
-      const computed = hashPasswordSha256(password, profile.salt);
-      if (!timingSafeEqualStrings(computed.toLowerCase(), String(profile.password_hash).trim().toLowerCase())) {
+      const { valid, needsUpgrade } = verifyPasswordHash(password, profile.salt, profile.password_hash);
+      if (!valid) {
         return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
+      }
+
+      if (needsUpgrade) {
+        const upgradedHash = hashPasswordPbkdf2(password, profile.salt);
+        await supabaseServiceFetch(
+          `spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`,
+          {
+            method: 'PATCH',
+            body: { password_hash: upgradedHash, updated_at: new Date().toISOString() },
+          }
+        ).catch(() => {});
+      }
+
+      const twoFactorEnabled = Boolean(profile.two_factor_enabled && profile.two_factor_secret);
+      const twoFactorScope = profile.two_factor_scope || 'both';
+      const requiresLogin2fa = twoFactorEnabled && twoFactorScope !== 'reset_password';
+      const suppliedTotp = typeof body?.totpCode === 'string' ? body.totpCode.trim() : '';
+
+      if (requiresLogin2fa) {
+        if (suppliedTotp && verifyTotpCode(profile.two_factor_secret, suppliedTotp)) {
+          const token = mintOptionalSessionToken(profile.id, profile.username || '');
+          return sendJson(res, 200, {
+            ok: true,
+            profile: sanitizePublicProfile(profile),
+            email: profile.email || null,
+            twoFactorEnabled: true,
+            twoFactorScope,
+            requires2fa: false,
+            token,
+          });
+        }
+
+        const secret = getSessionSecret();
+        const twoFactorChallengeToken =
+          secret && profile.id
+            ? signTwoFactorChallengeToken({
+                userId: profile.id,
+                username: profile.username || '',
+                secret,
+              })
+            : null;
+        return sendJson(res, 200, {
+          ok: true,
+          profile: sanitizePublicProfile(profile),
+          email: profile.email || null,
+          twoFactorEnabled: true,
+          twoFactorScope,
+          requires2fa: true,
+          twoFactorChallengeToken,
+          token: null,
+        });
       }
 
       const token = mintOptionalSessionToken(profile.id, profile.username || '');
@@ -277,8 +332,9 @@ export default async function handler(req, res) {
         ok: true,
         profile: sanitizePublicProfile(profile),
         email: profile.email || null,
-        twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
-        twoFactorScope: profile.two_factor_scope || 'both',
+        twoFactorEnabled,
+        twoFactorScope,
+        requires2fa: false,
         token,
       });
     }
@@ -308,7 +364,7 @@ export default async function handler(req, res) {
           return sendJson(res, 400, { ok: false, error: 'Password must be at least 6 characters' });
         }
         salt = crypto.randomUUID();
-        passwordHash = hashPasswordSha256(rawPassword, salt);
+        passwordHash = hashPasswordPbkdf2(rawPassword, salt);
       }
 
       if (!isRealPasswordHash(passwordHash) || !salt || salt.length > 128) {
@@ -589,8 +645,8 @@ export default async function handler(req, res) {
         if (!currentPwd || !profile.salt) {
           return sendJson(res, 401, { ok: false, error: 'Mật khẩu hiện tại không chính xác.' });
         }
-        const computedCur = hashPasswordSha256(currentPwd, profile.salt);
-        if (!timingSafeEqualStrings(computedCur.toLowerCase(), String(profile.password_hash).trim().toLowerCase())) {
+        const curCheck = verifyPasswordHash(currentPwd, profile.salt, profile.password_hash);
+        if (!curCheck.valid) {
           return sendJson(res, 401, { ok: false, error: 'Mật khẩu hiện tại không chính xác.' });
         }
       }
@@ -603,7 +659,7 @@ export default async function handler(req, res) {
           return sendJson(res, 400, { ok: false, error: 'Mật khẩu mới phải từ 6 ký tự trở lên' });
         }
         nextSalt = crypto.randomUUID();
-        nextHash = hashPasswordSha256(newPasswordPlain, nextSalt);
+        nextHash = hashPasswordPbkdf2(newPasswordPlain, nextSalt);
       }
 
       if (!isRealPasswordHash(nextHash) || !nextSalt) {
@@ -709,7 +765,7 @@ export default async function handler(req, res) {
           return sendJson(res, 400, { ok: false, error: 'Mật khẩu mới phải từ 6 ký tự trở lên' });
         }
         nextSalt = crypto.randomUUID();
-        nextHash = hashPasswordSha256(newPasswordPlain, nextSalt);
+        nextHash = hashPasswordPbkdf2(newPasswordPlain, nextSalt);
       }
       if (!isRealPasswordHash(nextHash) || !nextSalt) {
         return sendJson(res, 400, { ok: false, error: 'Invalid new password payload' });
@@ -780,6 +836,7 @@ export default async function handler(req, res) {
       }
       const userId = typeof body?.userId === 'string' ? body.userId.trim() : '';
       const code = typeof body?.code === 'string' ? body.code.trim() : '';
+      const challengeToken = typeof body?.challengeToken === 'string' ? body.challengeToken.trim() : '';
       if (!userId || !code) {
         return sendJson(res, 400, { ok: false, error: 'userId and code are required' });
       }
@@ -789,7 +846,20 @@ export default async function handler(req, res) {
         profile?.two_factor_secret &&
         verifyTotpCode(profile.two_factor_secret, code)
       );
-      return sendJson(res, 200, { ok: true, valid });
+
+      let token = undefined;
+      if (valid && challengeToken) {
+        const challengePayload = verifyTwoFactorChallengeToken(challengeToken, getSessionSecret());
+        if (challengePayload && challengePayload.sub === profile.id) {
+          token = mintOptionalSessionToken(profile.id, profile.username || '') || undefined;
+        }
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        valid,
+        ...(token ? { token } : {}),
+      });
     }
 
     if (action === 'lookup_account') {

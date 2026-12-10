@@ -6,10 +6,11 @@ import {
   checkRateLimit,
   getSessionSecret,
   getSupabaseServerConfig,
+  hashPasswordPbkdf2,
   readJsonBody,
   sendJson,
   signSpytifySessionToken,
-  timingSafeEqualStrings,
+  verifyPasswordHash,
 } from './_security.js';
 
 const MAX_BODY_BYTES = 8 * 1024;
@@ -97,13 +98,21 @@ export default async function handler(req, res) {
       return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
     }
 
-    const computedHash = crypto
-      .createHash('sha256')
-      .update(password + String(profile.salt))
-      .digest('hex');
-
-    if (!timingSafeEqualStrings(computedHash.toLowerCase(), String(profile.password_hash).trim().toLowerCase())) {
+    const { valid, needsUpgrade } = verifyPasswordHash(password, profile.salt, profile.password_hash);
+    if (!valid) {
       return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
+    }
+
+    if (needsUpgrade) {
+      const upgradedHash = hashPasswordPbkdf2(password, profile.salt);
+      await fetch(`${url}/rest/v1/spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`, {
+        method: 'PATCH',
+        headers: {
+          ...buildSupabaseRestHeaders(restKey),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password_hash: upgradedHash, updated_at: new Date().toISOString() }),
+      }).catch(() => {});
     }
 
     const scope = profile.two_factor_scope || 'both';

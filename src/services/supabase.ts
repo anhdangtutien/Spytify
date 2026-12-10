@@ -31,6 +31,9 @@ const DEFAULT_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggfbbmdyughnhr
 const DEFAULT_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
 const DEFAULT_ACCOUNT_API_ENDPOINT = 'https://www.spytify.stream/api/account';
 const DEFAULT_COMMUNITY_API_ENDPOINT = 'https://www.spytify.stream/api/community';
+const DEFAULT_LIBRARY_API_ENDPOINT = 'https://www.spytify.stream/api/library';
+
+const pending2FaChallengeTokens = new Map<string, string>();
 
 export const PUBLIC_PROFILE_SELECT_COLS =
   'id, username, display_name, avatar, banner, banner_color, bio, thought, accent_color, theme_mode, language, updated_at';
@@ -43,6 +46,41 @@ async function callCommunityApi(
     import.meta.env?.VITE_COMMUNITY_API_URL,
     '/api/community',
     DEFAULT_COMMUNITY_API_ENDPOINT
+  );
+  const token = await getApiAuthToken().catch(() => null);
+  if (!token) {
+    return { status: 401, data: null };
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 9_000) : null;
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ action, ...payload }),
+      signal: controller?.signal,
+    });
+    const data = await res.json().catch(() => null);
+    return { status: res.status, data };
+  } catch {
+    return { status: 0, data: null };
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
+}
+
+async function callLibraryApi(
+  action: string,
+  payload: Record<string, any> = {}
+): Promise<{ status: number; data: any }> {
+  const endpoint = resolveApiEndpoint(
+    import.meta.env?.VITE_LIBRARY_API_URL,
+    '/api/library',
+    DEFAULT_LIBRARY_API_ENDPOINT
   );
   const token = await getApiAuthToken().catch(() => null);
   if (!token) {
@@ -820,8 +858,17 @@ export async function cloudFindUserByUsernameOrEmail(identifier: string): Promis
 }
 
 export async function cloudVerifyTwoFactorCode(userId: string, code: string): Promise<boolean | null> {
-  const apiRes = await callAccountApi('verify_2fa', { userId, code });
+  const challengeToken = pending2FaChallengeTokens.get(userId);
+  const apiRes = await callAccountApi('verify_2fa', {
+    userId,
+    code,
+    ...(challengeToken ? { challengeToken } : {}),
+  });
   if (apiRes.status === 200 && apiRes.data?.ok) {
+    if (apiRes.data.valid && typeof apiRes.data?.token === 'string' && apiRes.data.token.trim()) {
+      saveSpytifyApiToken(apiRes.data.token);
+      pending2FaChallengeTokens.delete(userId);
+    }
     return Boolean(apiRes.data.valid);
   }
   return null;
@@ -957,6 +1004,13 @@ export async function cloudLoginUser(identifier: string, passwordPlain: string):
     const prof = apiRes.data.profile;
     if (typeof apiRes.data?.token === 'string' && apiRes.data.token.trim()) {
       saveSpytifyApiToken(apiRes.data.token);
+      pending2FaChallengeTokens.delete(prof.id);
+    } else if (
+      apiRes.data?.requires2fa &&
+      typeof apiRes.data?.twoFactorChallengeToken === 'string' &&
+      apiRes.data.twoFactorChallengeToken.trim()
+    ) {
+      pending2FaChallengeTokens.set(prof.id, apiRes.data.twoFactorChallengeToken.trim());
     }
     const localSalt =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -1772,6 +1826,14 @@ export async function deleteCloudAlbums(userId: string, albumIds: string[]): Pro
 
   return enqueueAlbumSyncOp(userId, async () => {
     try {
+      const apiRes = await callLibraryApi('delete_albums', { albumIds: uniqueIds });
+      if (apiRes.status === 200 && apiRes.data?.ok) {
+        return true;
+      }
+      if (apiRes.status !== 503 && apiRes.status !== 404) {
+        return false;
+      }
+
       const { error } = await client
         .from('spytify_albums')
         .delete()
@@ -1921,6 +1983,25 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
     if (data.albums) {
       await enqueueAlbumSyncOp(userId, async () => {
         const deletedIds = getDeletedAlbumIds(userId);
+        const activeAlbums = data.albums!.filter(a => a && !deletedIds.has(a.id));
+
+        const libRes = await callLibraryApi('sync_albums', {
+          deletedIds: Array.from(deletedIds),
+          albums: activeAlbums.map(a => ({
+            id: a.id,
+            title: a.title,
+            description: a.description || '',
+            tracks: a.tracks,
+          })),
+        });
+        if (libRes.status === 200 && libRes.data?.ok) {
+          markAlbumsAsCloudSynced(userId, activeAlbums.map(a => a.id));
+          return;
+        }
+        if (libRes.status !== 503 && libRes.status !== 404) {
+          return;
+        }
+
         if (deletedIds.size > 0) {
           try {
             await client
@@ -1931,7 +2012,6 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
           } catch {}
         }
 
-        const activeAlbums = data.albums!.filter(a => a && !deletedIds.has(a.id));
         const albumRows = activeAlbums.map(a => ({
           id: a.id,
           user_id: userId,
@@ -1957,51 +2037,62 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
 
     // 3. Sync Favorites
     if (data.favorites) {
-      const favRows = data.favorites.map(t => ({
-        id: `${userId}_${t.id}`,
-        user_id: userId,
-        track_id: t.id,
-        track_json: t,
-        updated_at: new Date().toISOString(),
-      }));
+      const libFavRes = await callLibraryApi('sync_favorites', {
+        favorites: data.favorites,
+      });
+      if (libFavRes.status === 503 || libFavRes.status === 404) {
+        const favRows = data.favorites.map(t => ({
+          id: `${userId}_${t.id}`,
+          user_id: userId,
+          track_id: t.id,
+          track_json: t,
+          updated_at: new Date().toISOString(),
+        }));
 
-      if (favRows.length > 0) {
-        await client.from('spytify_favorites').upsert(favRows, { onConflict: 'id' });
+        if (favRows.length > 0) {
+          await client.from('spytify_favorites').upsert(favRows, { onConflict: 'id' });
+        }
       }
     }
 
     // 4. Sync History (Top 30 most recent tracks with cover_art & path_or_url)
     if (data.history && data.history.length > 0) {
-      const histRows = data.history.slice(0, 30).map((h, i) => {
-        let coverArt = (h as any).cover_art || null;
-        let pathOrUrl = h.path_or_url || h.track_id;
-        let fullTrack: any = null;
-
-        if (h.track_json) {
-          try {
-            fullTrack = typeof h.track_json === 'string' ? JSON.parse(h.track_json) : h.track_json;
-            coverArt = coverArt || fullTrack.cover_art;
-            pathOrUrl = pathOrUrl || fullTrack.path_or_url;
-          } catch {}
-        }
-
-        return {
-          id: `${userId}_hist_${h.track_id}_${i}`,
-          user_id: userId,
-          track_id: h.track_id,
-          track_title: h.track_title,
-          artist: h.artist,
-          source: h.source,
-          duration_secs: h.duration_secs,
-          path_or_url: pathOrUrl,
-          cover_art: coverArt,
-          track_json: fullTrack || h.track_json,
-          listened_at: h.listened_at || new Date().toISOString(),
-        };
+      const topHist = data.history.slice(0, 30);
+      const libHistRes = await callLibraryApi('sync_history', {
+        history: topHist,
       });
+      if (libHistRes.status === 503 || libHistRes.status === 404) {
+        const histRows = topHist.map((h, i) => {
+          let coverArt = (h as any).cover_art || null;
+          let pathOrUrl = h.path_or_url || h.track_id;
+          let fullTrack: any = null;
 
-      if (histRows.length > 0) {
-        await client.from('spytify_history').upsert(histRows, { onConflict: 'id' });
+          if (h.track_json) {
+            try {
+              fullTrack = typeof h.track_json === 'string' ? JSON.parse(h.track_json) : h.track_json;
+              coverArt = coverArt || fullTrack.cover_art;
+              pathOrUrl = pathOrUrl || fullTrack.path_or_url;
+            } catch {}
+          }
+
+          return {
+            id: `${userId}_hist_${h.track_id}_${i}`,
+            user_id: userId,
+            track_id: h.track_id,
+            track_title: h.track_title,
+            artist: h.artist,
+            source: h.source,
+            duration_secs: h.duration_secs,
+            path_or_url: pathOrUrl,
+            cover_art: coverArt,
+            track_json: fullTrack || h.track_json,
+            listened_at: h.listened_at || new Date().toISOString(),
+          };
+        });
+
+        if (histRows.length > 0) {
+          await client.from('spytify_history').upsert(histRows, { onConflict: 'id' });
+        }
       }
     }
 
@@ -2020,16 +2111,36 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
   if (!client || !userId) return null;
 
   try {
-    const [profileRes, albumsRes, favsRes, histRes] = await Promise.all([
+    const [profileRes, libRes] = await Promise.all([
       client.from('spytify_profiles').select(PUBLIC_PROFILE_SELECT_COLS).eq('id', userId).maybeSingle(),
-      client.from('spytify_albums').select('*').eq('user_id', userId),
-      client.from('spytify_favorites').select('*').eq('user_id', userId),
-      client.from('spytify_history').select('*').eq('user_id', userId).order('listened_at', { ascending: false }).limit(30),
+      callLibraryApi('pull_library'),
     ]);
+
+    let albumsData: any[] | null = null;
+    let albumsLoadedFromCloud = false;
+    let favsData: any[] | null = null;
+    let histData: any[] | null = null;
+
+    if (libRes.status === 200 && libRes.data?.ok) {
+      albumsData = Array.isArray(libRes.data.albums) ? libRes.data.albums : [];
+      albumsLoadedFromCloud = Boolean(libRes.data.albumsLoaded);
+      favsData = Array.isArray(libRes.data.favorites) ? libRes.data.favorites : [];
+      histData = Array.isArray(libRes.data.history) ? libRes.data.history : [];
+    } else if (libRes.status === 503 || libRes.status === 404) {
+      const [albumsRes, favsRes, histRes] = await Promise.all([
+        client.from('spytify_albums').select('*').eq('user_id', userId),
+        client.from('spytify_favorites').select('*').eq('user_id', userId),
+        client.from('spytify_history').select('*').eq('user_id', userId).order('listened_at', { ascending: false }).limit(30),
+      ]);
+      albumsData = albumsRes.data;
+      albumsLoadedFromCloud = !albumsRes.error && Array.isArray(albumsRes.data);
+      favsData = favsRes.data;
+      histData = histRes.data;
+    }
 
     const result: CloudUserData = {
       albums: [],
-      albumsLoadedFromCloud: !albumsRes.error && Array.isArray(albumsRes.data),
+      albumsLoadedFromCloud,
       favorites: [],
       history: [],
     };
@@ -2046,12 +2157,12 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
       result.language = profileRes.data.language || undefined;
     }
 
-    if (albumsRes.data) {
+    if (albumsData) {
       const deletedIds = getDeletedAlbumIds(userId);
       const staleDeletedIds: string[] = [];
       const activeRows: any[] = [];
 
-      for (const row of albumsRes.data) {
+      for (const row of albumsData) {
         if (row?.id && deletedIds.has(row.id)) {
           staleDeletedIds.push(row.id);
         } else if (row) {
@@ -2060,13 +2171,18 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
       }
 
       if (staleDeletedIds.length > 0) {
-        Promise.resolve(
-          client
-            .from('spytify_albums')
-            .delete()
-            .eq('user_id', userId)
-            .in('id', staleDeletedIds)
-        ).catch(() => {});
+        callLibraryApi('delete_albums', { albumIds: staleDeletedIds })
+          .then((res) => {
+            if (res.status === 503 || res.status === 404) {
+              return client
+                .from('spytify_albums')
+                .delete()
+                .eq('user_id', userId)
+                .in('id', staleDeletedIds);
+            }
+            return undefined;
+          })
+          .catch(() => {});
       }
 
       result.albums = activeRows.map((row: any) => ({
@@ -2078,12 +2194,12 @@ export async function cloudSyncPull(userId: string): Promise<CloudUserData | nul
       }));
     }
 
-    if (favsRes.data) {
-      result.favorites = favsRes.data.map((row: any) => row.track_json as Track).filter(Boolean);
+    if (favsData) {
+      result.favorites = favsData.map((row: any) => row.track_json as Track).filter(Boolean);
     }
 
-    if (histRes.data) {
-      result.history = histRes.data.map((row: any) => ({
+    if (histData) {
+      result.history = histData.map((row: any) => ({
         id: row.id,
         user_id: row.user_id,
         track_id: row.track_id,
@@ -2116,17 +2232,30 @@ export async function fetchCloudMemberMusicLists(
   if (!client || !userId) return null;
 
   try {
-    const [albumsRes, favsRes] = await Promise.all([
-      client.from('spytify_albums').select('id, title, description, tracks, created_at').eq('user_id', userId),
-      client.from('spytify_favorites').select('track_json').eq('user_id', userId),
-    ]);
+    const apiRes = await callLibraryApi('fetch_member_lists', { targetUserId: userId });
+    let rawAlbums: any[] = [];
+    let rawFavs: any[] = [];
 
-    if (albumsRes.error && favsRes.error) {
+    if (apiRes.status === 200 && apiRes.data?.ok) {
+      rawAlbums = Array.isArray(apiRes.data.albums) ? apiRes.data.albums : [];
+      rawFavs = Array.isArray(apiRes.data.favorites) ? apiRes.data.favorites : [];
+    } else if (apiRes.status === 503 || apiRes.status === 404) {
+      const [albumsRes, favsRes] = await Promise.all([
+        client.from('spytify_albums').select('id, title, description, tracks, created_at').eq('user_id', userId),
+        client.from('spytify_favorites').select('track_json').eq('user_id', userId),
+      ]);
+
+      if (albumsRes.error && favsRes.error) {
+        return null;
+      }
+      rawAlbums = albumsRes.data || [];
+      rawFavs = favsRes.data || [];
+    } else {
       return null;
     }
 
     const deletedIds = getDeletedAlbumIds(userId);
-    const albums: UserAlbum[] = (albumsRes.data || [])
+    const albums: UserAlbum[] = rawAlbums
       .filter((row: any) => row && (!row.id || !deletedIds.has(row.id)))
       .map((row: any) => ({
         id: row.id,
@@ -2136,7 +2265,7 @@ export async function fetchCloudMemberMusicLists(
         created_at: row.created_at || new Date().toISOString(),
       }));
 
-    const favorites: Track[] = (favsRes.data || [])
+    const favorites: Track[] = rawFavs
       .map((row: any) => row.track_json as Track)
       .filter(Boolean);
 

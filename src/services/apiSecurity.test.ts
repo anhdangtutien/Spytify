@@ -13,6 +13,8 @@ import adminConfigHandler, * as adminConfigHelpers from '../../api/admin-config.
 import r2UploadHandler from '../../api/r2-upload.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import authSessionHandler from '../../api/auth-session.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import libraryHandler from '../../api/library.js';
 import livekitSource from './livekit.ts?raw';
 import remoteConfigSource from './remoteConfigListener.ts?raw';
 import { isTrustedReleaseDownloadUrl } from './updater';
@@ -23,6 +25,7 @@ import profileViewSource from '../components/ProfileView.tsx?raw';
 import dbRsSource from '../../src-tauri/src/db.rs?raw';
 import hardeningSqlSource from '../../supabase_security_hardening.sql?raw';
 import hardeningPhase3SqlSource from '../../supabase_security_hardening_phase3.sql?raw';
+import hardeningPhase4SqlSource from '../../supabase_security_hardening_phase4.sql?raw';
 import rootSecuritySource from '../../api/_security.js?raw';
 import siteSecuritySource from '../../website/api/_security.js?raw';
 import rootAccountSource from '../../api/account.js?raw';
@@ -31,6 +34,8 @@ import rootCommunitySource from '../../api/community.js?raw';
 import siteCommunitySource from '../../website/api/community.js?raw';
 import rootAdminConfigSource from '../../api/admin-config.js?raw';
 import siteAdminConfigSource from '../../website/api/admin-config.js?raw';
+import rootLibrarySource from '../../api/library.js?raw';
+import siteLibrarySource from '../../website/api/library.js?raw';
 import rootAuthSessionSource from '../../api/auth-session.js?raw';
 import siteAuthSessionSource from '../../website/api/auth-session.js?raw';
 import rootLivekitTokenSource from '../../api/livekit-token.js?raw';
@@ -523,23 +528,25 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
 
     const salt = 'salt-uuid-123';
     const hash = hashPasswordSha256('MyStrongPass123!', salt);
-    const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () =>
-        JSON.stringify([
-          {
-            id: 'usr_alice_1',
-            username: 'alice',
-            display_name: 'Alice',
-            email: 'alice@example.com',
-            password_hash: hash,
-            salt,
-            two_factor_enabled: true,
-            two_factor_secret: 'JBSWY3DPEHPK3PXP',
-            two_factor_scope: 'both',
-          },
-        ]),
+    const aliceProfileRow = {
+      id: 'usr_alice_1',
+      username: 'alice',
+      display_name: 'Alice',
+      email: 'alice@example.com',
+      password_hash: hash,
+      salt,
+      two_factor_enabled: true,
+      two_factor_secret: 'JBSWY3DPEHPK3PXP',
+      two_factor_scope: 'both',
+    };
+    const fetchMock = vi.fn().mockImplementation(async (url: string, opts?: any) => {
+      if (opts?.method === 'PATCH') {
+        return { ok: true, status: 200, text: async () => '' };
+      }
+      if (String(url).includes('spytify_profiles')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify([aliceProfileRow]) };
+      }
+      return { ok: true, status: 200, text: async () => '[]' };
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -555,12 +562,35 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(loginRes.statusCode).toBe(200);
     const loginBody = loginRes.json();
     expect(loginBody.ok).toBe(true);
-    expect(loginBody.token.startsWith('spytify_v1.')).toBe(true);
+    // 2FA-enabled users must NOT receive a full spytify_v1 session token before 2FA verification
+    expect(loginBody.requires2fa).toBe(true);
+    expect(loginBody.token).toBeNull();
+    expect(loginBody.twoFactorChallengeToken.startsWith('spytify_2fa_v1.')).toBe(true);
     expect(loginBody.profile.id).toBe('usr_alice_1');
     expect(loginBody.profile.password_hash).toBeUndefined();
     expect(loginBody.profile.salt).toBeUndefined();
     expect(loginBody.profile.two_factor_secret).toBeUndefined();
     expect(loginBody.twoFactorEnabled).toBe(true);
+
+    // Completing verify_2fa with the challengeToken mints the full spytify_v1 session token
+    const validAliceTotp = await computeTestTotp('JBSWY3DPEHPK3PXP', Date.now());
+    const verRes = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {
+          action: 'verify_2fa',
+          userId: 'usr_alice_1',
+          code: validAliceTotp,
+          challengeToken: loginBody.twoFactorChallengeToken,
+        },
+      },
+      verRes
+    );
+    expect(verRes.statusCode).toBe(200);
+    expect(verRes.json().valid).toBe(true);
+    expect(verRes.json().token.startsWith('spytify_v1.')).toBe(true);
 
     // Unauthenticated sensitive endpoints reject cleanly with 401
     for (const action of ['get_security_status', 'update_profile', 'reset_password']) {
@@ -582,6 +612,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(rootAccountSource).toBe(siteAccountSource);
     expect(rootCommunitySource).toBe(siteCommunitySource);
     expect(rootAdminConfigSource).toBe(siteAdminConfigSource);
+    expect(rootLibrarySource).toBe(siteLibrarySource);
     expect(rootAuthSessionSource).toBe(siteAuthSessionSource);
     expect(rootLivekitTokenSource).toBe(siteLivekitTokenSource);
     expect(rootR2Source).toBe(siteR2Source);
@@ -608,6 +639,9 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(hardeningSqlSource).toContain('GRANT SELECT (');
     expect(hardeningPhase3SqlSource).toContain('ENABLE ROW LEVEL SECURITY');
     expect(hardeningPhase3SqlSource).toContain('Public read remote config only');
+    expect(hardeningPhase4SqlSource).toContain('spytify_livekit_pools');
+    expect(hardeningPhase4SqlSource).toContain('REVOKE ALL ON public.spytify_livekit_pools FROM anon, authenticated');
+    expect(hardeningPhase4SqlSource).toContain('spytify_albums');
 
     expect(rootVercelJson).not.toContain('Access-Control-Allow-Origin');
     expect(websiteVercelJson).not.toContain('Access-Control-Allow-Origin');
@@ -1100,5 +1134,219 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(ok2faRes.statusCode).toBe(200);
     expect(ok2faRes.json().ok).toBe(true);
     expect(ok2faRes.json().token.startsWith('spytify_v1.')).toBe(true);
+  });
+
+  it('supports PBKDF2 hashing + legacy upgrade, protects /api/library & manages unlimited LiveKit vault pools', async () => {
+    const pbkdf2 = sec.hashPasswordPbkdf2('MyPhase4Pass!', 'salt-phase4');
+    expect(pbkdf2.startsWith('pbkdf2_sha256$120000$')).toBe(true);
+    expect(sec.isRealPasswordHash(pbkdf2)).toBe(true);
+    expect(sec.verifyPasswordHash('MyPhase4Pass!', 'salt-phase4', pbkdf2)).toEqual({
+      valid: true,
+      needsUpgrade: false,
+    });
+    expect(sec.verifyPasswordHash('WrongPass', 'salt-phase4', pbkdf2).valid).toBe(false);
+
+    const legacyHash = accountHelpers.hashPasswordSha256('LegacyPass!', 'salt-leg');
+    expect(sec.verifyPasswordHash('LegacyPass!', 'salt-leg', legacyHash)).toEqual({
+      valid: true,
+      needsUpgrade: true,
+    });
+
+    // /api/library returns 503 when unconfigured, then 401 when unauthenticated, and 403 on foreign album overwrite
+    const lib503 = createMockRes();
+    await libraryHandler(
+      { method: 'POST', headers: { origin: 'https://www.spytify.stream' }, body: { action: 'pull_library' } },
+      lib503
+    );
+    expect(lib503.statusCode).toBe(503);
+
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.SPYTIFY_SESSION_SECRET = 'phase4-session-secret';
+
+    const lib401 = createMockRes();
+    await libraryHandler(
+      { method: 'POST', headers: { origin: 'https://www.spytify.stream' }, body: { action: 'pull_library' } },
+      lib401
+    );
+    expect(lib401.statusCode).toBe(401);
+
+    const userToken = sec.signSpytifySessionToken({
+      userId: 'usr_owner_1',
+      username: 'owner1',
+      secret: 'phase4-session-secret',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (String(url).includes('select=id,user_id')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify([{ id: 'alb_other', user_id: 'usr_other_user' }]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+      })
+    );
+
+    const lib403 = createMockRes();
+    await libraryHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${userToken}` },
+        body: {
+          action: 'sync_albums',
+          albums: [{ id: 'alb_other', title: 'Hijacked Album', tracks: [] }],
+        },
+      },
+      lib403
+    );
+    expect(lib403.statusCode).toBe(403);
+
+    // /api/admin-config manages unlimited LiveKit pools securely
+    const adminToken = sec.signSpytifySessionToken({
+      userId: 'usr_ea9b7b2f6f64c38be1',
+      username: 'anhdangtutien',
+      secret: 'phase4-session-secret',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (String(url).includes('spytify_profiles')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'usr_ea9b7b2f6f64c38be1',
+                  username: 'anhdangtutien',
+                  email: 'lenguyenminhtriet2077@gmail.com',
+                },
+              ]),
+          };
+        }
+        if (String(url).includes('spytify_livekit_pools') && String(url).includes('select=id,name,url,api_key')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'lk_node3',
+                  name: 'Node 3 Singapore',
+                  url: 'wss://node3.livekit.cloud',
+                  api_key: 'API_KEY_NODE3_VALUE',
+                  enabled: true,
+                  is_primary: false,
+                  updated_at: '2026-12-10T00:00:00Z',
+                },
+              ]),
+          };
+        }
+        if (String(url).includes('spytify_livekit_pools') && String(url).includes('on_conflict=id')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'lk_node3',
+                  name: 'Node 3 Singapore',
+                  url: 'wss://node3.livekit.cloud',
+                  enabled: true,
+                  is_primary: false,
+                },
+              ]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+      })
+    );
+
+    const badWssRes = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: {
+          action: 'upsert_livekit_pool',
+          pool: {
+            name: 'Bad Node',
+            url: 'ws://localhost:7880',
+            apiKey: 'API_BAD',
+            apiSecret: 'SEC_BAD',
+          },
+        },
+      },
+      badWssRes
+    );
+    expect(badWssRes.statusCode).toBe(400);
+
+    const upsertRes = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: {
+          action: 'upsert_livekit_pool',
+          pool: {
+            id: 'lk_node3',
+            name: 'Node 3 Singapore',
+            url: 'wss://node3.livekit.cloud',
+            apiKey: 'API_KEY_NODE3_VALUE',
+            apiSecret: 'SECRET_NODE3_NEVER_EXPOSED',
+          },
+        },
+      },
+      upsertRes
+    );
+    expect(upsertRes.statusCode).toBe(200);
+    expect(JSON.stringify(upsertRes.json())).not.toContain('SECRET_NODE3_NEVER_EXPOSED');
+
+    const listRes = createMockRes();
+    await adminConfigHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${adminToken}` },
+        body: { action: 'list_livekit_pools' },
+      },
+      listRes
+    );
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().pools).toHaveLength(1);
+    expect(listRes.json().pools[0].apiKeyPreview).toBe('API_K***LUE');
+    expect(JSON.stringify(listRes.json())).not.toContain('SECRET_NODE3_NEVER_EXPOSED');
+
+    // /api/livekit-token merges DB pools + env pools
+    livekitHelpers.resetLiveKitPoolCacheForTests();
+    env.LIVEKIT_URL = 'wss://env1.livekit.cloud';
+    env.LIVEKIT_API_KEY = 'API_ENV1';
+    env.LIVEKIT_API_SECRET = 'SEC_ENV1';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 'lk_node3',
+            url: 'wss://node3.livekit.cloud',
+            api_key: 'API_NODE3',
+            api_secret: 'SEC_NODE3',
+            enabled: true,
+            is_primary: false,
+          },
+        ],
+      })
+    );
+    const mergedPools = await livekitHelpers.getAllActiveLiveKitPools();
+    expect(mergedPools.map((p: any) => p.url)).toEqual([
+      'wss://node3.livekit.cloud',
+      'wss://env1.livekit.cloud',
+    ]);
   });
 });

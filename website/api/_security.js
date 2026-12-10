@@ -208,6 +208,111 @@ export function timingSafeEqualStrings(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export const PBKDF2_ITERATIONS = 120_000;
+
+export function isRealPasswordHash(hash) {
+  if (typeof hash !== 'string') return false;
+  const trimmed = hash.trim();
+  return (
+    /^[0-9a-f]{64}$/i.test(trimmed) ||
+    /^pbkdf2_sha256\$\d{4,7}\$[0-9a-f]{64}$/i.test(trimmed)
+  );
+}
+
+export function hashPasswordPbkdf2(password, salt, iterations = PBKDF2_ITERATIONS) {
+  const iter = Math.max(10_000, Math.min(500_000, Math.floor(Number(iterations) || PBKDF2_ITERATIONS)));
+  const hex = crypto
+    .pbkdf2Sync(String(password ?? ''), String(salt ?? ''), iter, 32, 'sha256')
+    .toString('hex');
+  return `pbkdf2_sha256$${iter}$${hex}`;
+}
+
+export function verifyPasswordHash(password, salt, storedHash) {
+  if (typeof storedHash !== 'string' || !storedHash.trim() || typeof password !== 'string') {
+    return { valid: false, needsUpgrade: false };
+  }
+  const cleanStored = storedHash.trim();
+  const pbkdf2Match = /^pbkdf2_sha256\$(\d{4,7})\$([0-9a-f]{64})$/i.exec(cleanStored);
+  if (pbkdf2Match) {
+    const iter = Math.max(10_000, Math.min(500_000, parseInt(pbkdf2Match[1], 10) || PBKDF2_ITERATIONS));
+    const expectedHex = pbkdf2Match[2].toLowerCase();
+    const computedHex = crypto
+      .pbkdf2Sync(password, String(salt ?? ''), iter, 32, 'sha256')
+      .toString('hex');
+    const valid = timingSafeEqualStrings(computedHex.toLowerCase(), expectedHex);
+    return { valid, needsUpgrade: valid && iter < PBKDF2_ITERATIONS };
+  }
+
+  if (/^[0-9a-f]{64}$/i.test(cleanStored)) {
+    const legacyHex = crypto
+      .createHash('sha256')
+      .update(password + String(salt ?? ''))
+      .digest('hex');
+    const valid = timingSafeEqualStrings(legacyHex.toLowerCase(), cleanStored.toLowerCase());
+    return { valid, needsUpgrade: valid };
+  }
+
+  return { valid: false, needsUpgrade: false };
+}
+
+export function signTwoFactorChallengeToken({
+  userId,
+  username = '',
+  secret,
+  ttlSec = 300,
+  nowSec = Math.floor(Date.now() / 1000),
+}) {
+  const cleanUserId = String(userId || '').trim();
+  const cleanSecret = String(secret || '').trim();
+  if (!cleanUserId || !cleanSecret) {
+    throw new Error('Cannot sign 2FA challenge token without userId and secret');
+  }
+  const payload = {
+    sub: cleanUserId,
+    username: String(username || '').trim().slice(0, 64),
+    purpose: '2fa_login',
+    iat: nowSec,
+    exp: nowSec + ttlSec,
+    jti: crypto.randomBytes(8).toString('hex'),
+  };
+  const encodedPayload = toBase64Url(JSON.stringify(payload));
+  const sig = crypto
+    .createHmac('sha256', cleanSecret)
+    .update(`spytify_2fa_v1.${encodedPayload}`)
+    .digest();
+  return `spytify_2fa_v1.${encodedPayload}.${toBase64Url(sig)}`;
+}
+
+export function verifyTwoFactorChallengeToken(token, secret, nowSec = Math.floor(Date.now() / 1000)) {
+  const cleanSecret = String(secret || '').trim();
+  if (typeof token !== 'string' || !cleanSecret) return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 3 || parts[0] !== 'spytify_2fa_v1') return null;
+
+  const [, encodedPayload, encodedSig] = parts;
+  if (!encodedPayload || !encodedSig) return null;
+
+  const expectedSig = toBase64Url(
+    crypto.createHmac('sha256', cleanSecret).update(`spytify_2fa_v1.${encodedPayload}`).digest()
+  );
+  if (!timingSafeEqualStrings(encodedSig, expectedSig)) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(fromBase64Url(encodedPayload).toString('utf8'));
+    if (!payload || payload.purpose !== '2fa_login' || typeof payload.sub !== 'string' || !payload.sub.trim()) {
+      return null;
+    }
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 function toBase64Url(input) {
   const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
