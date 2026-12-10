@@ -8615,6 +8615,10 @@ export default function App() {
         timestamp: Date.now(),
       }, true);
     }
+
+    if (isTauriApp && currentTrackRef.current) {
+      syncDiscordRpcPresence(currentTrackRef.current, isPlayingRef.current, secs).catch(() => {});
+    }
   };
 
   const handleVolumeChange = async (v: number) => {

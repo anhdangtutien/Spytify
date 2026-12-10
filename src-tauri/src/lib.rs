@@ -101,21 +101,25 @@ async fn discord_rpc_update(
     details: String,
     state: String,
     large_text: String,
+    large_image: Option<String>,
     is_playing: bool,
+    elapsed_secs: Option<u64>,
     remaining_secs: Option<u64>,
-) -> Result<(), String> {
-    let _ = tokio::task::spawn_blocking(move || {
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
         discord_rpc::update_presence_blocking(
             client_id,
             details,
             state,
             large_text,
+            large_image,
             is_playing,
+            elapsed_secs,
             remaining_secs,
-        );
+        )
     })
-    .await;
-    Ok(())
+    .await
+    .map_err(|e| format!("Discord RPC task failed: {}", e))?
 }
 
 #[tauri::command]

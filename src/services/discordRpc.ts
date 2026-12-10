@@ -3,9 +3,36 @@ import { Track } from '../types';
 
 const DISCORD_RPC_ENABLED_KEY = 'spytify_discord_rpc_enabled';
 const DISCORD_RPC_CLIENT_ID_KEY = 'spytify_discord_rpc_client_id';
+const LEGACY_PLACEHOLDER_CLIENT_ID = '1324567890123456789';
+const DEFAULT_SPYTIFY_RPC_IMAGE_URL = 'https://www.spytify.stream/assets/spytify-logo.png';
 
-// Standard Discord Application Client ID for Spytify RPC (overrideable in Settings)
-export const DEFAULT_DISCORD_RPC_CLIENT_ID = '1324567890123456789';
+// Official Spytify Discord Application Client ID (overrideable in Settings)
+export const DEFAULT_DISCORD_RPC_CLIENT_ID = '1580652090181685371';
+
+export type DiscordRpcStatusState = 'idle' | 'connected' | 'error' | 'disabled' | 'web';
+
+export interface DiscordRpcStatus {
+  state: DiscordRpcStatusState;
+  message?: string;
+  updatedAt: number;
+}
+
+let currentDiscordRpcStatus: DiscordRpcStatus = {
+  state: 'idle',
+  updatedAt: 0,
+};
+
+function publishDiscordRpcStatus(next: DiscordRpcStatus): DiscordRpcStatus {
+  currentDiscordRpcStatus = next;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('spytify:discord-rpc-status', { detail: next }));
+  }
+  return next;
+}
+
+export function getDiscordRpcStatus(): DiscordRpcStatus {
+  return currentDiscordRpcStatus;
+}
 
 function isDesktopTauriRuntime(): boolean {
   return (
@@ -32,6 +59,10 @@ export function setDiscordRpcEnabled(enabled: boolean): void {
 export function getDiscordRpcClientId(): string {
   try {
     const saved = localStorage.getItem(DISCORD_RPC_CLIENT_ID_KEY)?.trim();
+    if (saved === LEGACY_PLACEHOLDER_CLIENT_ID) {
+      localStorage.removeItem(DISCORD_RPC_CLIENT_ID_KEY);
+      return DEFAULT_DISCORD_RPC_CLIENT_ID;
+    }
     if (saved && /^\d{15,22}$/.test(saved)) return saved;
   } catch {}
   return DEFAULT_DISCORD_RPC_CLIENT_ID;
@@ -40,7 +71,7 @@ export function getDiscordRpcClientId(): string {
 export function setDiscordRpcClientId(clientId: string): void {
   try {
     const clean = clientId.trim();
-    if (!clean) {
+    if (!clean || clean === LEGACY_PLACEHOLDER_CLIENT_ID) {
       localStorage.removeItem(DISCORD_RPC_CLIENT_ID_KEY);
     } else {
       localStorage.setItem(DISCORD_RPC_CLIENT_ID_KEY, clean);
@@ -59,26 +90,74 @@ export async function syncDiscordRpcPresence(
   track: Track | null,
   isPlaying: boolean,
   currentTimeSecs = 0
-): Promise<void> {
-  if (!isDesktopTauriRuntime()) return;
-  if (!isDiscordRpcEnabled() || !track) {
+): Promise<DiscordRpcStatus> {
+  const updatedAt = Date.now();
+  if (!isDesktopTauriRuntime()) {
+    return publishDiscordRpcStatus({ state: 'web', updatedAt });
+  }
+  if (!isDiscordRpcEnabled()) {
     await clearDiscordRpcPresence();
-    return;
+    return publishDiscordRpcStatus({ state: 'disabled', updatedAt });
+  }
+  if (!track) {
+    await clearDiscordRpcPresence();
+    return publishDiscordRpcStatus({ state: 'idle', updatedAt });
   }
 
+  const elapsedSecs = Math.max(0, Math.floor(currentTimeSecs || 0));
   const remaining =
     track.duration_secs && track.duration_secs > 0
       ? Math.max(0, Math.round(track.duration_secs - currentTimeSecs))
       : null;
+
+  const largeImage =
+    track.cover_art && /^https?:\/\//i.test(track.cover_art.trim())
+      ? track.cover_art.trim()
+      : DEFAULT_SPYTIFY_RPC_IMAGE_URL;
 
   try {
     await invoke('discord_rpc_update', {
       clientId: getDiscordRpcClientId(),
       details: track.title || 'Spytify',
       state: track.artist ? `by ${track.artist}` : 'Spytify Music',
-      largeText: track.album || 'Spytify v1.4.1',
+      largeText: track.album || 'Spytify v1.4.2',
+      largeImage,
       isPlaying,
+      elapsedSecs,
       remainingSecs: remaining,
     });
-  } catch {}
+    return publishDiscordRpcStatus({ state: 'connected', updatedAt: Date.now() });
+  } catch (err) {
+    return publishDiscordRpcStatus({
+      state: 'error',
+      message: String(err || 'Discord IPC failed'),
+      updatedAt: Date.now(),
+    });
+  }
+}
+
+export async function testDiscordRpcConnection(): Promise<DiscordRpcStatus> {
+  const updatedAt = Date.now();
+  if (!isDesktopTauriRuntime()) {
+    return publishDiscordRpcStatus({ state: 'web', updatedAt });
+  }
+  try {
+    await invoke('discord_rpc_update', {
+      clientId: getDiscordRpcClientId(),
+      details: 'Spytify Music',
+      state: 'Ready to listen',
+      largeText: 'Spytify v1.4.2',
+      largeImage: DEFAULT_SPYTIFY_RPC_IMAGE_URL,
+      isPlaying: false,
+      elapsedSecs: 0,
+      remainingSecs: null,
+    });
+    return publishDiscordRpcStatus({ state: 'connected', updatedAt: Date.now() });
+  } catch (err) {
+    return publishDiscordRpcStatus({
+      state: 'error',
+      message: String(err || 'Discord IPC failed'),
+      updatedAt: Date.now(),
+    });
+  }
 }

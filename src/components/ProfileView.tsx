@@ -152,11 +152,15 @@ import {
 } from '../services/accountLifecycle';
 import { clearAppCache } from '../services/cacheCleanup';
 import {
+  DEFAULT_DISCORD_RPC_CLIENT_ID,
+  DiscordRpcStatus,
   clearDiscordRpcPresence,
   getDiscordRpcClientId,
+  getDiscordRpcStatus,
   isDiscordRpcEnabled,
   setDiscordRpcClientId,
   setDiscordRpcEnabled,
+  testDiscordRpcConnection,
 } from '../services/discordRpc';
 import {
   resolveWebOAuthRedirectUrl,
@@ -341,7 +345,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     getDiscordRpcClientId()
   );
   const [showDiscordRpcAdvanced, setShowDiscordRpcAdvanced] = useState(false);
+  const [discordRpcStatus, setDiscordRpcStatus] = useState<DiscordRpcStatus>(() =>
+    getDiscordRpcStatus()
+  );
+  const [isTestingDiscordRpc, setIsTestingDiscordRpc] = useState(false);
   const [featureNotice, setFeatureNotice] = useState<FeatureNoticeState | null>(null);
+
+  useEffect(() => {
+    const onRpcStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<DiscordRpcStatus>).detail;
+      if (detail) setDiscordRpcStatus(detail);
+    };
+    window.addEventListener('spytify:discord-rpc-status', onRpcStatus as EventListener);
+    return () => {
+      window.removeEventListener('spytify:discord-rpc-status', onRpcStatus as EventListener);
+    };
+  }, []);
 
   const handleOpenRecap = async () => {
     setShowRecapModal(true);
@@ -4578,6 +4597,83 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         />
                       </button>
                     </div>
+                    {discordRpcEnabled && (
+                      <div className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] ${
+                        isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-black/25 border-white/10 text-zinc-300'
+                      }`}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              discordRpcStatus.state === 'connected'
+                                ? 'bg-emerald-400'
+                                : discordRpcStatus.state === 'error'
+                                ? 'bg-rose-400'
+                                : 'bg-zinc-500'
+                            }`}
+                          />
+                          <span className="truncate">
+                            {discordRpcStatus.state === 'connected'
+                              ? pickLang(language, {
+                                  vi: 'Đã kết nối Discord Desktop',
+                                  en: 'Connected to Discord Desktop',
+                                  ja: 'Discord デスクトップに接続済み',
+                                  zh: '已连接到 Discord 桌面端',
+                                  ko: 'Discord 데스크톱에 연결됨',
+                                })
+                              : discordRpcStatus.state === 'error'
+                              ? pickLang(language, {
+                                  vi: `Không kết nối được Discord Desktop (${discordRpcStatus.message || 'Kiểm tra Discord App / Activity Privacy'})`,
+                                  en: `Discord Desktop unavailable (${discordRpcStatus.message || 'Open Discord Desktop & check Activity Privacy'})`,
+                                  ja: `Discord デスクトップ未接続 (${discordRpcStatus.message || 'Discord を開いて設定を確認'})`,
+                                  zh: `未连接到 Discord 桌面端 (${discordRpcStatus.message || '请打开桌面端并开启状态共享'})`,
+                                  ko: `Discord 데스크톱 연결 실패 (${discordRpcStatus.message || 'Discord 실행 및 활동 공유 확인'})`,
+                                })
+                              : discordRpcStatus.state === 'web'
+                              ? pickLang(language, {
+                                  vi: 'Chỉ hỗ trợ trên ứng dụng Spytify Desktop',
+                                  en: 'Only available in Spytify Desktop app',
+                                  ja: 'Spytify デスクトップ版のみ対応',
+                                  zh: '仅支持 Spytify 桌面端应用',
+                                  ko: 'Spytify 데스크톱 앱에서만 지원됩니다',
+                                })
+                              : pickLang(language, {
+                                  vi: 'Đang chờ phát nhạc để hiển thị trên Discord',
+                                  en: 'Waiting for playback to display on Discord',
+                                  ja: '再生開始後に Discord に表示されます',
+                                  zh: '等待播放音乐后显示在 Discord 中',
+                                  ko: '음악을 재생하면 Discord에 표시됩니다',
+                                })}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isTestingDiscordRpc}
+                          onClick={async () => {
+                            setIsTestingDiscordRpc(true);
+                            try {
+                              await testDiscordRpcConnection();
+                            } finally {
+                              setIsTestingDiscordRpc(false);
+                            }
+                          }}
+                          className={`px-2 py-1 rounded text-[11px] font-medium shrink-0 cursor-pointer disabled:opacity-50 ${
+                            isLight
+                              ? 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                              : 'bg-white/10 text-zinc-200 hover:bg-white/15'
+                          }`}
+                        >
+                          {isTestingDiscordRpc
+                            ? '...'
+                            : pickLang(language, {
+                                vi: 'Kiểm tra',
+                                en: 'Test',
+                                ja: 'テスト',
+                                zh: '测试',
+                                ko: '테스트',
+                              })}
+                        </button>
+                      </div>
+                    )}
                     <div>
                       <button
                         type="button"
@@ -4600,7 +4696,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             type="text"
                             value={discordRpcClientIdInput}
                             onChange={e => setDiscordRpcClientIdInput(e.target.value)}
-                            placeholder="1324567890123456789"
+                            placeholder={DEFAULT_DISCORD_RPC_CLIENT_ID}
                             className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs border outline-none ${
                               isLight
                                 ? 'bg-slate-50 border-slate-200 text-slate-900'
