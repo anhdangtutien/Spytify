@@ -21,7 +21,7 @@
 
 | Trang chủ & Smart DJ (Smart Hero + Artist Mix) | Trạm sóng Spy Jam (Chat, Ghim tin & Phòng thoại) |
 | :---: | :---: |
-| ![Spytify Home Smart DJ](website/assets/preview-home-smartdj-christmas.jpg) | ![Spytify Spy Jam Community](website/assets/preview-spy-jam-christmas.jpg) |
+| ![Spytify Home Smart DJ](website/assets/preview-home-smartdj-christmas.png) | ![Spytify Spy Jam Community](website/assets/preview-spy-jam-christmas.png) |
 
 ---
 
