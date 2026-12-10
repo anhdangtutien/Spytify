@@ -9162,30 +9162,42 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         return next;
       });
 
-      await pushCloudServer(updatedSrv);
+      const pushedOk = await pushCloudServer(updatedSrv);
+      let hydratedSrv = updatedSrv;
+      if (pushedOk && (!hydratedSrv.channels || hydratedSrv.channels.length === 0)) {
+        const fullSrv = await fetchCloudServerById(hydratedSrv.id).catch(() => null);
+        if (fullSrv && Array.isArray(fullSrv.channels) && fullSrv.channels.length > 0) {
+          hydratedSrv = { ...hydratedSrv, ...fullSrv, badge: updatedSrv.badge };
+          setServers(prev => {
+            const next = prev.map(s => (s.id === hydratedSrv.id ? hydratedSrv : s));
+            persistServers(next);
+            return next;
+          });
+        }
+      }
 
       // Luôn dọn mọi lời mời đang chờ của server này dù tham gia bằng thẻ lời mời, link hay cuộc gọi
-      setIncomingServerInvites(prev => prev.filter(i => i.serverId !== updatedSrv.id));
-      removeCloudServerInvite(updatedSrv.id, currentUser.id).catch(() => {});
+      setIncomingServerInvites(prev => prev.filter(i => i.serverId !== hydratedSrv.id));
+      removeCloudServerInvite(hydratedSrv.id, currentUser.id).catch(() => {});
 
       globalSocialChannelRef.current?.send({
         type: 'broadcast',
         event: 'server_invite_update',
         payload: {
           action: 'accepted',
-          serverId: updatedSrv.id,
+          serverId: hydratedSrv.id,
           targetUserId: currentUser.id,
           targetUsername: currentUser.username || 'operative',
           targetDisplayName: currentUser.display_name || currentUser.username || 'Operative',
           targetAvatar: currentUser.avatar || null,
-          updatedServer: updatedSrv,
+          updatedServer: hydratedSrv,
         },
       });
 
       setIsFriendsTabActive(false);
-      setSelectedServer(updatedSrv);
-      setSelectedChannel(getPreferredServerChannel(updatedSrv, currentUser.id));
-      onActiveServerChange?.(updatedSrv);
+      setSelectedServer(hydratedSrv);
+      setSelectedChannel(getPreferredServerChannel(hydratedSrv, currentUser.id));
+      onActiveServerChange?.(hydratedSrv);
 
       setTimeout(() => {
         activeChannelRef.current?.send({

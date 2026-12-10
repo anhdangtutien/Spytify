@@ -299,7 +299,7 @@ export const getOrResolveArtistAvatar = (artistName: string, trackCover?: string
 
   // 3. LocalStorage persistent cache (previously fetched from Deezer/Apple CDN)
   try {
-    const cached = localStorage.getItem(`spytify_artist_avatar_${norm}`);
+    const cached = localStorage.getItem(`spytify_artist_avatar_v2_${norm}`);
     if (
       isValidArtistAvatarUrl(cached) &&
       cached &&
@@ -320,6 +320,46 @@ export const getOrResolveArtistAvatar = (artistName: string, trackCover?: string
 };
 
 /**
+ * Picks artwork from iTunes search results ONLY when the track belongs primarily
+ * to the requested artist (rejecting unrelated songs where they only appear as a feature).
+ */
+export const pickBestItunesArtistArtwork = (
+  results: any[],
+  artistName: string
+): string | null => {
+  if (!Array.isArray(results) || results.length === 0) return null;
+  const target = artistName.trim().toLowerCase();
+  if (!target) return null;
+
+  const valid = results.filter(
+    (item) => typeof item?.artworkUrl100 === 'string' && item.artworkUrl100.trim().length > 0
+  );
+  if (valid.length === 0) return null;
+
+  const exact = valid.find(
+    (item) => String(item.artistName || '').trim().toLowerCase() === target
+  );
+  if (exact) {
+    return String(exact.artworkUrl100).replace('100x100bb', '600x600bb');
+  }
+
+  const primary = valid.find((item) => {
+    const firstArtist = String(item.artistName || '')
+      .split(',')[0]
+      .split('&')[0]
+      .split(/ x | ft\.?| feat\.?|\/\//i)[0]
+      .trim()
+      .toLowerCase();
+    return firstArtist === target;
+  });
+  if (primary) {
+    return String(primary.artworkUrl100).replace('100x100bb', '600x600bb');
+  }
+
+  return null;
+};
+
+/**
  * Online portrait fetcher from Deezer Public API / Apple iTunes CDN with fan-count prioritization.
  * Ensures verified major artist profile is chosen over duplicate or 1-fan accounts with stock photos.
  */
@@ -336,7 +376,7 @@ export const fetchArtistPortraitOnline = async (artistName: string): Promise<str
   }
 
   try {
-    const cached = localStorage.getItem(`spytify_artist_avatar_${cleanNorm}`);
+    const cached = localStorage.getItem(`spytify_artist_avatar_v2_${cleanNorm}`);
     if (
       isValidArtistAvatarUrl(cached) &&
       cached &&
@@ -369,8 +409,8 @@ export const fetchArtistPortraitOnline = async (artistName: string): Promise<str
           const pic = bestArtist?.picture_big || bestArtist?.picture_medium;
           if (isValidArtistAvatarUrl(pic) && pic) {
             try {
-              localStorage.setItem(`spytify_artist_avatar_${cleanNorm}`, pic);
-              localStorage.setItem(`spytify_artist_avatar_${norm}`, pic);
+              localStorage.setItem(`spytify_artist_avatar_v2_${cleanNorm}`, pic);
+              localStorage.setItem(`spytify_artist_avatar_v2_${norm}`, pic);
             } catch {}
             return pic;
           }
@@ -381,15 +421,16 @@ export const fetchArtistPortraitOnline = async (artistName: string): Promise<str
 
   // 2. Fallback to Apple iTunes Search API (has Access-Control-Allow-Origin: * for web & iOS PWA browsers)
   try {
-    const itunesRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&entity=song&limit=1`);
+    const itunesRes = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&entity=song&attribute=artistTerm&limit=10`
+    );
     if (itunesRes.ok) {
       const itunesJson = await itunesRes.json();
-      const rawArt = itunesJson?.results?.[0]?.artworkUrl100;
-      if (rawArt && typeof rawArt === 'string') {
-        const highRes = rawArt.replace('100x100bb', '600x600bb');
+      const highRes = pickBestItunesArtistArtwork(itunesJson?.results, clean);
+      if (highRes) {
         try {
-          localStorage.setItem(`spytify_artist_avatar_${cleanNorm}`, highRes);
-          localStorage.setItem(`spytify_artist_avatar_${norm}`, highRes);
+          localStorage.setItem(`spytify_artist_avatar_v2_${cleanNorm}`, highRes);
+          localStorage.setItem(`spytify_artist_avatar_v2_${norm}`, highRes);
         } catch {}
         return highRes;
       }

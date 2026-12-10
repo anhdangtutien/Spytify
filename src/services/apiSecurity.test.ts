@@ -754,6 +754,32 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(iconFallback.ok).toBe(true);
     expect(iconFallback.mergedServer.icon).toBe('🎧');
 
+    // Non-member preview redacts member_ids, moderator_ids, channels, and other kicked_ids
+    const redactedPreview = communityHelpers.redactServerForNonMember(existingServer, 'usr_outsider');
+    expect(redactedPreview.name).toBe('Spy HQ');
+    expect(redactedPreview.channels).toEqual([]);
+    expect(redactedPreview.member_ids).toEqual([]);
+    expect(redactedPreview.moderator_ids).toEqual([]);
+    expect(redactedPreview.kicked_ids).toEqual([]);
+
+    const redactedBanned = communityHelpers.redactServerForNonMember(existingServer, 'usr_banned');
+    expect(redactedBanned.kicked_ids).toEqual(['usr_banned']);
+
+    // Server audit filters out unrelated private servers while preserving own & kicked eviction stubs
+    const auditFiltered = communityHelpers.filterServerAuditRowsForUser({
+      communityRows: [
+        { id: 'srv_secret', deleted: false, updated_at: '2026-12-10T00:00:00Z', server_data: { id: 'srv_secret', name: 'Secret', owner_id: 'usr_other', member_ids: ['usr_other'], channels: [{ id: 'ch_s', name: 'vip', type: 'text' }] } },
+        { id: 'srv_room_1', deleted: false, updated_at: '2026-12-10T00:00:01Z', server_data: existingServer },
+        { id: 'srv_kicked_from', deleted: false, updated_at: '2026-12-10T00:00:02Z', server_data: { id: 'srv_kicked_from', name: 'Locked', owner_id: 'usr_other', member_ids: ['usr_other'], kicked_ids: ['usr_member'], channels: [{ id: 'ch_l', name: 'private', type: 'text' }] } },
+        { id: 'srv_deleted', deleted: true, updated_at: '2026-12-10T00:00:03Z', server_data: { id: 'srv_deleted', deleted: true } },
+      ],
+      userId: 'usr_member',
+      isOfficialAdmin: false,
+    });
+    expect(auditFiltered.communityRows.map((r: any) => r.id)).toEqual(['srv_room_1', 'srv_kicked_from', 'srv_deleted']);
+    expect(auditFiltered.communityRows[1].server_data.kicked_ids).toEqual(['usr_member']);
+    expect(auditFiltered.communityRows[1].server_data.channels).toBeUndefined();
+
     // api/community.js rejects reserved system rooms, DM outsiders, and enforces sender_id = verifiedUserId
     const env = nodeEnv();
     env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
@@ -763,6 +789,17 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       username: 'attacker',
       secret: 'comm-secret',
     });
+
+    const deleteOfficialRes = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${memberToken}` },
+        body: { action: 'delete_server', serverId: 'srv_spytify_official' },
+      },
+      deleteOfficialRes
+    );
+    expect(deleteOfficialRes.statusCode).toBe(403);
 
     const reservedRes = createMockRes();
     await communityHandler(

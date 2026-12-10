@@ -28,6 +28,7 @@ import { pickLang } from '../locales/i18n';
 
 const indexCss: string = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
 const indexHtml: string = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+const themeInitJs: string = readFileSync(new URL('../../public/theme-init.js', import.meta.url), 'utf8');
 
 describe('Light mode CSS & contrast safeguards', () => {
   it('sets light color-scheme and scopes inversions away from data-keep-dark regions', () => {
@@ -269,8 +270,9 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(appSource).toContain('spytify_xmas_default_v133');
     expect(appSource).toContain('spytify_theme_user_chosen_v133');
     expect(indexHtml).toContain('<meta name="theme-color" content="#06110d" />');
-    expect(indexHtml).toContain("var mode = saved === 'dark' || saved === 'light' ? saved : 'dark'");
-    expect(indexHtml).toContain('spytify_xmas_default_v133');
+    expect(indexHtml).toContain('<script src="./theme-init.js"></script>');
+    expect(themeInitJs).toContain("var mode = saved === 'dark' || saved === 'light' ? saved : 'dark'");
+    expect(themeInitJs).toContain('spytify_xmas_default_v133');
     const christmasIdx = profileViewSource.indexOf('onSelectChristmasTheme?.()');
     const darkStealthIdx = profileViewSource.indexOf('profile.darkStealth');
     expect(christmasIdx).toBeGreaterThan(-1);
@@ -334,7 +336,7 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(indexCss).toContain('--light-bg-canvas: #edf2f8;');
     expect(indexCss).toContain('html.christmas-theme:not(.light-mode)');
     expect(indexCss).toContain('#06110d');
-    expect(indexHtml).toContain("spytify_seasonal_theme");
+    expect(themeInitJs).toContain("spytify_seasonal_theme");
     expect(profileViewSource).toContain("'Giáng sinh'");
     expect(profileViewSource).toContain("'Đêm Noel (Tối)'");
     expect(profileViewSource).toContain("'Tuyết Trắng (Sáng)'");

@@ -39,54 +39,13 @@
         color: #14222c;
       }
     </style>
-    <script>
-      (function () {
-        try {
-          if (localStorage.getItem('spytify_xmas_default_v133') !== '1') {
-            localStorage.setItem('spytify_seasonal_theme', 'christmas');
-            localStorage.setItem('spytify_theme_mode', 'dark');
-            localStorage.setItem('spytify_xmas_default_v133', '1');
-          }
-          var saved = localStorage.getItem('spytify_theme_mode');
-          var mode = saved === 'dark' || saved === 'light' ? saved : 'dark';
-          var savedSeasonal = localStorage.getItem('spytify_seasonal_theme');
-          var seasonal = savedSeasonal === 'none' || savedSeasonal === 'christmas' ? savedSeasonal : 'christmas';
-          document.documentElement.setAttribute('data-theme', mode);
-          document.documentElement.setAttribute('data-seasonal-theme', seasonal);
-          if (mode === 'light') {
-            document.documentElement.classList.add('light-mode');
-          } else {
-            document.documentElement.classList.remove('light-mode');
-          }
-          if (seasonal === 'christmas') {
-            document.documentElement.classList.add('christmas-theme');
-          } else {
-            document.documentElement.classList.remove('christmas-theme');
-          }
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) {
-            meta.setAttribute(
-              'content',
-              seasonal === 'christmas'
-                ? (mode === 'light' ? '#edf2f8' : '#06110d')
-                : (mode === 'light' ? '#ece9e2' : '#060608')
-            );
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="./theme-init.js"></script>
     <script src="https://www.youtube.com/iframe_api"></script>
   </head>
 
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      if ('serviceWorker' in navigator && (!window.__TAURI_INTERNALS__ || window.__TAURI_WEB_SHIM__)) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
-        });
-      }
-    </script>
+    <script src="./sw-register.js"></script>
   </body>
 </html>

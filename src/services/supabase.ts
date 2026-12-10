@@ -2638,108 +2638,7 @@ export async function pushCloudDirectMessage(msg: CloudDirectMessageRow): Promis
   if (apiRes.status === 200 && apiRes.data?.ok) {
     return;
   }
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) {
-    throw new Error(apiRes.data?.error || 'Không gửi được tin nhắn lên máy chủ.');
-  }
-
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Chưa kết nối được Supabase.');
-  try {
-    const row = { ...msg };
-    delete row.file_attachment;
-    delete row.reply_to;
-    delete row.reactions;
-    delete row.album_embed;
-    // TỐI ƯU HÓA EGRESS: Không lưu chuỗi Base64 avatar nặng vào từng tin nhắn.
-    // Avatar luôn được lấy từ profile spytify_profiles theo sender_id.
-    row.sender_avatar = null;
-
-    let legacyResult = await client.from('spytify_direct_messages').upsert(
-      {
-        ...row,
-        content: encodedContent,
-        sent_at: sentAt,
-      },
-      { onConflict: 'id' }
-    );
-    if (legacyResult.error && Object.prototype.hasOwnProperty.call(msg, 'image_url')) {
-      const withoutOptionalFields = { ...row };
-      delete withoutOptionalFields.image_url;
-      legacyResult = await client.from('spytify_direct_messages').upsert(
-        {
-          ...withoutOptionalFields,
-          content: encodedContent,
-          sent_at: sentAt,
-        },
-        { onConflict: 'id' }
-      );
-    }
-
-    const serverId = getServerIdFromChatRoom(msg.room_id);
-    let communityWriteSucceeded = false;
-    let communityErrorMessage: string | null = null;
-    if (serverId) {
-      const { error } = await client.from('spytify_community_messages').upsert(
-        {
-          id: msg.id,
-          server_id: serverId,
-          channel_id: msg.receiver_id,
-          sender_id: msg.sender_id,
-          sender_username: msg.sender_username,
-          sender_display_name: msg.sender_display_name,
-          sender_avatar: null,
-          content: encodedContent,
-          track_embed: msg.track_embed || null,
-          image_url: msg.image_url || null,
-          file_attachment: msg.file_attachment || null,
-          created_at: msg.created_at,
-          sent_at: sentAt,
-        },
-        { onConflict: 'id' }
-      );
-      communityWriteSucceeded = !error;
-      communityErrorMessage = error?.message || null;
-    }
-
-    if (legacyResult.error) {
-      console.warn('Legacy cloud chat save failed:', legacyResult.error);
-    }
-    if (communityErrorMessage) {
-      console.warn('Community cloud chat save failed:', communityErrorMessage);
-    }
-    if (legacyResult.error && !communityWriteSucceeded) {
-      throw new Error(legacyResult.error.message);
-    }
-
-    if (!legacyResult.error) {
-      const { data: oldRows } = await client
-        .from('spytify_direct_messages')
-        .select('id')
-        .eq('room_id', msg.room_id)
-        .order('sent_at', { ascending: false })
-        .range(MAX_CHAT_MESSAGES_LIMIT, MAX_CHAT_MESSAGES_LIMIT + 100);
-
-      if (oldRows && oldRows.length > 0) {
-        const idsToDelete = oldRows.map((r: any) => r.id);
-        await client.from('spytify_direct_messages').delete().in('id', idsToDelete);
-      }
-    }
-
-    if (serverId && communityWriteSucceeded) {
-      const { data: oldCommunityRows } = await client
-        .from('spytify_community_messages')
-        .select('id')
-        .eq('server_id', serverId)
-        .order('sent_at', { ascending: false })
-        .range(MAX_CHAT_MESSAGES_LIMIT, MAX_CHAT_MESSAGES_LIMIT + 100);
-      if (oldCommunityRows && oldCommunityRows.length > 0) {
-        const idsToDelete = oldCommunityRows.map((r: any) => r.id);
-        await client.from('spytify_community_messages').delete().in('id', idsToDelete);
-      }
-    }
-  } catch (error) {
-    throw error instanceof Error ? error : new Error('Không lưu được tin nhắn lên Supabase.');
-  }
+  throw new Error(apiRes.data?.error || 'Không gửi được tin nhắn lên máy chủ.');
 }
 
 // ──────────────── CLOUD PROFILES & FOLLOW / FRIEND REQUEST SYNC ────────────────
@@ -2987,32 +2886,7 @@ export async function pushCloudFollow(
   targetId: string
 ): Promise<void> {
   if (!follower?.id || !targetId || follower.id === targetId) return;
-  const apiRes = await callCommunityApi('push_follow', { targetId });
-  if (apiRes.status === 200 && apiRes.data?.ok) {
-    return;
-  }
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) {
-    return;
-  }
-  const client = getSupabaseClient();
-  if (!client) return;
-  try {
-    await client.from('spytify_direct_messages').upsert(
-      {
-        id: `follow_${follower.id}_${targetId}`,
-        room_id: FOLLOW_GRAPH_ROOM_ID,
-        sender_id: follower.id,
-        receiver_id: targetId,
-        sender_username: follower.username,
-        sender_display_name: follower.display_name,
-        sender_avatar: follower.avatar || null,
-        content: 'FOLLOW',
-        created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        sent_at: new Date().toISOString(),
-      },
-      { onConflict: 'id' }
-    );
-  } catch {}
+  await callCommunityApi('push_follow', { targetId });
 }
 
 /**
@@ -3020,21 +2894,7 @@ export async function pushCloudFollow(
  */
 export async function removeCloudFollow(followerId: string, targetId: string): Promise<void> {
   if (!followerId || !targetId) return;
-  const apiRes = await callCommunityApi('remove_follow', { targetId });
-  if (apiRes.status === 200 && apiRes.data?.ok) {
-    return;
-  }
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) {
-    return;
-  }
-  const client = getSupabaseClient();
-  if (!client) return;
-  try {
-    await client
-      .from('spytify_direct_messages')
-      .delete()
-      .eq('id', `follow_${followerId}_${targetId}`);
-  } catch {}
+  await callCommunityApi('remove_follow', { targetId });
 }
 
 // ============================================================================
@@ -3158,45 +3018,8 @@ export async function pushCloudServer(server: any): Promise<boolean> {
     if (apiRes.status === 200 && apiRes.data?.ok) {
       return true;
     }
-    if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) {
-      console.warn('[pushCloudServer] Server mutation rejected:', apiRes.data?.error);
-      return false;
-    }
-
-    const sentAt = new Date().toISOString();
-    const { error: communityError } = await client.from('spytify_community_servers').upsert(
-      {
-        id: cleanServer.id,
-        owner_id: cleanServer.owner_id || 'usr_me',
-        server_data: cleanServer,
-        deleted: false,
-        updated_at: sentAt,
-      },
-      { onConflict: 'id' }
-    );
-    if (communityError) {
-      console.warn('Dedicated community server save failed:', communityError);
-    }
-
-    const { error: legacyError } = await client.from('spytify_direct_messages').upsert(
-      {
-        id: `srv_reg_${cleanServer.id}`,
-        room_id: SERVERS_REGISTRY_ROOM_ID,
-        sender_id: cleanServer.owner_id || 'usr_me',
-        receiver_id: cleanServer.id,
-        sender_username: cleanServer.name || 'Server',
-        sender_display_name: cleanServer.name || 'Server',
-        sender_avatar: cleanServer.icon || '🎧',
-        content: JSON.stringify(cleanServer),
-        created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        sent_at: sentAt,
-      },
-      { onConflict: 'id' }
-    );
-    if (legacyError) {
-      console.warn('Legacy cloud server save failed:', legacyError);
-    }
-    return !communityError || !legacyError;
+    console.warn('[pushCloudServer] Server mutation rejected:', apiRes.data?.error || apiRes.status);
+    return false;
   } catch (error) {
     console.warn('Supabase cloud server sync failed:', error);
     return false;
@@ -3207,74 +3030,9 @@ export async function deleteCloudServer(serverId: string, userId?: string | null
   if (!serverId) return;
   recordDeletedServerId(serverId, userId);
   const apiRes = await callCommunityApi('delete_server', { serverId });
-  if (apiRes.status === 200 && apiRes.data?.ok) {
-    return;
+  if (apiRes.status !== 200 || !apiRes.data?.ok) {
+    console.warn('[deleteCloudServer] Rejected:', apiRes.data?.error || apiRes.status);
   }
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503 && apiRes.status !== 401) {
-    console.warn('[deleteCloudServer] Rejected:', apiRes.data?.error);
-    return;
-  }
-  const client = getSupabaseClient();
-  if (!client) return;
-  const updatedAt = new Date().toISOString();
-
-  // 1. Xóa toàn bộ tin nhắn chat thuộc máy chủ này trong Supabase Cloud để giải phóng dung lượng
-  try {
-    await client
-      .from('spytify_community_messages')
-      .delete()
-      .eq('server_id', serverId);
-  } catch (err) {
-    console.warn('Could not purge cloud messages for deleted server:', err);
-  }
-  try {
-    await client
-      .from('spytify_direct_messages')
-      .delete()
-      .like('room_id', `spytify_srv_chat_${serverId}%`);
-  } catch (err) {
-    console.warn('Could not purge legacy direct messages for deleted server:', err);
-  }
-  try {
-    await client
-      .from('spytify_direct_messages')
-      .delete()
-      .like('id', `srv_inv_${serverId}%`);
-  } catch (err) {
-    console.warn('Could not purge legacy server invites for deleted server:', err);
-  }
-
-  // 2. Đánh dấu xóa server để thông báo Realtime cho các client khác
-  try {
-    await client.from('spytify_community_servers').upsert(
-      {
-        id: serverId,
-        owner_id: '',
-        server_data: { id: serverId, deleted: true },
-        deleted: true,
-        updated_at: updatedAt,
-      },
-      { onConflict: 'id' }
-    );
-  } catch {}
-
-  // 3. Đánh dấu bản ghi legacy registry là deleted vĩnh viễn để mọi client tự động gỡ bỏ
-  const { error: legacyError } = await client
-    .from('spytify_direct_messages')
-    .upsert(
-      {
-        id: `srv_reg_${serverId}`,
-        room_id: SERVERS_REGISTRY_ROOM_ID,
-        sender_id: 'system',
-        receiver_id: serverId,
-        sender_username: 'System',
-        sender_display_name: 'System',
-        content: JSON.stringify({ id: serverId, deleted: true }),
-        sent_at: updatedAt,
-      },
-      { onConflict: 'id' }
-    );
-  if (legacyError) console.warn('Legacy cloud server deletion failed:', legacyError);
 }
 
 export async function fetchCloudServerById(serverId: string): Promise<any | null> {
@@ -3471,74 +3229,16 @@ export async function fetchCloudServersForUser(userId: string): Promise<any[]> {
 export async function pushCloudServerInvite(invite: CloudServerInvite): Promise<void> {
   if (!invite?.serverId || !invite?.targetUserId) return;
   const apiRes = await callCommunityApi('send_invite', { invite });
-  if (apiRes.status === 200 && apiRes.data?.ok) {
-    return;
-  }
-  const client = getSupabaseClient();
-  if (!client) return;
-  try {
-    const rowId = `srv_inv_${invite.serverId}_${invite.targetUserId}`;
-    const updatedAt = new Date().toISOString();
-    const { error: communityError } = await client.from('spytify_community_invites').upsert(
-      {
-        id: rowId,
-        server_id: invite.serverId,
-        sender_id: invite.inviterId,
-        receiver_id: invite.targetUserId,
-        invite_data: { ...invite, id: rowId },
-        created_at: invite.createdAt,
-        updated_at: updatedAt,
-      },
-      { onConflict: 'id' }
-    );
-    if (communityError) {
-      console.warn('Dedicated community invite save failed:', communityError);
-    }
-
-    const { error: legacyError } = await client.from('spytify_direct_messages').upsert(
-      {
-        id: rowId,
-        room_id: SERVER_INVITES_ROOM_ID,
-        sender_id: invite.inviterId,
-        receiver_id: invite.targetUserId,
-        sender_username: invite.inviterUsername,
-        sender_display_name: invite.inviterDisplayName,
-        sender_avatar: invite.inviterAvatar || null,
-        content: JSON.stringify({ ...invite, id: rowId }),
-        created_at: invite.createdAt,
-        sent_at: updatedAt,
-      },
-      { onConflict: 'id' }
-    );
-    if (legacyError) console.warn('Legacy community invite save failed:', legacyError);
-    if (communityError && legacyError) throw new Error(communityError.message);
-  } catch (error) {
-    console.warn('Supabase community invite sync failed:', error);
-    throw error;
+  if (apiRes.status !== 200 || !apiRes.data?.ok) {
+    throw new Error(apiRes.data?.error || 'Could not send server invite');
   }
 }
 
 export async function removeCloudServerInvite(serverId: string, targetUserId: string): Promise<void> {
   if (!serverId || !targetUserId) return;
   const apiRes = await callCommunityApi('remove_invite', { serverId, targetUserId });
-  if (apiRes.status === 200 && apiRes.data?.ok) {
-    return;
-  }
-  const client = getSupabaseClient();
-  if (!client) return;
-  const rowId = `srv_inv_${serverId}_${targetUserId}`;
-  const [communityResult, legacyResult] = await Promise.all([
-    client.from('spytify_community_invites').delete().eq('id', rowId),
-    client.from('spytify_direct_messages').delete().eq('id', rowId),
-  ]);
-  if (communityResult.error) {
-    console.warn('Dedicated community invite removal failed:', communityResult.error);
-  }
-  if (legacyResult.error) {
-    console.warn('Legacy community invite removal failed:', legacyResult.error);
-  }
-  if (communityResult.error && legacyResult.error) {
-    throw new Error(communityResult.error.message);
+  if (apiRes.status !== 200 || !apiRes.data?.ok) {
+    console.warn('Server invite removal failed:', apiRes.data?.error || apiRes.status);
   }
 }
 
@@ -3612,26 +3312,7 @@ export async function fetchCloudServerInvites(
  * Xóa toàn bộ tin nhắn thuộc một kênh khi kênh đó bị xóa
  */
 export async function deleteCloudChannelMessages(serverId: string, channelId: string): Promise<void> {
-  const apiRes = await callCommunityApi('delete_channel_messages', { serverId, channelId });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  const client = getSupabaseClient();
-  if (!client) return;
-  try {
-    await Promise.all([
-      client
-        .from('spytify_community_messages')
-        .delete()
-        .eq('server_id', serverId)
-        .eq('channel_id', channelId),
-      client
-        .from('spytify_direct_messages')
-        .delete()
-        .eq('room_id', `spytify_srv_chat_${serverId}`)
-        .eq('receiver_id', channelId),
-    ]);
-  } catch (err) {
-    console.warn('Could not delete cloud channel messages:', err);
-  }
+  await callCommunityApi('delete_channel_messages', { serverId, channelId });
 }
 
 /**
@@ -3640,26 +3321,7 @@ export async function deleteCloudChannelMessages(serverId: string, channelId: st
 export async function purgeCloudExpiredMessages(serverId: string, hours: number): Promise<void> {
   if (!serverId || hours <= 0) return;
   const thresholdIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
-  const apiRes = await callCommunityApi('purge_expired_messages', { serverId, thresholdIso });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  const client = getSupabaseClient();
-  if (!client) return;
-  try {
-    await Promise.all([
-      client
-        .from('spytify_community_messages')
-        .delete()
-        .eq('server_id', serverId)
-        .lt('created_at', thresholdIso),
-      client
-        .from('spytify_direct_messages')
-        .delete()
-        .eq('room_id', `spytify_srv_chat_${serverId}`)
-        .lt('sent_at', thresholdIso),
-    ]);
-  } catch (err) {
-    console.warn('Could not purge cloud expired messages:', err);
-  }
+  await callCommunityApi('purge_expired_messages', { serverId, thresholdIso });
 }
 
 /**
@@ -3669,19 +3331,7 @@ export async function purgeCloudExpiredDirectMessages(roomId: string, hours: num
   if (!roomId || (!hours && hours !== -1)) return;
   const durationMs = hours === -1 ? 30 * 1000 : hours * 3600 * 1000;
   const thresholdIso = new Date(Date.now() - durationMs).toISOString();
-  const apiRes = await callCommunityApi('purge_expired_messages', { roomId, thresholdIso });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  const client = getSupabaseClient();
-  if (!client) return;
-  try {
-    await client
-      .from('spytify_direct_messages')
-      .delete()
-      .eq('room_id', roomId)
-      .lt('sent_at', thresholdIso);
-  } catch (err) {
-    console.warn('Could not purge cloud expired direct messages:', err);
-  }
+  await callCommunityApi('purge_expired_messages', { roomId, thresholdIso });
 }
 
 /**
@@ -3689,22 +3339,7 @@ export async function purgeCloudExpiredDirectMessages(roomId: string, hours: num
  */
 export async function pushCloudDmAutoDelete(roomId: string, hours: number): Promise<void> {
   if (!roomId) return;
-  const apiRes = await callCommunityApi('set_dm_auto_delete', { roomId, hours });
-  if (apiRes.status === 200 && apiRes.data?.ok) return;
-  const client = getSupabaseClient();
-  if (!client) return;
-  try {
-    await client.from('spytify_direct_messages').upsert({
-      id: `dm_autodel_${roomId}`,
-      room_id: `settings_${roomId}`,
-      sender_id: 'system',
-      receiver_id: roomId,
-      content: JSON.stringify({ roomId, autoDeleteHours: hours }),
-      sent_at: new Date().toISOString(),
-    }, { onConflict: 'id' });
-  } catch (err) {
-    console.warn('Could not push cloud DM auto-delete setting:', err);
-  }
+  await callCommunityApi('set_dm_auto_delete', { roomId, hours });
 }
 
 /**
@@ -3716,20 +3351,7 @@ export async function fetchCloudDmAutoDelete(roomId: string): Promise<number> {
   if (apiRes.status === 200 && apiRes.data?.ok) {
     return Number(apiRes.data.hours) || 0;
   }
-  const client = getSupabaseClient();
-  if (!client) return 0;
-  try {
-    const { data, error } = await client
-      .from('spytify_direct_messages')
-      .select('content')
-      .eq('id', `dm_autodel_${roomId}`)
-      .maybeSingle();
-    if (error || !data?.content) return 0;
-    const parsed = JSON.parse(data.content);
-    return Number(parsed.autoDeleteHours) || 0;
-  } catch {
-    return 0;
-  }
+  return 0;
 }
 
 /**
@@ -3738,36 +3360,13 @@ export async function fetchCloudDmAutoDelete(roomId: string): Promise<number> {
 export async function deleteCloudDirectMessage(messageId: string): Promise<boolean> {
   if (!messageId) return false;
   const apiRes = await callCommunityApi('delete_message', { messageId });
-  if (apiRes.status === 200 && apiRes.data?.ok) return true;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
-  const client = getSupabaseClient();
-  if (!client) return false;
-  try {
-    const { error } = await client.from('spytify_direct_messages').delete().eq('id', messageId);
-    return !error;
-  } catch (err) {
-    console.warn('Could not delete cloud direct message:', err);
-    return false;
-  }
+  return apiRes.status === 200 && Boolean(apiRes.data?.ok);
 }
 
 export async function deleteCloudServerMessage(messageId: string): Promise<boolean> {
   if (!messageId) return false;
   const apiRes = await callCommunityApi('delete_message', { messageId });
-  if (apiRes.status === 200 && apiRes.data?.ok) return true;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
-  const client = getSupabaseClient();
-  if (!client) return false;
-  try {
-    const results = await Promise.all([
-      client.from('spytify_community_messages').delete().eq('id', messageId),
-      client.from('spytify_direct_messages').delete().eq('id', messageId),
-    ]);
-    return results.some(r => !r.error);
-  } catch (err) {
-    console.warn('Could not delete cloud server message:', err);
-    return false;
-  }
+  return apiRes.status === 200 && Boolean(apiRes.data?.ok);
 }
 
 /**
@@ -3801,17 +3400,7 @@ export async function pinCloudMessage(
 export async function clearCloudDirectMessages(roomId: string): Promise<boolean> {
   if (!roomId) return false;
   const apiRes = await callCommunityApi('clear_dm', { roomId });
-  if (apiRes.status === 200 && apiRes.data?.ok) return true;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
-  const client = getSupabaseClient();
-  if (!client) return false;
-  try {
-    const { error } = await client.from('spytify_direct_messages').delete().eq('room_id', roomId);
-    return !error;
-  } catch (err) {
-    console.warn('Could not clear cloud direct messages:', err);
-    return false;
-  }
+  return apiRes.status === 200 && Boolean(apiRes.data?.ok);
 }
 
 export type SupportTicketCategory = 'bug' | 'security' | 'account' | 'feature' | 'other';

@@ -17,6 +17,8 @@ const OFFICIAL_SERVER_ID = 'srv_spytify_official';
 const OFFICIAL_ADMIN_USER_ID = 'usr_9481e0971887170122';
 const OFFICIAL_ADMIN_USERNAMES = new Set(['anhdangtutien', 'spytify', 'spytifycorp']);
 const OFFICIAL_ADMIN_DISPLAY_NAME = 'Spytify Administration';
+const OFFICIAL_BACKFILL_CACHE_KEY = 'spytify:official_backfill_v1';
+let lastOfficialBackfillAt = 0;
 const LEGACY_OFFICIAL_WELCOME_TS = '2026-01-01T00:00:00.000Z';
 const SERVER_CHAT_ROOM_PREFIX = 'spytify_srv_chat_';
 const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry';
@@ -447,11 +449,167 @@ function isUserInServer(server, userId) {
   if (!server || server.deleted) return false;
   if (server.owner_id === userId) return true;
   if (Array.isArray(server.kicked_ids) && server.kicked_ids.includes(userId)) return false;
-  if (server.id === OFFICIAL_SERVER_ID) return true;
+  if (server.id === OFFICIAL_SERVER_ID) {
+    if (Array.isArray(server.opted_out_ids) && server.opted_out_ids.includes(userId)) return false;
+    return true;
+  }
   return (
     (Array.isArray(server.member_ids) && server.member_ids.includes(userId)) ||
     (Array.isArray(server.moderator_ids) && server.moderator_ids.includes(userId))
   );
+}
+
+export function redactServerForNonMember(server, userId) {
+  if (!server || server.deleted) return null;
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  const isCallerKicked = Boolean(
+    cleanUserId && Array.isArray(server.kicked_ids) && server.kicked_ids.includes(cleanUserId)
+  );
+  return {
+    id: server.id,
+    name: server.name,
+    description: server.description,
+    icon: server.icon,
+    ...(server.banner ? { banner: server.banner } : {}),
+    accent_color: server.accent_color,
+    is_verified: Boolean(server.is_verified),
+    is_official: Boolean(server.is_official),
+    is_custom: Boolean(server.is_custom),
+    owner_id: server.owner_id,
+    allow_member_invites: server.allow_member_invites,
+    max_members: server.max_members,
+    channels: [],
+    member_ids: [],
+    moderator_ids: [],
+    kicked_ids: isCallerKicked ? [cleanUserId] : [],
+    opted_out_ids: [],
+  };
+}
+
+export function filterServerAuditRowsForUser({
+  communityRows = [],
+  legacyRows = [],
+  userId,
+  isOfficialAdmin = false,
+}) {
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  const parseServerJson = (raw) => {
+    if (!raw) return null;
+    if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
+    if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+
+  const isVisibleToCaller = (srv) => {
+    if (!srv || !srv.id) return false;
+    if (srv.id === OFFICIAL_SERVER_ID) {
+      if (isOfficialAdmin) return true;
+      const kicked = Array.isArray(srv.kicked_ids) && srv.kicked_ids.includes(cleanUserId);
+      const optedOut = Array.isArray(srv.opted_out_ids) && srv.opted_out_ids.includes(cleanUserId);
+      return !kicked && !optedOut;
+    }
+    return Boolean(cleanUserId && isUserInServer(srv, cleanUserId));
+  };
+
+  const filteredCommunityRows = [];
+  for (const row of Array.isArray(communityRows) ? communityRows : []) {
+    if (!row || typeof row !== 'object') continue;
+    if (row.deleted) {
+      filteredCommunityRows.push({
+        id: row.id,
+        deleted: true,
+        updated_at: row.updated_at,
+        server_data: { id: row.id, deleted: true },
+      });
+      continue;
+    }
+    const srv = parseServerJson(row.server_data);
+    if (!srv) continue;
+    if (isVisibleToCaller(srv)) {
+      filteredCommunityRows.push(row);
+    } else if (cleanUserId && Array.isArray(srv.kicked_ids) && srv.kicked_ids.includes(cleanUserId)) {
+      filteredCommunityRows.push({
+        id: row.id,
+        deleted: false,
+        updated_at: row.updated_at,
+        server_data: { id: srv.id, kicked_ids: [cleanUserId], member_ids: [] },
+      });
+    }
+  }
+
+  const filteredLegacyRows = [];
+  for (const row of Array.isArray(legacyRows) ? legacyRows : []) {
+    if (!row || typeof row !== 'object') continue;
+    const srv = parseServerJson(row.content);
+    if (!srv) continue;
+    if (srv.deleted) {
+      filteredLegacyRows.push({
+        sent_at: row.sent_at,
+        content: JSON.stringify({ id: srv.id, deleted: true }),
+      });
+      continue;
+    }
+    if (isVisibleToCaller(srv)) {
+      filteredLegacyRows.push(row);
+    } else if (cleanUserId && Array.isArray(srv.kicked_ids) && srv.kicked_ids.includes(cleanUserId)) {
+      filteredLegacyRows.push({
+        sent_at: row.sent_at,
+        content: JSON.stringify({ id: srv.id, kicked_ids: [cleanUserId], member_ids: [] }),
+      });
+    }
+  }
+
+  return {
+    communityRows: filteredCommunityRows,
+    legacyRows: filteredLegacyRows,
+  };
+}
+
+async function acquireOfficialBackfillSlot(ttlSeconds = 300) {
+  const upstashUrl = String(process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const upstashToken = String(process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  const now = Date.now();
+  if (upstashUrl && upstashToken) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    try {
+      const res = await fetch(upstashUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${upstashToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(['SET', OFFICIAL_BACKFILL_CACHE_KEY, '1', 'EX', String(ttlSeconds), 'NX']),
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && 'result' in data) {
+          if (data.result === 'OK') {
+            lastOfficialBackfillAt = now;
+            return true;
+          }
+          return false;
+        }
+      }
+    } catch {
+      // Fallback to in-memory throttle below
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (now - lastOfficialBackfillAt < ttlSeconds * 1000) {
+    return false;
+  }
+  lastOfficialBackfillAt = now;
+  return true;
 }
 
 const MESSAGE_FILE_ENVELOPE_PREFIX = '\u001fspytify-file-v1:';
@@ -1183,6 +1341,9 @@ export default async function handler(req, res) {
       if (!serverId) {
         return sendJson(res, 400, { ok: false, error: 'serverId is required' });
       }
+      if (serverId === OFFICIAL_SERVER_ID) {
+        return sendJson(res, 403, { ok: false, error: 'Official community server cannot be deleted' });
+      }
       const existing = await fetchServerByIdService(serverId);
       if (existing && !existing.deleted && existing.owner_id !== verifiedUserId) {
         return sendJson(res, 403, { ok: false, error: 'Only the server owner can delete this server' });
@@ -1227,7 +1388,9 @@ export default async function handler(req, res) {
       if (!server || server.deleted) {
         return sendJson(res, 200, { ok: true, server: null });
       }
-      if (serverId === OFFICIAL_SERVER_ID) {
+      const isOfficialAdmin = serverId === OFFICIAL_SERVER_ID ? await isVerifiedOfficialAdmin(verifiedUserId) : false;
+      let resolvedServer = server;
+      if (serverId === OFFICIAL_SERVER_ID && (await acquireOfficialBackfillSlot(300))) {
         try {
           const profilesRes = await supabaseServiceFetch('spytify_profiles?select=id&limit=500');
           if (profilesRes.ok && Array.isArray(profilesRes.data)) {
@@ -1242,6 +1405,7 @@ export default async function handler(req, res) {
             const merged = Array.from(new Set([...existingMembers, 'usr_music_bot', ...allProfileIds])).slice(0, 500);
             if (merged.length !== existingMembers.length || merged.some((id, idx) => existingMembers[idx] !== id)) {
               const updatedServer = { ...server, member_ids: merged };
+              resolvedServer = updatedServer;
               const updatedAt = new Date().toISOString();
               await Promise.all([
                 supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
@@ -1272,12 +1436,17 @@ export default async function handler(req, res) {
                   },
                 }),
               ]).catch(() => {});
-              return sendJson(res, 200, { ok: true, server: updatedServer });
             }
           }
         } catch {}
       }
-      return sendJson(res, 200, { ok: true, server });
+      if (!isOfficialAdmin && !isUserInServer(resolvedServer, verifiedUserId)) {
+        return sendJson(res, 200, {
+          ok: true,
+          server: redactServerForNonMember(resolvedServer, verifiedUserId),
+        });
+      }
+      return sendJson(res, 200, { ok: true, server: resolvedServer });
     }
 
     if (action === 'fetch_servers_audit') {
@@ -1297,10 +1466,18 @@ export default async function handler(req, res) {
         if (legRes.ok && Array.isArray(legRes.data)) legRows = legRes.data;
       }
 
-      return sendJson(res, 200, {
-        ok: true,
+      const isOfficialAdmin = await isVerifiedOfficialAdmin(verifiedUserId);
+      const scoped = filterServerAuditRowsForUser({
         communityRows: commRows,
         legacyRows: legRows,
+        userId: verifiedUserId,
+        isOfficialAdmin,
+      });
+
+      return sendJson(res, 200, {
+        ok: true,
+        communityRows: scoped.communityRows,
+        legacyRows: scoped.legacyRows,
       });
     }
 
