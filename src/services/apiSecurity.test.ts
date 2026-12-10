@@ -1836,4 +1836,147 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(dmChannelMutBlock).not.toContain('localStorage.setItem');
     expect(dmChannelMutBlock).toContain('scheduleDmCloudSync');
   });
+
+  it('allows authenticated owner 2FA proof and Email OTP recovery in reset_password and secures ProfileView change-password modal', async () => {
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'pw-reset-session-secret';
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+
+    const totpSecret = 'JBSWY3DPEHPK3PXP';
+    const validTotp = await computeTestTotp(totpSecret, Date.now());
+    const ownerSession = signSpytifySessionToken({
+      userId: 'usr_owner_1',
+      username: 'owner1',
+      secret: 'pw-reset-session-secret',
+    });
+
+    const profileLoginScope = {
+      id: 'usr_owner_1',
+      username: 'owner1',
+      email: 'owner1@example.com',
+      two_factor_enabled: true,
+      two_factor_secret: totpSecret,
+      two_factor_scope: 'login',
+    };
+
+    // 1. Unauthenticated reset_password with totpCode still fails when two_factor_scope === 'login' (401)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('spytify_profiles?')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([profileLoginScope]) };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+    const resUnauth401 = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {
+          action: 'reset_password',
+          userId: 'usr_owner_1',
+          totpCode: validTotp,
+          newPassword: 'NewStrongPassword1!',
+        },
+      },
+      resUnauth401
+    );
+    expect(resUnauth401.statusCode).toBe(401);
+
+    // 2. Authenticated owner session + valid totpCode succeeds (200) even when two_factor_scope === 'login'
+    let patchedPwd = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH' && String(url).includes('spytify_profiles?id=eq.usr_owner_1')) {
+          patchedPwd = true;
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+        if (String(url).includes('spytify_profiles?')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([profileLoginScope]) };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+    const resOwner200 = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: `Bearer ${ownerSession}`,
+        },
+        body: {
+          action: 'reset_password',
+          userId: 'usr_owner_1',
+          totpCode: validTotp,
+          newPassword: 'NewStrongPassword1!',
+        },
+      },
+      resOwner200
+    );
+    expect(resOwner200.statusCode).toBe(200);
+    expect(patchedPwd).toBe(true);
+
+    // 3. Valid Supabase Email OTP bearer token matching profile.email succeeds (200)
+    env.VITE_SUPABASE_ANON_KEY = 'anon-key-test';
+    let otpPatched = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes('/auth/v1/user')) {
+          const userPayload = {
+            id: 'sb_uid_1',
+            email: 'owner1@example.com',
+            app_metadata: { provider: 'email' },
+            identities: [{ provider: 'email' }],
+          };
+          return {
+            ok: true,
+            status: 200,
+            json: async () => userPayload,
+            text: async () => JSON.stringify(userPayload),
+          };
+        }
+        if (init?.method === 'PATCH' && String(url).includes('spytify_profiles?id=eq.usr_owner_1')) {
+          otpPatched = true;
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+        if (String(url).includes('spytify_profiles?')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([profileLoginScope]) };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+    const resOtp200 = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://www.spytify.stream',
+          authorization: 'Bearer supabase-email-otp-access-token',
+        },
+        body: {
+          action: 'reset_password',
+          userId: 'usr_owner_1',
+          newPassword: 'NewStrongPassword2!',
+        },
+      },
+      resOtp200
+    );
+    expect(resOtp200.statusCode).toBe(200);
+    expect(otpPatched).toBe(true);
+
+    // 4. Static regression check on ProfileView.tsx change-password flow
+    expect(profileViewSource).not.toContain('google_linked');
+    expect(profileViewSource).toContain('signInWithOtp');
+    expect(profileViewSource).toContain('verifyOtp');
+    expect(profileViewSource).toContain('PASSWORD_RESET_OTP_ACTIVE_KEY');
+    expect(profileViewSource).toContain('otpAccessToken: verifiedOtpAccessToken');
+    expect(profileViewSource).toContain('totpCode: verifiedTotpCode');
+    expect(profileViewSource).toContain('if (!cloudOk)');
+  });
 });

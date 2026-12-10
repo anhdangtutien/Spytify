@@ -734,6 +734,7 @@ export default async function handler(req, res) {
 
       let profile = targetUserId ? await findProfileById(targetUserId) : null;
       let proofVerified = false;
+      let callerVerifiedOwner = false;
 
       if (hasBearer) {
         const auth = await authenticateApiCaller(req);
@@ -744,6 +745,11 @@ export default async function handler(req, res) {
           if (profile && profile.email && profile.email.trim().toLowerCase() === auth.email) {
             proofVerified = true;
           }
+        } else if (auth.ok && profile) {
+          const callerUid = await resolveVerifiedSpytifyUserId(auth, targetUserId);
+          if (callerUid && callerUid === profile.id) {
+            callerVerifiedOwner = true;
+          }
         }
       }
 
@@ -752,7 +758,7 @@ export default async function handler(req, res) {
         if (
           profile.two_factor_enabled &&
           profile.two_factor_secret &&
-          (scope === 'both' || scope === 'reset_password') &&
+          (scope === 'both' || scope === 'reset_password' || callerVerifiedOwner) &&
           verifyTotpCode(profile.two_factor_secret, totpCode)
         ) {
           proofVerified = true;

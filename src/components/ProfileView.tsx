@@ -11,7 +11,7 @@ import {
   Volume2, Sliders, RotateCcw, Search, Edit3,
   ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
   KeyRound, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine, Wrench, Phone, MessageCircle
+  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine, Wrench, Phone, MessageCircle, Mail
 } from 'lucide-react';
 import { SpytifyBrandLogo } from './Icons';
 import { getContrastTextColor, getReadableAccentColor } from '../utils/trackUtils';
@@ -74,6 +74,7 @@ import {
   WEB_OAUTH_PENDING_KEY,
   WEB_OAUTH_RETURN_PATH_KEY,
   PENDING_GOOGLE_AVATAR_UID_KEY,
+  PASSWORD_RESET_OTP_ACTIVE_KEY,
 } from '../utils/oauthRedirect';
 
 const RecapModal = lazy(() =>
@@ -601,15 +602,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   // Popup Đổi / Reset Mật Khẩu
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
-  const [changePasswordVerifyMode, setChangePasswordVerifyMode] = useState<'google_linked' | 'password' | 'authenticator'>('password');
+  const [changePasswordVerifyMode, setChangePasswordVerifyMode] = useState<'email_otp' | 'password' | 'authenticator'>('password');
   const [currentPasswordInput, setCurrentPasswordInput] = useState('');
   const [changePasswordTotpInput, setChangePasswordTotpInput] = useState('');
+  const [changePasswordOtpInput, setChangePasswordOtpInput] = useState('');
+  const [changePasswordOtpSent, setChangePasswordOtpSent] = useState(false);
+  const [changePasswordOtpSending, setChangePasswordOtpSending] = useState(false);
+  const [changePasswordOtpCooldown, setChangePasswordOtpCooldown] = useState(0);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
   const [changePasswordLoading, setChangePasswordLoading] = useState(false);
   const [changePasswordError, setChangePasswordError] = useState<string | null>(null);
   const [changePasswordSuccess, setChangePasswordSuccess] = useState<string | null>(null);
   const [showNewPasswordPlain, setShowNewPasswordPlain] = useState(false);
+
+  useEffect(() => {
+    if (changePasswordOtpCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setChangePasswordOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [changePasswordOtpCooldown]);
 
   // Sync 2FA state from SQLite on component mount
   useEffect(() => {
@@ -764,13 +777,104 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const handleOpenChangePasswordModal = () => {
     setCurrentPasswordInput('');
     setChangePasswordTotpInput('');
+    setChangePasswordOtpInput('');
+    setChangePasswordOtpSent(false);
+    setChangePasswordOtpSending(false);
+    setChangePasswordOtpCooldown(0);
     setNewPasswordInput('');
     setConfirmNewPasswordInput('');
     setShowNewPasswordPlain(false);
     setChangePasswordError(null);
     setChangePasswordSuccess(null);
-    setChangePasswordVerifyMode(requires2FaForReset ? 'authenticator' : hasLinkedGoogle ? 'google_linked' : 'password');
+    setChangePasswordVerifyMode(requires2FaForReset ? 'authenticator' : hasLinkedGoogle ? 'email_otp' : 'password');
     setShowChangePasswordModal(true);
+  };
+
+  const handleSendChangePasswordOtp = async () => {
+    setChangePasswordError(null);
+    setChangePasswordSuccess(null);
+    const cleanMail = (currentUser?.email || '').trim().toLowerCase();
+    if (!cleanMail || !cleanMail.includes('@')) {
+      setChangePasswordError(
+        pickLang(language, {
+          vi: 'Tài khoản chưa liên kết Email hợp lệ để gửi mã OTP.',
+          en: 'No valid linked email is available to send an OTP code.',
+          ja: 'OTP を送信できる有効なメールアドレスが連携されていません。',
+          zh: '当前账号未绑定有效邮箱，无法发送验证码。',
+          ko: 'OTP를 보낼 유효한 이메일이 연결되어 있지 않습니다.',
+        })
+      );
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      setChangePasswordError(
+        pickLang(language, {
+          vi: 'Chưa kết nối Supabase Cloud để gửi mã OTP qua Email.',
+          en: 'Supabase Cloud is not configured to send Email OTP.',
+          ja: 'メール OTP を送信するための Supabase Cloud が設定されていません。',
+          zh: '未配置 Supabase Cloud，无法发送邮箱验证码。',
+          ko: '이메일 OTP를 전송할 Supabase Cloud가 구성되지 않았습니다.',
+        })
+      );
+      return;
+    }
+    setChangePasswordOtpSending(true);
+    try {
+      const { error: otpErr } = await client.auth.signInWithOtp({
+        email: cleanMail,
+        options: { shouldCreateUser: true },
+      });
+      if (otpErr) {
+        const rawMsg = String(otpErr.message || '');
+        const lower = rawMsg.toLowerCase();
+        if (lower.includes('rate limit') || lower.includes('security purposes') || lower.includes('seconds')) {
+          throw new Error(
+            pickLang(language, {
+              vi: 'Bạn thao tác hơi nhanh, vui lòng đợi khoảng 60 giây rồi gửi lại mã.',
+              en: 'Too many requests. Please wait ~60 seconds before requesting another code.',
+              ja: '操作が速すぎます。約 60 秒待ってから再送信してください。',
+              zh: '操作过于频繁，请等待约 60 秒后再重新发送。',
+              ko: '요청이 너무 빠릅니다. 약 60초 후에 다시 시도하세요.',
+            })
+          );
+        }
+        throw new Error(
+          rawMsg ||
+            pickLang(language, {
+              vi: 'Không thể gửi email OTP.',
+              en: 'Failed to send Email OTP.',
+              ja: 'メール OTP の送信に失敗しました。',
+              zh: '发送邮箱验证码失败。',
+              ko: '이메일 OTP 전송에 실패했습니다.',
+            })
+        );
+      }
+      setChangePasswordOtpSent(true);
+      setChangePasswordOtpCooldown(60);
+      setChangePasswordSuccess(
+        pickLang(language, {
+          vi: `Đã gửi mã OTP qua Email (${cleanMail}). Vui lòng kiểm tra hộp thư hoặc mục Spam.`,
+          en: `An OTP code has been sent to ${cleanMail}. Please check your inbox or Spam folder.`,
+          ja: `確認コードを ${cleanMail} に送信しました。受信トレイまたは迷惑メールフォルダをご確認ください。`,
+          zh: `已将验证码发送至 ${cleanMail}，请查收收件箱或垃圾邮件。`,
+          ko: `인증 코드를 ${cleanMail}(으)로 보냈습니다. 받은편지함 또는 스팸함을 확인하세요.`,
+        })
+      );
+    } catch (err: any) {
+      setChangePasswordError(
+        err?.message ||
+          pickLang(language, {
+            vi: 'Không thể gửi mã OTP.',
+            en: 'Failed to send OTP code.',
+            ja: 'OTP コードを送信できませんでした。',
+            zh: '无法发送验证码。',
+            ko: 'OTP 코드를 보낼 수 없습니다.',
+          })
+      );
+    } finally {
+      setChangePasswordOtpSending(false);
+    }
   };
 
   const handleSaveNewPassword = async (e: React.FormEvent) => {
@@ -791,9 +895,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
     setChangePasswordLoading(true);
     try {
+      let verifiedOtpAccessToken: string | null = null;
+      let verifiedTotpCode: string | null = null;
+
       // 1. Xác thực danh tính
       if (requires2FaForReset || changePasswordVerifyMode === 'authenticator') {
-        // Xác thực qua Google Authenticator
+        const cleanTotp = changePasswordTotpInput.trim();
+        if (cleanTotp.length < 6) {
+          throw new Error('Vui lòng nhập đủ 6 chữ số từ Google Authenticator.');
+        }
         let secret = secret2Fa || currentUser.two_factor_secret;
         if (!secret) {
           try {
@@ -801,21 +911,62 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             if (check && check[1]) secret = check[1];
           } catch {}
         }
-        if (!secret) {
+        if (secret) {
+          const isValid = await verifyTotp(cleanTotp, secret);
+          if (!isValid) {
+            throw new Error('Mã Google Authenticator (6 chữ số) không chính xác hoặc đã hết hạn.');
+          }
+        } else if (!isSupabaseConfigured()) {
           throw new Error('Chưa tìm thấy khóa bí mật 2FA của tài khoản này.');
         }
-        const isValid = await verifyTotp(changePasswordTotpInput.trim(), secret);
-        if (!isValid) {
-          throw new Error('Mã Google Authenticator (6 chữ số) không chính xác hoặc đã hết hạn.');
+        verifiedTotpCode = cleanTotp;
+      } else if (changePasswordVerifyMode === 'email_otp' && hasLinkedGoogle) {
+        const cleanMail = (currentUser?.email || '').trim().toLowerCase();
+        const cleanOtp = changePasswordOtpInput.trim();
+        if (!cleanMail || !cleanMail.includes('@')) {
+          throw new Error('Tài khoản chưa có Email hợp lệ để xác minh OTP.');
         }
-      } else if (changePasswordVerifyMode === 'google_linked' && hasLinkedGoogle) {
-        // Đã đăng nhập qua tài khoản Google liên kết -> cho phép đổi mật khẩu trực tiếp không cần mật khẩu cũ
+        if (cleanOtp.length < 6) {
+          throw new Error('Vui lòng nhập đầy đủ mã OTP đã gửi về Email của bạn.');
+        }
+        const client = getSupabaseClient();
+        if (!client) {
+          throw new Error('Chưa kết nối Supabase Cloud để xác minh mã Email OTP.');
+        }
+        try {
+          try {
+            sessionStorage.setItem(PASSWORD_RESET_OTP_ACTIVE_KEY, '1');
+          } catch {}
+          const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
+            email: cleanMail,
+            token: cleanOtp,
+            type: 'email',
+          });
+          const accessToken = !verifyErr ? (verifyData?.session?.access_token || null) : null;
+          await client.auth.signOut({ scope: 'local' }).catch(() => {});
+          if (!accessToken || !(verifyData?.session || verifyData?.user)) {
+            throw new Error(
+              pickLang(language, {
+                vi: 'Mã OTP qua Email không chính xác hoặc đã hết hạn.',
+                en: 'Email OTP code is incorrect or expired.',
+                ja: 'メール OTP コードが正しくないか、有効期限が切れています。',
+                zh: '邮箱验证码不正确或已过期。',
+                ko: '이메일 OTP 코드가 올바르지 않거나 만료되었습니다.',
+              })
+            );
+          }
+          verifiedOtpAccessToken = accessToken;
+        } finally {
+          try {
+            sessionStorage.removeItem(PASSWORD_RESET_OTP_ACTIVE_KEY);
+          } catch {}
+        }
       } else {
         // Xác thực qua mật khẩu hiện tại
         if (!currentPasswordInput) {
           throw new Error('Vui lòng nhập mật khẩu hiện tại của bạn.');
         }
-        const creds = await invoke<[string, string] | null>('auth_get_credentials', { userId: currentUser.id });
+        const creds = await invoke<[string, string] | null>('auth_get_credentials', { userId: currentUser.id }).catch(() => null);
         if (creds && isRealPasswordHash(creds[0])) {
           const [storedHash, salt] = creds;
           const inputHash = await invoke<string>('auth_hash_password', { password: currentPasswordInput, salt });
@@ -825,19 +976,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }
       }
 
-      // 2. Cập nhật mật khẩu mới vào SQLite nội bộ
-      const [newHash, newSalt] = await invoke<[string, string]>('auth_update_password', {
+      // 2. Đồng bộ mật khẩu mới lên Cloud trước (máy chủ xác thực bắt buộc trước khi coi là thành công)
+      if (isSupabaseConfigured()) {
+        const cloudOk = await cloudResetUserPassword(currentUser.id, '', '', {
+          newPasswordPlain: newPasswordInput,
+          currentPasswordPlain: changePasswordVerifyMode === 'password' ? currentPasswordInput : undefined,
+          otpAccessToken: verifiedOtpAccessToken,
+          totpCode: verifiedTotpCode,
+        });
+        if (!cloudOk) {
+          throw new Error(
+            pickLang(language, {
+              vi: 'Xác minh trên máy chủ thất bại. Vui lòng kiểm tra lại thông tin xác thực và thử lại.',
+              en: 'Server verification failed. Please double-check your credentials and try again.',
+              ja: 'サーバーでの本人確認に失敗しました。認証情報をご確認のうえ再試行してください。',
+              zh: '服务器验证失败，请核对您的凭据后重试。',
+              ko: '서버 인증에 실패했습니다. 인증 정보를 확인한 후 다시 시도하세요.',
+            })
+          );
+        }
+      }
+
+      // 3. Cập nhật mật khẩu mới vào SQLite nội bộ sau khi Cloud đã xác nhận
+      await invoke<[string, string]>('auth_update_password', {
         userId: currentUser.id,
         newPassword: newPasswordInput,
-      });
-
-      // 3. Đồng bộ mật khẩu mới lên Cloud (xác minh mật khẩu cũ trên server)
-      if (isSupabaseConfigured()) {
-        await cloudResetUserPassword(currentUser.id, newHash, newSalt, {
-          newPasswordPlain: newPasswordInput,
-          currentPasswordPlain: currentPasswordInput,
-        });
-      }
+      }).catch(() => {});
 
       // 4. Cập nhật bộ nhớ Đăng nhập nhanh (chỉ cập nhật nếu tài khoản này đã bật lưu mật khẩu trước đó)
       try {
@@ -860,6 +1024,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         setShowChangePasswordModal(false);
         setCurrentPasswordInput('');
         setChangePasswordTotpInput('');
+        setChangePasswordOtpInput('');
+        setChangePasswordOtpSent(false);
+        setChangePasswordOtpCooldown(0);
         setNewPasswordInput('');
         setConfirmNewPasswordInput('');
         setShowNewPasswordPlain(false);
@@ -4952,21 +5119,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {hasLinkedGoogle && !requires2FaForReset && (
                       <button
                         type="button"
-                        onClick={() => setChangePasswordVerifyMode('google_linked')}
+                        onClick={() => setChangePasswordVerifyMode('email_otp')}
                         className={`p-2 rounded-xl text-left border text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors ${
-                          changePasswordVerifyMode === 'google_linked'
+                          changePasswordVerifyMode === 'email_otp'
                             ? (isLight ? 'bg-slate-900 border-slate-900 text-white font-semibold' : 'bg-white/[0.11] border-white/25 text-white font-semibold')
                             : (isLight ? 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900' : 'bg-white/[0.025] border-white/[0.08] text-zinc-400 hover:text-white')
                         }`}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <Mail className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">
                           {pickLang(language, {
-                            vi: 'Google liên kết',
-                            en: 'Linked Google',
-                            ja: '連携 Google',
-                            zh: '已绑定的 Google',
-                            ko: '연결된 Google',
+                            vi: 'Email OTP',
+                            en: 'Email OTP',
+                            ja: 'メール OTP',
+                            zh: '邮箱验证码',
+                            ko: '이메일 OTP',
                           })}
                         </span>
                       </button>
@@ -5038,18 +5205,77 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     }`}
                   />
                 </div>
-              ) : changePasswordVerifyMode === 'google_linked' && hasLinkedGoogle ? (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs leading-relaxed flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
-                  <span>
-                    {pickLang(language, {
-                      vi: `Đã xác minh qua tài khoản Google liên kết (${currentUser?.email || ''}) — bạn có thể đặt mật khẩu mới ngay mà không cần nhớ mật khẩu cũ.`,
-                      en: `Verified via linked Google account (${currentUser?.email || ''}) — you can set a new password right away.`,
-                      ja: `連携済み Google アカウント（${currentUser?.email || ''}）で確認されました — すぐに新しいパスワードを設定できます。`,
-                      zh: `已通过关联的 Google 账号（${currentUser?.email || ''}）完成验证，您现在可以直接设置新密码。`,
-                      ko: `연결된 Google 계정(${currentUser?.email || ''})으로 인증되었습니다. 바로 새 비밀번호를 설정할 수 있습니다.`,
-                    })}
-                  </span>
+              ) : changePasswordVerifyMode === 'email_otp' && hasLinkedGoogle ? (
+                <div className="space-y-2.5">
+                  <div
+                    className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-200 text-slate-700'
+                        : 'bg-white/[0.03] border-white/[0.08] text-zinc-300'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {pickLang(language, {
+                          vi: 'Gửi mã xác minh tới Email',
+                          en: 'Send verification code to Email',
+                          ja: '確認コードをメールに送信',
+                          zh: '发送验证码至邮箱',
+                          ko: '이메일로 인증 코드 보내기',
+                        })}
+                      </div>
+                      <div className="font-semibold truncate">{currentUser?.email || ''}</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={changePasswordOtpSending || changePasswordOtpCooldown > 0}
+                      onClick={handleSendChangePasswordOtp}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        isLight
+                          ? 'bg-slate-900 text-white hover:bg-slate-800'
+                          : 'bg-white text-black hover:bg-zinc-200'
+                      }`}
+                    >
+                      {changePasswordOtpSending
+                        ? pickLang(language, { vi: 'Đang gửi...', en: 'Sending...', ja: '送信中...', zh: '发送中...', ko: '전송 중...' })
+                        : changePasswordOtpCooldown > 0
+                        ? pickLang(language, {
+                            vi: `Gửi lại (${changePasswordOtpCooldown}s)`,
+                            en: `Resend (${changePasswordOtpCooldown}s)`,
+                            ja: `再送信 (${changePasswordOtpCooldown}秒)`,
+                            zh: `重发 (${changePasswordOtpCooldown}s)`,
+                            ko: `재전송 (${changePasswordOtpCooldown}초)`,
+                          })
+                        : changePasswordOtpSent
+                        ? pickLang(language, { vi: 'Gửi lại OTP', en: 'Resend OTP', ja: 'OTPを再送', zh: '重新发送', ko: 'OTP 재전송' })
+                        : pickLang(language, { vi: 'Gửi mã OTP', en: 'Send OTP', ja: 'OTPを送信', zh: '发送验证码', ko: 'OTP 보내기' })}
+                    </button>
+                  </div>
+                  <div>
+                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      {pickLang(language, {
+                        vi: 'Mã OTP từ Email',
+                        en: 'Email OTP Code',
+                        ja: 'メール OTP コード',
+                        zh: '邮箱验证码',
+                        ko: '이메일 OTP 코드',
+                      })}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={8}
+                      required
+                      placeholder="000000"
+                      value={changePasswordOtpInput}
+                      onChange={(e) => setChangePasswordOtpInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                      className={`w-full py-2 px-3 font-mono tracking-widest text-center font-bold text-base rounded-xl border outline-none transition-colors ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#09090c] border-white/[0.1] text-white focus:border-white/35'
+                      }`}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div>
