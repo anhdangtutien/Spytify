@@ -10,6 +10,7 @@ import type {
   UserStats,
 } from '../types';
 import { cleanTrackMetadata } from './sevenCloudsResolver';
+import { getApiAuthToken, getClientAttestationHeaders, resolveApiEndpoint, DEFAULT_API_ORIGIN } from './apiAuth';
 import { validateUsername, evaluatePasswordStrength } from '../utils/authValidation';
 import { isLikelyMusicTrack, isLongFormMusicTrack } from '../utils/trackUtils';
 
@@ -500,11 +501,15 @@ function extractYouTubeVideoId(raw: string): string | null {
   return null;
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 2800): Promise<any> {
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = 2800,
+  headers?: Record<string, string>
+): Promise<any> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { headers, signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -642,15 +647,28 @@ async function searchYoutubeWeb(query: string, apiTimeoutMs = 1800): Promise<Sea
   // 1. High-speed direct YouTube Search API endpoint
   try {
     const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
-    let data = await fetchJsonWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}`, 9500);
-    if (
-      (!data || !Array.isArray(data.items) || data.items.length === 0) &&
-      origin !== 'https://www.spytify.stream'
-    ) {
-      data = await fetchJsonWithTimeout(
-        `https://www.spytify.stream/api/yt-search?q=${encodeURIComponent(query)}`,
-        9500
-      );
+    const [token, attestHeaders] = await Promise.all([
+      getApiAuthToken().catch(() => null),
+      getClientAttestationHeaders('GET', '/api/yt-search').catch(() => ({})),
+    ]);
+    const apiHeaders: Record<string, string> = {
+      ...attestHeaders,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    let data = await fetchJsonWithTimeout(
+      `/api/yt-search?q=${encodeURIComponent(query)}`,
+      9500,
+      apiHeaders
+    ).catch(() => null);
+    if (!data || !Array.isArray(data.items) || data.items.length === 0) {
+      const apiUrl = resolveApiEndpoint(undefined, '/api/yt-search', `${DEFAULT_API_ORIGIN}/api/yt-search`);
+      if (apiUrl.startsWith('http') || origin !== 'https://www.spytify.stream') {
+        data = await fetchJsonWithTimeout(
+          `${apiUrl}?q=${encodeURIComponent(query)}`,
+          9500,
+          apiHeaders
+        );
+      }
     }
     if (data && Array.isArray(data.items) && data.items.length > 0) {
       const mappedYt = data.items

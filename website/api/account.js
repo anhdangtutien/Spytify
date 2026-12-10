@@ -3,10 +3,12 @@ import {
   applyCors,
   authenticateApiCaller,
   buildSupabaseRestHeaders,
+  checkDistributedRateLimit,
   checkRateLimit,
   getSessionSecret,
   getSupabaseServerConfig,
   hashPasswordPbkdf2,
+  invalidateTokenVersionCache,
   isRealPasswordHash,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
@@ -139,19 +141,47 @@ export function verifyTotpCode(secretBase32, code, nowMs = Date.now()) {
   return false;
 }
 
-function mintOptionalSessionToken(userId, username = '') {
+function mintOptionalSessionToken(userId, username = '', tokenVersion = 1) {
   const secret = getSessionSecret();
   if (!secret || !userId) return null;
   try {
     return signSpytifySessionToken({
       userId,
       username,
+      tokenVersion,
       secret,
       ttlSec: SESSION_TTL_SEC,
     });
   } catch {
     return null;
   }
+}
+
+async function patchProfileWithTokenVersionFallback(userId, fields, prefer) {
+  let res = await supabaseServiceFetch(
+    `spytify_profiles?id=eq.${encodeURIComponent(userId)}`,
+    {
+      method: 'PATCH',
+      ...(prefer ? { prefer } : {}),
+      body: fields,
+    }
+  );
+  if (
+    !res.ok &&
+    Object.prototype.hasOwnProperty.call(fields, 'token_version') &&
+    String(res.rawText || '').includes('token_version')
+  ) {
+    const { token_version: _omitVer, ...fallbackFields } = fields;
+    res = await supabaseServiceFetch(
+      `spytify_profiles?id=eq.${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        ...(prefer ? { prefer } : {}),
+        body: fallbackFields,
+      }
+    );
+  }
+  return res;
 }
 
 async function supabaseServiceFetch(path, { method = 'GET', body, prefer } = {}) {
@@ -264,7 +294,7 @@ export default async function handler(req, res) {
 
   try {
     if (action === 'login') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_login', limit: 10, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_login', limit: 10, windowMs: 60_000 }))) {
         return;
       }
       const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : '';
@@ -300,7 +330,11 @@ export default async function handler(req, res) {
 
       if (requiresLogin2fa) {
         if (suppliedTotp && verifyTotpCode(profile.two_factor_secret, suppliedTotp)) {
-          const token = mintOptionalSessionToken(profile.id, profile.username || '');
+          const token = mintOptionalSessionToken(
+            profile.id,
+            profile.username || '',
+            Number(profile?.token_version) || 1
+          );
           return sendJson(res, 200, {
             ok: true,
             profile: sanitizePublicProfile(profile),
@@ -333,7 +367,11 @@ export default async function handler(req, res) {
         });
       }
 
-      const token = mintOptionalSessionToken(profile.id, profile.username || '');
+      const token = mintOptionalSessionToken(
+        profile.id,
+        profile.username || '',
+        Number(profile?.token_version) || 1
+      );
       return sendJson(res, 200, {
         ok: true,
         profile: sanitizePublicProfile(profile),
@@ -346,7 +384,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'register') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_reg', limit: 8, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_reg', limit: 8, windowMs: 60_000 }))) {
         return;
       }
       const rawUsername = typeof body?.username === 'string' ? body.username.trim().toLowerCase().replace(/^@+/, '') : '';
@@ -435,7 +473,11 @@ export default async function handler(req, res) {
       }
 
       const saved = Array.isArray(insertRes.data) && insertRes.data[0] ? insertRes.data[0] : payload;
-      const token = mintOptionalSessionToken(saved.id, saved.username || rawUsername);
+      const token = mintOptionalSessionToken(
+        saved.id,
+        saved.username || rawUsername,
+        Number(saved?.token_version) || 1
+      );
       return sendJson(res, 200, {
         ok: true,
         profile: sanitizePublicProfile(saved),
@@ -672,9 +714,11 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Invalid password payload' });
       }
 
+      const nextTokenVersion = (Number(profile?.token_version) || 1) + 1;
       const updateFields = {
         password_hash: nextHash,
         salt: nextSalt,
+        token_version: nextTokenVersion,
         updated_at: new Date().toISOString(),
       };
 
@@ -697,20 +741,22 @@ export default async function handler(req, res) {
         updateFields.display_name = body.displayName.trim().slice(0, 64);
       }
 
-      const patchRes = await supabaseServiceFetch(
-        `spytify_profiles?id=eq.${encodeURIComponent(userId)}`,
-        {
-          method: 'PATCH',
-          prefer: 'return=representation',
-          body: updateFields,
-        }
+      const patchRes = await patchProfileWithTokenVersionFallback(
+        userId,
+        updateFields,
+        'return=representation'
       );
       if (!patchRes.ok) {
         return sendJson(res, 502, { ok: false, error: 'Failed to update account credentials' });
       }
 
+      invalidateTokenVersionCache(userId);
       const saved = Array.isArray(patchRes.data) && patchRes.data[0] ? patchRes.data[0] : { ...profile, ...updateFields };
-      const token = mintOptionalSessionToken(userId, saved.username || profile.username || '');
+      const token = mintOptionalSessionToken(
+        userId,
+        saved.username || profile.username || '',
+        Number(saved?.token_version) || nextTokenVersion
+      );
       return sendJson(res, 200, {
         ok: true,
         profile: sanitizePublicProfile(saved),
@@ -718,8 +764,44 @@ export default async function handler(req, res) {
       });
     }
 
+    if (action === 'logout_all_devices') {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_logout_all', limit: 10, windowMs: 60_000 }))) {
+        return;
+      }
+      const auth = await authenticateApiCaller(req);
+      if (!auth.ok) {
+        return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+      }
+      const userId = await resolveVerifiedSpytifyUserId(
+        auth,
+        typeof body?.userId === 'string' ? body.userId : ''
+      );
+      if (!userId) {
+        return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+      }
+      const profile = await findProfileById(userId);
+      if (!profile) {
+        return sendJson(res, 404, { ok: false, error: 'Profile not found' });
+      }
+      const nextTokenVersion = (Number(profile?.token_version) || 1) + 1;
+      const patchRes = await patchProfileWithTokenVersionFallback(userId, {
+        token_version: nextTokenVersion,
+        updated_at: new Date().toISOString(),
+      });
+      if (!patchRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Failed to revoke existing sessions' });
+      }
+      invalidateTokenVersionCache(userId);
+      const token = mintOptionalSessionToken(userId, profile.username || '', nextTokenVersion);
+      return sendJson(res, 200, {
+        ok: true,
+        tokenVersion: nextTokenVersion,
+        ...(token ? { token } : {}),
+      });
+    }
+
     if (action === 'reset_password') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_reset', limit: 8, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_reset', limit: 8, windowMs: 60_000 }))) {
         return;
       }
       const targetUserId = typeof body?.userId === 'string' ? body.userId.trim() : '';
@@ -783,21 +865,18 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Invalid new password payload' });
       }
 
-      const patchRes = await supabaseServiceFetch(
-        `spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`,
-        {
-          method: 'PATCH',
-          body: {
-            password_hash: nextHash,
-            salt: nextSalt,
-            updated_at: new Date().toISOString(),
-          },
-        }
-      );
+      const nextTokenVersion = (Number(profile?.token_version) || 1) + 1;
+      const patchRes = await patchProfileWithTokenVersionFallback(profile.id, {
+        password_hash: nextHash,
+        salt: nextSalt,
+        token_version: nextTokenVersion,
+        updated_at: new Date().toISOString(),
+      });
       if (!patchRes.ok) {
         return sendJson(res, 502, { ok: false, error: 'Failed to update new password in database' });
       }
-      const token = mintOptionalSessionToken(profile.id, profile.username || '');
+      invalidateTokenVersionCache(profile.id);
+      const token = mintOptionalSessionToken(profile.id, profile.username || '', nextTokenVersion);
       return sendJson(res, 200, { ok: true, ...(token ? { token } : {}) });
     }
 
@@ -844,7 +923,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'verify_2fa') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_2fa_ver', limit: 10, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_2fa_ver', limit: 10, windowMs: 60_000 }))) {
         return;
       }
       const userId = typeof body?.userId === 'string' ? body.userId.trim() : '';
@@ -864,7 +943,12 @@ export default async function handler(req, res) {
       if (valid && challengeToken) {
         const challengePayload = verifyTwoFactorChallengeToken(challengeToken, getSessionSecret());
         if (challengePayload && challengePayload.sub === profile.id) {
-          token = mintOptionalSessionToken(profile.id, profile.username || '') || undefined;
+          token =
+            mintOptionalSessionToken(
+              profile.id,
+              profile.username || '',
+              Number(profile?.token_version) || 1
+            ) || undefined;
         }
       }
 

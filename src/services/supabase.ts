@@ -3883,6 +3883,27 @@ export async function submitSupportTicket(payload: {
   }
 }
 
+export async function cloudLogoutAllDevices(): Promise<{
+  ok: boolean;
+  tokenVersion?: number;
+  error?: string;
+}> {
+  const apiRes = await callAccountApi('logout_all_devices', {});
+  if (apiRes.status === 200 && apiRes.data?.ok) {
+    if (typeof apiRes.data?.token === 'string' && apiRes.data.token.trim()) {
+      saveSpytifyApiToken(apiRes.data.token);
+    }
+    return {
+      ok: true,
+      tokenVersion: Number(apiRes.data?.tokenVersion) || undefined,
+    };
+  }
+  return {
+    ok: false,
+    error: apiRes.data?.error || `HTTP ${apiRes.status}`,
+  };
+}
+
 
 
 

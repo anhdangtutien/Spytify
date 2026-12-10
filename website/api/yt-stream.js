@@ -1,6 +1,13 @@
 // Vercel Serverless Function: High-performance YouTube Music audio stream resolver & proxy
 // Supports both direct URL metadata and HTTP 206 Partial Content byte proxying for iOS/Android background play
-import { applyCors, checkRateLimit, isAllowedReferer, sendJson } from './_security.js';
+import {
+  applyCors,
+  authenticateApiCaller,
+  checkDistributedRateLimit,
+  isAllowedReferer,
+  sendJson,
+  verifyClientAttestation,
+} from './_security.js';
 
 let cachedVisitorData = '';
 let cachedVisitorAt = 0;
@@ -111,7 +118,7 @@ async function resolveAudioStream(videoId, visitorData) {
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'GET, HEAD, OPTIONS',
-    allowHeaders: 'Range, Content-Type, Accept, Authorization',
+    allowHeaders: 'Range, Content-Type, Accept, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
 
@@ -125,13 +132,33 @@ export default async function handler(req, res) {
   const artist = searchParams.get('artist') || '';
   const isProxy = searchParams.get('proxy') === '1';
 
+  if (!isProxy) {
+    const attest = verifyClientAttestation(req, '/api/yt-stream');
+    if (!attest.ok) {
+      return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
+    }
+  }
+
   if (isProxy && !isAllowedReferer(req)) {
     return sendJson(res, 403, { ok: false, error: 'Hotlinking not allowed' });
   }
 
-  const limitAllowed = checkRateLimit(req, res, {
-    bucket: isProxy ? 'yt_proxy' : 'yt_meta',
-    limit: isProxy ? 180 : 60,
+  let isAuthenticated = false;
+  const rawAuth = req?.headers?.authorization || req?.headers?.Authorization;
+  if (typeof rawAuth === 'string' && /^Bearer\s+.+/i.test(rawAuth.trim())) {
+    try {
+      const auth = await authenticateApiCaller(req);
+      isAuthenticated = Boolean(auth.ok);
+    } catch {}
+  }
+
+  if (String(process.env.REQUIRE_YT_AUTH || '').trim() === '1' && !isProxy && !isAuthenticated) {
+    return sendJson(res, 401, { ok: false, error: 'Authentication required' });
+  }
+
+  const limitAllowed = await checkDistributedRateLimit(req, res, {
+    bucket: isProxy ? (isAuthenticated ? 'yt_proxy_auth' : 'yt_proxy_anon') : (isAuthenticated ? 'yt_meta_auth' : 'yt_meta_anon'),
+    limit: isProxy ? (isAuthenticated ? 200 : 120) : (isAuthenticated ? 80 : 35),
     windowMs: 60_000,
   });
   if (!limitAllowed) {

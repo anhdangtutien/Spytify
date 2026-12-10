@@ -30,6 +30,7 @@ import {
   isRealPasswordHash,
   submitSupportTicket,
   SupportTicketCategory,
+  cloudLogoutAllDevices,
 } from '../services/supabase';
 import { generateTotpSecret, getOtpAuthUrl, getQrCodeImageUrl, verifyTotp } from '../services/totp';
 import {
@@ -731,6 +732,45 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   // Popup xác nhận hủy 2FA
   const [showDisable2FaConfirmModal, setShowDisable2FaConfirmModal] = useState(false);
+
+  const [logoutAllLoading, setLogoutAllLoading] = useState(false);
+  const [logoutAllMsg, setLogoutAllMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleLogoutAllDevices = async () => {
+    if (!currentUser?.id) return;
+    setLogoutAllLoading(true);
+    setLogoutAllMsg(null);
+    try {
+      const res = await cloudLogoutAllDevices();
+      if (res.ok) {
+        setLogoutAllMsg({
+          ok: true,
+          text: pickLang(language, {
+            vi: 'Đã thu hồi toàn bộ phiên đăng nhập trên thiết bị khác.',
+            en: 'All other device sessions have been revoked.',
+            ja: '他のデバイスのすべてのセッションを取り消しました。',
+            zh: '已注销其他设备上的所有登录会话。',
+            ko: '다른 기기의 모든 세션을 로그아웃했습니다.',
+          }),
+        });
+      } else {
+        setLogoutAllMsg({
+          ok: false,
+          text:
+            res.error ||
+            pickLang(language, {
+              vi: 'Không thể thu hồi phiên trên máy chủ.',
+              en: 'Could not revoke other sessions.',
+              ja: 'セッションを取り消せませんでした。',
+              zh: '无法注销其他会话。',
+              ko: '세션을 취소할 수 없습니다.',
+            }),
+        });
+      }
+    } finally {
+      setLogoutAllLoading(false);
+    }
+  };
 
   // Popup Đổi / Reset Mật Khẩu
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
@@ -3122,24 +3162,46 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
 
-                <div className="p-4 flex items-center justify-between gap-3 flex-wrap">
-                  <div className="min-w-0">
-                    <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      {getTranslation(language, 'settings.password')}
-                    </p>
-                    <p className={`text-xs font-mono mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                      ••••••••••••
-                    </p>
+                <div className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {getTranslation(language, 'settings.password')}
+                      </p>
+                      <p className={`text-xs font-mono mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        ••••••••••••
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      {currentUser && (
+                        <button
+                          type="button"
+                          disabled={logoutAllLoading}
+                          onClick={handleLogoutAllDevices}
+                          className={`${btnSecondaryCls} flex items-center gap-1.5 disabled:opacity-50`}
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>
+                            {logoutAllLoading
+                              ? pickLang(language, { vi: 'Đang thu hồi...', en: 'Revoking...', ja: '取消中...', zh: '处理中...', ko: '처리 중...' })
+                              : pickLang(language, { vi: 'Đăng xuất mọi thiết bị khác', en: 'Log out other devices', ja: '他の端末をログアウト', zh: '注销其他设备', ko: '다른 기기 로그아웃' })}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleOpenChangePasswordModal}
+                        className={btnSecondaryCls}
+                      >
+                        {pickLang(language, { vi: 'Đổi mật khẩu', en: 'Change Password', ja: 'パスワード変更', zh: '修改密码', ko: '비밀번호 변경' })}
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={handleOpenChangePasswordModal}
-                      className={btnSecondaryCls}
-                    >
-                      {pickLang(language, { vi: 'Đổi mật khẩu', en: 'Change Password', ja: 'パスワード変更', zh: '修改密码', ko: '비밀번호 변경' })}
-                    </button>
-                  </div>
+                  {logoutAllMsg && (
+                    <p className={`text-[11px] ${logoutAllMsg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {logoutAllMsg.text}
+                    </p>
+                  )}
                 </div>
 
                 <div className="p-4 space-y-3">

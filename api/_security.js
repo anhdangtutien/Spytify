@@ -19,8 +19,19 @@ const rateLimitStore = new Map();
 const AUTH_CACHE_MAX_ENTRIES = 500;
 const SUPABASE_USER_CACHE_TTL_MS = 60_000;
 const PROFILE_RESOLVE_CACHE_TTL_MS = 5 * 60_000;
+const TOKEN_VERSION_CACHE_TTL_MS = 20_000;
 const supabaseUserCache = new Map();
 const verifiedProfileCache = new Map();
+const tokenVersionCache = new Map();
+
+export function invalidateTokenVersionCache(userId) {
+  const cleanId = typeof userId === 'string' ? userId.trim() : '';
+  if (cleanId) {
+    tokenVersionCache.delete(cleanId);
+  } else {
+    tokenVersionCache.clear();
+  }
+}
 
 export function getSupabaseServerConfig() {
   const url = String(
@@ -158,6 +169,7 @@ export function resetRateLimiterForTests() {
   rateLimitStore.clear();
   supabaseUserCache.clear();
   verifiedProfileCache.clear();
+  tokenVersionCache.clear();
 }
 
 export function checkRateLimit(req, res, options) {
@@ -199,6 +211,73 @@ export function checkRateLimit(req, res, options) {
   rateLimitStore.set(compositeKey, nextTimestamps);
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - nextTimestamps.length)));
   return true;
+}
+
+export async function checkDistributedRateLimit(req, res, options) {
+  const upstashUrl = String(process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const upstashToken = String(process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (!upstashUrl || !upstashToken) {
+    return checkRateLimit(req, res, options);
+  }
+
+  const { bucket, limit, windowMs, keySuffix = '' } = options;
+  const ip = getClientIp(req);
+  const compositeKey = keySuffix ? `rl:${bucket}:${ip}:${keySuffix}` : `rl:${bucket}:${ip}`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const pipeRes = await fetch(`${upstashUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${upstashToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', compositeKey],
+        ['PTTL', compositeKey],
+      ]),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!pipeRes.ok) {
+      return checkRateLimit(req, res, options);
+    }
+
+    const rawText = typeof pipeRes.text === 'function' ? await pipeRes.text().catch(() => '') : '';
+    const pipeData = rawText
+      ? JSON.parse(rawText)
+      : (typeof pipeRes.json === 'function' ? await pipeRes.json().catch(() => null) : null);
+
+    const count = Number(pipeData?.[0]?.result);
+    let pttl = Number(pipeData?.[1]?.result);
+    if (!Number.isFinite(count) || count <= 0) {
+      return checkRateLimit(req, res, options);
+    }
+
+    if (!Number.isFinite(pttl) || pttl < 0) {
+      pttl = windowMs;
+      await fetch(`${upstashUrl}/pexpire/${encodeURIComponent(compositeKey)}/${Math.max(1000, Math.floor(windowMs))}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${upstashToken}` },
+      }).catch(() => {});
+    }
+
+    res.setHeader('X-RateLimit-Limit', String(limit));
+    if (count > limit) {
+      const retryAfterSec = Math.max(1, Math.ceil(pttl / 1000));
+      res.setHeader('X-RateLimit-Remaining', '0');
+      res.setHeader('Retry-After', String(retryAfterSec));
+      sendJson(res, 429, { ok: false, error: 'Too many requests' });
+      return false;
+    }
+
+    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - count)));
+    return true;
+  } catch {
+    return checkRateLimit(req, res, options);
+  }
 }
 
 export function timingSafeEqualStrings(a, b) {
@@ -377,6 +456,7 @@ function fromBase64Url(str) {
 export function signSpytifySessionToken({
   userId,
   username = '',
+  tokenVersion = 1,
   secret,
   ttlSec = 30 * 24 * 3600,
   nowSec = Math.floor(Date.now() / 1000),
@@ -386,9 +466,11 @@ export function signSpytifySessionToken({
   if (!cleanUserId || !cleanSecret) {
     throw new Error('Cannot sign Spytify session token without userId and secret');
   }
+  const safeVersion = Math.max(1, Math.floor(Number(tokenVersion) || 1));
   const payload = {
     sub: cleanUserId,
     username: String(username || '').trim().slice(0, 64),
+    ver: safeVersion,
     iat: nowSec,
     exp: nowSec + ttlSec,
     jti: crypto.randomBytes(8).toString('hex'),
@@ -431,6 +513,64 @@ export function verifySpytifySessionToken(token, secret, nowSec = Math.floor(Dat
   }
 }
 
+async function verifyTokenVersionAgainstDb(userId, tokenVer) {
+  const { url, restKey } = getSupabaseServerConfig();
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!url || !serviceRoleKey || !userId) {
+    return { ok: true };
+  }
+
+  const now = Date.now();
+  const cached = tokenVersionCache.get(userId);
+  let dbVersion = null;
+
+  if (cached && cached.expiresAt > now) {
+    dbVersion = cached.version;
+  } else {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(
+        `${url}/rest/v1/spytify_profiles?select=token_version&id=eq.${encodeURIComponent(userId)}&limit=1`,
+        {
+          method: 'GET',
+          headers: buildSupabaseRestHeaders(restKey),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (res.ok) {
+        const rawText = typeof res.text === 'function' ? await res.text().catch(() => '') : '';
+        const rows = rawText
+          ? JSON.parse(rawText)
+          : (typeof res.json === 'function' ? await res.json().catch(() => null) : null);
+        const row = Array.isArray(rows) ? rows[0] : null;
+        if (row && typeof row.token_version === 'number' && Number.isFinite(row.token_version)) {
+          dbVersion = row.token_version;
+          if (tokenVersionCache.size >= AUTH_CACHE_MAX_ENTRIES) {
+            const oldestKey = tokenVersionCache.keys().next().value;
+            if (oldestKey !== undefined) tokenVersionCache.delete(oldestKey);
+          }
+          tokenVersionCache.set(userId, {
+            expiresAt: now + TOKEN_VERSION_CACHE_TTL_MS,
+            version: dbVersion,
+          });
+        }
+      }
+    } catch {
+      return { ok: true };
+    }
+  }
+
+  if (typeof dbVersion === 'number' && Number.isFinite(dbVersion)) {
+    const parsedVer = Number.isFinite(Number(tokenVer)) ? Number(tokenVer) : 1;
+    if (parsedVer < dbVersion) {
+      return { ok: false };
+    }
+  }
+  return { ok: true };
+}
+
 export async function authenticateApiCaller(req) {
   const rawAuth = req?.headers?.authorization || req?.headers?.Authorization;
   if (typeof rawAuth !== 'string') {
@@ -448,11 +588,17 @@ export async function authenticateApiCaller(req) {
     if (!payload) {
       return { ok: false, status: 401, error: 'Invalid or expired authentication token' };
     }
+    const cleanUid = payload.sub.trim();
+    const verCheck = await verifyTokenVersionAgainstDb(cleanUid, payload.ver);
+    if (!verCheck.ok) {
+      return { ok: false, status: 401, error: 'Session revoked. Please sign in again.' };
+    }
     return {
       ok: true,
       authType: 'spytify_session',
-      userId: payload.sub.trim(),
+      userId: cleanUid,
       username: payload.username || '',
+      tokenVersion: Math.max(1, Math.floor(Number(payload.ver) || 1)),
     };
   }
 

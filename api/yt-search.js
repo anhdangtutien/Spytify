@@ -1,5 +1,12 @@
 // Vercel Serverless Function: High-speed YouTube search and unblocked video resolver
-import { applyCors, checkRateLimit, sendJson } from './_security.js';
+import {
+  applyCors,
+  authenticateApiCaller,
+  checkDistributedRateLimit,
+  isAllowedReferer,
+  sendJson,
+  verifyClientAttestation,
+} from './_security.js';
 
 function parseDurationSecs(durationStr) {
   if (!durationStr || typeof durationStr !== 'string') return 200;
@@ -41,7 +48,7 @@ function extractVideoRenderers(sections, items) {
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'GET, OPTIONS',
-    allowHeaders: 'Content-Type, Authorization',
+    allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
 
@@ -49,7 +56,35 @@ export default async function handler(req, res) {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed', items: [] });
   }
 
-  if (!checkRateLimit(req, res, { bucket: 'yt_search', limit: 45, windowMs: 60_000 })) {
+  const attest = verifyClientAttestation(req, '/api/yt-search');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error, items: [] });
+  }
+
+  if (!isAllowedReferer(req)) {
+    return sendJson(res, 403, { ok: false, error: 'Hotlinking not allowed', items: [] });
+  }
+
+  let isAuthenticated = false;
+  const rawAuth = req?.headers?.authorization || req?.headers?.Authorization;
+  if (typeof rawAuth === 'string' && /^Bearer\s+.+/i.test(rawAuth.trim())) {
+    try {
+      const auth = await authenticateApiCaller(req);
+      isAuthenticated = Boolean(auth.ok);
+    } catch {}
+  }
+
+  if (String(process.env.REQUIRE_YT_AUTH || '').trim() === '1' && !isAuthenticated) {
+    return sendJson(res, 401, { ok: false, error: 'Authentication required', items: [] });
+  }
+
+  if (
+    !(await checkDistributedRateLimit(req, res, {
+      bucket: isAuthenticated ? 'yt_search_auth' : 'yt_search_anon',
+      limit: isAuthenticated ? 60 : 25,
+      windowMs: 60_000,
+    }))
+  ) {
     return;
   }
 

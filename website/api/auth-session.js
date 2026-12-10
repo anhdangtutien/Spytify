@@ -3,7 +3,7 @@ import { verifyTotpCode } from './account.js';
 import {
   applyCors,
   buildSupabaseRestHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
   getSessionSecret,
   getSupabaseServerConfig,
   hashPasswordPbkdf2,
@@ -33,7 +33,7 @@ export default async function handler(req, res) {
     return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
-  if (!checkRateLimit(req, res, { bucket: 'auth_session', limit: 10, windowMs: 60_000 })) {
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'auth_session', limit: 10, windowMs: 60_000 }))) {
     return;
   }
 
@@ -136,6 +136,7 @@ export default async function handler(req, res) {
     const token = signSpytifySessionToken({
       userId: profile.id,
       username: profile.username || cleanUsername,
+      tokenVersion: Number(profile?.token_version) || 1,
       secret: sessionSecret,
       ttlSec: SESSION_TTL_SEC,
       nowSec,

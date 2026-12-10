@@ -1,8 +1,8 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.4.0 · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.4.1 · Christmas Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.0_CHRISTMAS-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.1_CHRISTMAS-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_STUDIO-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-NATIVE_AUDIO_&_OTA-DEA584?style=for-the-badge&logo=rust&logoColor=black)
@@ -11,15 +11,20 @@
 
 **Ultra-lightweight Hi-Fi Music Player & Real-time Spy Jam Community Hub — Holiday Christmas Edition.**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v140) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v140)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v141) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v141)
 
 </div>
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.4.0
+## 🇻🇳 Tiếng Việt — Điểm mới trong v1.4.1
 
-Spytify **v1.4.0** nâng cấp lớp bảo mật bản phát hành chính thức, đồng bộ Realtime chống giả mạo và xác thực Email OTP bên cạnh toàn bộ nền tảng v1.3.7–v1.3.9:
+Spytify **v1.4.1** bổ sung **bảo mật Phase 5** kế thừa toàn bộ nền tảng v1.3.7–v1.4.0:
+
+- **🛡️ Bảo mật Phase 5 (Thu hồi phiên `token_version`, Realtime chống phá rối, Redis Rate-Limit & `/api/yt-*`)**:
+  - Tự động vô hiệu hóa mọi token phiên cũ khi đổi mật khẩu hoặc bấm **Đăng xuất mọi thiết bị khác** (`token_version`).
+  - Đối chiếu server cho mọi tín hiệu `member_kicked`, `server_updated`, `voice_kick`, chặn `voice_session_takeover` giả và kiểm chứng quyền quản trị viên trong LiveKit.
+  - Hỗ trợ rate-limit phân tán qua Upstash Redis REST và bảo vệ `/api/yt-search` / `/api/yt-stream` trước hotlink & spam ngoài luồng.
 
 - **🔐 Xác thực Client chính thức, SHA-256 OTA & Đổi mật khẩu qua Email OTP**:
   - Ký xác thực các yêu cầu API từ binary Rust chính thức (`SPYTIFY_CLIENT_ATTEST_SECRET`), đối chiếu checksum **SHA-256** (`SHA256SUMS-*.txt`) trước khi chạy bộ cài OTA.
@@ -47,7 +52,14 @@ Spytify **v1.4.0** nâng cấp lớp bảo mật bản phát hành chính thức
 
 ---
 
-## 🇬🇧 English — What's New in v1.4.0
+## 🇬🇧 English — What's New in v1.4.1
+
+Spytify **v1.4.1** adds **Phase 5 Security Hardening** on top of v1.3.7–v1.4.0:
+
+- **🛡️ Phase 5 Security (`token_version` Session Revocation, Realtime Guards, Distributed Rate Limiting & YouTube API Protection)**:
+  - Automatically revokes older `spytify_v1.` session tokens on password change or **Log out other devices**.
+  - Reconciles `member_kicked`, `server_updated`, and `voice_kick` signals against server membership and disables unauthenticated `voice_session_takeover` kick-outs.
+  - Supports distributed Upstash Redis REST rate limiting and enforces Referer/client attestation/tiered quotas on `/api/yt-search` & `/api/yt-stream`.
 
 Spytify **v1.4.0** adds official release client attestation, OTA SHA-256 checksum verification, Realtime chat broadcast tamper protection, and real Email OTP password change on top of v1.3.7–v1.3.9:
 
@@ -88,8 +100,8 @@ Spytify **v1.4.0** adds official release client attestation, OTA SHA-256 checksu
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.4.0)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.4.0)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.4.1)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.4.1)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)

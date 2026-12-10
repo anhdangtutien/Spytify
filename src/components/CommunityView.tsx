@@ -2353,6 +2353,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   connectedVoiceServerIdRef.current = connectedVoiceServerId;
   const handleLeaveVoiceCallRef = useRef<(preserveCamera?: boolean, silentTransfer?: boolean) => void>(() => {});
   const evictSelfFromKickedServerRef = useRef<(serverId: string, toastMsg?: string) => void>(() => {});
+  const verifyAndApplyServerStateFromCloudRef = useRef<
+    (serverId: string, options?: { kickToast?: string }) => Promise<boolean>
+  >(async () => false);
   const voluntaryServerLeaveRef = useRef(new Set<string>());
   const broadcastUserOfflineRef = useRef<() => void>(() => {});
   const broadcastUserOnlineRef = useRef<() => void>(() => {});
@@ -8470,6 +8473,72 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
   evictSelfFromKickedServerRef.current = evictSelfFromKickedServer;
 
+  verifyAndApplyServerStateFromCloudRef.current = async (srvId: string, options?: { kickToast?: string }) => {
+    const cleanId = typeof srvId === 'string' ? srvId.trim() : '';
+    if (!cleanId || cleanId === 'srv_none' || cleanId === 'dm_private' || !currentUser?.id) return false;
+    try {
+      const cloudSrv = await fetchCloudServerById(cleanId);
+      if (!cloudSrv) {
+        if (cleanId !== OFFICIAL_COMMUNITY_SERVER_ID && isServerDeleted(cleanId, currentUser.id)) {
+          evictSelfFromKickedServerRef.current(cleanId, options?.kickToast || 'Máy chủ này đã bị xóa hoặc không còn tồn tại.');
+          return true;
+        }
+        return false;
+      }
+      if (cloudSrv.deleted) {
+        evictSelfFromKickedServerRef.current(cleanId, options?.kickToast || 'Máy chủ này đã bị xóa hoặc không còn tồn tại.');
+        return true;
+      }
+      const isOfficialSrv = cloudSrv.id === OFFICIAL_COMMUNITY_SERVER_ID;
+      const isRemovedOfficial =
+        isOfficialSrv &&
+        (hasOptedOutOfficialServer(currentUser.id) ||
+          cloudSrv.opted_out_ids?.includes(currentUser.id) ||
+          cloudSrv.kicked_ids?.includes(currentUser.id));
+      const isRemovedRegular =
+        !isOfficialSrv &&
+        cloudSrv.owner_id !== currentUser.id &&
+        (cloudSrv.kicked_ids?.includes(currentUser.id) ||
+          (Array.isArray(cloudSrv.member_ids) &&
+            !cloudSrv.member_ids.includes(currentUser.id) &&
+            !(Array.isArray(cloudSrv.moderator_ids) && cloudSrv.moderator_ids.includes(currentUser.id))));
+      if (isRemovedOfficial || isRemovedRegular) {
+        evictSelfFromKickedServerRef.current(
+          cleanId,
+          options?.kickToast || 'Bạn đã bị quản trị viên mời ra khỏi máy chủ.'
+        );
+        return true;
+      }
+
+      const cleanedMods = sanitizeModeratorIds(cloudSrv.moderator_ids, cloudSrv.owner_id, cloudSrv.kicked_ids, currentUser.id);
+      const normalizedUpd: CommunityServer = { ...cloudSrv, moderator_ids: cleanedMods };
+      const { canManage, badge: myBadge } = resolveServerRoleFlags(normalizedUpd, currentUser.id);
+      const isMyServer =
+        normalizedUpd.owner_id === currentUser.id ||
+        (Array.isArray(normalizedUpd.member_ids) && normalizedUpd.member_ids.includes(currentUser.id)) ||
+        cleanedMods.includes(currentUser.id);
+      syncServerCustomBotsToRegisteredUsers([normalizedUpd]);
+      setServers(prev => {
+        if (!prev.some(s => s.id === normalizedUpd.id) && !isMyServer) return prev;
+        const mergedItem: CommunityServer = { ...normalizedUpd, badge: myBadge };
+        const exists = prev.some(s => s.id === normalizedUpd.id);
+        const next = exists ? prev.map(s => (s.id === normalizedUpd.id ? mergedItem : s)) : [...prev, mergedItem];
+        persistServers(next);
+        return next;
+      });
+      setSelectedServer(prev => {
+        if (prev.id !== normalizedUpd.id) return prev;
+        if (!canManage) {
+          setServerSettingsTab(cur => (cur === 'members' ? 'overview' : cur));
+        }
+        return { ...normalizedUpd, badge: myBadge };
+      });
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
   // Đồng bộ thông tin thành viên vào danh sách đặc vụ đã đăng ký & danh sách member_ids của Server
   const ensureMemberSyncedToServer = (
     memberInfo: { id: string; username: string; display_name: string; avatar?: string | null },
@@ -10464,18 +10533,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         handleVoiceBotKickSignalRef.current(payload);
       }
       if (payload && (payload.targetUserId === myParticipantIdRef.current || (currentUser && payload.targetUserId === currentUser.id))) {
-        handleLeaveVoiceCallRef.current();
-        playAudioChime('leave');
+        const srvId = typeof payload.serverId === 'string' && payload.serverId.trim()
+          ? payload.serverId.trim()
+          : (voiceServerIdRef.current || connectedVoiceServerIdRef.current || '');
+        if (!srvId || srvId === 'dm_private') return;
+        verifyAndApplyServerStateFromCloudRef.current(srvId).then(evicted => {
+          if (evicted) {
+            handleLeaveVoiceCallRef.current();
+            playAudioChime('leave');
+          }
+        }).catch(() => {});
       }
     });
 
     ch.on('broadcast', { event: 'member_kicked' }, ({ payload }) => {
       if (!payload || !currentUser) return;
       if (payload.memberId === currentUser.id || payload.memberId === myParticipantIdRef.current) {
-        evictSelfFromKickedServerRef.current(
-          payload.serverId || voiceServerIdRef.current || '',
-          'Bạn đã bị quản trị viên mời ra khỏi máy chủ.'
-        );
+        const srvId = payload.serverId || voiceServerIdRef.current || '';
+        if (srvId) {
+          verifyAndApplyServerStateFromCloudRef.current(srvId, {
+            kickToast: 'Bạn đã bị quản trị viên mời ra khỏi máy chủ.',
+          });
+        }
       }
     });
 
@@ -10703,6 +10782,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             handleVoiceBotKickSignalRef.current(payload);
           }
           if (payload && (payload.targetUserId === myId || (currentUser?.id && payload.targetUserId === currentUser.id))) {
+            const activeSrvId = payload.serverId || connectedVoiceServerIdRef.current || voiceServerIdRef.current || '';
+            const activeSrv = serversRef.current.find(s => s.id === activeSrvId);
+            const senderIsManager = Boolean(
+              senderId &&
+              activeSrv &&
+              (activeSrv.owner_id === senderId ||
+                (Array.isArray(activeSrv.moderator_ids) && activeSrv.moderator_ids.includes(senderId)))
+            );
+            if (!senderIsManager) break;
             handleLeaveVoiceCallRef.current();
             playAudioChime('leave');
           }
@@ -12500,6 +12588,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     socialCh.on('broadcast', { event: 'dm_call_ended' }, ({ payload }) => {
       if (!payload || !currentUser) return;
       if (payload.targetUserId === currentUser.id || payload.targetUserId === myParticipantIdRef.current) {
+        if (peersRef.current.size > 0 || livekitVoice.getConnectedParticipantIds().length > 0) {
+          return;
+        }
         finalizeActiveDmCallLog();
         setDmRejoinBanner(prev => {
           if (!prev) return null;
@@ -12514,20 +12605,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
     });
 
-    socialCh.on('broadcast', { event: 'voice_session_takeover' }, ({ payload }) => {
-      if (!payload || !currentUser) return;
-      const isSameUser =
-        payload.userId === currentUser.id || payload.userId === myParticipantIdRef.current;
-      if (!isSameUser) return;
-      if (payload.sessionId && payload.sessionId === voiceSessionIdRef.current) return;
-      if (connectedVoiceChannelRef.current) {
-        handleLeaveVoiceCallRef.current(false, true);
-        showVoiceToast(
-          payload.deviceType === 'desktop'
-            ? 'Phiên thoại đã chuyển sang Spytify Desktop.'
-            : 'Phiên thoại đã chuyển sang thiết bị Web.'
-        );
-      }
+    socialCh.on('broadcast', { event: 'voice_session_takeover' }, () => {
+      // Unauthenticated broadcast takeover disabled; LiveKit enforces single active device securely via DUPLICATE_IDENTITY.
     });
 
     socialCh.on('broadcast', { event: 'voice_kick' }, ({ payload }) => {
@@ -12535,10 +12614,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         handleVoiceBotKickSignalRef.current(payload);
       }
       if (payload && (payload.targetUserId === myParticipantIdRef.current || (currentUser && payload.targetUserId === currentUser.id))) {
-        if (!payload.serverId || connectedVoiceServerIdRef.current === payload.serverId || voiceServerIdRef.current === payload.serverId) {
-          handleLeaveVoiceCallRef.current();
-          playAudioChime('leave');
-        }
+        const srvId = typeof payload.serverId === 'string' && payload.serverId.trim()
+          ? payload.serverId.trim()
+          : (connectedVoiceServerIdRef.current || voiceServerIdRef.current || '');
+        if (!srvId || srvId === 'dm_private') return;
+        verifyAndApplyServerStateFromCloudRef.current(srvId).then(evicted => {
+          if (evicted) {
+            handleLeaveVoiceCallRef.current();
+            playAudioChime('leave');
+          }
+        }).catch(() => {});
       }
     });
 
@@ -12733,10 +12818,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     socialCh.on('broadcast', { event: 'member_kicked' }, ({ payload }) => {
       if (!payload || !currentUser) return;
       if (payload.memberId === currentUser.id || payload.memberId === myParticipantIdRef.current) {
-        evictSelfFromKickedServerRef.current(
-          payload.serverId,
-          'Bạn đã bị quản trị viên mời ra khỏi máy chủ.'
-        );
+        if (payload.serverId) {
+          verifyAndApplyServerStateFromCloudRef.current(payload.serverId, {
+            kickToast: 'Bạn đã bị quản trị viên mời ra khỏi máy chủ.',
+          });
+        }
       } else if (payload.serverId && payload.memberId) {
         setVoiceParticipants(prev =>
           prev.filter(p => !(p.id === payload.memberId && (!p.serverId || p.serverId === payload.serverId)))
@@ -12750,50 +12836,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     socialCh.on('broadcast', { event: 'server_updated' }, ({ payload }) => {
-      const safeUpd = sanitizeCloudServer(payload);
-      if (!safeUpd || !safeUpd.id || safeUpd.deleted || !currentUser) return;
-      if (isServerDeleted(safeUpd.id, currentUser.id)) return;
-      const upd: CommunityServer = safeUpd;
-      const isOfficialPayload = upd.id === OFFICIAL_COMMUNITY_SERVER_ID;
-      const isRemovedOfficial =
-        isOfficialPayload &&
-        (hasOptedOutOfficialServer(currentUser.id) ||
-          upd.opted_out_ids?.includes(currentUser.id) ||
-          upd.kicked_ids?.includes(currentUser.id));
-      const isRemovedRegular =
-        !isOfficialPayload &&
-        upd.owner_id !== currentUser.id &&
-        (upd.kicked_ids?.includes(currentUser.id) ||
-          (Array.isArray(upd.member_ids) && !upd.member_ids.includes(currentUser.id)));
-      if (isRemovedOfficial || isRemovedRegular) {
-        evictSelfFromKickedServerRef.current(upd.id, 'Bạn đã bị quản trị viên mời ra khỏi máy chủ.');
-        return;
-      }
-
-      const cleanedMods = sanitizeModeratorIds(upd.moderator_ids, upd.owner_id, upd.kicked_ids, currentUser.id);
-      const normalizedUpd: CommunityServer = { ...upd, moderator_ids: cleanedMods };
-      const { canManage, badge: myBadge } = resolveServerRoleFlags(normalizedUpd, currentUser.id);
-      const isMyServer =
-        upd.owner_id === currentUser.id ||
-        (Array.isArray(upd.member_ids) && upd.member_ids.includes(currentUser.id)) ||
-        cleanedMods.includes(currentUser.id);
-
-      syncServerCustomBotsToRegisteredUsers([normalizedUpd]);
-      setServers(prev => {
-        if (!prev.some(s => s.id === normalizedUpd.id) && !isMyServer) return prev;
-        const mergedItem: CommunityServer = { ...normalizedUpd, badge: myBadge };
-        const exists = prev.some(s => s.id === normalizedUpd.id);
-        const next = exists ? prev.map(s => (s.id === normalizedUpd.id ? mergedItem : s)) : [...prev, mergedItem];
-        persistServers(next);
-        return next;
-      });
-      setSelectedServer(prev => {
-        if (prev.id !== normalizedUpd.id) return prev;
-        if (!canManage) {
-          setServerSettingsTab(cur => (cur === 'members' ? 'overview' : cur));
-        }
-        return { ...normalizedUpd, badge: myBadge };
-      });
+      const srvId = typeof payload?.id === 'string' ? payload.id.trim() : '';
+      if (!srvId || !currentUser) return;
+      verifyAndApplyServerStateFromCloudRef.current(srvId);
     });
 
     socialCh.on('broadcast', { event: 'server_deleted' }, ({ payload }) => {
@@ -13552,7 +13597,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     activeChannelRef.current = channel;
     let isServerChannelActive = true;
     let serverMsgResyncTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleServerMessagesCloudResync = (markEditedOnDiff = false) => {
+    const scheduleServerMessagesCloudResync = (markEditedOnDiff = false, delayMs = 120) => {
       if (serverMsgResyncTimer) clearTimeout(serverMsgResyncTimer);
       serverMsgResyncTimer = setTimeout(() => {
         serverMsgResyncTimer = null;
@@ -13613,61 +13658,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             });
           })
           .catch(() => {});
-      }, 120);
+      }, delayMs);
     };
 
     // 0. Nhận cập nhật cấu hình Server real-time (đổi tên, phân quyền Mod, nhượng quyền Chủ Server, thêm phòng...)
     channel.on('broadcast', { event: 'server_updated' }, ({ payload }) => {
-      const safeUpd = sanitizeCloudServer(payload);
-      if (safeUpd && !safeUpd.deleted && safeUpd.id === selectedServer.id) {
-        const upd: CommunityServer = safeUpd;
-        // Kiểm tra xem người dùng hiện tại có bị loại hoặc kick khỏi server không
-        const isOfficialChannelUpd = upd.id === OFFICIAL_COMMUNITY_SERVER_ID;
-        const shouldEvictOfficial =
-          isOfficialChannelUpd &&
-          currentUser &&
-          (hasOptedOutOfficialServer(currentUser.id) ||
-            upd.opted_out_ids?.includes(currentUser.id) ||
-            upd.kicked_ids?.includes(currentUser.id));
-        const shouldEvictRegular =
-          !isOfficialChannelUpd &&
-          currentUser &&
-          upd.owner_id !== currentUser.id &&
-          (upd.kicked_ids?.includes(currentUser.id) ||
-            (Array.isArray(upd.member_ids) && !upd.member_ids.includes(currentUser.id)));
-        if (shouldEvictOfficial || shouldEvictRegular) {
-          evictSelfFromKickedServerRef.current(
-            upd.id,
-            'Bạn đã bị quản trị viên mời ra khỏi máy chủ.'
-          );
-          return;
-        }
-
-        const cleanedMods = sanitizeModeratorIds(upd.moderator_ids, upd.owner_id, upd.kicked_ids, currentUser.id);
-        const normalizedUpd: CommunityServer = { ...upd, moderator_ids: cleanedMods };
-        const { canManage, badge: myBadge } = resolveServerRoleFlags(normalizedUpd, currentUser.id);
-        const mergedSrv = { ...normalizedUpd, badge: myBadge };
-        if (!canManage) {
-          setServerSettingsTab(cur => (cur === 'members' ? 'overview' : cur));
-        }
-        syncServerCustomBotsToRegisteredUsers([mergedSrv]);
-        setServers(prev => {
-          const next = prev.map(s => (s.id === mergedSrv.id ? mergedSrv : s));
-          persistServers(next);
-          return next;
-        });
-        setSelectedServer(mergedSrv);
-      }
+      const srvId = typeof payload?.id === 'string' && payload.id.trim() ? payload.id.trim() : selectedServer.id;
+      verifyAndApplyServerStateFromCloudRef.current(srvId);
     });
 
     channel.on('broadcast', { event: 'member_kicked' }, ({ payload }) => {
       if (!payload || !currentUser) return;
       if (payload.serverId === selectedServer.id) {
         if (payload.memberId === currentUser.id || payload.memberId === myParticipantIdRef.current) {
-          evictSelfFromKickedServerRef.current(
-            payload.serverId,
-            'Bạn đã bị quản trị viên mời ra khỏi máy chủ.'
-          );
+          verifyAndApplyServerStateFromCloudRef.current(payload.serverId, {
+            kickToast: 'Bạn đã bị quản trị viên mời ra khỏi máy chủ.',
+          });
         } else {
           setVoiceParticipants(prev =>
             prev.filter(p => !(p.id === payload.memberId && (!p.serverId || p.serverId === payload.serverId)))
@@ -13688,6 +13694,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     channel.on('broadcast', { event: 'new_message' }, ({ payload }) => {
       const safePayload = sanitizeRealtimeCommunityMessage(payload);
       if (safePayload) {
+        if (safePayload.user_id === currentUser?.id) {
+          scheduleServerMessagesCloudResync(false, 250);
+          return;
+        }
         notifyForMessageMentions(safePayload);
         if (safePayload.user_id && String(safePayload.id).startsWith('msg_leave_')) {
           removeDepartedMemberFromServerRef.current(safePayload.server_id || selectedServer.id, safePayload.user_id);
@@ -13705,6 +13715,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         }
 
         appendServerMessage(safePayload);
+        scheduleServerMessagesCloudResync(false, 450);
 
         const isViewingCh =
           !viewStateRef.current.isFriendsTabActive &&
@@ -14043,8 +14054,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         handleVoiceBotKickSignalRef.current(payload);
       }
       if (payload && (payload.targetUserId === myParticipantIdRef.current || (currentUser && payload.targetUserId === currentUser.id))) {
-        handleLeaveVoiceCallRef.current();
-        playAudioChime('leave');
+        const srvId = typeof payload.serverId === 'string' && payload.serverId.trim()
+          ? payload.serverId.trim()
+          : (selectedServer.id || connectedVoiceServerIdRef.current || voiceServerIdRef.current || '');
+        if (!srvId || srvId === 'dm_private') return;
+        verifyAndApplyServerStateFromCloudRef.current(srvId).then(evicted => {
+          if (evicted) {
+            handleLeaveVoiceCallRef.current();
+            playAudioChime('leave');
+          }
+        }).catch(() => {});
       }
     });
 

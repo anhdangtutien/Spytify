@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { extractCleanYtId } from '../utils/trackUtils';
+import { getApiAuthToken, getClientAttestationHeaders, resolveApiEndpoint, DEFAULT_API_ORIGIN } from './apiAuth';
 
 // In-memory cache for resolved 7clouds video IDs: key = `${title}___${artist}`.toLowerCase()
 const sevenCloudsCache = new Map<string, string>();
@@ -210,6 +211,14 @@ async function queryYtSearch(query: string): Promise<Array<{ videoId: string; ti
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8500);
     const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
+    const [token, attestHeaders] = await Promise.all([
+      getApiAuthToken().catch(() => null),
+      getClientAttestationHeaders('GET', '/api/yt-search').catch(() => ({})),
+    ]);
+    const reqHeaders: Record<string, string> = {
+      ...attestHeaders,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
 
     let res: Response | null = null;
     // If running on custom domain or Vercel domain, try local relative /api/yt-search
@@ -219,17 +228,19 @@ async function queryYtSearch(query: string): Promise<Array<{ videoId: string; ti
     ) {
       try {
         const test = await fetch(`/api/yt-search?q=${encodeURIComponent(query)}`, {
+          headers: reqHeaders,
           signal: controller.signal,
         });
         if (test.ok) res = test;
       } catch {}
     }
 
-    // Otherwise use canonical web API endpoint (skip duplicate hit if already on canonical origin)
-    if ((!res || !res.ok) && origin !== 'https://www.spytify.stream') {
+    // Otherwise use canonical/configured API endpoint (skip duplicate hit if already on canonical origin)
+    const fallbackUrl = resolveApiEndpoint(undefined, '/api/yt-search', `${DEFAULT_API_ORIGIN}/api/yt-search`);
+    if ((!res || !res.ok) && (fallbackUrl.startsWith('http') || origin !== 'https://www.spytify.stream')) {
       res = await fetch(
-        `https://www.spytify.stream/api/yt-search?q=${encodeURIComponent(query)}`,
-        { signal: controller.signal }
+        `${fallbackUrl}?q=${encodeURIComponent(query)}`,
+        { headers: reqHeaders, signal: controller.signal }
       );
     }
     clearTimeout(timeoutId);

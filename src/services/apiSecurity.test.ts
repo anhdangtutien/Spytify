@@ -17,6 +17,8 @@ import authSessionHandler from '../../api/auth-session.js';
 import libraryHandler from '../../api/library.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import supportTicketHandler from '../../api/support-ticket.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import ytSearchHandler from '../../api/yt-search.js';
 import livekitSource from './livekit.ts?raw';
 import remoteConfigSource from './remoteConfigListener.ts?raw';
 import { isTrustedReleaseDownloadUrl } from './updater';
@@ -2183,5 +2185,150 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       resTktEdit403
     );
     expect(resTktEdit403.statusCode).toBe(403);
+  });
+
+  it('revokes prior sessions via token_version, supports Upstash distributed rate limiting, hardens yt-search & protects Realtime calls/servers', async () => {
+    // 1. All modified backend files are identically mirrored to website/api/
+    expect(rootSecuritySource).toBe(siteSecuritySource);
+    expect(rootAccountSource).toBe(siteAccountSource);
+    expect(rootAuthSessionSource).toBe(siteAuthSessionSource);
+    expect(rootYtSearchSource).toBe(siteYtSearchSource);
+    expect(rootYtStreamSource).toBe(siteYtStreamSource);
+
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'phase5-session-secret';
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+
+    const oldTokenV1 = signSpytifySessionToken({
+      userId: 'usr_revoked_test',
+      username: 'alice',
+      tokenVersion: 1,
+      secret: 'phase5-session-secret',
+    });
+
+    // Server DB currently has token_version = 2 -> old ver=1 token is rejected with 401
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string): Promise<any> => {
+        if (String(url).includes('select=token_version')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([{ token_version: 2 }]) };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+      })
+    );
+    const resRevoked401 = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${oldTokenV1}` },
+        body: { action: 'get_security_status', userId: 'usr_revoked_test' },
+      },
+      resRevoked401
+    );
+    expect(resRevoked401.statusCode).toBe(401);
+
+    // 2. logout_all_devices increments token_version from 2 -> 3 and returns fresh ver=3 token
+    sec.resetRateLimiterForTests();
+    let bumpedPayload: any = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
+        if (String(url).includes('select=token_version')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([{ token_version: 2 }]) };
+        }
+        if (init?.method === 'PATCH' && String(url).includes('spytify_profiles?id=eq.usr_revoked_test')) {
+          bumpedPayload = JSON.parse(String(init?.body || '{}'));
+          return { ok: true, status: 200, text: async () => '[]' };
+        }
+        if (String(url).includes('spytify_profiles?')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify([{ id: 'usr_revoked_test', username: 'alice', token_version: 2 }]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+      })
+    );
+    const validTokenV2 = signSpytifySessionToken({
+      userId: 'usr_revoked_test',
+      username: 'alice',
+      tokenVersion: 2,
+      secret: 'phase5-session-secret',
+    });
+    const resLogoutAll = createMockRes();
+    await accountHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${validTokenV2}` },
+        body: { action: 'logout_all_devices', userId: 'usr_revoked_test' },
+      },
+      resLogoutAll
+    );
+    expect(resLogoutAll.statusCode).toBe(200);
+    expect(bumpedPayload?.token_version).toBe(3);
+    expect(resLogoutAll.json().tokenVersion).toBe(3);
+    const decodedFresh = sec.verifySpytifySessionToken(resLogoutAll.json().token, 'phase5-session-secret');
+    expect(decodedFresh?.ver).toBe(3);
+
+    // 3. Distributed rate limiter enforces Upstash pipeline limits with 429 and falls back when unset
+    env.UPSTASH_REDIS_REST_URL = 'https://redis.upstash.io';
+    env.UPSTASH_REDIS_REST_TOKEN = 'upstash-token-test';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string): Promise<any> => {
+        if (String(url).includes('/pipeline')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify([{ result: 11 }, { result: 45000 }]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => '' };
+      })
+    );
+    const rlRes429 = createMockRes();
+    const rlAllowed = await sec.checkDistributedRateLimit(
+      { headers: { 'x-forwarded-for': '203.0.113.9' } },
+      rlRes429,
+      { bucket: 'acct_login', limit: 10, windowMs: 60_000 }
+    );
+    expect(rlAllowed).toBe(false);
+    expect(rlRes429.statusCode).toBe(429);
+    delete env.UPSTASH_REDIS_REST_URL;
+    delete env.UPSTASH_REDIS_REST_TOKEN;
+
+    // 4. api/yt-search.js enforces Referer & REQUIRE_YT_AUTH=1
+    const ytHotlink403 = createMockRes();
+    await ytSearchHandler(
+      {
+        method: 'GET',
+        url: '/api/yt-search?q=lofi',
+        headers: { referer: 'https://evil-scraper.example/embed' },
+      },
+      ytHotlink403
+    );
+    expect(ytHotlink403.statusCode).toBe(403);
+
+    env.REQUIRE_YT_AUTH = '1';
+    const ytAuth401 = createMockRes();
+    await ytSearchHandler(
+      {
+        method: 'GET',
+        url: '/api/yt-search?q=lofi',
+        headers: { origin: 'https://www.spytify.stream' },
+      },
+      ytAuth401
+    );
+    expect(ytAuth401.statusCode).toBe(401);
+    delete env.REQUIRE_YT_AUTH;
+
+    // 5. CommunityView disables unauthenticated broadcast takeover and routes server_updated/member_kicked through DB check
+    expect(communityViewSource).toContain('verifyAndApplyServerStateFromCloudRef');
+    const takeoverIdx = communityViewSource.indexOf("socialCh.on('broadcast', { event: 'voice_session_takeover' }");
+    expect(takeoverIdx).toBeGreaterThan(-1);
+    const takeoverSnippet = communityViewSource.slice(takeoverIdx, takeoverIdx + 240);
+    expect(takeoverSnippet).not.toContain('handleLeaveVoiceCallRef');
   });
 });
