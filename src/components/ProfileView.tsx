@@ -11,7 +11,7 @@ import {
   Volume2, Sliders, RotateCcw, Search, Edit3,
   ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
   KeyRound, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine, Wrench, Phone, MessageCircle, Mail
+  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine, Wrench, Phone, MessageCircle, Mail, Send
 } from 'lucide-react';
 import { SpytifyBrandLogo } from './Icons';
 import { getContrastTextColor, getReadableAccentColor } from '../utils/trackUtils';
@@ -27,7 +27,9 @@ import {
   cloudFetchProfilesBasicByIds,
   extractGoogleAvatarFromSessionUser,
   getSupabaseClient,
-  isRealPasswordHash
+  isRealPasswordHash,
+  submitSupportTicket,
+  SupportTicketCategory,
 } from '../services/supabase';
 import { generateTotpSecret, getOtpAuthUrl, getQrCodeImageUrl, verifyTotp } from '../services/totp';
 import {
@@ -44,7 +46,7 @@ const DEVELOPER_PHONE_RAW = '0817238929';
 const DEVELOPER_PHONE_DISPLAY = '0817 238 929';
 const DEVELOPER_ZALO_URL = 'https://zalo.me/0817238929';
 const DEVELOPER_GITHUB_URL = 'https://github.com/anhdangtutien/Spytify';
-const DEVELOPER_ISSUES_URL = 'https://github.com/anhdangtutien/Spytify/issues';
+const DEVELOPER_SUPPORT_EMAIL = 'lenguyenminhtriet2077@gmail.com';
 const DEVELOPER_TERMS_URL = 'https://www.spytify.stream/terms.html';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, pickLang } from '../locales/i18n';
 import {
@@ -576,6 +578,136 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       await openUrl(url);
     } catch {
       window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  // Popup Gửi Ticket / Báo lỗi tới Email Nhà phát triển
+  const [showBugTicketModal, setShowBugTicketModal] = useState(false);
+  const [ticketCategory, setTicketCategory] = useState<SupportTicketCategory>('bug');
+  const [ticketEmail, setTicketEmail] = useState('');
+  const [ticketTitle, setTicketTitle] = useState('');
+  const [ticketDescription, setTicketDescription] = useState('');
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [ticketResult, setTicketResult] = useState<{
+    ticketId: string;
+    emailSent: boolean;
+    supportEmail: string;
+  } | null>(null);
+
+  const handleOpenBugTicketModal = () => {
+    setTicketCategory('bug');
+    setTicketEmail(currentUser?.email || '');
+    setTicketTitle('');
+    setTicketDescription('');
+    setTicketError(null);
+    setTicketResult(null);
+    setShowBugTicketModal(true);
+  };
+
+  const buildTicketMailtoUrl = () => {
+    const cleanTitle = ticketTitle.trim() || 'Báo lỗi Spytify';
+    const subject = `[Spytify ${ticketCategory.toUpperCase()} v${CURRENT_VERSION}] ${cleanTitle}`;
+    const bodyLines = [
+      `Email liên hệ: ${ticketEmail.trim() || currentUser?.email || 'N/A'}`,
+      `Tài khoản: ${currentUser?.username ? `@${currentUser.username}` : 'Khách'}`,
+      `Phân loại: ${ticketCategory}`,
+      `Phiên bản: v${CURRENT_VERSION}`,
+      `Thiết bị: ${typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown'}`,
+      '',
+      ticketDescription.trim(),
+    ].join('\n');
+    return `mailto:${DEVELOPER_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines)}`;
+  };
+
+  const handleSubmitBugTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTicketError(null);
+    const cleanEmail = ticketEmail.trim().toLowerCase();
+    const cleanTitle = ticketTitle.trim();
+    const cleanDesc = ticketDescription.trim();
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setTicketError(
+        pickLang(language, {
+          vi: 'Vui lòng nhập đúng địa chỉ Email của bạn để nhà phát triển phản hồi.',
+          en: 'Please enter a valid email address so the developer can reply.',
+          ja: '開発者が返信できるよう有効なメールアドレスを入力してください。',
+          zh: '请输入有效的邮箱地址以便开发者回复。',
+          ko: '개발자가 회신할 수 있도록 유효한 이메일을 입력하세요.',
+        })
+      );
+      return;
+    }
+    if (cleanTitle.length < 4) {
+      setTicketError(
+        pickLang(language, {
+          vi: 'Tiêu đề ngắn gọn cần tối thiểu 4 ký tự.',
+          en: 'Title must be at least 4 characters.',
+          ja: 'タイトルは4文字以上で入力してください。',
+          zh: '标题至少需要 4 个字符。',
+          ko: '제목은 최소 4자 이상이어야 합니다.',
+        })
+      );
+      return;
+    }
+    if (cleanDesc.length < 10) {
+      setTicketError(
+        pickLang(language, {
+          vi: 'Mô tả chi tiết lỗi cần tối thiểu 10 ký tự.',
+          en: 'Description must be at least 10 characters.',
+          ja: '詳細説明は10文字以上で入力してください。',
+          zh: '详细描述至少需要 10 个字符。',
+          ko: '상세 설명은 최소 10자 이상이어야 합니다.',
+        })
+      );
+      return;
+    }
+
+    setTicketSubmitting(true);
+    try {
+      const res = await submitSupportTicket({
+        email: cleanEmail,
+        category: ticketCategory,
+        title: cleanTitle,
+        description: cleanDesc,
+        appVersion: CURRENT_VERSION,
+        platform: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 120) : 'desktop',
+        username: currentUser?.username || '',
+      });
+      if (!res.ok || !res.ticketId) {
+        setTicketError(
+          res.error ||
+            pickLang(language, {
+              vi: 'Không thể gửi ticket lên máy chủ lúc này. Bạn có thể bấm "Gửi bằng ứng dụng Mail" bên dưới.',
+              en: 'Could not submit ticket right now. You can use "Open Mail App" below.',
+              ja: '現在チケットを送信できませんでした。下の「メールアプリで送信」をお使いください。',
+              zh: '暂时无法提交工单，您可以使用下方的"通过邮件应用发送"。',
+              ko: '지금 티켓을 보낼 수 없습니다. 아래 "메일 앱으로 보내기"를 이용하세요.',
+            })
+        );
+        return;
+      }
+      setTicketResult({
+        ticketId: res.ticketId,
+        emailSent: Boolean(res.emailSent),
+        supportEmail: res.supportEmail || DEVELOPER_SUPPORT_EMAIL,
+      });
+      setTicketTitle('');
+      setTicketDescription('');
+    } catch (err: any) {
+      setTicketError(
+        err?.message ||
+          pickLang(language, {
+            vi: 'Gửi ticket thất bại.',
+            en: 'Failed to submit ticket.',
+            ja: 'チケットの送信に失敗しました。',
+            zh: '提交工单失败。',
+            ko: '티켓 전송 실패.',
+          })
+      );
+    } finally {
+      setTicketSubmitting(false);
     }
   };
 
@@ -4690,7 +4822,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleOpenContactUrl(DEVELOPER_ISSUES_URL)}
+                        onClick={handleOpenBugTicketModal}
                         className={`${btnSecondaryCls} flex items-center gap-1.5`}
                       >
                         <AlertCircle className="w-3.5 h-3.5" />
@@ -6056,6 +6188,310 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
               )}
             </form>
+          </div>
+        </div>
+      )}
+
+      {showBugTicketModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+          onClick={() => !ticketSubmitting && setShowBugTicketModal(false)}
+        >
+          <div
+            className={`w-full max-w-lg rounded-2xl border p-5 space-y-4 shadow-2xl ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.1] text-white'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: `${accentColor}22`, color: accentColor }}
+                >
+                  <Mail className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold truncate">
+                    {pickLang(language, {
+                      vi: 'Gửi Ticket Báo lỗi & Hỗ trợ',
+                      en: 'Send Bug Report & Support Ticket',
+                      ja: '不具合報告・サポートチケット送信',
+                      zh: '发送问题反馈与支持工单',
+                      ko: '버그 신고 및 지원 티켓 보내기',
+                    })}
+                  </h3>
+                  <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {pickLang(language, {
+                      vi: `Tự động chuyển tới ${DEVELOPER_SUPPORT_EMAIL} • v${CURRENT_VERSION}`,
+                      en: `Sent to ${DEVELOPER_SUPPORT_EMAIL} • v${CURRENT_VERSION}`,
+                      ja: `${DEVELOPER_SUPPORT_EMAIL} 宛に自動送信 • v${CURRENT_VERSION}`,
+                      zh: `自动发送至 ${DEVELOPER_SUPPORT_EMAIL} • v${CURRENT_VERSION}`,
+                      ko: `${DEVELOPER_SUPPORT_EMAIL}로 자동 전송 • v${CURRENT_VERSION}`,
+                    })}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={ticketSubmitting}
+                onClick={() => setShowBugTicketModal(false)}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {ticketResult ? (
+              <div className="space-y-3.5">
+                <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs space-y-1.5 leading-relaxed">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {pickLang(language, {
+                        vi: `Đã ghi nhận Ticket ${ticketResult.ticketId}!`,
+                        en: `Ticket ${ticketResult.ticketId} submitted!`,
+                        ja: `チケット ${ticketResult.ticketId} を受け付けました！`,
+                        zh: `工单 ${ticketResult.ticketId} 已提交！`,
+                        ko: `티켓 ${ticketResult.ticketId}가 접수되었습니다!`,
+                      })}
+                    </span>
+                  </div>
+                  <p>
+                    {ticketResult.emailSent
+                      ? pickLang(language, {
+                          vi: `Hệ thống đã tự động chuyển chi tiết ticket qua email tới ${ticketResult.supportEmail} (Reply-To gắn theo email của bạn).`,
+                          en: `Details have been emailed directly to ${ticketResult.supportEmail} with your email as Reply-To.`,
+                          ja: `詳細は ${ticketResult.supportEmail} 宛にメール送信されました（返信先にあなたのメールを設定）。`,
+                          zh: `工单详情已自动发送邮件至 ${ticketResult.supportEmail}，并已附带您的回复邮箱。`,
+                          ko: `세부 내용이 ${ticketResult.supportEmail}로 자동 이메일 전송되었습니다 (회신 주소: 귀하의 이메일).`,
+                        })
+                      : pickLang(language, {
+                          vi: `Ticket đã được lưu trên hệ thống. Bấm nút bên dưới nếu muốn gửi bản sao ngay qua ứng dụng Mail tới ${ticketResult.supportEmail}.`,
+                          en: `Ticket saved on the server. Click below if you also want to send via your Mail app to ${ticketResult.supportEmail}.`,
+                          ja: `チケットはサーバーに保存されました。メールアプリから ${ticketResult.supportEmail} 宛にコピーを送ることもできます。`,
+                          zh: `工单已保存至服务器。您也可以点击下方按钮通过邮件应用将副本发送至 ${ticketResult.supportEmail}。`,
+                          ko: `티켓이 서버에 저장되었습니다. 아래 버튼으로 메일 앱에서 ${ticketResult.supportEmail}로 사본을 보낼 수도 있습니다.`,
+                        })}
+                  </p>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  {!ticketResult.emailSent && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenContactUrl(buildTicketMailtoUrl())}
+                      className={`${btnSecondaryCls} flex items-center gap-1.5`}
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>
+                        {pickLang(language, {
+                          vi: 'Mở Mail gửi ngay',
+                          en: 'Open Mail App',
+                          ja: 'メールアプリを開く',
+                          zh: '打开邮件应用',
+                          ko: '메일 앱 열기',
+                        })}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowBugTicketModal(false)}
+                    className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                      isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                    }`}
+                  >
+                    {pickLang(language, { vi: 'Đóng', en: 'Close', ja: '閉じる', zh: '关闭', ko: '닫기' })}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitBugTicket} className="space-y-3">
+                {ticketError && (
+                  <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-400 text-xs flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{ticketError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      {pickLang(language, {
+                        vi: 'Email của bạn (nhận phản hồi)',
+                        en: 'Your Email (for reply)',
+                        ja: 'メールアドレス（返信用）',
+                        zh: '您的邮箱（接收回复）',
+                        ko: '귀하의 이메일 (회신용)',
+                      })}
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      maxLength={160}
+                      value={ticketEmail}
+                      onChange={(e) => setTicketEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className={`w-full px-3 py-2 text-xs rounded-xl border outline-none transition-colors ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#09090c] border-white/[0.1] text-white placeholder:text-zinc-500 focus:border-white/30'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                      {pickLang(language, {
+                        vi: 'Phân loại vấn đề',
+                        en: 'Category',
+                        ja: 'カテゴリ',
+                        zh: '问题分类',
+                        ko: '문의 유형',
+                      })}
+                    </label>
+                    <select
+                      value={ticketCategory}
+                      onChange={(e) => setTicketCategory(e.target.value as SupportTicketCategory)}
+                      className={`w-full px-3 py-2 text-xs rounded-xl border outline-none transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                          : 'bg-[#09090c] border-white/[0.1] text-white focus:border-white/30'
+                      }`}
+                    >
+                      <option value="bug">
+                        {pickLang(language, { vi: 'Lỗi ứng dụng / Phát nhạc', en: 'App / Playback Bug', ja: 'アプリ・再生の不具合', zh: '应用或播放错误', ko: '앱 / 재생 오류' })}
+                      </option>
+                      <option value="account">
+                        {pickLang(language, { vi: 'Tài khoản / OTP / 2FA', en: 'Account / OTP / 2FA', ja: 'アカウント / OTP / 2FA', zh: '账号 / 验证码 / 2FA', ko: '계정 / OTP / 2FA' })}
+                      </option>
+                      <option value="security">
+                        {pickLang(language, { vi: 'Báo cáo bảo mật', en: 'Security Issue', ja: 'セキュリティ報告', zh: '安全问题反馈', ko: '보안 문제 신고' })}
+                      </option>
+                      <option value="feature">
+                        {pickLang(language, { vi: 'Đề xuất tính năng', en: 'Feature Request', ja: '機能リクエスト', zh: '功能建议', ko: '기능 제안' })}
+                      </option>
+                      <option value="other">
+                        {pickLang(language, { vi: 'Khác', en: 'Other', ja: 'その他', zh: '其他', ko: '기타' })}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {pickLang(language, {
+                      vi: 'Tiêu đề ngắn gọn',
+                      en: 'Subject / Short Title',
+                      ja: '件名',
+                      zh: '问题标题',
+                      ko: '제목',
+                    })}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={4}
+                    maxLength={120}
+                    value={ticketTitle}
+                    onChange={(e) => setTicketTitle(e.target.value)}
+                    placeholder={pickLang(language, {
+                      vi: 'VD: Không đổi được mật khẩu khi nhập OTP...',
+                      en: 'e.g. Unable to update password after entering OTP...',
+                      ja: '例: OTP入力後にパスワードを更新できない...',
+                      zh: '例如：输入验证码后无法修改密码...',
+                      ko: '예: OTP 입력 후 비밀번호 변경이 안 됨...',
+                    })}
+                    className={`w-full px-3 py-2 text-xs rounded-xl border outline-none transition-colors ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.1] text-white placeholder:text-zinc-500 focus:border-white/30'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {pickLang(language, {
+                      vi: 'Mô tả chi tiết lỗi & các bước tái hiện',
+                      en: 'Detailed Description & Steps to Reproduce',
+                      ja: '不具合の詳細と再現手順',
+                      zh: '详细描述与复现步骤',
+                      ko: '상세 설명 및 재현 방법',
+                    })}
+                  </label>
+                  <textarea
+                    required
+                    minLength={10}
+                    maxLength={3000}
+                    rows={4}
+                    value={ticketDescription}
+                    onChange={(e) => setTicketDescription(e.target.value)}
+                    placeholder={pickLang(language, {
+                      vi: 'Mô tả bạn đã bấm vào đâu, màn hình báo gì...',
+                      en: 'Describe what you clicked and what happened...',
+                      ja: 'どの操作で何が起きたかをお知らせください...',
+                      zh: '请描述您进行了什么操作以及看到的提示...',
+                      ko: '어떤 동작을 했고 어떤 오류가 표시되었는지 적어주세요...',
+                    })}
+                    className={`w-full px-3 py-2 text-xs rounded-xl border outline-none resize-y transition-colors ${
+                      isLight
+                        ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.1] text-white placeholder:text-zinc-500 focus:border-white/30'
+                    }`}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenContactUrl(buildTicketMailtoUrl())}
+                    className={`text-[11px] underline underline-offset-2 cursor-pointer transition-colors ${
+                      isLight ? 'text-slate-500 hover:text-slate-900' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {pickLang(language, {
+                      vi: 'Gửi bằng ứng dụng Mail',
+                      en: 'Send via Mail app',
+                      ja: 'メールアプリで送信',
+                      zh: '通过邮件应用发送',
+                      ko: '메일 앱으로 보내기',
+                    })}
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={ticketSubmitting}
+                      onClick={() => setShowBugTicketModal(false)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                        isLight
+                          ? 'bg-black/[0.06] hover:bg-black/[0.1] text-[#1c1917]'
+                          : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {getTranslation(language, 'common.cancel')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={ticketSubmitting}
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                        isLight ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+                      }`}
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>
+                        {ticketSubmitting
+                          ? pickLang(language, { vi: 'Đang gửi...', en: 'Sending...', ja: '送信中...', zh: '发送中...', ko: '전송 중...' })
+                          : pickLang(language, { vi: 'Gửi Ticket', en: 'Submit Ticket', ja: 'チケットを送信', zh: '提交工单', ko: '티켓 보내기' })}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -28,6 +28,7 @@ const RESERVED_ROOM_IDS = new Set([
   'spytify_servers_registry_v1',
   'spytify_server_invites_v1',
   'spytify_account_status',
+  'spytify_support_tickets',
 ]);
 
 export function isReservedSystemRoom(roomId) {
@@ -53,7 +54,8 @@ export function isReservedRecordId(id) {
     clean.startsWith('spytify_dm_auto_delete_') ||
     clean.startsWith('spytify_read_state_') ||
     clean.startsWith('settings_') ||
-    clean.startsWith('account_status_')
+    clean.startsWith('account_status_') ||
+    clean.startsWith('tkt_')
   ) {
     return true;
   }

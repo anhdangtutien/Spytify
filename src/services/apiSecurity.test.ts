@@ -15,6 +15,8 @@ import r2UploadHandler from '../../api/r2-upload.js';
 import authSessionHandler from '../../api/auth-session.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import libraryHandler from '../../api/library.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import supportTicketHandler from '../../api/support-ticket.js';
 import livekitSource from './livekit.ts?raw';
 import remoteConfigSource from './remoteConfigListener.ts?raw';
 import { isTrustedReleaseDownloadUrl } from './updater';
@@ -37,6 +39,8 @@ import rootAdminConfigSource from '../../api/admin-config.js?raw';
 import siteAdminConfigSource from '../../website/api/admin-config.js?raw';
 import rootLibrarySource from '../../api/library.js?raw';
 import siteLibrarySource from '../../website/api/library.js?raw';
+import rootSupportTicketSource from '../../api/support-ticket.js?raw';
+import siteSupportTicketSource from '../../website/api/support-ticket.js?raw';
 import rootAuthSessionSource from '../../api/auth-session.js?raw';
 import siteAuthSessionSource from '../../website/api/auth-session.js?raw';
 import rootLivekitTokenSource from '../../api/livekit-token.js?raw';
@@ -2047,5 +2051,137 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(resOtpFallback.statusCode).toBe(200);
     expect(resOtpFallback.json().ok).toBe(true);
     expect(String(resOtpFallback.json().token || '')).toMatch(/^spytify_v1\./);
+  });
+
+  it('validates, escapes, archives, and emails bug report tickets via /api/support-ticket and protects ticket records in /api/community', async () => {
+    expect(rootSupportTicketSource).toBe(siteSupportTicketSource);
+
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+    env.SPYTIFY_SESSION_SECRET = 'ticket-test-secret';
+
+    // 1. Invalid email/title/description rejected with 400
+    const res400 = createMockRes();
+    await supportTicketHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: { email: 'not-an-email', title: 'ab', description: 'short' },
+      },
+      res400
+    );
+    expect(res400.statusCode).toBe(400);
+
+    // 2. Graceful archive to Supabase when RESEND_API_KEY is unset (200 ok, saved: true, emailSent: false)
+    delete env.RESEND_API_KEY;
+    let archivedRecord: any = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
+        if (String(url).includes('spytify_direct_messages')) {
+          archivedRecord = JSON.parse(String(init?.body || '{}'));
+          return { ok: true, status: 201, text: async () => '' };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+      })
+    );
+    const resArchive = createMockRes();
+    await supportTicketHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {
+          email: 'reporter@example.com',
+          category: 'bug',
+          title: 'Cannot open feedback link',
+          description: 'Clicking the bug report button should open the built-in ticket modal cleanly.',
+          appVersion: '1.4.0',
+          username: 'tester',
+        },
+      },
+      resArchive
+    );
+    expect(resArchive.statusCode).toBe(200);
+    expect(resArchive.json()).toMatchObject({
+      ok: true,
+      saved: true,
+      emailSent: false,
+      supportEmail: 'lenguyenminhtriet2077@gmail.com',
+    });
+    expect(archivedRecord?.room_id).toBe('spytify_support_tickets');
+    expect(archivedRecord?.id).toMatch(/^tkt_/);
+
+    // 3. Sends email via Resend with Reply-To = user email and HTML-escaped fields when RESEND_API_KEY is configured
+    env.RESEND_API_KEY = 're_test_key_123';
+    let resendPayload: any = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
+        if (String(url) === 'https://api.resend.com/emails') {
+          resendPayload = JSON.parse(String(init?.body || '{}'));
+          return { ok: true, status: 200, text: async () => '{"id":"email_123"}' };
+        }
+        if (String(url).includes('spytify_direct_messages')) {
+          return { ok: true, status: 201, text: async () => '' };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+      })
+    );
+    const resResend = createMockRes();
+    await supportTicketHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream' },
+        body: {
+          email: 'reporter2@example.com',
+          category: 'security',
+          title: 'XSS <script>alert(1)</script> probe',
+          description: 'Detailed description containing <b>html</b> payload for escaping check.',
+          appVersion: '1.4.0',
+          username: 'tester2',
+        },
+      },
+      resResend
+    );
+    expect(resResend.statusCode).toBe(200);
+    expect(resResend.json()).toMatchObject({
+      ok: true,
+      saved: true,
+      emailSent: true,
+      supportEmail: 'lenguyenminhtriet2077@gmail.com',
+    });
+    expect(resendPayload?.to).toEqual(['lenguyenminhtriet2077@gmail.com']);
+    expect(resendPayload?.reply_to).toBe('reporter2@example.com');
+    expect(resendPayload?.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(resendPayload?.html).not.toContain('<script>alert(1)</script>');
+
+    // 4. Community API blocks accessing spytify_support_tickets or editing tkt_* records
+    const callerToken = signSpytifySessionToken({
+      userId: 'usr_attacker',
+      username: 'attacker',
+      secret: 'ticket-test-secret',
+    });
+    const resRoom403 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${callerToken}` },
+        body: { action: 'fetch_messages', roomId: 'spytify_support_tickets' },
+      },
+      resRoom403
+    );
+    expect(resRoom403.statusCode).toBe(403);
+
+    const resTktEdit403 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${callerToken}` },
+        body: { action: 'edit_message', messageId: 'tkt_123456_abcdef', content: 'tampered' },
+      },
+      resTktEdit403
+    );
+    expect(resTktEdit403.statusCode).toBe(403);
   });
 });

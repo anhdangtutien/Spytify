@@ -3810,6 +3810,79 @@ export async function clearCloudDirectMessages(roomId: string): Promise<boolean>
   }
 }
 
+export type SupportTicketCategory = 'bug' | 'security' | 'account' | 'feature' | 'other';
+
+export interface SubmitSupportTicketResult {
+  ok: boolean;
+  ticketId?: string;
+  saved?: boolean;
+  emailSent?: boolean;
+  supportEmail?: string;
+  error?: string;
+  status: number;
+}
+
+export async function submitSupportTicket(payload: {
+  email: string;
+  category: SupportTicketCategory;
+  title: string;
+  description: string;
+  appVersion?: string;
+  platform?: string;
+  username?: string;
+}): Promise<SubmitSupportTicketResult> {
+  const endpoint = resolveApiEndpoint(
+    import.meta.env?.VITE_SUPPORT_TICKET_API_URL,
+    '/api/support-ticket',
+    `${DEFAULT_API_ORIGIN}/api/support-ticket`
+  );
+  const token = await getApiAuthToken().catch(() => null);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 10_000) : null;
+
+  try {
+    const attestHeaders = await getClientAttestationHeaders('POST', '/api/support-ticket');
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...attestHeaders,
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller?.signal,
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) {
+      return {
+        ok: true,
+        ticketId: data.ticketId,
+        saved: Boolean(data.saved),
+        emailSent: Boolean(data.emailSent),
+        supportEmail: data.supportEmail,
+        status: res.status,
+      };
+    }
+    return {
+      ok: false,
+      error: data?.error || `HTTP ${res.status}`,
+      supportEmail: data?.supportEmail,
+      status: res.status,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Network error',
+      status: 503,
+    };
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
+}
+
 
 
 
