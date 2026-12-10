@@ -38,6 +38,8 @@ export interface ArtistMix {
   cover_art?: string | null;
   track_count: number;
   tracks: SearchResult[];
+  card_palette_hex?: string;
+  companion_avatars?: string[];
 }
 
 export interface User {
@@ -247,6 +249,11 @@ export interface SharedAlbumEmbed {
   tracks: Track[];
 }
 
+export interface MessageEditHistoryEntry {
+  content: string;
+  edited_at: string;
+}
+
 export interface CommunityMessage {
   id: string;
   server_id: string;
@@ -263,7 +270,11 @@ export interface CommunityMessage {
   reply_to?: MessageReplyRef | null;
   reactions?: Record<string, string[]>;
   album_embed?: SharedAlbumEmbed | null;
+  pinned?: boolean;
+  pinned_by?: string | null;
+  pinned_at?: string | null;
   edited?: boolean;
+  edit_history?: MessageEditHistoryEntry[];
 }
 
 export interface CommunityFileAttachment {

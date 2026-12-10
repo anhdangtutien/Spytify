@@ -66,8 +66,11 @@
         var params = new URLSearchParams(window.location.search);
         var qpTheme = params.get('theme');
         var savedTheme = localStorage.getItem('spytify_landing_theme');
-        if (qpTheme === 'light' || (qpTheme !== 'dark' && savedTheme === 'light')) {
+        var picked = qpTheme || savedTheme || 'christmas';
+        if (picked === 'light' || picked === 'christmas-light') {
           document.documentElement.classList.add('light-mode');
+        } else if (picked === 'obsidian') {
+          document.documentElement.classList.add('obsidian-mode');
         }
       } catch (e) {}
     })();
@@ -100,6 +103,68 @@
       background-color: #edf2f8;
       background-image: none;
       color: #14222c;
+    }
+    html.obsidian-mode,
+    html.obsidian-mode body {
+      background-color: #09090b;
+      background-image: radial-gradient(
+        ellipse 80% 30% at 50% 0%,
+        rgba(255, 42, 85, 0.08),
+        transparent 75%
+      );
+      color: #f4f4f5;
+    }
+    html.obsidian-mode #landing-fairy-garland,
+    html.obsidian-mode #landing-snow-canvas {
+      display: none !important;
+    }
+    html.obsidian-mode header {
+      background-color: rgba(9, 9, 11, 0.90) !important;
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    html.obsidian-mode footer {
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    html.obsidian-mode .bg-\[\#111114\],
+    html.obsidian-mode .bg-\[\#0e0e11\],
+    html.obsidian-mode .bg-\[\#121216\] {
+      background-color: #111114 !important;
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    html.obsidian-mode .bg-\[\#09090b\],
+    html.obsidian-mode .bg-\[\#0b0b0e\] {
+      background-color: #09090b !important;
+    }
+    html.obsidian-mode .hover\:bg-\[\#19191e\]:hover {
+      background-color: #19191e !important;
+    }
+    html.obsidian-mode .holiday-wish-card {
+      background: linear-gradient(145deg, rgba(17, 17, 20, 0.96), rgba(9, 9, 11, 0.98));
+      border-color: rgba(255, 42, 85, 0.25);
+    }
+    .theme-pill-btn {
+      color: #a1a1aa;
+      transition: color .15s ease, background-color .15s ease;
+    }
+    .theme-pill-btn:hover { color: #ffffff; }
+    .theme-pill-btn-active {
+      background: #10b981;
+      color: #04130d;
+      font-weight: 700;
+    }
+    html.obsidian-mode .theme-pill-btn-active {
+      background: #ff2a55;
+      color: #ffffff;
+    }
+    html.light-mode .theme-pill-btn {
+      color: #475569;
+    }
+    html.light-mode .theme-pill-btn:hover {
+      color: #0f172a;
+    }
+    html.light-mode .theme-pill-btn-active {
+      background: #0f172a;
+      color: #ffffff;
     }
     * { -webkit-tap-highlight-color: transparent; }
     .tab-btn {
@@ -273,7 +338,7 @@
 <body class="selection:bg-brand selection:text-white">
 
   <!-- Delicate Christmas Fairy Garland & Soft Snowfall Canvas -->
-  <div aria-hidden="true" class="fixed top-0 inset-x-0 z-[60] h-3 pointer-events-none select-none overflow-hidden">
+  <div id="landing-fairy-garland" aria-hidden="true" class="fixed top-0 inset-x-0 z-[60] h-3 pointer-events-none select-none overflow-hidden">
     <div class="w-full h-[1px]" style="background: linear-gradient(90deg, transparent, rgba(52,211,153,0.35), rgba(248,113,113,0.4), rgba(250,204,21,0.35), transparent);"></div>
     <div class="max-w-5xl mx-auto flex items-start justify-between px-8 sm:px-14">
       <span class="landing-fairy-bulb block w-1.5 h-1.5 rounded-full -mt-[1px] bg-red-500 shadow-[0_0_8px_#ef4444]"></span>
@@ -307,14 +372,15 @@
       </nav>
 
       <div class="flex items-center gap-2">
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono" role="group" aria-label="Theme switcher">
+          <button type="button" data-theme-btn="christmas" onclick="setLandingTheme('christmas', true)" class="theme-pill-btn theme-pill-btn-active px-2 py-1 rounded-md cursor-pointer" data-i18n="theme.christmasBtn">Giáng sinh</button>
+          <button type="button" data-theme-btn="christmas-light" onclick="setLandingTheme('christmas-light', true)" class="theme-pill-btn px-2 py-1 rounded-md cursor-pointer" data-i18n="theme.lightBtn">Sáng</button>
+          <button type="button" data-theme-btn="obsidian" onclick="setLandingTheme('obsidian', true)" class="theme-pill-btn px-2 py-1 rounded-md cursor-pointer" data-i18n="theme.obsidianBtn">Obsidian</button>
+        </div>
         <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono" role="group" aria-label="Language switcher">
           <button type="button" data-lang-btn="vi" onclick="setLandingLanguage('vi')" class="lang-btn lang-btn-active px-2 py-1 rounded-md cursor-pointer">VI</button>
           <button type="button" data-lang-btn="en" onclick="setLandingLanguage('en')" class="lang-btn px-2 py-1 rounded-md cursor-pointer">EN</button>
         </div>
-        <button type="button" id="theme-toggle-btn" onclick="toggleLandingTheme()" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer" aria-label="Chuyển sang giao diện Sáng" title="Chuyển sang giao diện Sáng">
-          <svg id="theme-icon-sun" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" stroke-width="2"/><path stroke-linecap="round" stroke-width="2" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
-          <svg id="theme-icon-moon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
-        </button>
         <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors" title="GitHub">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
         </a>
@@ -345,7 +411,7 @@
               <span id="file-size-badge" class="text-xs font-mono text-rose-100/90">~15 MB</span>
             </a>
 
-            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.3.9/Spytify_1.3.9_universal.dmg" download="Spytify_1.3.9_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
+            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.4.2/Spytify_1.4.2_universal.dmg" download="Spytify_1.4.2_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
               <svg class="w-4 h-4 text-zinc-300 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
               <span>macOS (.dmg)</span>
             </a>
@@ -357,8 +423,8 @@
           </div>
 
           <p class="mt-4 text-xs text-zinc-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.3.9</span>
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-400/25 bg-emerald-500/10 text-emerald-400" data-i18n="hero.seasonTag">Phiên bản Giáng sinh</span>
+            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.4.2</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-400/25 bg-emerald-500/10 text-emerald-400" data-i18n="hero.seasonTag">v1.4.2 Big Update · Phiên bản Giáng sinh</span>
             <span>·</span>
             <span data-i18n="hero.meta">Miễn phí, mã nguồn mở · Windows, macOS &amp; Web (iOS / Android)</span>
           </p>
@@ -380,12 +446,14 @@
             <div class="rounded-xl overflow-hidden border border-white/[0.07] bg-black">
               <img
                 id="preview-img-home"
-                src="assets/preview-home-smartdj.png"
-                data-dark-src="assets/preview-home-smartdj.png"
+                src="assets/preview-home-smartdj-christmas.jpg"
+                data-christmas-src="assets/preview-home-smartdj-christmas.jpg"
+                data-obsidian-src="assets/preview-home-smartdj.png"
+                data-dark-src="assets/preview-home-smartdj-christmas.jpg"
                 data-light-src="assets/preview-home-smartdj-light.png"
                 data-dark-h="1242"
                 data-light-h="1242"
-                alt="Spytify Desktop — Trang chủ & Smart DJ"
+                alt="Spytify v1.4.2 — Trang chủ & Smart DJ (Christmas Edition)"
                 width="2048"
                 height="1242"
                 loading="eager"
@@ -401,12 +469,14 @@
             <div class="rounded-xl overflow-hidden border border-white/[0.07] bg-black">
               <img
                 id="preview-img-jam"
-                src="assets/preview-spy-jam-community.png"
-                data-dark-src="assets/preview-spy-jam-community.png"
+                src="assets/preview-spy-jam-christmas.jpg"
+                data-christmas-src="assets/preview-spy-jam-christmas.jpg"
+                data-obsidian-src="assets/preview-spy-jam-community.png"
+                data-dark-src="assets/preview-spy-jam-christmas.jpg"
                 data-light-src="assets/preview-spy-jam-community-light.png"
                 data-dark-h="1242"
                 data-light-h="1242"
-                alt="Cộng đồng Spytify & Spy Jam — Kênh chat, Bot nhạc và Phòng thoại"
+                alt="Spytify v1.4.2 — Cộng đồng Spy Jam (Christmas Edition)"
                 width="2048"
                 height="1242"
                 loading="lazy"
@@ -429,16 +499,16 @@
 
         <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-8">
           <div>
-            <h3 data-i18n="features.f1Title" class="text-base font-semibold text-white">Gom nhạc về một chỗ</h3>
-            <p data-i18n="features.f1Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Nghe file trên máy, YouTube, SoundCloud và Audius liền mạch không quảng cáo; dán link playlist để lưu thành album.</p>
+            <h3 data-i18n="features.f1Title" class="text-base font-semibold text-white">Gom nhạc &amp; tải MP4 về máy</h3>
+            <p data-i18n="features.f1Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Nghe file máy (.mp3, .flac, .m4a, .mp4), YouTube, SoundCloud và Audius liền mạch; tải nhạc hoặc Video MP4 kèm checklist album và phát khung nổi LOSSLESS.</p>
           </div>
           <div>
-            <h3 data-i18n="features.f2Title" class="text-base font-semibold text-white">Chuyển bài mượt, chỉnh âm tự do</h3>
-            <p data-i18n="features.f2Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Crossfade tối đa 12 giây (kể cả khi lặp lại 1 bài), EQ 10 băng tần và chế độ Karaoke tách lời.</p>
+            <h3 data-i18n="features.f2Title" class="text-base font-semibold text-white">Smart DJ, Daily/Weekly Mix &amp; Crossfade</h3>
+            <p data-i18n="features.f2Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Trang chủ mới trực quan với Daily Mix, Weekly Mix, Top 10, Crossfade tối đa 12 giây (kể cả khi lặp 1 bài), EQ 10 băng tần và Karaoke tách lời.</p>
           </div>
           <div>
-            <h3 data-i18n="features.f3Title" class="text-base font-semibold text-white">Gọi thoại &amp; share màn hình 1080p 60fps</h3>
-            <p data-i18n="features.f3Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Tạo phòng nói chuyện với bạn bè, dán ảnh trực tiếp vào khung chat và chia sẻ màn hình kèm âm thanh miễn phí.</p>
+            <h3 data-i18n="features.f3Title" class="text-base font-semibold text-white">Spy Jam, Ghim tin &amp; share 1080p 60fps</h3>
+            <p data-i18n="features.f3Desc" class="mt-1.5 text-sm text-zinc-400 leading-relaxed">Gọi thoại, ghim tin nhắn &amp; xem lịch sử sửa tin trong server/DM, dán ảnh trực tiếp vào chat &amp; Support Desk, chia sẻ màn hình 1080p 60fps miễn phí.</p>
           </div>
           <div>
             <h3 data-i18n="features.f4Title" class="text-base font-semibold text-white">Xem YouTube chung (Watch Party)</h3>
@@ -734,35 +804,35 @@
       <div class="max-w-5xl mx-auto px-5">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-7">
           <div>
-            <h2 data-i18n="contact.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Giới thiệu &amp; Liên hệ</h2>
+            <h2 data-i18n="contact.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Hỗ trợ &amp; Liên hệ</h2>
             <p data-i18n="contact.desc" class="text-sm text-zinc-400 mt-1.5">
-              Spytify được phát triển độc lập bởi anhdangtutien — hỗ trợ nhanh qua điện thoại, Zalo và GitHub.
+              Spytify được phát triển độc lập bởi anhdangtutien — hỗ trợ nhanh qua Email (spytifycorp@gmail.com) và GitHub.
             </p>
           </div>
           <span class="text-xs font-mono text-zinc-500 shrink-0">Spytify · anhdangtutien</span>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <!-- Phone / Zalo -->
+          <!-- Email Support -->
           <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between gap-4">
             <div class="space-y-1.5">
               <div class="flex items-center justify-between gap-2">
-                <span data-i18n="contact.phoneLabel" class="text-xs font-semibold text-emerald-400">Điện thoại / Zalo</span>
-                <span class="text-[11px] font-mono text-zinc-500">anhdangtutien</span>
+                <span data-i18n="contact.emailLabel" class="text-xs font-semibold text-emerald-400">Email hỗ trợ</span>
+                <span class="text-[11px] font-mono text-zinc-500">Spytify Administration</span>
               </div>
-              <a href="tel:0817238929" class="block text-xl font-bold font-mono text-white hover:text-emerald-400 transition-colors tracking-wide">
-                0817 238 929
+              <a href="mailto:spytifycorp@gmail.com" class="block text-base sm:text-lg font-bold font-mono text-white hover:text-emerald-400 transition-colors tracking-tight truncate">
+                spytifycorp@gmail.com
               </a>
-              <p data-i18n="contact.phoneHint" class="text-xs text-zinc-400">
-                Gọi hoặc nhắn Zalo trực tiếp để phản hồi lỗi, góp ý tính năng hoặc hỗ trợ cài đặt.
+              <p data-i18n="contact.emailHint" class="text-xs text-zinc-400">
+                Gửi email trực tiếp để phản hồi lỗi, góp ý tính năng hoặc yêu cầu hỗ trợ kỹ thuật.
               </p>
             </div>
             <div class="flex items-center gap-2">
-              <a href="https://zalo.me/0817238929" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-semibold text-white transition-colors">
-                Zalo
+              <a href="mailto:spytifycorp@gmail.com" data-i18n="contact.sendEmailBtn" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-semibold text-white transition-colors">
+                Gửi Email
               </a>
-              <button type="button" id="copy-phone-btn" onclick="copyContactPhone()" data-i18n="contact.copyPhone" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer">
-                Sao chép SĐT
+              <button type="button" id="copy-email-btn" onclick="copyContactEmail()" data-i18n="contact.copyEmail" class="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-[#19191e] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer">
+                Sao chép Email
               </button>
             </div>
           </div>
@@ -828,7 +898,7 @@
             </p>
           </div>
           <a href="#download" data-i18n="christmas.cta" class="btn-dl px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs font-semibold shrink-0 transition-colors">
-            Trải nghiệm v1.3.9
+            Trải nghiệm v1.4.2
           </a>
         </div>
       </div>
@@ -846,7 +916,7 @@
         <a href="#download" data-i18n="footer.download" class="hover:text-zinc-200 transition-colors">Tải xuống</a>
         <a href="app/" class="hover:text-zinc-200 transition-colors">Spy Jam Web</a>
         <a href="#contact" data-i18n="footer.contact" class="hover:text-zinc-200 transition-colors">Liên hệ</a>
-        <a href="tel:0817238929" class="font-mono hover:text-zinc-200 transition-colors">0817 238 929</a>
+        <a href="mailto:spytifycorp@gmail.com" class="font-mono hover:text-zinc-200 transition-colors">spytifycorp@gmail.com</a>
         <a href="terms.html" data-i18n="footer.terms" class="hover:text-zinc-200 transition-colors">Điều khoản</a>
         <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-200 transition-colors">GitHub</a>
         <a href="https://github.com/anhdangtutien/Spytify/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues" class="hover:text-zinc-200 transition-colors">Báo lỗi</a>
@@ -855,16 +925,19 @@
   </footer>
 
   <script>
-  var latestReleaseLabel = 'v1.3.9';
+  var latestReleaseLabel = 'v1.4.2';
   var currentLandingLang = 'vi';
-  var currentLandingTheme = 'dark';
+  var currentLandingTheme = 'christmas';
 
   var LANDING_I18N = {
     vi: {
       metaTitle: 'Spytify — Nghe nhạc đa nguồn & phòng nghe Spy Jam',
       metaDescription: 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
+      'theme.christmasBtn': 'Giáng sinh',
+      'theme.lightBtn': 'Sáng',
+      'theme.obsidianBtn': 'Obsidian',
       'theme.toLight': 'Chuyển sang giao diện Sáng',
-      'theme.toDark': 'Chuyển sang giao diện Tối',
+      'theme.toDark': 'Chuyển sang giao diện Giáng sinh',
       'nav.features': 'Tính năng',
       'nav.mobile': 'Trên điện thoại',
       'nav.problems': 'Giải pháp',
@@ -874,17 +947,17 @@
       'hero.desc': 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
       'hero.downloadWin': 'Tải cho Windows',
       'hero.openWeb': 'Mở Spy Jam Web',
-      'hero.seasonTag': 'Phiên bản Giáng sinh',
+      'hero.seasonTag': 'v1.4.2 Big Update · Phiên bản Giáng sinh',
       'hero.meta': 'Miễn phí, mã nguồn mở · Windows, macOS & Web (iOS / Android)',
       'preview.tabPlayer': 'Trình phát nhạc',
       'preview.tabJam': 'Spy Jam',
-      'features.title': 'Đủ dùng mỗi ngày, không rườm rà.',
-      'features.f1Title': 'Gom nhạc về một chỗ',
-      'features.f1Desc': 'Nghe file trên máy, YouTube, SoundCloud và Audius liền mạch không quảng cáo; dán link playlist để lưu thành album.',
-      'features.f2Title': 'Chuyển bài mượt, chỉnh âm tự do',
-      'features.f2Desc': 'Crossfade tối đa 12 giây (kể cả khi lặp lại 1 bài), EQ 10 băng tần và chế độ Karaoke tách lời.',
-      'features.f3Title': 'Gọi thoại & share màn hình 1080p 60fps',
-      'features.f3Desc': 'Tạo phòng nói chuyện với bạn bè, dán ảnh trực tiếp vào khung chat và chia sẻ màn hình kèm âm thanh miễn phí.',
+      'features.title': 'Đủ dùng mỗi ngày, gọn và mượt hơn ở v1.4.2.',
+      'features.f1Title': 'Gom nhạc & tải MP4 về máy',
+      'features.f1Desc': 'Nghe file máy (.mp3, .flac, .m4a, .mp4), YouTube, SoundCloud và Audius liền mạch; tải nhạc hoặc Video MP4 kèm checklist album và phát khung nổi LOSSLESS.',
+      'features.f2Title': 'Smart DJ, Daily/Weekly Mix & Crossfade',
+      'features.f2Desc': 'Trang chủ mới trực quan với Daily Mix, Weekly Mix, Top 10, Crossfade tối đa 12 giây (kể cả khi lặp 1 bài), EQ 10 băng tần và Karaoke tách lời.',
+      'features.f3Title': 'Spy Jam, Ghim tin & share 1080p 60fps',
+      'features.f3Desc': 'Gọi thoại, ghim tin nhắn & xem lịch sử sửa tin trong server/DM, dán ảnh trực tiếp vào chat & Support Desk, chia sẻ màn hình 1080p 60fps miễn phí.',
       'features.f4Title': 'Xem YouTube chung (Watch Party)',
       'features.f4Desc': 'Mở video xem cùng nhau ngay trong phòng thoại hoặc gọi 1-1, tự động đồng bộ tua và tạm dừng.',
       'features.f5Title': 'Điều khiển từ điện thoại',
@@ -942,29 +1015,33 @@
       'footer.contact': 'Liên hệ',
       'footer.terms': 'Điều khoản',
       'footer.issues': 'Báo lỗi',
-      'contact.title': 'Giới thiệu & Liên hệ',
-      'contact.desc': 'Spytify được phát triển độc lập bởi anhdangtutien — hỗ trợ nhanh qua điện thoại, Zalo và GitHub.',
-      'contact.phoneLabel': 'Điện thoại / Zalo',
-      'contact.phoneHint': 'Gọi hoặc nhắn Zalo trực tiếp để phản hồi lỗi, góp ý tính năng hoặc hỗ trợ cài đặt.',
-      'contact.copyPhone': 'Sao chép SĐT',
-      'contact.copiedPhone': 'Đã sao chép',
+      'contact.title': 'Hỗ trợ & Liên hệ',
+      'contact.desc': 'Spytify được phát triển độc lập bởi anhdangtutien — hỗ trợ nhanh qua Email (spytifycorp@gmail.com) và GitHub.',
+      'contact.emailLabel': 'Email hỗ trợ',
+      'contact.emailHint': 'Gửi email trực tiếp để phản hồi lỗi, góp ý tính năng hoặc yêu cầu hỗ trợ kỹ thuật.',
+      'contact.sendEmailBtn': 'Gửi Email',
+      'contact.copyEmail': 'Sao chép Email',
+      'contact.copiedEmail': 'Đã sao chép',
       'contact.githubLabel': 'GitHub & Mã nguồn',
       'contact.githubHint': 'Xem mã nguồn công khai, lịch sử phát hành từng phiên bản và gửi issue báo lỗi kỹ thuật.',
       'contact.reportBtn': 'Báo lỗi',
       'contact.appLabel': 'Spy Jam Web & Chính sách',
       'contact.appHint': 'Nghe nhạc và gọi thoại ngay trên trình duyệt, hoặc xem điều khoản & quyền riêng tư của ứng dụng.',
       'contact.termsBtn': 'Điều khoản',
-      'christmas.badge': 'Giáng sinh An lành · Năm mới Hạnh phúc',
+      'christmas.badge': 'v1.4.2 Big Update · Giáng sinh An lành',
       'christmas.wishTitle': 'Chúc bạn một mùa Giáng sinh an lành, ấm áp bên những giai điệu yêu thích.',
       'christmas.wishBody': 'Cảm ơn bạn đã tin tưởng, lắng nghe nhạc và cùng bạn bè trò chuyện trên Spy Jam suốt thời gian qua. Chúc bạn một mùa lễ hội tràn ngập niềm vui, bình an và thật nhiều năng lượng cho năm mới sắp tới!',
       'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
-      'christmas.cta': 'Trải nghiệm v1.3.9'
+      'christmas.cta': 'Trải nghiệm v1.4.2'
     },
     en: {
       metaTitle: 'Spytify — Multi-source music player & Spy Jam rooms',
       metaDescription: 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
+      'theme.christmasBtn': 'Christmas',
+      'theme.lightBtn': 'Frost',
+      'theme.obsidianBtn': 'Obsidian',
       'theme.toLight': 'Switch to Light Mode',
-      'theme.toDark': 'Switch to Dark Mode',
+      'theme.toDark': 'Switch to Christmas Theme',
       'nav.features': 'Features',
       'nav.mobile': 'Mobile & iPad',
       'nav.problems': 'Solutions',
@@ -974,17 +1051,17 @@
       'hero.desc': 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
       'hero.downloadWin': 'Download for Windows',
       'hero.openWeb': 'Open Spy Jam Web',
-      'hero.seasonTag': 'Christmas Edition',
+      'hero.seasonTag': 'v1.4.2 Big Update · Christmas Edition',
       'hero.meta': 'Free & open-source · Windows, macOS & Web (iOS / Android)',
       'preview.tabPlayer': 'Music Player',
       'preview.tabJam': 'Spy Jam',
-      'features.title': 'Everything you actually use, nothing bloated.',
-      'features.f1Title': 'All your music in one place',
-      'features.f1Desc': 'Play local files, YouTube, SoundCloud, and Audius ad-free in one queue; paste playlist links to save albums.',
-      'features.f2Title': 'Smooth playback & sound control',
-      'features.f2Desc': 'Up to 12s crossfade (including Repeat One), 10-band EQ, and vocal-cut karaoke mode.',
-      'features.f3Title': 'Voice rooms & free 1080p 60fps sharing',
-      'features.f3Desc': 'Hang out in voice channels, paste images directly into chat, and share your screen with audio at no cost.',
+      'features.title': 'Faster, cleaner, and packed with v1.4.2 upgrades.',
+      'features.f1Title': 'All your music & offline MP4 video',
+      'features.f1Desc': 'Play local files (.mp3, .flac, .m4a, .mp4), YouTube, SoundCloud, and Audius ad-free; download audio or MP4 video with an album checklist and watch in the LOSSLESS floating player.',
+      'features.f2Title': 'Smart DJ, Daily/Weekly Mix & Crossfade',
+      'features.f2Desc': 'Redesigned Home with Daily Mix, Weekly Mix, Top 10 cards, up to 12s crossfade (including Repeat One), 10-band EQ, and vocal-cut karaoke.',
+      'features.f3Title': 'Spy Jam, Pinned chat & 1080p 60fps share',
+      'features.f3Desc': 'Voice channels, pin & edit history in server/DM chats, Ctrl+V screenshots in chat & Support Desk tickets, plus free 1080p 60fps screen sharing.',
       'features.f4Title': 'Synced YouTube Watch Party',
       'features.f4Desc': 'Watch YouTube together inside voice rooms or 1-on-1 calls with synced play, pause, and seeking.',
       'features.f5Title': 'Control from your phone',
@@ -1042,23 +1119,24 @@
       'footer.contact': 'Contact',
       'footer.terms': 'Terms & Privacy',
       'footer.issues': 'Report bug',
-      'contact.title': 'About & Contact',
-      'contact.desc': 'Spytify is independently built by anhdangtutien — reach out directly via phone, Zalo, or GitHub.',
-      'contact.phoneLabel': 'Phone / Zalo',
-      'contact.phoneHint': 'Call or message on Zalo for quick bug reports, feature requests, or install help.',
-      'contact.copyPhone': 'Copy number',
-      'contact.copiedPhone': 'Copied',
+      'contact.title': 'Support & Contact',
+      'contact.desc': 'Spytify is independently built by anhdangtutien — reach out directly via Email (spytifycorp@gmail.com) and GitHub.',
+      'contact.emailLabel': 'Support Email',
+      'contact.emailHint': 'Email us directly for bug reports, feature requests, or technical support.',
+      'contact.sendEmailBtn': 'Send Email',
+      'contact.copyEmail': 'Copy Email',
+      'contact.copiedEmail': 'Copied',
       'contact.githubLabel': 'GitHub & Source',
       'contact.githubHint': 'Inspect the open-source codebase, browse release history, or open a technical issue.',
       'contact.reportBtn': 'Report bug',
       'contact.appLabel': 'Spy Jam Web & Terms',
       'contact.appHint': 'Stream music and join voice rooms in the browser, or review our terms and privacy policy.',
       'contact.termsBtn': 'Terms & Privacy',
-      'christmas.badge': 'Season’s Greetings · Spytify v1.3.9',
+      'christmas.badge': 'v1.4.2 Big Update · Christmas Edition',
       'christmas.wishTitle': 'Wishing you a peaceful, warm Christmas filled with your favorite music.',
       'christmas.wishBody': 'Thank you for listening, sharing songs, and hanging out in Spy Jam rooms with us. May your holidays bring calm moments, great tunes, and an inspiring start to the New Year!',
       'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
-      'christmas.cta': 'Try v1.3.9'
+      'christmas.cta': 'Try v1.4.2'
     }
   };
 
@@ -1106,20 +1184,28 @@
   }
 
   function setLandingTheme(theme, persist) {
-    var normalized = theme === 'light' ? 'light' : 'dark';
+    var normalized = 'christmas';
+    if (theme === 'light' || theme === 'christmas-light') {
+      normalized = 'christmas-light';
+    } else if (theme === 'obsidian') {
+      normalized = 'obsidian';
+    }
     currentLandingTheme = normalized;
-    var isLight = normalized === 'light';
+    var isLight = normalized === 'christmas-light';
+    var isObsidian = normalized === 'obsidian';
     document.documentElement.classList.toggle('light-mode', isLight);
+    document.documentElement.classList.toggle('obsidian-mode', isObsidian);
 
-    var sunIcon = document.getElementById('theme-icon-sun');
-    var moonIcon = document.getElementById('theme-icon-moon');
-    if (sunIcon) sunIcon.classList.toggle('hidden', isLight);
-    if (moonIcon) moonIcon.classList.toggle('hidden', !isLight);
+    document.querySelectorAll('[data-theme-btn]').forEach(function (btn) {
+      var active = btn.getAttribute('data-theme-btn') === normalized;
+      btn.classList.toggle('theme-pill-btn-active', active);
+    });
 
     ['preview-img-home', 'preview-img-jam'].forEach(function (id) {
       var img = document.getElementById(id);
       if (!img) return;
-      var nextSrc = img.getAttribute(isLight ? 'data-light-src' : 'data-dark-src');
+      var attr = isLight ? 'data-light-src' : isObsidian ? 'data-obsidian-src' : 'data-christmas-src';
+      var nextSrc = img.getAttribute(attr) || img.getAttribute('data-dark-src');
       var nextH = img.getAttribute(isLight ? 'data-light-h' : 'data-dark-h');
       if (nextSrc && img.getAttribute('src') !== nextSrc) img.setAttribute('src', nextSrc);
       if (nextH) img.setAttribute('height', nextH);
@@ -1135,7 +1221,8 @@
   }
 
   function toggleLandingTheme() {
-    setLandingTheme(currentLandingTheme === 'light' ? 'dark' : 'light', true);
+    var next = currentLandingTheme === 'christmas' ? 'christmas-light' : currentLandingTheme === 'christmas-light' ? 'obsidian' : 'christmas';
+    setLandingTheme(next, true);
   }
 
   function setActivePreviewTab(tab) {
@@ -1169,7 +1256,11 @@
     else setActivePwaTab('iphone');
 
     var initialLang = 'vi';
-    var initialTheme = document.documentElement.classList.contains('light-mode') ? 'light' : 'dark';
+    var initialTheme = document.documentElement.classList.contains('light-mode')
+      ? 'christmas-light'
+      : document.documentElement.classList.contains('obsidian-mode')
+      ? 'obsidian'
+      : 'christmas';
     try {
       var params = new URLSearchParams(window.location.search);
       var qpLang = params.get('lang');
@@ -1185,10 +1276,13 @@
 
       var qpTheme = params.get('theme');
       var savedTheme = localStorage.getItem('spytify_landing_theme');
-      if (qpTheme === 'light' || qpTheme === 'dark') {
-        initialTheme = qpTheme;
-      } else if (savedTheme === 'light' || savedTheme === 'dark') {
-        initialTheme = savedTheme;
+      var rawTheme = qpTheme || savedTheme || '';
+      if (rawTheme === 'light' || rawTheme === 'christmas-light') {
+        initialTheme = 'christmas-light';
+      } else if (rawTheme === 'obsidian') {
+        initialTheme = 'obsidian';
+      } else if (rawTheme === 'dark' || rawTheme === 'christmas') {
+        initialTheme = 'christmas';
       }
     } catch (e) {}
     setLandingLanguage(initialLang);
@@ -1300,17 +1394,17 @@
     requestAnimationFrame(tickSnow);
   })();
 
-  function copyContactPhone() {
-    var btn = document.getElementById('copy-phone-btn');
+  function copyContactEmail() {
+    var btn = document.getElementById('copy-email-btn');
     var dict = LANDING_I18N[currentLandingLang] || LANDING_I18N.vi;
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText('0817238929').catch(function () {});
+      navigator.clipboard.writeText('spytifycorp@gmail.com').catch(function () {});
     }
     if (btn) {
-      btn.textContent = dict['contact.copiedPhone'] || 'Copied';
+      btn.textContent = dict['contact.copiedEmail'] || 'Copied';
       setTimeout(function () {
         var latestDict = LANDING_I18N[currentLandingLang] || LANDING_I18N.vi;
-        btn.textContent = latestDict['contact.copyPhone'] || 'Copy number';
+        btn.textContent = latestDict['contact.copyEmail'] || 'Copy Email';
       }, 2000);
     }
   }

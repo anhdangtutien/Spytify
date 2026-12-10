@@ -1,13 +1,13 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { 
-  AudioLines, Flame, Play, Disc, Sparkles, TrendingUp, Music, 
-  Crown, Loader2, RefreshCw, Compass, Headphones, Radio, Mic2,
-  Shuffle, X, Heart, Clock, ChevronLeft, ChevronRight, ChevronDown, ListMusic,
-  FolderPlus, FolderCheck, Library, Check
+  AudioLines, Play, Disc, TrendingUp, Music, 
+  Crown, Loader2, RefreshCw, Headphones, Radio,
+  Shuffle, X, Heart, Clock, ChevronDown, ListMusic,
+  FolderPlus, FolderCheck, Library, Check, Calendar
 } from 'lucide-react';
 import { SearchResult, Track, User, ArtistMix, UserAlbum } from '../types';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon, ModernHomeIcon } from './Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, ModernHomeIcon, SpyJamIcon } from './Icons';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle } from '../utils/trackUtils';
 import { 
   POPULAR_ARTIST_AVATARS, 
@@ -16,8 +16,21 @@ import {
   getOrResolveArtistAvatar, 
   fetchArtistPortraitOnline 
 } from '../utils/artistAvatars';
-import { LanguageCode, getTranslation } from '../locales/i18n';
+import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 import { ArtistMixModal } from './ArtistMixModal';
+import { buildWeeklyMixAlbums, buildDailyMixAlbums, getLocalDayInfo, WeeklyMixAlbum } from '../utils/weeklyMix';
+import { buildCombinedArtistMix, filterOutPlaylistCompilations } from '../utils/artistMixBuilder';
+
+const RADIO_CARD_PALETTES = [
+  '#ff9e7d',
+  '#d79eff',
+  '#ffe066',
+  '#a8b4ff',
+  '#7ee8a2',
+  '#ff9ebc',
+  '#7fd4ff',
+  '#ffc078',
+];
 
 interface HomeTrendingViewProps {
   currentUser?: User | null;
@@ -158,7 +171,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       duration_secs: 172,
       source: 'youtube',
       url_or_id: 'lRDaREIDxEg',
-      thumbnail: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=500&auto=format&fit=crop&q=60',
+      thumbnail: 'https://i.ytimg.com/vi/lRDaREIDxEg/hqdefault.jpg',
     },
     {
       title: 'Idol (アイドル)',
@@ -167,7 +180,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       duration_secs: 213,
       source: 'youtube',
       url_or_id: 'ZRtdQ81jPUQ',
-      thumbnail: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=500&auto=format&fit=crop&q=60',
+      thumbnail: 'https://i.ytimg.com/vi/ZRtdQ81jPUQ/hqdefault.jpg',
     },
     {
       title: 'Night Dancer',
@@ -176,7 +189,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       duration_secs: 210,
       source: 'youtube',
       url_or_id: 'QbHBfxAOucI',
-      thumbnail: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60',
+      thumbnail: 'https://i.ytimg.com/vi/QbHBfxAOucI/hqdefault.jpg',
     },
     {
       title: 'Specialz',
@@ -185,7 +198,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       duration_secs: 238,
       source: 'youtube',
       url_or_id: 'fhzKLBZJC3w',
-      thumbnail: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=500&auto=format&fit=crop&q=60',
+      thumbnail: 'https://i.ytimg.com/vi/fhzKLBZJC3w/hqdefault.jpg',
     },
     {
       title: 'Shinunoga E-Wa',
@@ -194,7 +207,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       duration_secs: 185,
       source: 'youtube',
       url_or_id: 'dFfvMsZ_aJ0',
-      thumbnail: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=60',
+      thumbnail: 'https://i.ytimg.com/vi/dFfvMsZ_aJ0/hqdefault.jpg',
     },
     {
       title: 'KICK BACK',
@@ -203,7 +216,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       duration_secs: 195,
       source: 'youtube',
       url_or_id: 'M2cckDmNLMI',
-      thumbnail: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop&q=60',
+      thumbnail: 'https://i.ytimg.com/vi/M2cckDmNLMI/hqdefault.jpg',
     },
     {
       title: 'Show (唱)',
@@ -212,7 +225,7 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       duration_secs: 192,
       source: 'youtube',
       url_or_id: 'pgXpM4l_MwI',
-      thumbnail: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=500&auto=format&fit=crop&q=60',
+      thumbnail: 'https://i.ytimg.com/vi/pgXpM4l_MwI/hqdefault.jpg',
     },
   ],
   kpop: [
@@ -278,35 +291,6 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
       source: 'youtube',
       url_or_id: 'pSUydWEqKwE',
       thumbnail: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop&q=60',
-    },
-  ],
-  anime: [
-    {
-      title: 'Idol (アイドル)',
-      artist: 'YOASOBI',
-      album: 'Oshi no Ko OP',
-      duration_secs: 213,
-      source: 'youtube',
-      url_or_id: 'ZRtdQ81jPUQ',
-      thumbnail: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=500&auto=format&fit=crop&q=60',
-    },
-    {
-      title: 'KICK BACK',
-      artist: 'Kenshi Yonezu',
-      album: 'Chainsaw Man OP',
-      duration_secs: 195,
-      source: 'youtube',
-      url_or_id: 'M2cckDmNLMI',
-      thumbnail: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop&q=60',
-    },
-    {
-      title: 'Specialz',
-      artist: 'King Gnu',
-      album: 'Jujutsu Kaisen OP',
-      duration_secs: 238,
-      source: 'youtube',
-      url_or_id: 'fhzKLBZJC3w',
-      thumbnail: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=500&auto=format&fit=crop&q=60',
     },
   ],
   edm: [
@@ -910,82 +894,6 @@ const CURATED_BY_CATEGORY: Record<string, SearchResult[]> = {
 
 // Curated artist avatars and default recommendations are imported from ../utils/artistAvatars
 
-interface ThemedCollection {
-  id: string;
-  title: string;
-  desc: string;
-  badge: string;
-  cover: string;
-  categoryKey: string;
-}
-
-const THEMED_COLLECTIONS: ThemedCollection[] = [
-  {
-    id: 'vpop',
-    title: 'V-Pop Quán Quân & Thịnh Hành',
-    desc: 'Sơn Tùng M-TP, HIEUTHUHAI, Vũ., Wren Evans, Đen Vâu',
-    badge: '🇻🇳 V-POP HITS',
-    cover: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'vpop',
-  },
-  {
-    id: 'usuk',
-    title: 'Billboard Global Top 100',
-    desc: 'Bruno Mars, Lady Gaga, Billie Eilish, Sabrina Carpenter',
-    badge: '🌍 BILLBOARD #1',
-    cover: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'usuk',
-  },
-  {
-    id: 'lofi',
-    title: 'Deep Focus & Lo-Fi Chillout',
-    desc: 'Âm nhạc tập trung sâu, thư giãn học bài & lập trình không xao nhãng',
-    badge: '☕ FOCUS & CODE',
-    cover: 'https://images.unsplash.com/photo-1518495973542-4542c06a5843?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'lofi',
-  },
-  {
-    id: 'kpop_jpop',
-    title: 'J-Pop & K-Pop All-Kill',
-    desc: 'ROSÉ, YOASOBI, Creepy Nuts, NewJeans, aespa, Fujii Kaze',
-    badge: '🎌 ASIA VIRAL',
-    cover: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'kpop_jpop',
-  },
-  {
-    id: 'edm',
-    title: 'EDM Festival & Cyber Bass',
-    desc: 'Alan Walker, Marshmello, Phonk Gym & Bass bùng nổ năng lượng',
-    badge: '⚡ BEAST MODE',
-    cover: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'edm',
-  },
-  {
-    id: 'nightdrive',
-    title: 'Late Night City Drive',
-    desc: 'Kavinsky, Mr.Kitty, Phonk Synthwave neon huyền ảo xuyên màn đêm',
-    badge: '🌃 MIDNIGHT DRIVE',
-    cover: 'https://images.unsplash.com/photo-1508739773434-c26b3d09e071?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'lofi',
-  },
-  {
-    id: 'acoustic',
-    title: 'Acoustic & Indie Ballad',
-    desc: 'Guitar mộc, piano ballad và những giai điệu êm dịu chữa lành tâm hồn',
-    badge: '🪕 CHỮA LÀNH',
-    cover: 'https://images.unsplash.com/photo-1465847899084-d164df4dedc6?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'acoustic',
-  },
-  {
-    id: 'audius',
-    title: 'Audius Indie & Underground',
-    desc: 'Kho nhạc độc lập chất lượng cao từ cộng đồng nghệ sĩ Audius',
-    badge: 'AUDIUS',
-    cover: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-    categoryKey: 'audius',
-  },
-];
-
 export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
   currentUser,
   onPlaySearchResult,
@@ -1021,8 +929,10 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
     };
   }, [isCategoryMenuOpen]);
 
-  // Nghệ sĩ hay nghe của tài khoản hiện tại
+  // Nghệ sĩ hay nghe của tài khoản hiện tại & lịch sử/yêu thích cho Weekly Mix Albums
   const [recentArtists, setRecentArtists] = useState<RecentArtistItem[]>(DEFAULT_FEATURED_ARTISTS);
+  const [userHistory, setUserHistory] = useState<any[]>([]);
+  const [userFavorites, setUserFavorites] = useState<Track[]>([]);
 
   // Hero Billboard Showcase State (Tự động slideshow & cho phép chọn nghệ sĩ từ danh sách đề xuất)
   const [heroIndex, setHeroIndex] = useState(0);
@@ -1046,17 +956,9 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
   const [loadingArtistMix, setLoadingArtistMix] = useState(false);
   const [loadingArtistName, setLoadingArtistName] = useState<string>('');
   const mixTracklistRef = useRef<HTMLDivElement | null>(null);
+  const soloArtistsScrollRef = useRef<HTMLDivElement | null>(null);
   const recentArtistsScrollRef = useRef<HTMLDivElement | null>(null);
-
-  const scrollRecentArtists = (direction: 'left' | 'right') => {
-    if (recentArtistsScrollRef.current) {
-      const scrollAmount = 450;
-      recentArtistsScrollRef.current.scrollBy({
-        left: direction === 'left' ? -scrollAmount : scrollAmount,
-        behavior: 'smooth',
-      });
-    }
-  };
+  const top10ScrollRef = useRef<HTMLDivElement | null>(null);
 
   const scrollMixTracklist = (direction: 'left' | 'right') => {
     if (mixTracklistRef.current) {
@@ -1079,24 +981,30 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeArtistMix]);
 
-  // Ngăn chặn cuộn dọc trang khi lăn chuột trên danh sách nghệ sĩ (chỉ trượt ngang nội bộ)
+  // Ngăn chặn cuộn dọc trang khi lăn chuột trên danh sách nghệ sĩ hoặc Top 10 (trượt ngang nội bộ)
   useEffect(() => {
-    const el = recentArtistsScrollRef.current;
-    if (!el) return;
-
-    const handleWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth) return;
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
+    const bindHorizontalWheel = (el: HTMLDivElement | null) => {
+      if (!el) return undefined;
+      const handleWheel = (e: WheelEvent) => {
+        if (el.scrollWidth <= el.clientWidth) return;
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          el.scrollLeft += e.deltaY;
+        }
+      };
+      el.addEventListener('wheel', handleWheel, { passive: false });
+      return () => el.removeEventListener('wheel', handleWheel);
     };
 
-    el.addEventListener('wheel', handleWheel, { passive: false });
+    const cleanupSoloArtists = bindHorizontalWheel(soloArtistsScrollRef.current);
+    const cleanupArtists = bindHorizontalWheel(recentArtistsScrollRef.current);
+    const cleanupTop10 = bindHorizontalWheel(top10ScrollRef.current);
     return () => {
-      el.removeEventListener('wheel', handleWheel);
+      cleanupSoloArtists?.();
+      cleanupArtists?.();
+      cleanupTop10?.();
     };
-  }, [recentArtists]);
+  }, [recentArtists, trendingTracks, loading]);
 
   useEffect(() => {
     const userId = currentUser?.id || 'guest_spy';
@@ -1104,6 +1012,8 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
       invoke<any[]>('db_get_history', { userId, limit: 300 }).catch(() => []),
       invoke<Track[]>('db_get_favorites', { userId }).catch(() => [])
     ]).then(([historyList, favList]) => {
+      setUserHistory(Array.isArray(historyList) ? historyList : []);
+      setUserFavorites(Array.isArray(favList) ? favList : []);
       const counts: Record<string, { count: number; cover?: string; topTitle?: string; id?: string }> = {};
 
       for (const t of favList) {
@@ -1165,19 +1075,134 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
     });
   }, [currentUser?.id]);
 
-  // Mở Album Mix của nghệ sĩ (xử lý toàn bộ logic tìm kiếm & tổng hợp bằng Rust backend)
-  const handleOpenArtistMix = async (artistItem: RecentArtistItem) => {
+  const collectLocalArtistFallback = (artistName: string): SearchResult[] => {
+    const norm = artistName.trim().toLowerCase();
+    const out: SearchResult[] = [];
+    const seen = new Set<string>();
+    const addCandidate = (r: SearchResult) => {
+      if (!r.url_or_id || !r.title) return;
+      const key = r.url_or_id.trim().toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(r);
+    };
+
+    for (const f of userFavorites) {
+      if (f.artist?.toLowerCase().includes(norm)) {
+        addCandidate({
+          title: f.title,
+          artist: f.artist,
+          album: f.album || 'Favorites',
+          duration_secs: f.duration_secs || 200,
+          source: f.source,
+          url_or_id: f.path_or_url || f.id,
+          thumbnail: f.cover_art,
+        });
+      }
+    }
+    for (const h of userHistory) {
+      if (h.artist?.toLowerCase().includes(norm) && (h.path_or_url || h.track_id) && h.track_title) {
+        addCandidate({
+          title: h.track_title,
+          artist: h.artist,
+          album: `${artistName} Mix`,
+          duration_secs: h.duration_secs || 200,
+          source: (h.source as any) || 'youtube',
+          url_or_id: h.path_or_url || h.track_id,
+          thumbnail: h.cover_art,
+        });
+      }
+    }
+    for (const item of Object.values(CURATED_BY_CATEGORY).flat()) {
+      if (item.artist?.toLowerCase().includes(norm)) {
+        addCandidate(item);
+      }
+    }
+    return out;
+  };
+
+  const fetchSoloArtistMix = async (
+    artistItem: RecentArtistItem,
+    cardPaletteHex?: string
+  ): Promise<ArtistMix | null> => {
+    const mix = await invoke<ArtistMix>('get_artist_album_mix', {
+      artist: artistItem.artist,
+      userId: currentUser?.id || null,
+    });
+    if (mix && mix.tracks && mix.tracks.length > 0) {
+      const cleanedTracks = filterOutPlaylistCompilations(mix.tracks);
+      return {
+        ...mix,
+        cover_art: artistItem.avatar || mix.cover_art || cleanedTracks[0]?.thumbnail || null,
+        track_count: cleanedTracks.length,
+        tracks: cleanedTracks,
+        ...(cardPaletteHex ? { card_palette_hex: cardPaletteHex } : {}),
+      };
+    }
+    return null;
+  };
+
+  const fetchCombinedArtistMix = async (
+    primary: RecentArtistItem,
+    companions: RecentArtistItem[],
+    cardPaletteHex?: string
+  ): Promise<ArtistMix | null> => {
+    const seen = new Set<string>([primary.artist.trim().toLowerCase()]);
+    const distinctCompanions: RecentArtistItem[] = [];
+    for (const c of companions) {
+      const key = c.artist.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      distinctCompanions.push(c);
+      if (distinctCompanions.length >= 2) break;
+    }
+
+    const targets = [primary, ...distinctCompanions];
+    const settled = await Promise.allSettled(
+      targets.map(async (item) => {
+        try {
+          const mix = await invoke<ArtistMix>('get_artist_album_mix', {
+            artist: item.artist,
+            userId: currentUser?.id || null,
+          });
+          if (mix?.tracks && mix.tracks.length > 0) {
+            return mix.tracks;
+          }
+        } catch {}
+        return collectLocalArtistFallback(item.artist);
+      })
+    );
+
+    const tracksByArtist = targets.map((item, idx) => {
+      const res = settled[idx];
+      const tracks = res.status === 'fulfilled' && res.value.length > 0
+        ? res.value
+        : collectLocalArtistFallback(item.artist);
+      return { artist: item.artist, tracks };
+    });
+
+    const combined = buildCombinedArtistMix({
+      primaryArtist: primary,
+      companionArtists: distinctCompanions,
+      tracksByArtist,
+      language,
+      maxTracks: 28,
+      cardPaletteHex,
+    });
+
+    return combined.tracks.length > 0 ? combined : null;
+  };
+
+  // Mở Album Mix của nghệ sĩ đơn (Solo Artist)
+  const handleOpenArtistMix = async (
+    artistItem: RecentArtistItem,
+    cardPaletteHex?: string
+  ) => {
     setLoadingArtistName(artistItem.artist);
     setLoadingArtistMix(true);
     try {
-      const mix = await invoke<ArtistMix>('get_artist_album_mix', {
-        artist: artistItem.artist,
-        userId: currentUser?.id || null,
-      });
-      if (mix && mix.tracks && mix.tracks.length > 0) {
-        if (!mix.cover_art && artistItem.avatar) {
-          mix.cover_art = artistItem.avatar;
-        }
+      const mix = await fetchSoloArtistMix(artistItem, cardPaletteHex);
+      if (mix) {
         setActiveArtistMix(mix);
       } else {
         handlePlayArtistDirect(artistItem);
@@ -1191,19 +1216,16 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
     }
   };
 
-  // Phát Album Mix trực tiếp ngay lập tức khi bấm nút Phát
-  const handlePlayArtistMixDirect = async (artistItem: RecentArtistItem) => {
+  // Phát Album Mix của nghệ sĩ đơn trực tiếp
+  const handlePlayArtistMixDirect = async (
+    artistItem: RecentArtistItem,
+    cardPaletteHex?: string
+  ) => {
     setLoadingArtistName(artistItem.artist);
     setLoadingArtistMix(true);
     try {
-      const mix = await invoke<ArtistMix>('get_artist_album_mix', {
-        artist: artistItem.artist,
-        userId: currentUser?.id || null,
-      });
-      if (mix && mix.tracks && mix.tracks.length > 0) {
-        if (!mix.cover_art && artistItem.avatar) {
-          mix.cover_art = artistItem.avatar;
-        }
+      const mix = await fetchSoloArtistMix(artistItem, cardPaletteHex);
+      if (mix) {
         if (onPlayArtistMix) {
           onPlayArtistMix(mix, 0);
         }
@@ -1213,6 +1235,58 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
     } catch (err) {
       console.warn('Failed to direct play artist mix:', err);
       handlePlayArtistDirect(artistItem);
+    } finally {
+      setLoadingArtistMix(false);
+      setLoadingArtistName('');
+    }
+  };
+
+  // Mở Mix kết hợp nhiều nghệ sĩ (Your top mix — bao gồm cả 2 nghệ sĩ vòng tròn hai bên)
+  const handleOpenCombinedArtistMix = async (
+    artistItem: RecentArtistItem,
+    companions: RecentArtistItem[],
+    cardPaletteHex?: string
+  ) => {
+    setLoadingArtistName(artistItem.artist);
+    setLoadingArtistMix(true);
+    try {
+      const combined = await fetchCombinedArtistMix(artistItem, companions, cardPaletteHex);
+      if (combined) {
+        setActiveArtistMix(combined);
+      } else {
+        await handleOpenArtistMix(artistItem);
+      }
+    } catch (err) {
+      console.warn('Failed to load combined artist mix:', err);
+      await handleOpenArtistMix(artistItem);
+    } finally {
+      setLoadingArtistMix(false);
+      setLoadingArtistName('');
+    }
+  };
+
+  // Phát trực tiếp Mix kết hợp nhiều nghệ sĩ (Your top mix)
+  const handlePlayCombinedArtistMixDirect = async (
+    artistItem: RecentArtistItem,
+    companions: RecentArtistItem[],
+    cardPaletteHex?: string
+  ) => {
+    setLoadingArtistName(artistItem.artist);
+    setLoadingArtistMix(true);
+    try {
+      const combined = await fetchCombinedArtistMix(artistItem, companions, cardPaletteHex);
+      if (combined) {
+        if (onPlayArtistMix) {
+          onPlayArtistMix(combined, 0);
+        } else if (combined.tracks.length > 0) {
+          onPlaySearchResult(combined.tracks[0], combined.tracks);
+        }
+      } else {
+        await handlePlayArtistMixDirect(artistItem);
+      }
+    } catch (err) {
+      console.warn('Failed to direct play combined artist mix:', err);
+      await handlePlayArtistMixDirect(artistItem);
     } finally {
       setLoadingArtistMix(false);
       setLoadingArtistName('');
@@ -1261,26 +1335,24 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
     phonk: 'drift phonk playlist bass boosted gym aggressive',
   };
 
-  const fetchTrending = async (category: string) => {
+  const fetchTrending = async (category: string, forceRefresh = false) => {
     setLoading(true);
     setTrendingTracks([]);
 
     try {
       let results: SearchResult[] = [];
-      if (GENRE_SEARCH_FALLBACK[category]) {
-        try {
-          results = await invoke<SearchResult[]>('search_youtube_stream', { query: GENRE_SEARCH_FALLBACK[category] });
-        } catch {
-          results = await invoke<SearchResult[]>('get_trending_hits', { category });
-        }
-      } else {
-        results = await invoke<SearchResult[]>('get_trending_hits', { category });
+      try {
+        results = await invoke<SearchResult[]>('get_trending_hits', { category, forceRefresh });
+      } catch {
+        results = [];
+      }
+
+      if ((!results || results.length === 0) && GENRE_SEARCH_FALLBACK[category]) {
+        results = await invoke<SearchResult[]>('search_youtube_stream', { query: GENRE_SEARCH_FALLBACK[category] });
       }
 
       const curated = CURATED_BY_CATEGORY[category] || [];
-      const pool = results && results.length > 0
-        ? (category === 'lofi' ? [...curated, ...results] : [...results, ...curated])
-        : curated;
+      const pool = results && results.length > 0 ? [...results, ...curated] : curated;
 
       const unique: SearchResult[] = [];
       for (const item of pool) {
@@ -1349,38 +1421,257 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
 
   const featured = trendingTracks[0] || CURATED_BY_CATEGORY.usuk[0];
   const top10 = trendingTracks.slice(0, 10);
-  const remaining = trendingTracks.slice(10);
+
+  // Real-time local calendar day watcher so Daily Mix & Weekly Mix auto-rotate at 00:00 / Monday
+  const [liveDayKey, setLiveDayKey] = useState<string>(() => getLocalDayInfo().dayKey);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextKey = getLocalDayInfo().dayKey;
+      setLiveDayKey((prev) => (prev === nextKey ? prev : nextKey));
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const dailyMixAlbums: WeeklyMixAlbum[] = useMemo(
+    () =>
+      buildDailyMixAlbums({
+        history: userHistory,
+        favorites: userFavorites,
+        recentArtists,
+        curatedByCategory: CURATED_BY_CATEGORY,
+        language,
+        now: new Date(),
+      }),
+    [userHistory, userFavorites, recentArtists, language, liveDayKey]
+  );
+
+  const weeklyMixAlbums: WeeklyMixAlbum[] = useMemo(
+    () =>
+      buildWeeklyMixAlbums({
+        history: userHistory,
+        favorites: userFavorites,
+        recentArtists,
+        curatedByCategory: CURATED_BY_CATEGORY,
+        language,
+        now: new Date(),
+        userKey: currentUser?.id || currentUser?.username || 'guest',
+      }),
+    [userHistory, userFavorites, recentArtists, language, liveDayKey, currentUser?.id, currentUser?.username]
+  );
+
+  const renderEditorialMixShelf = (mixes: WeeklyMixAlbum[], seriesLabel: string) => {
+    if (mixes.length === 0) return null;
+    return (
+      <div className="space-y-3.5 pt-2">
+        <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[#161620] pb-2.5">
+          <div>
+            <p className="text-[11px] font-medium text-zinc-400 tracking-wide">
+              {pickLang(language, {
+                vi: 'Dành riêng cho',
+                en: 'Made For',
+                ja: 'あなたへのおすすめ',
+                zh: '专为打造',
+                ko: '회원님을 위한 추천',
+              })}
+            </p>
+            <div className="flex items-center gap-2.5 mt-0.5 flex-wrap">
+              <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                {currentUser?.display_name || currentUser?.username || pickLang(language, {
+                  vi: 'Bạn',
+                  en: 'You',
+                  ja: 'あなた',
+                  zh: '你',
+                  ko: '회원님',
+                })}
+              </h2>
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full border"
+                style={{
+                  color: accentColor,
+                  backgroundColor: `${accentColor}15`,
+                  borderColor: `${accentColor}35`,
+                }}
+              >
+                <Disc className="w-3 h-3" />
+                <span>{seriesLabel}</span>
+              </span>
+            </div>
+          </div>
+          <span className="text-xs text-[#777] font-mono flex items-center gap-1.5 pb-0.5">
+            <Calendar className="w-3.5 h-3.5" />
+            <span>{mixes[0].weekLabel}</span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+          {mixes.map((mix) => {
+            const posterSrc = mix.heroCover || mix.cover_art || mix.mosaicCovers[0] || '';
+            return (
+              <div
+                key={mix.id}
+                onClick={() => setActiveArtistMix(mix)}
+                className="group p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] transition-all flex flex-col cursor-pointer"
+              >
+                {/* Editorial Poster Artwork Canvas */}
+                <div
+                  data-keep-dark="true"
+                  className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#14141c] shadow-md"
+                >
+                  {posterSrc ? (
+                    <img
+                      src={optimizeThumbnailUrl(posterSrc) || posterSrc}
+                      alt={mix.title}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleImageError(e)}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                      <Disc className="w-12 h-12" />
+                    </div>
+                  )}
+
+                  {/* Subtle Contrast Scrim */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/20" />
+
+                  {/* Top-Left Brand Audio Badge */}
+                  <span
+                    className="absolute top-2.5 left-2.5 z-10 w-5 h-5 rounded-full flex items-center justify-center shadow-sm"
+                    style={{ backgroundColor: mix.accentHex, color: '#0b0b10' }}
+                  >
+                    <SpyJamIcon className="w-3.5 h-3.5" style={{ backgroundColor: '#0b0b10' }} />
+                  </span>
+
+                  {/* Bottom Editorial Label + Mix Number Strip */}
+                  <div className="absolute inset-x-2.5 bottom-3 flex items-end justify-between gap-1.5 z-10">
+                    <span
+                      className="px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-black tracking-tight shadow-sm whitespace-nowrap"
+                      style={{ backgroundColor: mix.accentHex, color: '#0b0b10' }}
+                    >
+                      {seriesLabel}
+                    </span>
+                    <span
+                      className="px-2 py-0.5 rounded-md text-base sm:text-lg font-black font-mono leading-none tracking-tight shadow-sm"
+                      style={{ backgroundColor: mix.accentHex, color: '#0b0b10' }}
+                    >
+                      {mix.mixNumber}
+                    </span>
+                  </div>
+
+                  {/* Sleek Signature Accent Strip */}
+                  <div
+                    className="absolute inset-x-0 bottom-0 h-1 z-10"
+                    style={{ backgroundColor: mix.accentHex }}
+                  />
+
+                  {/* Floating Hover Play Button */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onPlayArtistMix) {
+                        onPlayArtistMix(mix, 0);
+                      } else if (mix.tracks.length > 0) {
+                        onPlaySearchResult(mix.tracks[0], mix.tracks);
+                      }
+                    }}
+                    className="absolute right-2.5 bottom-12 z-20 w-10 h-10 rounded-full flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer hover:scale-105 active:scale-95"
+                    style={{
+                      backgroundColor: accentColor,
+                      color: getContrastTextColor(accentColor),
+                    }}
+                    title={pickLang(language, {
+                      vi: `Phát ${mix.title}`,
+                      en: `Play ${mix.title}`,
+                      ja: `${mix.title} を再生`,
+                      zh: `播放 ${mix.title}`,
+                      ko: `${mix.title} 재생`,
+                    })}
+                  >
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </button>
+                </div>
+
+                {/* Below Poster: Top Artists Caption & Mix Vibe */}
+                <p className="mt-2 px-0.5 text-xs text-zinc-400 line-clamp-2 leading-snug">
+                  {mix.artistsCaption}
+                </p>
+                <p className="px-0.5 text-[11px] text-zinc-500 font-mono mt-0.5 truncate">
+                  {mix.subtitle} • {mix.track_count} {pickLang(language, {
+                    vi: 'bài',
+                    en: 'tracks',
+                    ja: '曲',
+                    zh: '首',
+                    ko: '곡',
+                  })}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  const chartsGroup = pickLang(language, {
+    vi: 'Bảng xếp hạng & Xu hướng',
+    en: 'Charts & Trends',
+    ja: 'チャート＆トレンド',
+    zh: '排行榜与热门趋势',
+    ko: '차트 & 트렌드',
+  });
+  const moodsGroup = pickLang(language, {
+    vi: 'Tâm trạng & Tập trung',
+    en: 'Moods & Focus',
+    ja: 'ムード＆集中',
+    zh: '心情与专注',
+    ko: '무드 & 집중',
+  });
+  const genresGroup = pickLang(language, {
+    vi: 'Thể loại âm nhạc',
+    en: 'Genres & Styles',
+    ja: 'ジャンル＆スタイル',
+    zh: '音乐流派与风格',
+    ko: '장르 & 스타일',
+  });
+  const platformsGroup = pickLang(language, {
+    vi: 'Nền tảng âm nhạc',
+    en: 'Streaming Platforms',
+    ja: '音楽プラットフォーム',
+    zh: '流媒体平台',
+    ko: '스트리밍 플랫폼',
+  });
 
   const categories: CategoryFilter[] = [
     // Phổ biến & Bảng xếp hạng
-    { id: 'all', label: getTranslation(language, 'trending.tagAll') || 'Tất cả Top Hits', icon: '🔥', group: language === 'vi' ? 'Bảng xếp hạng & Xu hướng' : 'Charts & Trends' },
-    { id: 'usuk', label: getTranslation(language, 'trending.tagUsuk') || 'Billboard Hot 100', icon: '🇺🇸', group: language === 'vi' ? 'Bảng xếp hạng & Xu hướng' : 'Charts & Trends' },
-    { id: 'vpop', label: getTranslation(language, 'trending.tagVpop') || 'V-Pop Thịnh Hành', icon: '🇻🇳', group: language === 'vi' ? 'Bảng xếp hạng & Xu hướng' : 'Charts & Trends' },
-    { id: 'kpop', label: getTranslation(language, 'trending.tagKpop') || 'K-Pop Viral Hits', icon: '🇰🇷', group: language === 'vi' ? 'Bảng xếp hạng & Xu hướng' : 'Charts & Trends' },
-    { id: 'jpop', label: getTranslation(language, 'trending.tagJpop') || 'J-Pop Hits', icon: '🇯🇵', group: language === 'vi' ? 'Bảng xếp hạng & Xu hướng' : 'Charts & Trends' },
-    { id: 'anime', label: getTranslation(language, 'trending.tagAnime') || 'Anime OST & Opening', icon: '🎌', group: language === 'vi' ? 'Bảng xếp hạng & Xu hướng' : 'Charts & Trends' },
+    { id: 'all', label: getTranslation(language, 'trending.tagAll') || 'Tất cả Top Hits', icon: '🔥', group: chartsGroup },
+    { id: 'usuk', label: getTranslation(language, 'trending.tagUsuk') || 'Billboard Hot 100', icon: '🇺🇸', group: chartsGroup },
+    { id: 'vpop', label: getTranslation(language, 'trending.tagVpop') || 'V-Pop Thịnh Hành', icon: '🇻🇳', group: chartsGroup },
+    { id: 'kpop', label: getTranslation(language, 'trending.tagKpop') || 'K-Pop Viral Hits', icon: '🇰🇷', group: chartsGroup },
+    { id: 'jpop', label: getTranslation(language, 'trending.tagJpop') || 'J-Pop & Anime', icon: '🇯🇵', group: chartsGroup },
 
     // Tâm trạng & Không gian nghe nhạc
-    { id: 'lofi', label: getTranslation(language, 'trending.tagLofi') || 'Lo-Fi Chillout & Study', icon: '☕', group: language === 'vi' ? 'Tâm trạng & Tập trung' : 'Moods & Focus' },
-    { id: 'cortisol', label: language === 'vi' ? 'Low Cortisol & Thư giãn' : 'Low Cortisol & Relax', icon: '🌿', group: language === 'vi' ? 'Tâm trạng & Tập trung' : 'Moods & Focus' },
-    { id: 'working', label: language === 'vi' ? 'Deep Focus & Coding' : 'Deep Focus & Coding', icon: '💻', group: language === 'vi' ? 'Tâm trạng & Tập trung' : 'Moods & Focus' },
-    { id: 'lockin', label: language === 'vi' ? 'Lock In & Tập trung cao độ' : 'Lock In & Grind', icon: '🎯', group: language === 'vi' ? 'Tâm trạng & Tập trung' : 'Moods & Focus' },
-    { id: 'gym', label: language === 'vi' ? 'Gym & Tập luyện năng lượng' : 'Gym & Beast Mode', icon: '🏋️', group: language === 'vi' ? 'Tâm trạng & Tập trung' : 'Moods & Focus' },
-    { id: 'nightdrive', label: language === 'vi' ? 'Late Night Drive' : 'Late Night Drive', icon: '🌃', group: language === 'vi' ? 'Tâm trạng & Tập trung' : 'Moods & Focus' },
+    { id: 'lofi', label: getTranslation(language, 'trending.tagLofi') || 'Lo-Fi Chillout & Study', icon: '☕', group: moodsGroup },
+    { id: 'cortisol', label: pickLang(language, { vi: 'Low Cortisol & Thư giãn', en: 'Low Cortisol & Relax', ja: 'リラックス＆癒し', zh: '低压力与舒缓放松', ko: '릴랙스 & 힐링' }), icon: '🌿', group: moodsGroup },
+    { id: 'working', label: pickLang(language, { vi: 'Deep Focus & Coding', en: 'Deep Focus & Coding', ja: '集中＆コーディング', zh: '深度专注与编程', ko: '딥 포커스 & 코딩' }), icon: '💻', group: moodsGroup },
+    { id: 'lockin', label: pickLang(language, { vi: 'Lock In & Tập trung cao độ', en: 'Lock In & Grind', ja: '没頭＆ハイフォーカス', zh: '高能进入专注状态', ko: '몰입 & 집중 모드' }), icon: '🎯', group: moodsGroup },
+    { id: 'gym', label: pickLang(language, { vi: 'Gym & Tập luyện năng lượng', en: 'Gym & Beast Mode', ja: 'ジム＆ワークアウト', zh: '健身与高能训练', ko: '헬스 & 워크아웃' }), icon: '🏋️', group: moodsGroup },
+    { id: 'nightdrive', label: pickLang(language, { vi: 'Late Night Drive', en: 'Late Night Drive', ja: '深夜ドライブ', zh: '深夜驾驶律动', ko: '심야 드라이브' }), icon: '🌃', group: moodsGroup },
 
     // Thể loại âm nhạc đa dạng
-    { id: 'edm', label: getTranslation(language, 'trending.tagEdm') || 'EDM & Cyber Bass', icon: '⚡', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
-    { id: 'hiphop', label: getTranslation(language, 'trending.tagHiphop') || 'Hip-Hop & Trap', icon: '🎤', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
-    { id: 'rock', label: getTranslation(language, 'trending.tagRock') || 'Rock & Alternative', icon: '🎸', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
-    { id: 'rnb', label: 'R&B & Neo-Soul', icon: '🎷', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
-    { id: 'jazz', label: language === 'vi' ? 'Coffee Jazz & Relax' : 'Coffee Jazz & Relax', icon: '🎺', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
-    { id: 'classical', label: language === 'vi' ? 'Cổ điển & Piano êm dịu' : 'Classical & Piano', icon: '🎹', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
-    { id: 'phonk', label: 'Drift Phonk & Bass', icon: '🏎️', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
-    { id: 'acoustic', label: getTranslation(language, 'trending.tagAcoustic') || 'Acoustic & Indie Folk', icon: '🌱', group: language === 'vi' ? 'Thể loại âm nhạc' : 'Genres & Styles' },
+    { id: 'edm', label: getTranslation(language, 'trending.tagEdm') || 'EDM & Cyber Bass', icon: '⚡', group: genresGroup },
+    { id: 'hiphop', label: getTranslation(language, 'trending.tagHiphop') || 'Hip-Hop & Trap', icon: '🎤', group: genresGroup },
+    { id: 'rock', label: getTranslation(language, 'trending.tagRock') || 'Rock & Alternative', icon: '🎸', group: genresGroup },
+    { id: 'rnb', label: 'R&B & Neo-Soul', icon: '🎷', group: genresGroup },
+    { id: 'jazz', label: pickLang(language, { vi: 'Coffee Jazz & Relax', en: 'Coffee Jazz & Relax', ja: 'コーヒージャズ＆チル', zh: '咖啡馆爵士与舒缓', ko: '커피 재즈 & 릴랙스' }), icon: '🎺', group: genresGroup },
+    { id: 'classical', label: pickLang(language, { vi: 'Cổ điển & Piano êm dịu', en: 'Classical & Piano', ja: 'クラシック＆ピアノ', zh: '古典与轻柔钢琴', ko: '클래식 & 피아노' }), icon: '🎹', group: genresGroup },
+    { id: 'phonk', label: 'Drift Phonk & Bass', icon: '🏎️', group: genresGroup },
+    { id: 'acoustic', label: getTranslation(language, 'trending.tagAcoustic') || 'Acoustic & Indie Folk', icon: '🌱', group: genresGroup },
 
     // Nguồn trực tuyến
-    { id: 'soundcloud', label: getTranslation(language, 'trending.tagSoundcloud') || 'Top SoundCloud Remix', icon: '☁️', group: language === 'vi' ? 'Nền tảng âm nhạc' : 'Streaming Platforms' },
-    { id: 'audius', label: getTranslation(language, 'trending.tagAudius') || 'Audius Charts', icon: '🟣', group: language === 'vi' ? 'Nền tảng âm nhạc' : 'Streaming Platforms' },
+    { id: 'soundcloud', label: getTranslation(language, 'trending.tagSoundcloud') || 'Top SoundCloud Remix', icon: '☁️', group: platformsGroup },
+    { id: 'audius', label: getTranslation(language, 'trending.tagAudius') || 'Audius Charts', icon: '🟣', group: platformsGroup },
   ];
 
   const currentCategory = categories.find(c => c.id === activeCategory);
@@ -1401,7 +1692,13 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
               }}
             >
               <AudioLines className="w-3.5 h-3.5" />
-              <span>{language === 'vi' ? 'Trang chủ & Smart DJ' : 'Home & Smart DJ'}</span>
+              <span>{pickLang(language, {
+                vi: 'Trang chủ & Smart DJ',
+                en: 'Home & Smart DJ',
+                ja: 'ホーム＆スマートDJ',
+                zh: '主页与 Smart DJ',
+                ko: '홈 & 스마트 DJ',
+              })}</span>
             </span>
             {currentUser?.username && (
               <span className="text-[11px] text-zinc-400 font-mono">
@@ -1410,23 +1707,32 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
             )}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            {language === 'vi' ? 'Khám phá âm nhạc cùng Smart DJ' : 'Discover Music & Smart DJ'}
+            {pickLang(language, {
+              vi: 'Khám phá âm nhạc cùng Smart DJ',
+              en: 'Discover Music & Smart DJ',
+              ja: '音楽とスマートDJを見つけよう',
+              zh: '与 Smart DJ 一起发现音乐',
+              ko: 'Smart DJ와 함께 음악 발견하기',
+            })}
           </h1>
         </div>
       </div>
 
 
 
-      {/* ─── HERO SHOWCASE BILLBOARD: CHỌN NGHỆ SĨ TỪ DANH SÁCH ĐỀ XUẤT ──── */}
+      {/* ─── HERO SHOWCASE BILLBOARD: ĐỒNG BỘ DESIGN ARTIST MIX POSTER ──── */}
       {heroArtists.length > 0 && (
-        <div 
-          className="relative w-full h-[192px] sm:h-[268px] md:h-[300px] rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-[#09090e] group select-none"
+        <div
+          data-keep-dark="true"
+          className="relative w-full h-[212px] sm:h-[268px] md:h-[296px] rounded-2xl sm:rounded-3xl overflow-hidden border border-white/[0.08] bg-[#07070a]/80 backdrop-blur-2xl shadow-[0_20px_50px_rgba(0,0,0,0.65)] group select-none"
           onMouseEnter={() => setIsHeroPaused(true)}
           onMouseLeave={() => setIsHeroPaused(false)}
         >
           {heroArtists.map((artist, idx) => {
             const isActive = idx === (heroIndex % heroArtists.length);
             const isLoadingThis = loadingArtistMix && loadingArtistName === artist.artist;
+            const cardPaletteHex = RADIO_CARD_PALETTES[idx % RADIO_CARD_PALETTES.length];
+
             return (
               <div
                 key={artist.artist + idx}
@@ -1434,37 +1740,47 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                   isActive ? 'opacity-100 z-10 pointer-events-auto' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                {/* Clean Modern Surface — Unslop: No loud gradients or blur bloat */}
+                {/* Synchronized Smoky Obsidian Editorial Backdrop */}
                 <div className="absolute inset-0 overflow-hidden pointer-events-none">
                   <img
                     src={artist.avatar}
                     alt=""
                     aria-hidden="true"
                     referrerPolicy="no-referrer"
-                    className={`w-full h-full object-cover filter grayscale pointer-events-none transition-all duration-1000 ease-in-out ${
-                      isActive ? 'opacity-15 scale-105' : 'opacity-0 scale-100'
+                    className={`w-full h-full object-cover saturate-125 blur-3xl pointer-events-none transition-all duration-1000 ease-in-out ${
+                      isActive ? 'opacity-20 scale-125' : 'opacity-0 scale-105'
                     }`}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#09090e] via-[#09090e]/80 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#050508]/95 via-[#07070a]/88 to-[#09090f]/78" />
+                  <div className="absolute inset-0 bg-gradient-to-b from-white/[0.03] via-transparent to-[#050508]/90" />
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: `radial-gradient(circle at 84% 50%, ${cardPaletteHex}18 0%, transparent 48%)`,
+                    }}
+                  />
                 </div>
 
-                {/* Left Column: Information & Actions */}
-                <div className={`relative z-10 flex-1 min-w-0 pr-3 sm:pr-6 flex flex-col justify-center space-y-1.5 sm:space-y-4 transition-all duration-700 ease-out ${
-                  isActive ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-3'
-                }`}>
+                {/* Left Column: SPY MIX Editorial Metadata & Actions */}
+                <div
+                  className={`relative z-10 flex-1 min-w-0 pr-3 sm:pr-6 flex flex-col justify-center space-y-1.5 sm:space-y-3.5 transition-all duration-700 ease-out ${
+                    isActive ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-3'
+                  }`}
+                >
                   <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                     <span
-                      className="text-[9px] sm:text-xs font-bold uppercase tracking-widest font-mono px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full border flex items-center gap-1 sm:gap-1.5 shadow-sm"
-                      style={{
-                        color: accentColor,
-                        backgroundColor: `${accentColor}20`,
-                        borderColor: `${accentColor}40`,
-                      }}
+                      className="text-[9px] sm:text-[11px] font-black uppercase tracking-[0.12em] px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full flex items-center gap-1.5 shadow-sm bg-white/[0.08] backdrop-blur-md border border-white/[0.12] text-white/95"
                     >
-                      <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                      <span>{language === 'vi' ? 'Nghệ sĩ bạn hay nghe' : 'Top Listened Artist'}</span>
+                      <SpyJamIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5" style={{ backgroundColor: cardPaletteHex }} />
+                      <span>{pickLang(language, {
+                        vi: 'ARTIST MIX • Nghệ sĩ hay nghe',
+                        en: 'ARTIST MIX • Top Artist',
+                        ja: 'ARTIST MIX • よく聴くアーティスト',
+                        zh: 'ARTIST MIX • 常听艺人',
+                        ko: 'ARTIST MIX • 인기 아티스트',
+                      })}</span>
                     </span>
-                    <span className="text-[9px] sm:text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/90 border border-white/10">
+                    <span className="text-[9px] sm:text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 border border-white/[0.1]">
                       #{idx + 1}
                     </span>
                   </div>
@@ -1476,17 +1792,24 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                     >
                       {artist.artist}
                     </h2>
-                    <div className="flex flex-col items-start sm:flex-row sm:items-center gap-0.5 sm:gap-3 mt-0.5 sm:mt-1.5 text-[11px] sm:text-sm text-zinc-300 font-medium min-w-0">
-                      <span className="flex items-center gap-1 sm:gap-1.5 text-zinc-300 shrink-0 whitespace-nowrap">
-                        <Headphones className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-400 shrink-0" />
-                        <strong className="text-white">{artist.count}</strong> {language === 'vi' ? 'lượt nghe gần đây' : 'recent plays'}
+                    <div className="flex flex-col items-start sm:flex-row sm:items-center gap-0.5 sm:gap-3 mt-0.5 sm:mt-1.5 text-[11px] sm:text-sm text-zinc-200 font-medium min-w-0">
+                      <span className="flex items-center gap-1 sm:gap-1.5 text-zinc-200 shrink-0 whitespace-nowrap">
+                        <Headphones className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-300 shrink-0" />
+                        <strong className="text-white">{artist.count}</strong>{' '}
+                        {pickLang(language, {
+                          vi: 'lượt nghe gần đây',
+                          en: 'recent plays',
+                          ja: '回の最近の再生',
+                          zh: '次近期播放',
+                          ko: '회 최근 재생',
+                        })}
                       </span>
                       {artist.topTrackTitle && (
                         <>
-                          <span className="hidden sm:inline text-zinc-600 shrink-0">•</span>
+                          <span className="hidden sm:inline text-white/35 shrink-0">•</span>
                           <span
                             title={artist.topTrackTitle}
-                            className="text-zinc-400 italic w-full sm:w-auto sm:flex-1 min-w-0 truncate leading-normal py-0.5"
+                            className="text-zinc-300/85 italic w-full sm:w-auto sm:flex-1 min-w-0 truncate leading-normal py-0.5"
                           >
                             {artist.topTrackTitle}
                           </span>
@@ -1495,11 +1818,11 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 sm:gap-3 pt-0.5 sm:pt-1">
+                  <div className="flex items-center gap-2 sm:gap-3 pt-1">
                     <button
                       type="button"
-                      onClick={() => handlePlayArtistMixDirect(artist)}
-                      className="px-3.5 py-1.5 sm:px-5 sm:py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-xl flex items-center gap-1.5 sm:gap-2 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                      onClick={() => handlePlayArtistMixDirect(artist, cardPaletteHex)}
+                      className="px-4 py-2 sm:px-5 sm:py-2.5 rounded-full font-extrabold text-xs sm:text-sm shadow-xl flex items-center gap-1.5 sm:gap-2 transition-all hover:scale-105 active:scale-95 cursor-pointer"
                       style={{
                         backgroundColor: accentColor,
                         color: getContrastTextColor(accentColor),
@@ -1510,18 +1833,41 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                       ) : (
                         <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" />
                       )}
-                      <span>{language === 'vi' ? 'Phát Album Mix' : 'Play Artist Mix'}</span>
+                      <span>{pickLang(language, {
+                        vi: 'Phát Album Mix',
+                        en: 'Play Artist Mix',
+                        ja: 'ミックスを再生',
+                        zh: '播放艺人混音',
+                        ko: '아티스트 믹스 재생',
+                      })}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenArtistMix(artist, cardPaletteHex)}
+                      className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white/90 hover:text-white bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] backdrop-blur-md transition-all cursor-pointer"
+                    >
+                      <span>{pickLang(language, {
+                        vi: 'Xem Mix',
+                        en: 'View Mix',
+                        ja: 'ミックスを見る',
+                        zh: '查看混音',
+                        ko: '믹스 보기',
+                      })}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Right Column: Hero Artist Card Showcase (Visible on both mobile & desktop) */}
-                <div className={`relative z-10 flex flex-col items-center justify-center flex-shrink-0 pr-1 sm:pr-2 gap-2 transition-all duration-700 ease-out ${
-                  isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
-                }`}>
-                  <div 
-                    onClick={() => handleOpenArtistMix(artist)}
-                    className="relative w-20 h-20 sm:w-40 sm:h-40 md:w-48 md:h-48 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border-2 border-white/20 ring-2 sm:ring-4 ring-black/40 group/card cursor-pointer hover:border-white/30 transition-all duration-300 hover:scale-105"
+                {/* Right Column: Hero-Scale Square Artist Mix Poster Card + Synced Dots */}
+                <div
+                  className={`relative z-10 flex flex-col items-center justify-center flex-shrink-0 pr-0.5 sm:pr-2 gap-2 transition-all duration-700 ease-out ${
+                    isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
+                  }`}
+                >
+                  <div
+                    data-keep-dark="true"
+                    onClick={() => handleOpenArtistMix(artist, cardPaletteHex)}
+                    className="relative w-24 h-24 sm:w-44 sm:h-44 md:w-[196px] md:h-[196px] rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_18px_42px_rgba(0,0,0,0.65)] ring-1 ring-white/15 bg-[#14141c] group/card cursor-pointer"
                   >
                     <img
                       src={artist.avatar}
@@ -1532,18 +1878,35 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                         target.onerror = null;
                         target.src = getOrResolveArtistAvatar(artist.artist);
                       }}
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover/card:scale-110"
+                      className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-300"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity hidden sm:flex items-end justify-center pb-3">
-                      <span className="text-xs font-bold text-white px-3 py-1 rounded-full bg-white/20 backdrop-blur-md">
-                        {language === 'vi' ? 'Mở Album Mix' : 'Open Mix'}
-                      </span>
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15 pointer-events-none" />
+
+                    {/* Top-Left Colored Spytify Logo Badge */}
+                    <span
+                      className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-md"
+                      style={{ backgroundColor: cardPaletteHex, color: '#0b0b10' }}
+                    >
+                      <SpyJamIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5" style={{ backgroundColor: '#0b0b10' }} />
+                    </span>
+
+                    {/* Bottom Split Colored Title Ribbon */}
+                    <div className="absolute inset-x-0 bottom-2 sm:bottom-3 z-10 flex items-stretch gap-1 sm:gap-1.5">
+                      <span className="w-1.5 sm:w-2 shrink-0" style={{ backgroundColor: cardPaletteHex }} />
+                      <div
+                        className="flex-1 min-w-0 px-2 sm:px-2.5 py-0.5 sm:py-1 shadow-md"
+                        style={{ backgroundColor: cardPaletteHex, color: '#0b0b10' }}
+                      >
+                        <p className="text-[10px] sm:text-xs md:text-sm font-black tracking-tight leading-tight truncate">
+                          {artist.artist} Mix
+                        </p>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Centered Mini Dots Indicators directly under photo */}
+                  {/* Centered Mini Dots Indicators synced with active card pastel palette */}
                   {heroArtists.length > 1 && (
-                    <div className="flex items-center justify-center gap-1 sm:gap-1.5 bg-black/70 backdrop-blur-md px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border border-white/10 shadow-lg">
+                    <div className="flex items-center justify-center gap-1 sm:gap-1.5 bg-[#07070a]/80 backdrop-blur-xl px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border border-white/[0.1] shadow-lg">
                       {heroArtists.slice(0, 10).map((_, i) => {
                         const isDotActive = i === (heroIndex % heroArtists.length);
                         return (
@@ -1558,7 +1921,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                               isDotActive ? 'w-3.5 sm:w-5' : 'w-1 sm:w-1.5 bg-white/30 hover:bg-white/60'
                             }`}
                             style={{
-                              backgroundColor: isDotActive ? accentColor : undefined,
+                              backgroundColor: isDotActive ? cardPaletteHex : undefined,
                             }}
                             title={`Artist #${i + 1}`}
                           />
@@ -1567,75 +1930,58 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Subtle Obsidian Hairline Accent Bottom Strip */}
+                <div
+                  className="absolute inset-x-0 bottom-0 h-px pointer-events-none z-20"
+                  style={{
+                    background: `linear-gradient(90deg, transparent 0%, ${cardPaletteHex}55 50%, transparent 100%)`,
+                  }}
+                />
               </div>
             );
           })}
         </div>
       )}
 
-      {/* ─── NGHỆ SĨ BẠN HAY NGHE GẦN ĐÂY (Cuộn ngang 1 hàng duy nhất) ──────────────────── */}
+      {/* ─── VÙNG 1: NGHỆ SĨ BẠN HAY NGHE (ĐƠN NGHỆ SĨ) ───────────────────── */}
       {recentArtists.length > 0 && (
         <div className="space-y-3.5">
           <div className="flex items-center justify-between border-b border-[#161620] pb-2">
             <div className="flex items-center gap-2">
-              <Mic2 className="w-4 h-4" style={{ color: accentColor }} />
+              <Headphones className="w-4 h-4" style={{ color: accentColor }} />
               <h2 className="text-sm font-bold text-white tracking-wide">
                 {getTranslation(language, 'home.recentArtists')}
               </h2>
             </div>
-            <div className="flex items-center gap-3">
-              <span className="text-xs text-[#777] font-mono">
-                {currentUser?.username ? `@${currentUser.username}` : getTranslation(language, 'home.tasteRecommendations')}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => scrollRecentArtists('left')}
-                  className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer border border-white/5 active:scale-95"
-                  title="Cuộn sang trái"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollRecentArtists('right')}
-                  className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer border border-white/5 active:scale-95"
-                  title="Cuộn sang phải"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+            <span className="text-xs text-[#777] font-mono">
+              {currentUser?.username ? `@${currentUser.username}` : getTranslation(language, 'home.tasteRecommendations')}
+            </span>
           </div>
 
           <div
-            ref={recentArtistsScrollRef}
+            ref={soloArtistsScrollRef}
             className="flex items-stretch gap-3 overflow-x-auto hover-scrollbar scroll-smooth py-1"
           >
             {recentArtists.map((artistItem, idx) => {
               const isLoadingThis = loadingArtistMix && loadingArtistName === artistItem.artist;
               const isSelected = idx === (heroIndex % recentArtists.length);
+              const cardAccentHex = RADIO_CARD_PALETTES[idx % RADIO_CARD_PALETTES.length];
               return (
                 <div
-                  key={idx}
+                  key={`solo-${artistItem.artist}-${idx}`}
                   onClick={() => {
                     setHeroIndex(idx);
-                    handleOpenArtistMix(artistItem);
+                    handleOpenArtistMix(artistItem, cardAccentHex);
                   }}
-                  className={`group w-[124px] sm:w-[136px] md:w-[144px] lg:w-[152px] flex-shrink-0 p-3 rounded-2xl bg-[#09090d] hover:bg-[#14141c] border transition-all flex flex-col items-center text-center cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 relative ${
-                    isSelected ? 'shadow-lg -translate-y-0.5' : ''
+                  className={`group w-[152px] sm:w-[168px] md:w-[180px] flex-shrink-0 p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] border transition-all flex flex-col cursor-pointer ${
+                    isSelected ? 'bg-white/[0.04]' : 'border-transparent'
                   }`}
-                  style={isSelected ? {
-                    borderColor: accentColor,
-                    boxShadow: `0 0 16px ${accentColor}35`,
-                  } : {
-                    borderColor: '#181822',
-                  }}
+                  style={isSelected ? { borderColor: `${accentColor}55` } : undefined}
                 >
-                  {/* Artist Cover / Logo - Modern Rounded Square (Not fixed circle) */}
-                  <div 
-                    className="relative w-full aspect-square shrink-0 rounded-2xl overflow-hidden mb-2.5 bg-[#12121a] border transition-all shadow-md"
-                    style={isSelected ? { borderColor: `${accentColor}80` } : { borderColor: 'rgba(255,255,255,0.1)' }}
+                  <div
+                    data-keep-dark="true"
+                    className="relative w-full aspect-square rounded-xl overflow-hidden shadow-lg ring-1 ring-white/10 bg-[#14141c]"
                   >
                     <img
                       src={artistItem.avatar}
@@ -1646,61 +1992,240 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                         target.onerror = null;
                         target.src = getOrResolveArtistAvatar(artistItem.artist);
                       }}
-                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/15 pointer-events-none" />
 
-                    {/* Active showcase indicator */}
-                    {isSelected && (
-                      <div 
-                        className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full animate-pulse shadow-md z-10"
-                        style={{ backgroundColor: accentColor, boxShadow: `0 0 6px ${accentColor}` }}
-                      />
-                    )}
+                    {/* Top-Left Colored Spytify Logo Badge */}
+                    <span
+                      className="absolute top-2.5 left-2.5 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-md"
+                      style={{ backgroundColor: cardAccentHex, color: '#0b0b10' }}
+                    >
+                      <SpyJamIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5" style={{ backgroundColor: '#0b0b10' }} />
+                    </span>
 
-                    {/* Hover Play / Loading Overlay */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-end p-2">
+                    {/* Bottom Split Colored Title Ribbon */}
+                    <div className="absolute inset-x-0 bottom-2.5 z-10 flex items-stretch gap-1.5">
+                      <span className="w-1.5 shrink-0" style={{ backgroundColor: cardAccentHex }} />
                       <div
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handlePlayArtistMixDirect(artistItem);
-                        }}
-                        className="w-8 h-8 rounded-xl flex items-center justify-center shadow-lg transform translate-y-2 group-hover:translate-y-0 transition-transform cursor-pointer"
-                        style={{
-                          backgroundColor: accentColor,
-                          color: getContrastTextColor(accentColor),
-                        }}
-                        title={getTranslation(language, 'home.playAllMix')}
+                        className="flex-1 min-w-0 px-2 py-1 shadow-md"
+                        style={{ backgroundColor: cardAccentHex, color: '#0b0b10' }}
                       >
-                        {isLoadingThis ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                        )}
+                        <p className="text-xs sm:text-[13px] font-black tracking-tight leading-tight truncate">
+                          {artistItem.artist} Mix
+                        </p>
                       </div>
                     </div>
 
-                    {/* Album Mix Badge */}
-                    <div 
+                    <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleOpenArtistMix(artistItem);
+                        handlePlayArtistMixDirect(artistItem, cardAccentHex);
                       }}
-                      className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 text-[8.5px] font-mono font-bold text-zinc-200 uppercase opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black"
+                      className="absolute right-2 bottom-11 z-20 w-9 h-9 rounded-full flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.6)] opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer hover:scale-105 active:scale-95"
+                      style={{
+                        backgroundColor: accentColor,
+                        color: getContrastTextColor(accentColor),
+                      }}
+                      title={getTranslation(language, 'home.playAllMix')}
                     >
-                      Mix
+                      {isLoadingThis ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                      )}
+                    </button>
+                  </div>
+                  <p className="mt-2 px-0.5 text-[11px] text-zinc-400 truncate">
+                    {artistItem.count > 0
+                      ? pickLang(language, {
+                          vi: `Nghệ sĩ • ${artistItem.count} lượt nghe`,
+                          en: `Artist • ${artistItem.count} plays`,
+                          ja: `アーティスト • ${artistItem.count} 回再生`,
+                          zh: `艺人 • ${artistItem.count} 次播放`,
+                          ko: `아티스트 • ${artistItem.count} 회 재생`,
+                        })
+                      : pickLang(language, {
+                          vi: 'Nghệ sĩ đề xuất',
+                          en: 'Suggested artist',
+                          ja: 'おすすめアーティスト',
+                          zh: '推荐艺人',
+                          ko: '추천 아티스트',
+                        })}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ─── VÙNG 2: YOUR TOP MIX (MIX CHUNG NHIỀU NGHỆ SĨ) ───────────────── */}
+      {recentArtists.length > 0 && (
+        <div className="space-y-3.5">
+          <div className="flex items-center justify-between border-b border-[#161620] pb-2">
+            <div className="flex items-center gap-2">
+              <Radio className="w-4 h-4" style={{ color: accentColor }} />
+              <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
+                Your top mix
+              </h2>
+            </div>
+            <span className="text-xs text-[#777] font-mono">
+              {pickLang(language, {
+                vi: 'Mix kết hợp nhiều nghệ sĩ',
+                en: 'Multi-artist blended mixes',
+                ja: '複数アーティストミックス',
+                zh: '多位艺人融合混音',
+                ko: '다중 아티스트 블렌드 믹스',
+              })}
+            </span>
+          </div>
+
+          <div
+            ref={recentArtistsScrollRef}
+            className="flex items-stretch gap-3 overflow-x-auto hover-scrollbar scroll-smooth py-1"
+          >
+            {recentArtists.map((artistItem, idx) => {
+              const isLoadingThis = loadingArtistMix && loadingArtistName === artistItem.artist;
+              const bgHex = RADIO_CARD_PALETTES[idx % RADIO_CARD_PALETTES.length];
+              const otherArtists = recentArtists.filter((_, i) => i !== idx);
+              const companionPool = otherArtists.length > 0 ? otherArtists : recentArtists;
+              const companionLeft = companionPool[idx % companionPool.length] || artistItem;
+              const companionRight = companionPool[(idx + 1) % companionPool.length] || artistItem;
+              const companionThird = companionPool[(idx + 2) % companionPool.length];
+              const cardCompanions = [companionLeft, companionRight];
+              const withNames = [companionLeft.artist, companionRight.artist, companionThird?.artist]
+                .filter((name, i, arr) => Boolean(name) && name !== artistItem.artist && arr.indexOf(name) === i)
+                .slice(0, 3)
+                .join(', ');
+
+              return (
+                <div
+                  key={artistItem.artist + idx}
+                  onClick={() => handleOpenCombinedArtistMix(artistItem, cardCompanions, bgHex)}
+                  className="group w-[164px] sm:w-[178px] md:w-[190px] flex-shrink-0 p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] border border-transparent transition-all flex flex-col cursor-pointer relative"
+                >
+                  {/* Spotify Popular Radio Artwork Canvas */}
+                  <div
+                    data-keep-dark="true"
+                    style={{ backgroundColor: bgHex, color: '#0d0d12' }}
+                    className="relative w-full aspect-square rounded-xl overflow-hidden p-3 flex flex-col justify-between shadow-md"
+                  >
+                    {/* Top Row: Brand Pill + RADIO Label */}
+                    <div className="relative z-10 flex items-center justify-between gap-2">
+                      <span
+                        className="w-5 h-5 rounded-full flex items-center justify-center shadow-sm"
+                        style={{ backgroundColor: '#0d0d12', color: '#ffffff' }}
+                      >
+                        <SpyJamIcon className="w-3.5 h-3.5" style={{ backgroundColor: '#ffffff' }} />
+                      </span>
+                      <span
+                        className="text-[10px] font-black tracking-[0.14em] uppercase"
+                        style={{ color: '#0d0d12' }}
+                      >
+                        SPY MIX
+                      </span>
                     </div>
+
+                    {/* Center 3-Circle Overlapping Artist Portraits */}
+                    <div className="relative flex-1 flex items-center justify-center my-1">
+                      <div className="absolute -left-5 w-[50%] aspect-square rounded-full overflow-hidden shadow-md ring-2 ring-black/15 brightness-90">
+                        <img
+                          src={companionLeft.avatar}
+                          alt={companionLeft.artist}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const target = e.currentTarget as HTMLImageElement;
+                            target.onerror = null;
+                            target.src = getOrResolveArtistAvatar(companionLeft.artist);
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="absolute -right-5 w-[50%] aspect-square rounded-full overflow-hidden shadow-md ring-2 ring-black/15 brightness-90">
+                        <img
+                          src={companionRight.avatar}
+                          alt={companionRight.artist}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const target = e.currentTarget as HTMLImageElement;
+                            target.onerror = null;
+                            target.src = getOrResolveArtistAvatar(companionRight.artist);
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="relative z-10 w-[62%] aspect-square rounded-full overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.42)] ring-2 ring-black/20 group-hover:scale-105 transition-transform duration-300">
+                        <img
+                          src={artistItem.avatar}
+                          alt={artistItem.artist}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const target = e.currentTarget as HTMLImageElement;
+                            target.onerror = null;
+                            target.src = getOrResolveArtistAvatar(artistItem.artist);
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Bottom Row: Bold Mix Title Strip */}
+                    <div className="relative z-10 flex items-end justify-between gap-2">
+                      <p
+                        className="text-[13px] sm:text-sm font-black tracking-tight leading-tight truncate px-2 py-0.5 rounded-r-md border-l-4"
+                        style={{
+                          backgroundColor: 'rgba(13, 13, 18, 0.86)',
+                          borderLeftColor: '#ffffff',
+                          color: '#ffffff',
+                        }}
+                        title={`${artistItem.artist} Mix`}
+                      >
+                        {artistItem.artist} Mix
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePlayCombinedArtistMixDirect(artistItem, cardCompanions, bgHex);
+                      }}
+                      className="absolute right-2.5 bottom-2.5 z-20 w-10 h-10 rounded-full flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer hover:scale-105 active:scale-95"
+                      style={{
+                        backgroundColor: accentColor,
+                        color: getContrastTextColor(accentColor),
+                      }}
+                      title={getTranslation(language, 'home.playAllMix')}
+                    >
+                      {isLoadingThis ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </button>
                   </div>
 
-                  <p 
-                    className="w-full text-xs font-bold truncate transition-colors text-white"
-                    style={isSelected ? { color: accentColor } : undefined}
-                  >
-                    {artistItem.artist}
-                  </p>
-                  <p className="text-[10px] text-zinc-500 font-mono mt-0.5 truncate w-full">
-                    {artistItem.count > 0
-                      ? `${artistItem.count} ${getTranslation(language, 'home.plays')}`
-                      : getTranslation(language, 'home.suggested')}
+                  {/* Below Canvas: Multi-Artist Caption */}
+                  <p className="mt-2 px-0.5 text-xs text-zinc-400 line-clamp-2 leading-snug">
+                    {withNames
+                      ? pickLang(language, {
+                          vi: `${artistItem.artist}, ${withNames} và hơn thế nữa`,
+                          en: `${artistItem.artist}, ${withNames} and more`,
+                          ja: `${artistItem.artist}、${withNames} ほか`,
+                          zh: `${artistItem.artist}、${withNames} 等更多`,
+                          ko: `${artistItem.artist}, ${withNames} 외 다수`,
+                        })
+                      : artistItem.topTrackTitle || pickLang(language, {
+                          vi: 'Mix kết hợp nhiều nghệ sĩ',
+                          en: 'Multi-artist mix',
+                          ja: 'マルチアーティストミックス',
+                          zh: '多位艺人混音',
+                          ko: '멀티 아티스트 믹스',
+                        })}
                   </p>
                 </div>
               );
@@ -1727,9 +2252,6 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
               <h2 className="text-sm font-bold text-white tracking-wide">
                 {getTranslation(language, 'trending.title')}
               </h2>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-white/90 border border-white/10 font-bold shrink-0">
-                TOP 10
-              </span>
             </div>
 
             {/* ─── GENRE / CATEGORY SELECTOR DROPDOWN ─── */}
@@ -1738,7 +2260,13 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
                 type="button"
                 onClick={() => setIsCategoryMenuOpen(!isCategoryMenuOpen)}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 text-white border border-white/10 text-xs font-semibold cursor-pointer transition-all shadow-sm hover:border-white/25 active:scale-95"
-                title={language === 'vi' ? 'Bấm để đổi thể loại' : 'Click to select genre'}
+                title={pickLang(language, {
+                  vi: 'Bấm để đổi thể loại',
+                  en: 'Click to select genre',
+                  ja: 'クリックしてジャンルを選択',
+                  zh: '点击切换分类风格',
+                  ko: '클릭하여 장르 선택',
+                })}
               >
                 <Music className="w-3.5 h-3.5 text-zinc-400" />
                 <span className="max-w-[140px] sm:max-w-[180px] truncate">
@@ -1751,15 +2279,27 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
               {isCategoryMenuOpen && (
                 <div className="absolute left-0 mt-2 w-72 max-h-96 overflow-y-auto py-1.5 rounded-2xl bg-[#0c0c12]/95 backdrop-blur-xl border border-white/15 shadow-2xl z-50 hover-scrollbar animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-3 py-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400 border-b border-white/5 flex items-center justify-between">
-                    <span>{language === 'vi' ? 'Chọn thể loại Top 10' : 'Select Top 10 Genre'}</span>
+                    <span>{pickLang(language, {
+                      vi: 'Chọn thể loại Top 10',
+                      en: 'Select Top 10 Genre',
+                      ja: 'Top 10 ジャンルを選択',
+                      zh: '选择 Top 10 分类',
+                      ko: 'Top 10 장르 선택',
+                    })}</span>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        fetchTrending(activeCategory);
+                        fetchTrending(activeCategory, true);
                       }}
                       disabled={loading}
-                      title={language === 'vi' ? 'Làm mới danh sách' : 'Refresh'}
+                      title={pickLang(language, {
+                        vi: 'Làm mới danh sách',
+                        en: 'Refresh',
+                        ja: '更新',
+                        zh: '刷新列表',
+                        ko: '새로고침',
+                      })}
                       className="p-1 text-zinc-400 hover:text-white transition-colors cursor-pointer"
                     >
                       <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
@@ -1805,412 +2345,156 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = ({
               )}
             </div>
           </div>
-
-          <div className="flex items-center gap-2 self-end sm:self-auto">
-            <button
-              onClick={() => fetchTrending(activeCategory)}
-              disabled={loading}
-              title={language === 'vi' ? 'Làm mới' : 'Refresh'}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-zinc-900/70 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-white/10 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-mono"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} style={{ color: loading ? accentColor : undefined }} />
-              <span className="hidden md:inline">{getTranslation(language, 'aimix.refresh')}</span>
-            </button>
-
-            {top10.length > 0 && !loading && (
-              <button
-                type="button"
-                onClick={() => onPlaySearchResult(top10[0], top10)}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-md hover:scale-105 active:scale-95"
-                style={{
-                  backgroundColor: accentColor,
-                  color: getContrastTextColor(accentColor),
-                }}
-                title={language === 'vi' ? 'Phát toàn bộ danh sách Top 10' : 'Play all Top 10 tracks'}
-              >
-                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                <span>{language === 'vi' ? 'Phát Top 10' : 'Play Top 10'}</span>
-              </button>
-            )}
-          </div>
         </div>
 
-        {/* Content Showcase */}
+        {/* Horizontal Top 10 Shelf */}
         {loading ? (
-          <div className="flex flex-col lg:flex-row gap-4 items-stretch">
-            {/* Champion Skeleton */}
-            <div className="w-full lg:w-[350px] xl:w-[380px] h-72 rounded-2xl bg-[#0d0d12] border border-[#1c1c24] p-5 flex flex-col justify-between animate-pulse flex-shrink-0">
-              <div className="w-32 h-6 bg-white/10 rounded-full" />
-              <div className="w-44 h-44 bg-white/10 rounded-2xl mx-auto" />
-              <div className="space-y-2">
-                <div className="w-3/4 h-4 bg-white/10 rounded" />
+          <div className="flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar py-1">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="w-[164px] sm:w-[178px] md:w-[190px] flex-shrink-0 p-2 rounded-2xl bg-[#09090d] border border-white/[0.06] animate-pulse">
+                <div className="aspect-square w-full rounded-xl bg-white/10 mb-2.5" />
+                <div className="w-3/4 h-3.5 bg-white/10 rounded mb-1.5" />
                 <div className="w-1/2 h-3 bg-white/5 rounded" />
               </div>
-            </div>
-            {/* List Skeleton */}
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-2 content-start">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="p-3 rounded-xl bg-[#09090c] border border-[#161620] flex items-center gap-3 animate-pulse">
-                  <div className="w-7 h-7 rounded-lg bg-white/10" />
-                  <div className="w-10 h-10 rounded-lg bg-white/10" />
-                  <div className="flex-1 space-y-1.5">
-                    <div className="w-3/4 h-3 bg-white/10 rounded" />
-                    <div className="w-1/2 h-2.5 bg-white/5 rounded" />
-                  </div>
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
         ) : top10.length === 0 ? null : (
-          <div className="flex flex-col lg:flex-row gap-4 items-stretch">
-            {/* ─── LEFT: CHAMPION RANK #1 SPOTLIGHT CARD ─── */}
-            {(() => {
-              const rank1 = top10[0];
+          <div
+            ref={top10ScrollRef}
+            className="flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1"
+          >
+            {top10.map((item, idx) => {
+              const rank = idx + 1;
               const isCurrent = currentTrack && (
-                rank1.url_or_id === currentTrack.id ||
-                rank1.url_or_id === currentTrack.path_or_url ||
-                rank1.title.trim().toLowerCase() === currentTrack.title.trim().toLowerCase()
+                item.url_or_id === currentTrack.id ||
+                item.url_or_id === currentTrack.path_or_url ||
+                item.title.trim().toLowerCase() === currentTrack.title.trim().toLowerCase()
               );
 
               return (
                 <div
-                  onClick={() => onPlaySearchResult(rank1, top10)}
-                  className="relative w-full lg:w-[320px] xl:w-[340px] rounded-2xl overflow-hidden bg-[#0c0c10] border p-4 sm:p-5 flex flex-col justify-between group cursor-pointer transition-colors hover:border-white/[0.15] flex-shrink-0"
-                  style={{
-                    borderColor: isCurrent ? accentColor : 'rgba(255,255,255,0.08)',
-                  }}
+                  key={item.url_or_id + idx}
+                  onClick={() => onPlaySearchResult(item, top10)}
+                  className={`group w-[164px] sm:w-[178px] md:w-[190px] flex-shrink-0 p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] border transition-all flex flex-col cursor-pointer relative ${
+                    isCurrent ? 'bg-white/[0.05]' : 'border-transparent'
+                  }`}
+                  style={isCurrent ? { borderColor: `${accentColor}70` } : undefined}
                 >
-                  {/* Top Header inside Card */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
-                      <Crown className="w-3.5 h-3.5 text-amber-400/90" />
-                      <span>{language === 'vi' ? 'Top 1 Thịnh Hành' : 'Top 1 Trending'}</span>
-                    </div>
-
-                    {(!rank1.duration_secs || rank1.duration_secs <= 0) ? (
-                      <span className="text-[10px] font-mono font-semibold uppercase px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
-                        LIVE
-                      </span>
+                  {/* Square Track Artwork */}
+                  <div
+                    data-keep-dark="true"
+                    className="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 shadow-md"
+                  >
+                    {item.thumbnail ? (
+                      <img
+                        src={optimizeThumbnailUrl(item.thumbnail || undefined, item.url_or_id)}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleImageError(e, item.url_or_id)}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     ) : (
-                      <span className="text-[11px] font-mono tabular-nums text-zinc-500">
-                        {formatTime(rank1.duration_secs)}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Middle: Artwork */}
-                  <div className="my-4 flex items-center justify-center">
-                    <div className="relative w-44 h-44 sm:w-48 sm:h-48 rounded-xl overflow-hidden shadow-xl border border-white/[0.08] bg-zinc-900">
-                      {rank1.thumbnail ? (
-                        <img
-                          src={optimizeThumbnailUrl(rank1.thumbnail || undefined, rank1.url_or_id)}
-                          alt={rank1.title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => handleImageError(e, rank1.url_or_id)}
-                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-[#14141c] flex items-center justify-center text-zinc-500">
-                          <Disc className="w-12 h-12" />
-                        </div>
-                      )}
-
-                      {/* Play Button Overlay */}
-                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                        <div
-                          className="w-11 h-11 rounded-full flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-105"
-                          style={{
-                            backgroundColor: accentColor,
-                            color: getContrastTextColor(accentColor),
-                          }}
-                        >
-                          <Play className="w-5 h-5 fill-current ml-0.5" />
-                        </div>
+                      <div className="w-full h-full bg-[#14141c] flex items-center justify-center text-zinc-500">
+                        <Music className="w-8 h-8" />
                       </div>
-                    </div>
-                  </div>
+                    )}
 
-                  {/* Bottom: Info and CTA */}
-                  <div className="space-y-3">
-                    <div className="min-w-0">
-                      <h3
-                        className="text-base sm:text-lg font-bold text-white tracking-tight truncate transition-colors"
-                        style={{ color: isCurrent ? accentColor : undefined }}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/20" />
+
+                    {/* Top-Left Spytify Logo Badge */}
+                    <span className="absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center justify-center shadow-md">
+                      <SpyJamIcon className="w-3.5 h-3.5" style={{ backgroundColor: '#ffffff' }} />
+                    </span>
+
+                    {/* Top-Right Add to Album Button */}
+                    {onAddToAlbum && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddToAlbum({
+                            id: item.url_or_id,
+                            title: item.title,
+                            artist: item.artist,
+                            album: item.album || 'Spytify Top 10',
+                            duration_secs: item.duration_secs || 210,
+                            path_or_url: item.url_or_id,
+                            cover_art: item.thumbnail,
+                            source: item.source || 'youtube',
+                          });
+                        }}
+                        className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-black/75 backdrop-blur-sm text-zinc-200 hover:text-white border border-white/15 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        title={pickLang(language, {
+                          vi: 'Thêm vào Album',
+                          en: 'Add to Album',
+                          ja: 'アルバムに追加',
+                          zh: '添加到专辑',
+                          ko: '앨범에 추가',
+                        })}
                       >
-                        {sanitizeTrackTitle(rank1.title)}
-                      </h3>
-                      <p className="text-xs text-zinc-400 truncate mt-0.5">
-                        {rank1.artist} {rank1.album ? `· ${rank1.album}` : ''}
-                      </p>
-                    </div>
+                        <FolderPlus className="w-3.5 h-3.5" />
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onPlaySearchResult(rank1, top10);
-                      }}
-                      className="h-9 w-full rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-90 cursor-pointer"
+                    {/* Bottom-Left Floating Play Button */}
+                    <div
+                      className="absolute left-2.5 bottom-11 z-20 w-10 h-10 rounded-full flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all"
                       style={{
                         backgroundColor: accentColor,
                         color: getContrastTextColor(accentColor),
                       }}
                     >
-                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                      <span>{language === 'vi' ? 'Phát Top 1' : 'Play #1 Track'}</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </div>
 
-            {/* ─── RIGHT: RUNNER-UPS (RANKS 2 TO 10) ─── */}
-            <div className="flex-1 min-w-0 rounded-2xl bg-[#0c0c10] border border-white/[0.08] p-2 sm:p-2.5 grid grid-cols-1 2xl:grid-cols-2 gap-x-2 gap-y-0.5 content-start">
-              {top10.slice(1).map((item, idx) => {
-                const rank = idx + 2;
-                const isTopTier = rank === 2 || rank === 3;
-                const isCurrent = currentTrack && (
-                  item.url_or_id === currentTrack.id ||
-                  item.url_or_id === currentTrack.path_or_url ||
-                  item.title.trim().toLowerCase() === currentTrack.title.trim().toLowerCase()
-                );
-
-                return (
-                  <div
-                    key={idx}
-                    onClick={() => onPlaySearchResult(item, top10)}
-                    className={`px-2.5 py-2 rounded-lg transition-colors flex items-center justify-between gap-3 group cursor-pointer ${
-                      isCurrent ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 overflow-hidden flex-1 min-w-0">
-                      {/* Rank Numeral */}
-                      <span
-                        className={`w-6 text-center font-mono tabular-nums text-xs flex-shrink-0 ${
-                          isTopTier
-                            ? 'text-zinc-300 font-semibold'
-                            : 'text-zinc-500 group-hover:text-zinc-300'
+                    {/* Bottom Track Title Banner */}
+                    <div
+                      className="absolute left-2.5 right-[62px] bottom-2.5 z-10 px-2 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/15 border-l-[3px] shadow-md"
+                      style={{ borderLeftColor: rank === 1 ? '#fbbf24' : accentColor }}
+                      title={sanitizeTrackTitle(item.title)}
+                    >
+                      <p
+                        className={`text-[11px] sm:text-xs font-extrabold leading-tight truncate ${
+                          isCurrent ? '' : 'text-white'
                         }`}
                         style={isCurrent ? { color: accentColor } : undefined}
                       >
-                        {rank < 10 ? `0${rank}` : rank}
-                      </span>
-
-                      {/* Thumbnail */}
-                      <div className="relative w-9 h-9 rounded-md overflow-hidden flex-shrink-0 bg-zinc-900 border border-white/[0.06]">
-                        {item.thumbnail ? (
-                          <img
-                            src={optimizeThumbnailUrl(item.thumbnail || undefined, item.url_or_id)}
-                            alt={item.title}
-                            referrerPolicy="no-referrer"
-                            onError={(e) => handleImageError(e, item.url_or_id)}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-zinc-500">
-                            <Music className="w-4 h-4" />
-                          </div>
-                        )}
-                        <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Play className="w-3.5 h-3.5 fill-current text-white ml-0.5" />
-                        </div>
-                      </div>
-
-                      {/* Song Title & Artist */}
-                      <div className="overflow-hidden min-w-0 flex-1">
-                        <p
-                          className={`text-[13px] font-medium truncate transition-colors ${
-                            isCurrent ? '' : 'text-zinc-100 group-hover:text-white'
-                          }`}
-                          style={{ color: isCurrent ? accentColor : undefined }}
-                        >
-                          {sanitizeTrackTitle(item.title)}
-                        </p>
-                        <p className="text-[11px] text-zinc-500 truncate mt-0.5">
-                          {item.artist}
-                        </p>
-                      </div>
+                        {sanitizeTrackTitle(item.title)}
+                      </p>
                     </div>
 
-                    {/* Metadata Right */}
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
-                      {onAddToAlbum && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAddToAlbum({
-                              id: item.url_or_id,
-                              title: item.title,
-                              artist: item.artist,
-                              album: item.album || 'Spytify Top 10',
-                              duration_secs: item.duration_secs || 210,
-                              path_or_url: item.url_or_id,
-                              cover_art: item.thumbnail,
-                              source: item.source || 'youtube',
-                            });
-                          }}
-                          className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
-                          title={language === 'vi' ? 'Thêm vào Album' : 'Add to Album'}
-                        >
-                          <FolderPlus className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <span className="text-xs font-mono tabular-nums text-zinc-500 w-10 text-right">
-                        {item.duration_secs && item.duration_secs > 0 ? formatTime(item.duration_secs) : 'LIVE'}
-                      </span>
-                    </div>
+                    {/* Bottom-Right Rank Pill */}
+                    <span
+                      className={`absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 backdrop-blur-md text-[11px] font-mono font-black px-2 py-1 rounded-full border shadow-lg ${
+                        rank === 1
+                          ? 'bg-amber-400/95 text-[#0d0d12] border-amber-200/80'
+                          : 'bg-black/75 text-white border-white/15'
+                      }`}
+                    >
+                      {rank === 1 && <Crown className="w-3 h-3 text-[#0d0d12]" />}
+                      <span>#{rank}</span>
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+
+                  {/* Metadata Below Card */}
+                  <p className="mt-2 px-0.5 text-xs font-medium text-zinc-300 truncate">
+                    {item.artist}
+                  </p>
+                  <p className="px-0.5 text-[11px] text-zinc-500 font-mono tabular-nums mt-0.5">
+                    {item.duration_secs && item.duration_secs > 0 ? formatTime(item.duration_secs) : 'LIVE'}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* ─── CÁC BÀI HÁT CHỦ ĐỀ LIÊN QUAN (THEMED PLAYLISTS VỚI HÌNH ẢNH BÌA) ─────── */}
-      <div className="space-y-4 pt-2">
-        <div className="flex items-center justify-between border-b border-[#161620] pb-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4" style={{ color: accentColor }} />
-            <h2 className="text-sm font-bold text-white tracking-wide">
-              {getTranslation(language, 'trending.collections')}
-            </h2>
-          </div>
-          <span className="text-xs text-[#777] font-mono">
-            {getTranslation(language, 'home.curatedSoundscapes')}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {THEMED_COLLECTIONS.map((col, idx) => (
-            <div
-              key={idx}
-              onClick={() => {
-                setActiveCategory(col.categoryKey);
-                const cur = CURATED_BY_CATEGORY[col.categoryKey];
-                if (cur && cur.length > 0) {
-                  onPlaySearchResult(cur[0], cur);
-                }
-              }}
-              className="group relative h-44 rounded-2xl overflow-hidden border border-[#20202c] hover:border-white/40 transition-all cursor-pointer shadow-md hover:shadow-2xl"
-            >
-              {/* Background Cover Image with Hover Zoom */}
-              <img
-                src={col.cover}
-                alt={col.title}
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-              />
-
-              {/* Gradient Overlay for high-contrast readability */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-black/30 group-hover:from-black/95 transition-colors" />
-
-              {/* Content */}
-              <div className="relative z-10 p-4 h-full flex flex-col justify-between">
-                <div className="flex items-center justify-between w-full">
-                  <span
-                    className="text-[9px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full border bg-black/60 backdrop-blur-md shadow-sm"
-                    style={{
-                      color: accentColor,
-                      borderColor: `${accentColor}50`,
-                    }}
-                  >
-                    {col.badge}
-                  </span>
-
-                  {/* Play Button on Hover */}
-                  <div
-                    className="w-9 h-9 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transform translate-y-1 group-hover:translate-y-0 transition-all shadow-xl"
-                    style={{
-                      backgroundColor: accentColor,
-                      color: getContrastTextColor(accentColor),
-                      boxShadow: `0 0 16px ${accentColor}80`,
-                    }}
-                  >
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <h3 className="text-sm font-bold text-white leading-snug">
-                    {col.title}
-                  </h3>
-                  <p className="text-[11px] text-zinc-300 line-clamp-1 drop-shadow-sm font-sans">
-                    {col.desc}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ─── MORE TRENDING DISCOVERIES ────────────────────────────────────── */}
-      {!loading && remaining.length > 0 && (
-        <div className="space-y-4 pt-2">
-          <div className="flex items-center justify-between border-b border-[#161620] pb-2">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <Compass className="w-4 h-4 text-white" />
-              {getTranslation(language, 'trending.discoverMore')}
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
-            {remaining.map((item, idx) => (
-              <div
-                key={idx}
-                onClick={() => onPlaySearchResult(item, remaining)}
-                className="card-hover-accent p-2.5 rounded-xl bg-[#09090c] hover:bg-[#121218] border border-[#161620] transition-all flex flex-col group cursor-pointer"
-              >
-                <div className="relative aspect-square w-full shrink-0 rounded-lg overflow-hidden mb-2 bg-[#14141c]">
-                  {item.thumbnail ? (
-                    <img
-                      src={optimizeThumbnailUrl(item.thumbnail, item.url_or_id)}
-                      alt={item.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => handleImageError(e, item.url_or_id)}
-                      loading="lazy"
-                      decoding="async"
-                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="absolute inset-0 w-full h-full flex items-center justify-center text-[#444]">
-                      <Music className="w-6 h-6" />
-                    </div>
-                  )}
-
-                  <div 
-                    className="absolute right-2 bottom-2 w-8 h-8 rounded-full flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer"
-                    style={{
-                      backgroundColor: accentColor,
-                      color: getContrastTextColor(accentColor),
-                    }}
-                  >
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
-                  </div>
-
-                  <div className="absolute top-1.5 left-1.5">
-                    {getSourceBadge(item.source)}
-                  </div>
-                </div>
-
-                <p className="card-title-accent text-xs font-bold text-white truncate transition-colors">
-                  {sanitizeTrackTitle(item.title)}
-                </p>
-                <p className="text-[11px] text-[#777] truncate font-mono mt-0.5">
-                  {item.artist}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-
+      {/* ─── DAILY MIX 01..05 & WEEKLY MIX 01..05 (REAL-TIME PERSONALIZED MIXES) ── */}
+      {renderEditorialMixShelf(dailyMixAlbums, 'Daily Mix')}
+      {renderEditorialMixShelf(weeklyMixAlbums, 'Weekly Mix')}
 
       {/* ─── ARTIST ALBUM MIX MODAL (POWERED BY RUST BACKEND) ──────────────── */}
       {activeArtistMix && (

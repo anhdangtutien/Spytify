@@ -10,7 +10,8 @@ import {
   Library,
 } from 'lucide-react';
 import { ArtistMix, SearchResult, Track } from '../types';
-import { LanguageCode, getTranslation } from '../locales/i18n';
+import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
+import { SpyJamIcon } from './Icons';
 import {
   DEFAULT_COVER_FALLBACK,
   getContrastTextColor,
@@ -51,9 +52,21 @@ function formatTotalDuration(totalSecs: number, language: LanguageCode): string 
   const hours = Math.floor(safe / 3600);
   const minutes = Math.round((safe % 3600) / 60);
   if (hours > 0) {
-    return language === 'vi' ? `${hours} giờ ${minutes} phút` : `${hours} hr ${minutes} min`;
+    return pickLang(language, {
+      vi: `${hours} giờ ${minutes} phút`,
+      en: `${hours} hr ${minutes} min`,
+      ja: `${hours}時間${minutes}分`,
+      zh: `${hours}小时${minutes}分钟`,
+      ko: `${hours}시간 ${minutes}분`,
+    });
   }
-  return language === 'vi' ? `${minutes} phút` : `${minutes} min`;
+  return pickLang(language, {
+    vi: `${minutes} phút`,
+    en: `${minutes} min`,
+    ja: `${minutes}分`,
+    zh: `${minutes}分钟`,
+    ko: `${minutes}분`,
+  });
 }
 
 export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
@@ -140,13 +153,110 @@ export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
 
           <div className="flex flex-row items-center sm:items-end gap-3.5 sm:gap-5 pr-9">
             <div className="w-20 h-20 sm:w-32 sm:h-32 rounded-xl overflow-hidden bg-zinc-900 border border-white/[0.08] shadow-xl flex-shrink-0">
-              <img
-                src={mix.cover_art || DEFAULT_COVER_FALLBACK}
-                alt={mix.artist}
-                referrerPolicy="no-referrer"
-                onError={(e) => handleImageError(e, mix.cover_art || undefined)}
-                className="w-full h-full object-cover"
-              />
+              {mix.card_palette_hex && mix.companion_avatars && mix.companion_avatars.length > 0 ? (
+                <div
+                  data-keep-dark="true"
+                  style={{ backgroundColor: mix.card_palette_hex, color: '#0d0d12' }}
+                  className="relative w-full h-full p-1.5 sm:p-2 flex flex-col justify-between overflow-hidden"
+                >
+                  <div className="relative z-10 flex items-center justify-between gap-1">
+                    <span
+                      className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full flex items-center justify-center shadow-sm"
+                      style={{ backgroundColor: '#0d0d12', color: '#ffffff' }}
+                    >
+                      <SpyJamIcon className="w-2.5 h-2.5" style={{ backgroundColor: '#ffffff' }} />
+                    </span>
+                    <span
+                      className="text-[7px] sm:text-[8px] font-black tracking-[0.12em] uppercase"
+                      style={{ color: '#0d0d12' }}
+                    >
+                      SPY MIX
+                    </span>
+                  </div>
+
+                  <div className="relative flex-1 flex items-center justify-center my-0.5">
+                    <div className="absolute -left-2.5 sm:-left-3.5 w-[48%] aspect-square rounded-full overflow-hidden shadow-md ring-1 ring-black/20 brightness-90">
+                      <img
+                        src={mix.companion_avatars[0]}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleImageError(e)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="absolute -right-2.5 sm:-right-3.5 w-[48%] aspect-square rounded-full overflow-hidden shadow-md ring-1 ring-black/20 brightness-90">
+                      <img
+                        src={mix.companion_avatars[1] || mix.companion_avatars[0]}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleImageError(e)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="relative z-10 w-[62%] aspect-square rounded-full overflow-hidden shadow-[0_6px_16px_rgba(0,0,0,0.45)] ring-2 ring-black/25">
+                      <img
+                        src={mix.cover_art || DEFAULT_COVER_FALLBACK}
+                        alt={mix.artist}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleImageError(e, mix.cover_art || undefined)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="relative z-10 flex items-center">
+                    <p
+                      className="text-[8px] sm:text-[9px] font-black tracking-tight leading-tight truncate px-1 py-0.5 rounded-r border-l-2"
+                      style={{
+                        backgroundColor: 'rgba(13, 13, 18, 0.86)',
+                        borderLeftColor: '#ffffff',
+                        color: '#ffffff',
+                      }}
+                    >
+                      {mix.title}
+                    </p>
+                  </div>
+                </div>
+              ) : mix.card_palette_hex ? (
+                <div
+                  data-keep-dark="true"
+                  className="relative w-full h-full overflow-hidden bg-[#14141c]"
+                >
+                  <img
+                    src={mix.cover_art || DEFAULT_COVER_FALLBACK}
+                    alt={mix.artist}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleImageError(e, mix.cover_art || undefined)}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/15 pointer-events-none" />
+                  <span
+                    className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full flex items-center justify-center shadow-md"
+                    style={{ backgroundColor: mix.card_palette_hex, color: '#0b0b10' }}
+                  >
+                    <SpyJamIcon className="w-2.5 h-2.5" style={{ backgroundColor: '#0b0b10' }} />
+                  </span>
+                  <div className="absolute inset-x-0 bottom-1.5 sm:bottom-2 z-10 flex items-stretch gap-1">
+                    <span className="w-1 sm:w-1.5 shrink-0" style={{ backgroundColor: mix.card_palette_hex }} />
+                    <div
+                      className="flex-1 min-w-0 px-1.5 py-0.5 shadow-md"
+                      style={{ backgroundColor: mix.card_palette_hex, color: '#0b0b10' }}
+                    >
+                      <p className="text-[8px] sm:text-[10px] font-black tracking-tight leading-tight truncate">
+                        {mix.title}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <img
+                  src={mix.cover_art || DEFAULT_COVER_FALLBACK}
+                  alt={mix.artist}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleImageError(e, mix.cover_art || undefined)}
+                  className="w-full h-full object-cover"
+                />
+              )}
             </div>
 
             <div className="flex-1 min-w-0 text-left">
@@ -240,11 +350,13 @@ export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
                   onNavigateToAlbums();
                 }}
                 className="h-9 px-3 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-                title={
-                  language === 'vi'
-                    ? 'Mở thư mục Album để nghe hoặc chỉnh sửa'
-                    : 'Open Albums folder to play or edit'
-                }
+                title={pickLang(language, {
+                  vi: 'Mở thư mục Album để nghe hoặc chỉnh sửa',
+                  en: 'Open Albums folder to play or edit',
+                  ja: 'アルバムフォルダを開いて再生または編集',
+                  zh: '打开专辑文件夹以播放或编辑',
+                  ko: '앨범 폴더를 열어 재생하거나 편집하기',
+                })}
               >
                 <Library className="w-3.5 h-3.5" />
                 <span>{getTranslation(language, 'home.viewInAlbums')}</span>
@@ -257,7 +369,7 @@ export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
         <div className="px-5 sm:px-7 py-2 border-b border-white/[0.05] flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-500 select-none">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-6 text-center">#</span>
-            <span>{language === 'vi' ? 'Tiêu đề' : 'Title'}</span>
+            <span>{pickLang(language, { vi: 'Tiêu đề', en: 'Title', ja: 'タイトル', zh: '标题', ko: '제목' })}</span>
           </div>
           <Clock className="w-3.5 h-3.5 mr-1" />
         </div>
@@ -365,7 +477,13 @@ export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
                         });
                       }}
                       className="p-1.5 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.07] opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
-                      title={language === 'vi' ? 'Thêm bài hát vào Album' : 'Add to Album'}
+                      title={pickLang(language, {
+                        vi: 'Thêm bài hát vào Album',
+                        en: 'Add to Album',
+                        ja: 'アルバムに追加',
+                        zh: '添加到专辑',
+                        ko: '앨범에 추가',
+                      })}
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
                     </button>

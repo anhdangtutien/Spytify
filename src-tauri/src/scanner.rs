@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "wma", "webm"];
+const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "mp4", "aac", "opus", "wma", "webm"];
 
 pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
     let path = folder_path.as_ref();
@@ -20,8 +20,9 @@ pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
     }
     crate::proxy::register_allowed_audio_root(path);
 
-    // Step 1: Collect all audio candidate file paths using walkdir
+    // Step 1: Collect all audio candidate file paths recursively (following symlinks/junctions)
     let audio_files: Vec<PathBuf> = WalkDir::new(path)
+        .follow_links(true)
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
@@ -38,6 +39,29 @@ pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
 
     // Step 2: Extract metadata in parallel across all CPU cores with Rayon
     audio_files
+        .par_iter()
+        .filter_map(|file_path| extract_track_info(file_path))
+        .collect()
+}
+
+pub fn scan_files(file_paths: Vec<String>) -> Vec<Track> {
+    let valid_files: Vec<PathBuf> = file_paths
+        .into_iter()
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| p.exists() && p.is_file())
+        .filter(|p| {
+            p.extension()
+                .and_then(|s| s.to_str())
+                .map(|ext| SUPPORTED_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
+                .unwrap_or(false)
+        })
+        .collect();
+
+    for p in &valid_files {
+        crate::proxy::register_allowed_audio_file(p);
+    }
+
+    valid_files
         .par_iter()
         .filter_map(|file_path| extract_track_info(file_path))
         .collect()
@@ -331,4 +355,57 @@ pub fn write_metadata(
 
     let _ = tag.save_to_path(file_path, WriteOptions::default());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{scan_files, scan_folder};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn scan_folder_discovers_nested_m4a_and_scan_files_filters_audio_extensions() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(1);
+        let root = std::env::temp_dir().join(format!("spytify_scanner_test_{}", nonce));
+        let nested = root.join("sub").join("deep");
+        fs::create_dir_all(&nested).expect("create temp test folders");
+
+        let m4a_path = nested.join("Joji - Glimpse of Us.m4a");
+        let mp4_path = nested.join("Daft Punk - One More Time.mp4");
+        let mp3_upper_path = root.join("Coldplay - Yellow.MP3");
+        let txt_path = nested.join("readme.txt");
+
+        fs::write(&m4a_path, b"not-a-valid-m4a-header").expect("write dummy m4a");
+        fs::write(&mp4_path, b"not-a-valid-mp4-header").expect("write dummy mp4");
+        fs::write(&mp3_upper_path, b"not-a-valid-mp3-header").expect("write dummy mp3");
+        fs::write(&txt_path, b"ignore me").expect("write dummy txt");
+
+        let folder_tracks = scan_folder(&root);
+        let folder_paths: Vec<String> = folder_tracks
+            .iter()
+            .map(|t| t.path_or_url.to_lowercase())
+            .collect();
+        assert_eq!(folder_tracks.len(), 3);
+        assert!(folder_paths.iter().any(|p| p.ends_with("glimpse of us.m4a")));
+        assert!(folder_paths.iter().any(|p| p.ends_with("one more time.mp4")));
+        assert!(folder_paths.iter().any(|p| p.ends_with("yellow.mp3")));
+
+        let file_tracks = scan_files(vec![
+            m4a_path.to_string_lossy().to_string(),
+            mp4_path.to_string_lossy().to_string(),
+            txt_path.to_string_lossy().to_string(),
+        ]);
+        let file_paths: Vec<String> = file_tracks
+            .iter()
+            .map(|t| t.path_or_url.to_lowercase())
+            .collect();
+        assert_eq!(file_tracks.len(), 2);
+        assert!(file_paths.iter().any(|p| p.ends_with("glimpse of us.m4a")));
+        assert!(file_paths.iter().any(|p| p.ends_with("one more time.mp4")));
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

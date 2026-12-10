@@ -8,8 +8,8 @@ import {
 } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 import { Track } from '../types';
-import { getContrastTextColor, optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
-import { LanguageCode, getTranslation } from '../locales/i18n';
+import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, adjustVolumeByKey } from '../utils/trackUtils';
+import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 import { MarqueeText } from './MarqueeText';
 import { fetchLyrics, LyricsData } from '../services/lyricsService';
 import { MAX_CUSTOM_SLEEP_MINUTES, formatSleepTimerRemaining } from '../utils/sleepTimer';
@@ -63,6 +63,7 @@ interface PlayerBarProps {
   onToggleBackgroundPlay?: () => void;
   onToggleMv?: () => void;
   showMv?: boolean;
+  hasLocalVideo?: boolean;
   isMobilePlayerOpen?: boolean;
   onToggleMobilePlayer?: (isOpen: boolean) => void;
   isConnectHostActive?: boolean;
@@ -108,6 +109,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleBackgroundPlay,
   onToggleMv,
   showMv = false,
+  hasLocalVideo = false,
   isMobilePlayerOpen: externalIsMobilePlayerOpen,
   onToggleMobilePlayer,
   isConnectHostActive = false,
@@ -287,6 +289,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
   };
 
+  const handleVolumeKeyDown = (e: React.KeyboardEvent) => {
+    const next = adjustVolumeByKey(volume, e.key, e.shiftKey);
+    if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onVolumeChange(next);
+  };
+
   // Detect true live broadcast (never for local files, recorded sessions, or uninitialized metadata duration)
   const isLive = isTrackLiveStream({
     source: currentTrack?.source,
@@ -414,6 +424,40 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           </span>
         );
       default:
+        if (hasLocalVideo && onToggleMv) {
+          return (
+            <button
+              type="button"
+              onClick={onToggleMv}
+              title={
+                showMv
+                  ? pickLang(language, {
+                      vi: 'Đang phát Video Lossless • Nhấn để thu nhỏ',
+                      en: 'Playing Lossless Video • Click to minimize',
+                      ja: 'Lossless ビデオ再生中 • クリックで最小化',
+                      zh: '正在播放 Lossless 视频 • 点击最小化',
+                      ko: 'Lossless 비디오 재생 중 • 클릭하여 최소화',
+                    })
+                  : pickLang(language, {
+                      vi: 'Video Lossless • Nhấn để mở lại khung hình',
+                      en: 'Lossless Video • Click to watch video',
+                      ja: 'Lossless ビデオ • クリックして映像を表示',
+                      zh: 'Lossless 视频 • 点击查看视频画面',
+                      ko: 'Lossless 비디오 • 클릭하여 영상 보기',
+                    })
+              }
+              className={`text-[9px] font-bold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 font-mono whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                showMv
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30'
+                  : 'bg-[#14141a] hover:bg-[#1f1f28] text-emerald-400 hover:text-white border border-emerald-500/40 hover:border-emerald-400'
+              }`}
+            >
+              <Tv className={`w-2.5 h-2.5 shrink-0 ${showMv ? 'text-emerald-400 animate-pulse' : ''}`} />
+              <span className="whitespace-nowrap">LOSSLESS</span>
+              {showMv && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />}
+            </button>
+          );
+        }
         return (
           <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#16161c] text-white border border-white/20 font-mono whitespace-nowrap shrink-0">
             LOSSLESS
@@ -894,8 +938,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 style={{ backgroundColor: themeMode === 'light' ? '#cbd5e1' : '#1f1f28' }}
               >
                 <div 
-                  className="h-full rounded-full animate-pulse w-full opacity-75" 
-                  style={{ background: `linear-gradient(to right, ${accentColor}, #ffffff)` }}
+                  className="h-full rounded-full transition-all duration-300" 
+                  style={{ width: '0%', backgroundColor: accentColor }}
                 />
               </div>
               <span className="w-12 text-[10px] truncate" style={{ color: themeMode === 'light' ? '#64748b' : '#888899' }}>{getTranslation(language, 'search.loading')}</span>
@@ -1100,16 +1144,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         {(() => {
           const safeVolume = Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8));
           return (
-            <div className="flex items-center gap-1 shrink-0">
+            <div
+              data-volume-control="true"
+              onKeyDown={handleVolumeKeyDown}
+              className="flex items-center gap-1 shrink-0"
+            >
               <button
+                type="button"
                 onClick={handleMuteToggle}
-                title={safeVolume === 0 ? (language === 'vi' ? 'Bật âm lượng' : 'Unmute') : (language === 'vi' ? 'Tắt tiếng' : 'Mute')}
-                className="text-[#777] hover:text-white transition-colors cursor-pointer shrink-0"
+                title={safeVolume === 0 ? (language === 'vi' ? 'Bật âm lượng (↑/↓ để chỉnh)' : 'Unmute (Arrow keys to adjust)') : (language === 'vi' ? `Tắt tiếng • ${Math.round(safeVolume * 100)}% (↑/↓ để chỉnh)` : `Mute • ${Math.round(safeVolume * 100)}% (Arrow keys to adjust)`)}
+                className="text-[#777] hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 rounded"
               >
                 {safeVolume === 0 ? <VolumeX className="w-4 h-4" style={{ color: accentColor }} /> : <Volume2 className="w-4 h-4" />}
               </button>
               <div
-                title={`${language === 'vi' ? 'Âm lượng' : 'Volume'}: ${Math.round(safeVolume * 100)}%`}
+                title={`${language === 'vi' ? 'Âm lượng' : 'Volume'}: ${Math.round(safeVolume * 100)}% (${language === 'vi' ? 'Kéo, cuộn chuột hoặc phím mũi tên' : 'Drag, scroll, or arrow keys'})`}
                 onWheel={(e) => {
                   e.preventDefault();
                   const delta = safeVolume <= 0.15 ? 0.01 : 0.02;
@@ -1120,7 +1169,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 className={`relative flex items-center ${isCompact ? 'w-12 xl:w-16' : 'w-20 xl:w-24'} h-4 group cursor-pointer transition-all`}
               >
                 <div 
-                  className="absolute w-full h-[4px] rounded-full group-hover:h-[6px] transition-all overflow-hidden border border-black/5"
+                  className="absolute w-full h-[4px] rounded-full group-hover:h-[6px] group-focus-within:h-[6px] transition-all overflow-hidden border border-black/5"
                   style={{ backgroundColor: themeMode === 'light' ? '#cbd5e1' : '#1f1f28' }}
                 >
                   <div 
@@ -1128,13 +1177,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     style={{ width: `${safeVolume * 100}%`, backgroundColor: accentColor }} 
                   />
                 </div>
-                {/* Thumb handle on hover */}
+                {/* Thumb handle on hover / keyboard focus */}
                 <div
-                  className="absolute w-2.5 h-2.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none -translate-x-1/2 shadow-md border border-white"
+                  className="absolute w-2.5 h-2.5 rounded-full opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pointer-events-none -translate-x-1/2 shadow-md border border-white"
                   style={{ left: `${safeVolume * 100}%`, backgroundColor: accentColor, boxShadow: `0 0 6px ${accentColor}` }}
                 />
                 <input
-                  type="range" min={0} max={1} step={0.005} value={safeVolume}
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.005}
+                  value={safeVolume}
+                  aria-label={getTranslation(language, 'player.volume')}
+                  onKeyDown={handleVolumeKeyDown}
                   onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
                   className="absolute w-full opacity-0 h-full cursor-pointer"
                 />
@@ -1232,10 +1287,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
         {/* Cover Art & Mobile MV Slot */}
         <div className="my-auto py-2 flex flex-col items-center justify-center gap-3">
+          {(() => {
+            const hasMobileVideo = currentTrack?.source === 'youtube' || (currentTrack?.source === 'local' && hasLocalVideo);
+            return (
+              <>
           <div
             id="mobile-cover-art-slot"
             className={`${
-              showMv && currentTrack?.source === 'youtube'
+              showMv && hasMobileVideo
                 ? 'w-full max-w-[92vw] aspect-video'
                 : 'w-64 h-64 max-w-[72vw] max-h-[72vw]'
             } rounded-3xl overflow-hidden border border-white/15 shadow-2xl bg-black flex items-center justify-center transition-all duration-300 relative`}
@@ -1248,18 +1307,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 referrerPolicy="no-referrer"
                 onError={(e) => handleImageError(e, currentTrack.path_or_url || currentTrack.id)}
                 className={`w-full h-full object-cover transition-opacity duration-300 ${
-                  showMv && currentTrack?.source === 'youtube' ? 'opacity-0' : 'opacity-100'
+                  showMv && hasMobileVideo ? 'opacity-0' : 'opacity-100'
                 }`}
               />
             ) : (
               <Music className={`w-16 h-16 text-zinc-600 transition-opacity duration-300 ${
-                showMv && currentTrack?.source === 'youtube' ? 'opacity-0' : 'opacity-100'
+                showMv && hasMobileVideo ? 'opacity-0' : 'opacity-100'
               }`} />
             )}
           </div>
 
-          {/* Option: Toggle between Cover Art & YouTube MV */}
-          {currentTrack?.source === 'youtube' && onToggleMv && (
+          {/* Option: Toggle between Cover Art & Video MV */}
+          {hasMobileVideo && onToggleMv && (
             <div className="inline-flex items-center p-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-md z-10 shadow-lg">
               <button
                 type="button"
@@ -1282,15 +1341,20 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
                   showMv
-                    ? 'bg-rose-500 text-white shadow-md shadow-rose-500/30'
+                    ? hasLocalVideo
+                      ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                      : 'bg-rose-500 text-white shadow-md shadow-rose-500/30'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <Tv className="w-3.5 h-3.5" />
-                <span>{language === 'vi' ? 'Video MV' : 'Music Video'}</span>
+                <span>{hasLocalVideo ? 'LOSSLESS' : language === 'vi' ? 'Video MV' : 'Music Video'}</span>
               </button>
             </div>
           )}
+              </>
+            );
+          })()}
         </div>
 
         {/* Title, Favorite & Actions */}
@@ -1418,8 +1482,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           </div>
 
           {/* Volume Slider */}
-          <div className="flex items-center gap-3 px-2">
-            <button type="button" onClick={handleMuteToggle} className="text-zinc-400 cursor-pointer">
+          <div data-volume-control="true" onKeyDown={handleVolumeKeyDown} className="flex items-center gap-3 px-2">
+            <button type="button" onClick={handleMuteToggle} className="text-zinc-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 rounded">
               {volume === 0 ? <VolumeX className="w-4 h-4" style={{ color: accentColor }} /> : <Volume2 className="w-4 h-4" />}
             </button>
             <div className="relative flex-1 h-4 flex items-center">
@@ -1432,6 +1496,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 max={1}
                 step={0.005}
                 value={Math.max(0, Math.min(1, volume))}
+                aria-label={getTranslation(language, 'player.volume')}
+                onKeyDown={handleVolumeKeyDown}
                 onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />

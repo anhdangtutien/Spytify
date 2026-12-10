@@ -1,5 +1,6 @@
 import {
   CommunityFileAttachment,
+  MessageEditHistoryEntry,
   MessageReplyRef,
   SharedAlbumEmbed,
   Track,
@@ -12,6 +13,7 @@ export const MAX_CHAT_FILE_SIZE_LIMIT = 10 * 1024 * 1024;
 export const MAX_SHARED_ALBUM_TRACKS = 50;
 export const MAX_REACTION_EMOJIS = 12;
 export const MAX_REACTORS_PER_EMOJI = 200;
+export const MAX_EDIT_HISTORY_ENTRIES = 20;
 
 export interface MessageEnvelopePayload {
   content: string;
@@ -19,6 +21,28 @@ export interface MessageEnvelopePayload {
   reply_to?: MessageReplyRef | null;
   reactions?: Record<string, string[]> | null;
   album_embed?: SharedAlbumEmbed | null;
+  pinned?: boolean | null;
+  pinned_by?: string | null;
+  pinned_at?: string | null;
+  edit_history?: MessageEditHistoryEntry[] | null;
+}
+
+export function sanitizeEditHistory(raw?: unknown): MessageEditHistoryEntry[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned: MessageEditHistoryEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.content !== 'string' || typeof entry.edited_at !== 'string') continue;
+    const editedAt = entry.edited_at.trim().slice(0, 64);
+    if (!editedAt) continue;
+    cleaned.push({
+      content: entry.content.slice(0, 2000),
+      edited_at: editedAt,
+    });
+  }
+  if (cleaned.length === 0) return undefined;
+  return cleaned.slice(-MAX_EDIT_HISTORY_ENTRIES);
 }
 
 export function sanitizeReactions(
@@ -142,13 +166,23 @@ export function encodeMessageEnvelope(input: MessageEnvelopePayload): string {
   const safeReply = sanitizeReplyRef(input.reply_to);
   const safeReactions = sanitizeReactions(input.reactions);
   const safeAlbum = sanitizeSharedAlbum(input.album_embed);
+  const safePinned = Boolean(input.pinned);
+  const safePinnedBy =
+    safePinned && typeof input.pinned_by === 'string' && input.pinned_by.trim()
+      ? input.pinned_by.trim().slice(0, 160)
+      : undefined;
+  const safePinnedAt =
+    safePinned && typeof input.pinned_at === 'string' && input.pinned_at.trim()
+      ? input.pinned_at.trim().slice(0, 64)
+      : undefined;
+  const safeEditHistory = sanitizeEditHistory(input.edit_history);
 
-  if (!safeFile && !safeReply && !safeReactions && !safeAlbum) {
+  if (!safeFile && !safeReply && !safeReactions && !safeAlbum && !safePinned && !safeEditHistory) {
     return safeContent;
   }
 
   // Backward-compatible v1 format when only a file attachment is present
-  if (safeFile && !safeReply && !safeReactions && !safeAlbum) {
+  if (safeFile && !safeReply && !safeReactions && !safeAlbum && !safePinned && !safeEditHistory) {
     return `${FILE_ATTACHMENT_CONTENT_PREFIX}${JSON.stringify({
       content: safeContent,
       file_attachment: safeFile,
@@ -162,6 +196,14 @@ export function encodeMessageEnvelope(input: MessageEnvelopePayload): string {
   if (safeReply) envelope.reply_to = safeReply;
   if (safeReactions) envelope.reactions = safeReactions;
   if (safeAlbum) envelope.album_embed = safeAlbum;
+  if (safePinned) {
+    envelope.pinned = true;
+    if (safePinnedBy) envelope.pinned_by = safePinnedBy;
+    if (safePinnedAt) envelope.pinned_at = safePinnedAt;
+  }
+  if (safeEditHistory) {
+    envelope.edit_history = safeEditHistory;
+  }
 
   return `${MESSAGE_ENVELOPE_V2_PREFIX}${JSON.stringify(envelope)}`;
 }
@@ -175,6 +217,10 @@ export function decodeMessageEnvelope(
   reply_to: MessageReplyRef | null;
   reactions: Record<string, string[]> | undefined;
   album_embed: SharedAlbumEmbed | null;
+  pinned: boolean;
+  pinned_by: string | null;
+  pinned_at: string | null;
+  edit_history: MessageEditHistoryEntry[] | undefined;
 } {
   const text = typeof rawContent === 'string' ? rawContent : '';
   const safeExistingFile = isValidFileAttachment(existingFile) ? existingFile : null;
@@ -183,6 +229,7 @@ export function decodeMessageEnvelope(
     try {
       const payload = JSON.parse(text.slice(MESSAGE_ENVELOPE_V2_PREFIX.length));
       if (payload && typeof payload.content === 'string') {
+        const pinned = Boolean(payload.pinned);
         return {
           content: payload.content,
           file_attachment: isValidFileAttachment(payload.file_attachment)
@@ -191,6 +238,10 @@ export function decodeMessageEnvelope(
           reply_to: sanitizeReplyRef(payload.reply_to) || null,
           reactions: sanitizeReactions(payload.reactions),
           album_embed: sanitizeSharedAlbum(payload.album_embed) || null,
+          pinned,
+          pinned_by: pinned && typeof payload.pinned_by === 'string' ? payload.pinned_by.slice(0, 160) : null,
+          pinned_at: pinned && typeof payload.pinned_at === 'string' ? payload.pinned_at.slice(0, 64) : null,
+          edit_history: sanitizeEditHistory(payload.edit_history),
         };
       }
     } catch {
@@ -200,6 +251,10 @@ export function decodeMessageEnvelope(
         reply_to: null,
         reactions: undefined,
         album_embed: null,
+        pinned: false,
+        pinned_by: null,
+        pinned_at: null,
+        edit_history: undefined,
       };
     }
   }
@@ -214,6 +269,10 @@ export function decodeMessageEnvelope(
           reply_to: null,
           reactions: undefined,
           album_embed: null,
+          pinned: false,
+          pinned_by: null,
+          pinned_at: null,
+          edit_history: undefined,
         };
       }
     } catch {}
@@ -225,6 +284,10 @@ export function decodeMessageEnvelope(
     reply_to: null,
     reactions: undefined,
     album_embed: null,
+    pinned: false,
+    pinned_by: null,
+    pinned_at: null,
+    edit_history: undefined,
   };
 }
 

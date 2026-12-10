@@ -2,7 +2,7 @@ import {
   applyCors,
   authenticateApiCaller,
   buildSupabaseRestHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
   getSupabaseServerConfig,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
@@ -10,7 +10,7 @@ import {
 } from './_security.js';
 
 const MAX_BODY_BYTES = 128 * 1024;
-const DEFAULT_ADMIN_EMAILS = ['lenguyenminhtriet2077@gmail.com'];
+const DEFAULT_ADMIN_EMAILS = ['lenguyenminhtriet2077@gmail.com', 'spytifycorp@gmail.com'];
 const DEFAULT_ADMIN_USER_IDS = ['usr_ea9b7b2f6f64c38be1'];
 
 export function isTrustedAdminReleaseUrl(rawUrl, requireInstallerExt = false) {
@@ -335,12 +335,12 @@ export default async function handler(req, res) {
   }
 
   if (
-    !checkRateLimit(req, res, {
+    !(await checkDistributedRateLimit(req, res, {
       bucket: 'admin_cfg',
       limit: 30,
       windowMs: 60_000,
       keySuffix: verifiedUserId,
-    })
+    }))
   ) {
     return;
   }

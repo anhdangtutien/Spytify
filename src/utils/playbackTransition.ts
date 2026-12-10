@@ -31,13 +31,22 @@ export interface YouTubeInfoTimeParams {
   isVideoConfirmed: boolean;
   hasMatchingVideoId: boolean;
   elapsedSinceSwitchMs: number;
+  expectStartNearZero?: boolean;
 }
 
 /**
  * Filters out stale currentTime ticks emitted by a previous YouTube video
- * while the new track is switching or initializing.
+ * (or pre-restart end-of-track ticks during Repeat-One) while switching to 0:00.
  */
 export function shouldAcceptYouTubeInfoTime(params: YouTubeInfoTimeParams): boolean {
+  if (
+    params.expectStartNearZero &&
+    params.elapsedSinceSwitchMs < 3500 &&
+    params.rawCurrentTime > 3.0
+  ) {
+    return false;
+  }
+
   if (params.hasMatchingVideoId || params.isVideoConfirmed) {
     return true;
   }
@@ -91,6 +100,25 @@ export function shouldRemountYouTubeIframe(params: YouTubeRemountParams): boolea
     params.forceRemount ||
     !params.isIframeReady ||
     !params.hadStartedPlaying
+  );
+}
+
+/**
+ * Uses seekTo(0) + playVideo instead of loadVideoById when repeating the exact
+ * same ready video on the same YouTube iframe channel.
+ */
+export function shouldUseSeekToZeroForYouTubeRepeat(params: {
+  currentSrcId: string | null;
+  targetVideoId: string;
+  isIframeReady: boolean;
+  isSameChannel: boolean;
+}): boolean {
+  return (
+    params.isSameChannel &&
+    params.isIframeReady &&
+    Boolean(params.currentSrcId) &&
+    Boolean(params.targetVideoId) &&
+    params.currentSrcId === params.targetVideoId
   );
 }
 

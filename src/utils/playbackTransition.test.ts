@@ -4,6 +4,7 @@ import {
   shouldAcceptYouTubeInfoTime,
   canConfirmYouTubeVideoFromTime,
   shouldRemountYouTubeIframe,
+  shouldUseSeekToZeroForYouTubeRepeat,
   isTrackLiveStream,
 } from './playbackTransition';
 
@@ -305,6 +306,59 @@ describe('playbackTransition', () => {
           currentTime: 90000,
           duration: 0,
           trackDurationSecs: 0,
+        })
+      ).toBe(false);
+    });
+  });
+
+  describe('Repeat-One fresh-start & seekTo(0) guards', () => {
+    it('rejects stale end-of-track currentTime ticks during Repeat-One even when videoId matches', () => {
+      expect(
+        shouldAcceptYouTubeInfoTime({
+          rawCurrentTime: 271.5,
+          isVideoConfirmed: true,
+          hasMatchingVideoId: true,
+          elapsedSinceSwitchMs: 300,
+          expectStartNearZero: true,
+        })
+      ).toBe(false);
+
+      expect(
+        shouldAcceptYouTubeInfoTime({
+          rawCurrentTime: 0.4,
+          isVideoConfirmed: true,
+          hasMatchingVideoId: true,
+          elapsedSinceSwitchMs: 300,
+          expectStartNearZero: true,
+        })
+      ).toBe(true);
+    });
+
+    it('uses seekTo(0) when repeating the same ready video on the same YouTube channel', () => {
+      expect(
+        shouldUseSeekToZeroForYouTubeRepeat({
+          currentSrcId: 'aAkMkVFwAoo',
+          targetVideoId: 'aAkMkVFwAoo',
+          isIframeReady: true,
+          isSameChannel: true,
+        })
+      ).toBe(true);
+
+      expect(
+        shouldUseSeekToZeroForYouTubeRepeat({
+          currentSrcId: 'aAkMkVFwAoo',
+          targetVideoId: 'dQw4w9WgXcQ',
+          isIframeReady: true,
+          isSameChannel: true,
+        })
+      ).toBe(false);
+
+      expect(
+        shouldUseSeekToZeroForYouTubeRepeat({
+          currentSrcId: 'aAkMkVFwAoo',
+          targetVideoId: 'aAkMkVFwAoo',
+          isIframeReady: false,
+          isSameChannel: true,
         })
       ).toBe(false);
     });

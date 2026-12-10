@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Maximize2, X, Music, Volume2, Volume1, VolumeX, Phone, PhoneOff, MessageCircle } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Track } from '../types';
-import { optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
+import { optimizeThumbnailUrl, handleImageError, adjustVolumeByKey } from '../utils/trackUtils';
 import { LanguageCode } from '../locales/i18n';
 
 function formatTime(secs: number): string {
@@ -193,6 +193,15 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     onVolumeChange(Math.round(ratio * 200) / 200);
+  };
+
+  const handleVolumeKeyDown = (e: React.KeyboardEvent) => {
+    if (!onVolumeChange) return;
+    const next = adjustVolumeByKey(safeVolume, e.key, e.shiftKey);
+    if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onVolumeChange(next);
   };
 
   const handleStartDragging = (e: React.MouseEvent) => {
@@ -433,6 +442,8 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
           {/* Volume Control & Interactive Slider */}
           {onVolumeChange && (
             <div 
+              data-volume-control="true"
+              onKeyDown={handleVolumeKeyDown}
               className="flex items-center gap-1 shrink-0 no-drag pr-0.5"
               style={{ WebkitAppRegion: 'no-drag' } as any}
             >
@@ -449,13 +460,13 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                 title={
                   safeVolume === 0
                     ? isVi
-                      ? 'Bật âm lượng (Cuộn chuột để tăng/giảm)'
-                      : 'Unmute (Scroll to adjust)'
+                      ? 'Bật âm lượng (Cuộn chuột hoặc ↑/↓ để chỉnh)'
+                      : 'Unmute (Scroll or arrow keys to adjust)'
                     : isVi
-                    ? `Âm lượng: ${Math.round(safeVolume * 100)}% (Cuộn chuột để tăng/giảm)`
-                    : `Volume: ${Math.round(safeVolume * 100)}% (Scroll to adjust)`
+                    ? `Âm lượng: ${Math.round(safeVolume * 100)}% (Cuộn chuột hoặc ↑/↓ để chỉnh)`
+                    : `Volume: ${Math.round(safeVolume * 100)}% (Scroll or arrow keys to adjust)`
                 }
-                className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
               >
                 {safeVolume === 0 ? (
                   <VolumeX className="w-3.5 h-3.5 text-rose-400" />
@@ -466,7 +477,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                 )}
               </button>
 
-              {/* Volume Slider Bar — always visible for quick mouse adjusting */}
+              {/* Volume Slider Bar — always visible for quick mouse & keyboard adjusting */}
               {!isSuperNarrow && (
                 <div
                   onClick={handleVolumeSeek}
@@ -479,12 +490,12 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                   }}
                   title={
                     isVi
-                      ? `Âm lượng: ${Math.round(safeVolume * 100)}% (Kéo hoặc cuộn chuột)`
-                      : `Volume: ${Math.round(safeVolume * 100)}% (Drag or scroll)`
+                      ? `Âm lượng: ${Math.round(safeVolume * 100)}% (Kéo, cuộn chuột hoặc phím mũi tên)`
+                      : `Volume: ${Math.round(safeVolume * 100)}% (Drag, scroll, or arrow keys)`
                   }
                   className="w-16 sm:w-20 h-4 flex items-center cursor-pointer group/vol relative"
                 >
-                  <div className="w-full h-[3px] group-hover/vol:h-[5px] bg-white/20 rounded-full overflow-hidden transition-all">
+                  <div className="w-full h-[3px] group-hover/vol:h-[5px] group-focus-within/vol:h-[5px] bg-white/20 rounded-full overflow-hidden transition-all">
                     <div
                       className="h-full rounded-full transition-all"
                       style={{ width: `${safeVolume * 100}%`, backgroundColor: accentColor }}
@@ -496,6 +507,8 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
                     max={1}
                     step={0.005}
                     value={safeVolume}
+                    aria-label={isVi ? 'Âm lượng' : 'Volume'}
+                    onKeyDown={handleVolumeKeyDown}
                     onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer no-drag"
                   />

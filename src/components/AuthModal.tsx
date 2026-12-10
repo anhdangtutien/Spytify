@@ -53,6 +53,9 @@ import {
   isValidDisplayName,
   hasValidEmail,
   evaluatePasswordStrength,
+  isOfficialSpytifyEmail,
+  OFFICIAL_SPYTIFY_USERNAME,
+  OFFICIAL_SPYTIFY_DISPLAY_NAME,
 } from '../utils/authValidation';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 import {
@@ -128,7 +131,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     isValidDisplayName(setupCredentialsUser?.display_name) ? setupCredentialsUser!.display_name! : ''
   );
   const [setupUsernameInput, setSetupUsernameInput] = useState(
-    isValidUsername(setupCredentialsUser?.username) ? setupCredentialsUser!.username : ''
+    isValidUsername(setupCredentialsUser?.username, setupCredentialsUser?.email)
+      ? setupCredentialsUser!.username
+      : ''
   );
   const [setupPasswordInput, setSetupPasswordInput] = useState('');
   const [setupConfirmPasswordInput, setSetupConfirmPasswordInput] = useState('');
@@ -215,10 +220,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setPendingCredentialUser(setupCredentialsUser);
       setPendingSetupNeedsPassword(setupRequirements ? setupRequirements.needsPassword : true);
       setSetupDisplayNameInput(
-        isValidDisplayName(setupCredentialsUser.display_name) ? setupCredentialsUser.display_name : ''
+        isValidDisplayName(setupCredentialsUser.display_name)
+          ? setupCredentialsUser.display_name
+          : isOfficialSpytifyEmail(setupCredentialsUser.email)
+            ? OFFICIAL_SPYTIFY_DISPLAY_NAME
+            : ''
       );
       setSetupUsernameInput(
-        isValidUsername(setupCredentialsUser.username) ? setupCredentialsUser.username : ''
+        isValidUsername(setupCredentialsUser.username, setupCredentialsUser.email)
+          ? setupCredentialsUser.username
+          : isOfficialSpytifyEmail(setupCredentialsUser.email)
+            ? OFFICIAL_SPYTIFY_USERNAME
+            : ''
       );
       setSetupPasswordInput('');
       setSetupConfirmPasswordInput('');
@@ -1065,7 +1078,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const usernameErr = validateUsername(cleanUsername, language);
+    const usernameErr = validateUsername(cleanUsername, language, cleanEmail);
     if (usernameErr) {
       setError(usernameErr);
       return;
@@ -1370,8 +1383,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
         setPendingCredentialUser(user);
         setPendingSetupNeedsPassword(needsPwd);
-        setSetupDisplayNameInput(isValidDisplayName(user.display_name) ? user.display_name : '');
-        setSetupUsernameInput(isValidUsername(user.username) ? user.username : '');
+        setSetupDisplayNameInput(
+          isValidDisplayName(user.display_name)
+            ? user.display_name
+            : isOfficialSpytifyEmail(user.email)
+              ? OFFICIAL_SPYTIFY_DISPLAY_NAME
+              : ''
+        );
+        setSetupUsernameInput(
+          isValidUsername(user.username, user.email)
+            ? user.username
+            : isOfficialSpytifyEmail(user.email)
+              ? OFFICIAL_SPYTIFY_USERNAME
+              : ''
+        );
         setSetupPasswordInput('');
         setSetupConfirmPasswordInput('');
         setActiveTab('login');
@@ -1496,7 +1521,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     const cleanUsername = sanitizeUsernameInput(setupUsernameInput);
-    const usernameErr = validateUsername(cleanUsername, language);
+    const usernameErr = validateUsername(cleanUsername, language, pendingCredentialUser.email);
     if (usernameErr) {
       setError(usernameErr);
       return;
@@ -1541,7 +1566,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     const cleanUsername = sanitizeUsernameInput(setupUsernameInput);
-    const usernameErr = validateUsername(cleanUsername, language);
+    const usernameErr = validateUsername(cleanUsername, language, pendingCredentialUser.email);
     if (usernameErr) {
       setError(usernameErr);
       return;
@@ -1689,7 +1714,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {pendingCredentialUser ? (() => {
           const setupNeedsEmail = !hasValidEmail(pendingCredentialUser.email);
           const setupPwdEval = evaluatePasswordStrength(setupPasswordInput, language);
-          const setupUsernameValid = isValidUsername(setupUsernameInput);
+          const setupUsernameValid = isValidUsername(setupUsernameInput, pendingCredentialUser.email);
           const setupDisplayNameValid = isValidDisplayName(setupDisplayNameInput);
           const canAdvanceStep1 =
             !loading &&

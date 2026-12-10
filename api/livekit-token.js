@@ -2,7 +2,7 @@ import {
   applyCors,
   authenticateApiCaller,
   buildSupabaseRestHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
   getSupabaseServerConfig,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
@@ -347,7 +347,7 @@ export default async function handler(req, res) {
     return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
-  if (!checkRateLimit(req, res, { bucket: 'lk_ip', limit: 20, windowMs: 60_000 })) {
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'lk_ip', limit: 20, windowMs: 60_000 }))) {
     return;
   }
 
@@ -357,12 +357,12 @@ export default async function handler(req, res) {
   }
 
   if (
-    !checkRateLimit(req, res, {
+    !(await checkDistributedRateLimit(req, res, {
       bucket: 'lk_usr',
       limit: 15,
       windowMs: 60_000,
       keySuffix: auth.userId,
-    })
+    }))
   ) {
     return;
   }

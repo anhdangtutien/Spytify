@@ -559,7 +559,9 @@ async fn handle_local_file(
         "audio/flac"
     } else if lower_path.ends_with(".ogg") {
         "audio/ogg"
-    } else if lower_path.ends_with(".m4a") || lower_path.ends_with(".mp4") {
+    } else if lower_path.ends_with(".mp4") {
+        "video/mp4"
+    } else if lower_path.ends_with(".m4a") {
         "audio/mp4"
     } else if lower_path.ends_with(".wav") {
         "audio/wav"

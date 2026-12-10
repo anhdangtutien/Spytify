@@ -816,6 +816,12 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     ).toBe(true);
     expect(
       adminConfigHelpers.isAuthorizedAdminProfile(
+        { id: 'usr_9481e0971887170122', email: 'spytifycorp@gmail.com' },
+        env
+      )
+    ).toBe(true);
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(
         { id: 'usr_random', email: 'attacker@evil.example' },
         env
       )
@@ -2109,14 +2115,17 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       ok: true,
       saved: true,
       emailSent: false,
-      supportEmail: 'lenguyenminhtriet2077@gmail.com',
+      supportEmail: 'spytifycorp@gmail.com',
     });
     expect(archivedRecord?.room_id).toBe('spytify_support_tickets');
     expect(archivedRecord?.id).toMatch(/^tkt_/);
 
-    // 3. Sends email via Resend with Reply-To = user email and HTML-escaped fields when RESEND_API_KEY is configured
+    // 3. Sends email via Resend with Reply-To = user email, safe PNG attachments, and HTML-escaped fields when RESEND_API_KEY is configured
     env.RESEND_API_KEY = 're_test_key_123';
     let resendPayload: any = null;
+    let archivedWithAttachment: any = null;
+    const samplePngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8bQAAAAASUVORK5CYII=';
+    const samplePngDataUrl = `data:image/png;base64,${samplePngBase64}`;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
@@ -2125,6 +2134,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
           return { ok: true, status: 200, text: async () => '{"id":"email_123"}' };
         }
         if (String(url).includes('spytify_direct_messages')) {
+          archivedWithAttachment = JSON.parse(String(init?.body || '{}'));
           return { ok: true, status: 201, text: async () => '' };
         }
         return { ok: true, status: 200, text: async () => '[]' };
@@ -2140,6 +2150,7 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
           category: 'security',
           title: 'XSS <script>alert(1)</script> probe',
           description: 'Detailed description containing <b>html</b> payload for escaping check.',
+          attachments: [{ name: 'bug-proof.png', mimeType: 'image/png', dataUrl: samplePngDataUrl }],
           appVersion: '1.4.0',
           username: 'tester2',
         },
@@ -2151,12 +2162,56 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       ok: true,
       saved: true,
       emailSent: true,
-      supportEmail: 'lenguyenminhtriet2077@gmail.com',
+      supportEmail: 'spytifycorp@gmail.com',
     });
-    expect(resendPayload?.to).toEqual(['lenguyenminhtriet2077@gmail.com']);
+    expect(resendPayload?.to).toEqual(['spytifycorp@gmail.com']);
     expect(resendPayload?.reply_to).toBe('reporter2@example.com');
     expect(resendPayload?.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(resendPayload?.html).not.toContain('<script>alert(1)</script>');
+    expect(resendPayload?.attachments).toEqual([
+      { filename: 'bug-proof.png', content: samplePngBase64, content_type: 'image/png' },
+    ]);
+    expect(String(archivedWithAttachment?.content || '')).toContain('bug-proof.png');
+    expect(String(archivedWithAttachment?.content || '')).not.toContain('data:image/png');
+
+    // Reject SVG or > 3 attachments cleanly with 400
+    const resSvg400 = createMockRes();
+    await supportTicketHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', 'x-forwarded-for': '203.0.113.10' },
+        body: {
+          email: 'reporter2@example.com',
+          category: 'bug',
+          title: 'Invalid image type test',
+          description: 'Trying to upload an SVG attachment should be blocked safely.',
+          attachments: [{ name: 'evil.svg', mimeType: 'image/svg+xml', dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' }],
+        },
+      },
+      resSvg400
+    );
+    expect(resSvg400.statusCode).toBe(400);
+
+    const resTooMany400 = createMockRes();
+    await supportTicketHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', 'x-forwarded-for': '203.0.113.11' },
+        body: {
+          email: 'reporter2@example.com',
+          category: 'bug',
+          title: 'Too many images test',
+          description: 'Trying to upload more than three images should be blocked safely.',
+          attachments: Array.from({ length: 4 }, (_, i) => ({
+            name: `img-${i}.png`,
+            mimeType: 'image/png',
+            dataUrl: samplePngDataUrl,
+          })),
+        },
+      },
+      resTooMany400
+    );
+    expect(resTooMany400.statusCode).toBe(400);
 
     // 4. Community API blocks accessing spytify_support_tickets or editing tkt_* records
     const callerToken = signSpytifySessionToken({
@@ -2330,5 +2385,178 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     expect(takeoverIdx).toBeGreaterThan(-1);
     const takeoverSnippet = communityViewSource.slice(takeoverIdx, takeoverIdx + 240);
     expect(takeoverSnippet).not.toContain('handleLeaveVoiceCallRef');
+  });
+
+  it('reserves @spytify exclusively for spytifycorp@gmail.com and computes its deterministic official ID', () => {
+    expect(accountHelpers.generateDeterministicUserId('spytifycorp@gmail.com')).toBe(
+      'usr_9481e0971887170122'
+    );
+    expect(accountHelpers.isReservedUsernameForEmail('spytify', 'spytifycorp@gmail.com')).toBe(false);
+    expect(accountHelpers.isReservedUsernameForEmail('spytify', 'impostor@gmail.com')).toBe(true);
+    expect(accountHelpers.isReservedUsernameForEmail('admin', 'spytifycorp@gmail.com')).toBe(true);
+  });
+
+  it('enforces permissions on api/community.js pin_message and preserves message content via applyPinToEncodedContent', async () => {
+    const pinnedPlain = communityHelpers.applyPinToEncodedContent(
+      'Server announcement',
+      true,
+      'usr_owner',
+      '2026-12-10T16:40:00.000Z'
+    );
+    expect(pinnedPlain).toContain('spytify-msg-v2:');
+    const unpinnedPlain = communityHelpers.applyPinToEncodedContent(pinnedPlain, false, null, null);
+    expect(unpinnedPlain).toBe('Server announcement');
+
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'pin-test-session-secret';
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+
+    const memberToken = sec.signSpytifySessionToken({
+      userId: 'usr_member',
+      username: 'member_user',
+      secret: env.SPYTIFY_SESSION_SECRET,
+    });
+    const ownerToken = sec.signSpytifySessionToken({
+      userId: 'usr_owner',
+      username: 'owner_user',
+      secret: env.SPYTIFY_SESSION_SECRET,
+    });
+    const outsiderToken = sec.signSpytifySessionToken({
+      userId: 'usr_outsider',
+      username: 'outsider_user',
+      secret: env.SPYTIFY_SESSION_SECRET,
+    });
+    const officialAdminToken = sec.signSpytifySessionToken({
+      userId: 'usr_9481e0971887170122',
+      username: 'spytifycorp',
+      secret: env.SPYTIFY_SESSION_SECRET,
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('spytify_community_messages?select=') && u.includes('msg_srv_1')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([{ id: 'msg_srv_1', server_id: 'srv_1', sender_id: 'usr_member', content: 'Hello server' }]),
+          };
+        }
+        if (u.includes('spytify_direct_messages?select=') && u.includes('msg_srv_1')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+        if (u.includes('spytify_direct_messages?select=') && u.includes('msg_dm_1')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                { id: 'msg_dm_1', room_id: 'dm_usr_member_usr_owner', sender_id: 'usr_owner', content: 'DM note' },
+              ]),
+          };
+        }
+        if (u.includes('spytify_community_messages?select=') && u.includes('msg_dm_1')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+        if (u.includes('spytify_community_messages?select=') && u.includes('msg_spytify_official_welcome_v1')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+        if (u.includes('spytify_direct_messages?select=') && u.includes('msg_spytify_official_welcome_v1')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'msg_spytify_official_welcome_v1',
+                  room_id: 'spytify_srv_chat_srv_spytify_official',
+                  sender_id: 'usr_9481e0971887170122',
+                  content: 'Welcome to Spytify',
+                },
+              ]),
+          };
+        }
+        if (u.includes('spytify_community_servers') && u.includes('id=eq.srv_1')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  server_data: {
+                    id: 'srv_1',
+                    name: 'Test Server',
+                    owner_id: 'usr_owner',
+                    moderator_ids: [],
+                    member_ids: ['usr_owner', 'usr_member'],
+                  },
+                },
+              ]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+
+    const resSrvMember403 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${memberToken}` },
+        body: { action: 'pin_message', messageId: 'msg_srv_1', pinned: true },
+      },
+      resSrvMember403
+    );
+    expect(resSrvMember403.statusCode).toBe(403);
+
+    const resSrvOwner200 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${ownerToken}` },
+        body: { action: 'pin_message', messageId: 'msg_srv_1', pinned: true },
+      },
+      resSrvOwner200
+    );
+    expect(resSrvOwner200.statusCode).toBe(200);
+    expect(resSrvOwner200.json()?.pinned).toBe(true);
+
+    const resDmOutsider403 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${outsiderToken}` },
+        body: { action: 'pin_message', messageId: 'msg_dm_1', pinned: true },
+      },
+      resDmOutsider403
+    );
+    expect(resDmOutsider403.statusCode).toBe(403);
+
+    const resDmMember200 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${memberToken}` },
+        body: { action: 'pin_message', messageId: 'msg_dm_1', pinned: true },
+      },
+      resDmMember200
+    );
+    expect(resDmMember200.statusCode).toBe(200);
+    expect(resDmMember200.json()?.pinned).toBe(true);
+
+    const resOfficialAdmin200 = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${officialAdminToken}` },
+        body: { action: 'pin_message', messageId: 'msg_spytify_official_welcome_v1', pinned: true },
+      },
+      resOfficialAdmin200
+    );
+    expect(resOfficialAdmin200.statusCode).toBe(200);
+    expect(resOfficialAdmin200.json()?.pinned).toBe(true);
   });
 });

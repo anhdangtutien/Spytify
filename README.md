@@ -1,98 +1,96 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.4.1 · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.4.2 Big Update · Christmas Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.1_CHRISTMAS-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.2_BIG_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
-![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_STUDIO-61DAFB?style=for-the-badge&logo=react&logoColor=black)
-![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-NATIVE_AUDIO_&_OTA-DEA584?style=for-the-badge&logo=rust&logoColor=black)
-![Cloudflare R2](https://img.shields.io/badge/CLOUDFLARE_R2-$0_EGRESS_MEDIA-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
+![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_&_CHRISTMAS-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-AUDIO_&_MP4_VIDEO-DEA584?style=for-the-badge&logo=rust&logoColor=black)
+![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music Player & Real-time Spy Jam Community Hub — Holiday Christmas Edition.**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.2 Big Update (Christmas Edition).**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v141) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v141)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v142-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v142-big-update)
 
 </div>
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.4.1
+## 📸 Giao diện Spytify v1.4.2 (Christmas Edition)
 
-Spytify **v1.4.1** bổ sung **bảo mật Phase 5** kế thừa toàn bộ nền tảng v1.3.7–v1.4.0:
-
-- **🛡️ Bảo mật Phase 5 (Thu hồi phiên `token_version`, Realtime chống phá rối, Redis Rate-Limit & `/api/yt-*`)**:
-  - Tự động vô hiệu hóa mọi token phiên cũ khi đổi mật khẩu hoặc bấm **Đăng xuất mọi thiết bị khác** (`token_version`).
-  - Đối chiếu server cho mọi tín hiệu `member_kicked`, `server_updated`, `voice_kick`, chặn `voice_session_takeover` giả và kiểm chứng quyền quản trị viên trong LiveKit.
-  - Hỗ trợ rate-limit phân tán qua Upstash Redis REST và bảo vệ `/api/yt-search` / `/api/yt-stream` trước hotlink & spam ngoài luồng.
-
-- **🔐 Xác thực Client chính thức, SHA-256 OTA & Đổi mật khẩu qua Email OTP**:
-  - Ký xác thực các yêu cầu API từ binary Rust chính thức (`SPYTIFY_CLIENT_ATTEST_SECRET`), đối chiếu checksum **SHA-256** (`SHA256SUMS-*.txt`) trước khi chạy bộ cài OTA.
-  - Chặn giả mạo sửa/xóa tin nhắn DM & máy chủ qua Supabase Realtime Broadcast bằng cách đối chiếu trực tiếp từ `/api/community` và bỏ cơ chế upsert ghi đè `send_message`.
-  - Bổ sung gửi & xác minh **Email OTP** thật cùng sửa luồng xác minh 2FA trong hộp thoại Đổi mật khẩu tài khoản.
-
-- **🔐 Bảo mật Phase 4 (PBKDF2, 2FA Challenge Gating, `/api/library` & LiveKit Vault)**:
-  - Khóa tuyệt đối hành vi ghi đè tài khoản ở `/api/account` (`register`), nâng cấp băm mật khẩu lên PBKDF2-SHA256 và chỉ cấp session token sau khi vượt qua bước 2FA (`challengeToken`).
-  - Bảo vệ thư viện nhạc (`spytify_albums`, `spytify_favorites`, `spytify_history`) qua `/api/library`, giới hạn tần suất lời mời Realtime và hỗ trợ không giới hạn node LiveKit bảo mật từ Server Vault.
-
-- **🔄 Đồng bộ Server tự phục hồi, API Theo dõi & Sửa lỗi gửi tin nhắn (`502`)**:
-  - Đồng bộ hóa mã phòng hệ thống & API `follow_graph` trên `/api/community`, tự động khôi phục danh sách máy chủ bị ẩn nhầm khi lỗi mạng tạm thời.
-  - Bổ sung endpoint `/api/admin-config` xác thực quyền quản trị trên máy chủ và vá triệt để lỗi `502` khi gửi tin nhắn / ảnh.
-
-- **🛡️ Bảo mật cập nhật OTA, Proxy LAN & Bộ tải nhạc (`yt-dlp`)**:
-  - Chỉ cho phép tải bản cập nhật từ đường dẫn chính thức trên GitHub Releases (`github.com/anhdangtutien/Spytify/releases/download/...`), chặn giả mạo OTA URL & redirect độc hại.
-  - Khóa proxy phát nhạc LAN bằng token phiên ngẫu nhiên + danh sách thư mục/file nhạc hợp lệ & lọc SSRF trên `/stream`.
-  - Siết chặt đối số truyền vào `yt-dlp` (chèn `--` và kiểm tra chặt URL SoundCloud / ID YouTube / Audius) nhằm chặn hoàn toàn Argument & Output-Template Injection.
-- **🔒 Bảo mật Community API, Phòng thoại LiveKit & Chống Poison-Pill UI**:
-  - Đưa toàn bộ thao tác chat, DM, quản trị server và mời bạn bè lên `/api/community` có xác thực token phiên, chặn leo thang quyền `member` → `admin` và giả danh người gửi.
-  - Xác thực tư cách thành viên khi cấp token LiveKit trong `/api/livekit-token` (chặn người ngoài hoặc tài khoản bị kick vào phòng thoại).
-  - Bọc lớp lọc dữ liệu nghiêm ngặt cho tin nhắn/Realtime (`track_embed`, `file_attachment`, `album_embed`, `reply_to`, `reactions`, thông tin server) để chống payload gây crash giao diện.
-- **🎵 Phát nhạc & Spy Jam ổn định từ v1.3.6**:
-  - Chuyển nhạc không nháy khung hình, quét thư mục tự động, cài đặt Mic/Loa/FPS thật trong cuộc gọi, chia sẻ màn hình mượt và nút **Sửa ứng dụng** 1 chạm.
+| Trang chủ & Smart DJ (Smart Hero + Artist Mix) | Trạm sóng Spy Jam (Chat, Ghim tin & Phòng thoại) |
+| :---: | :---: |
+| ![Spytify Home Smart DJ](website/assets/preview-home-smartdj-christmas.jpg) | ![Spytify Spy Jam Community](website/assets/preview-spy-jam-christmas.jpg) |
 
 ---
 
-## 🇬🇧 English — What's New in v1.4.1
+## 🇻🇳 Tiếng Việt — Điểm mới trong v1.4.2 Big Update
 
-Spytify **v1.4.1** adds **Phase 5 Security Hardening** on top of v1.3.7–v1.4.0:
+**v1.4.2 Big Update** là bản nâng cấp lớn về trải nghiệm nghe nhạc, xem video `.mp4` ngoại tuyến, giao diện Trang chủ mới, cộng đồng Spy Jam và bảo mật toàn diện (Phase 6):
 
-- **🛡️ Phase 5 Security (`token_version` Session Revocation, Realtime Guards, Distributed Rate Limiting & YouTube API Protection)**:
-  - Automatically revokes older `spytify_v1.` session tokens on password change or **Log out other devices**.
-  - Reconciles `member_kicked`, `server_updated`, and `voice_kick` signals against server membership and disables unauthenticated `voice_session_takeover` kick-outs.
-  - Supports distributed Upstash Redis REST rate limiting and enforces Referer/client attestation/tiered quotas on `/api/yt-search` & `/api/yt-stream`.
+- **🎨 Thiết kế lại Trang chủ & Smart DJ (`HomeTrendingView`, `SearchView`, `LibraryAlbumView`)**:
+  - Giao diện **Obsidian đen mờ** kết hợp **Christmas Edition** đồng bộ banner Nghệ sĩ hay nghe (`Solo Artist Mix` & `Your top mix`), kệ **Top 10 Thịnh hành** đặt tên bài trực tiếp trên banner thẻ, **Daily Mix** (cập nhật mỗi ngày) và **Weekly Mix** bắt đầu từ `Tuần 1` cho từng tài khoản.
+  - Thư viện nhạc trên máy, YouTube, SoundCloud, Audius và Yêu thích dùng chung giao diện **Album Detail** hiện đại với hiệu ứng đĩa than nổi không che thanh sóng, đồng bộ đa ngôn ngữ (`vi`, `en`, `ja`, `zh`, `ko`) và mục **Browse theo thể loại** trong Tìm kiếm.
 
-Spytify **v1.4.0** adds official release client attestation, OTA SHA-256 checksum verification, Realtime chat broadcast tamper protection, and real Email OTP password change on top of v1.3.7–v1.3.9:
+- **🎬 Quét & phát Video `.mp4` cục bộ với nhãn `LOSSLESS` + Popup tải Video/Nhạc & Checklist Album**:
+  - Cho phép quét file `.mp4` trong thư mục nhạc (Windows/macOS/Web); nếu file có luồng video, tự động phát hình ảnh tại khung nổi 4 góc của YouTube Stream gắn nhãn **`LOSSLESS`** (luồng âm thanh vẫn đi qua EQ & Crossfade, không bao giờ phát trùng tiếng).
+  - Thêm hộp thoại tùy chọn **Chỉ tải nhạc (`.m4a / .mp3`)** hoặc **Tải kèm Video MP4 (`.mp4`)** trước khi tải xuống; khi tải cả Album sẽ mở **Checklist** chọn từng bài kèm trạng thái đã có nhạc/video (tự động tải sẵn `ffmpeg` tĩnh đã kiểm chứng SHA-256 khi cần ghép DASH MP4).
+  - Sửa triệt để lỗi **Repeat 1 bài bị dừng** và lỗi **thanh timeline nháy liên tục** khi chuyển bài.
 
-- **🔐 Client Attestation, OTA SHA-256 & Email OTP Password Change**:
-  - Signs official desktop API requests inside native Rust (`SPYTIFY_CLIENT_ATTEST_SECRET`) and verifies installer SHA-256 digests (`SHA256SUMS-*.txt`) during OTA updates.
-  - Eliminates unauthenticated Realtime DM/server broadcast edit spoofing by reconciling changes against `/api/community` database state and switching `send_message` to pure `INSERT`.
-  - Adds real Email OTP verification and server-checked 2FA proof to the Account Password Change modal.
+- **💬 Nâng cấp Spy Jam, Ghim tin & Trung tâm Hỗ trợ (`Support Desk`)**:
+  - Hỗ trợ **Ghim tin nhắn (Pin)** và **Xem lịch sử chỉnh sửa tin nhắn** trong cả kênh máy chủ lẫn tin nhắn riêng 1-1, đồng bộ thời gian thực và thông báo của `Spytify Administration (@spytifycorp)`.
+  - Thiết kế lại **Trung tâm Hỗ trợ & Báo lỗi**: lấy sẵn Email Google, hỗ trợ **Ctrl+V dán ảnh**, kéo thả/upload tối đa 3 ảnh đính kèm qua `/api/support-ticket` (Resend), tự nhớ bản nháp khi chuyển cửa sổ chụp ảnh và chuẩn hóa thông tin thiết bị gọn đẹp.
+  - Thêm nút **Tạo album** & **Thêm vào album** trực tiếp ngay trong bảng Hàng đợi phát (`QueueModal`), sửa lỗi nhân đôi màn hình tải Spy Jam.
 
-- **🔐 Phase 4 Security (PBKDF2, 2FA Challenge Gating, `/api/library` & LiveKit Vault)**:
-  - Locks `register` against account takeover, upgrades passwords to PBKDF2-SHA256, gates `spytify_v1.` session tokens behind server-verified 2FA `challengeToken`s, moves music library sync behind `/api/library`, throttles Realtime invites, and adds unlimited Vault LiveKit pools.
+- **🛡️ Vá bảo mật Phase 6 (Binary Integrity, Tauri CSP, Upstash Redis & Fail-Closed OTA)**:
+  - **Cập nhật & Tải công cụ an toàn (`downloader.rs` & `lib.rs`):** Ghim mã băm **SHA-256** cho `ffmpeg` tĩnh & đối chiếu `SHA2-256SUMS` cho `yt-dlp`, bỏ tìm binary theo đường dẫn tương đối `CWD/bin` (chặn binary hijacking) và khóa **fail-closed SHA-256** cho trình tự cập nhật OTA.
+  - **Tauri CSP & Asset Scope (`tauri.conf.json`):** Bật **Content Security Policy (CSP)** chặt chẽ và giới hạn `assetProtocol` chỉ đọc đúng các định dạng âm thanh/video hợp lệ thay vì toàn ổ đĩa `**`.
+  - **Upstash Distributed Rate Limiter (`api/*.js`):** Nâng cấp toàn bộ `/api/community`, `/api/livekit-token`, `/api/r2-upload`, `/api/library`, `/api/admin-config` và toàn bộ action của `/api/account` lên `checkDistributedRateLimit` dùng **Upstash Redis**.
+  - **Khóa ghi trực tiếp trên Client (`supabase.ts`):** Loại bỏ fallback ghi/sửa/ghim tin nhắn trực tiếp từ `anon` key, bắt buộc đi qua `/api/community` xác thực token phiên + `service_role`.
 
-- **🔄 Self-Healing Server Sync, Follow-Graph API & Messaging Reliability (`502` Fix)**:
-  - Aligns server registry & follow-graph endpoints in `/api/community` with automatic self-healing restoration for transiently missed servers.
-  - Introduces server-verified `/api/admin-config` publishing and resolves the `502` error when sending messages and images.
+---
 
-- **🛡️ Hardened OTA Updates, Authenticated LAN Proxy & `yt-dlp` Guard**:
-  - Strictly pins silent updates and downloads to official GitHub Release assets (`github.com/anhdangtutien/Spytify/releases/download/...`) with redirect verification.
-  - Secures the local/LAN streaming proxy with per-session cryptographic tokens, scanned audio allowlists, and strict HTTPS public-domain SSRF checks on `/stream`.
-  - Enforces `--` argument separation and strict SoundCloud/YouTube/Audius input validation before invoking `yt-dlp` to block command/flag injection.
-- **🔒 Server-Authoritative Community API, LiveKit Room Auth & Poison-Pill Protection**:
-  - Routes community chat, DMs, server administration, and invites through session-authenticated `/api/community`, preventing role escalation (`member` → `admin`) and sender spoofing.
-  - Verifies DM participants and server membership inside `/api/livekit-token` before minting room tokens.
-  - Deep-sanitizes incoming database & Realtime payloads (`track_embed`, `file_attachment`, `album_embed`, `reply_to`, `reactions`, servers) to prevent UI crash poison pills.
-- **🎵 Playback & Spy Jam Experience**:
-  - Flicker-free track switching, full startup local folder loading, live Voice & Video controls, fullscreen screen-share fixes, and one-click App Repair.
+## 🇬🇧 English — What's New in v1.4.2 Big Update
+
+**v1.4.2 Big Update** delivers a major redesign of Home & Smart DJ, local `.mp4` floating video playback, selective Audio/MP4 Album downloads, Spy Jam pin & edit history, screenshot-enabled Support Desk, and **Phase 6 Security Hardening**:
+
+- **🎨 Redesigned Home, Smart DJ & Album Library Views**:
+  - New **Smoky Obsidian** + **Christmas Edition** layout featuring curated **Artist Mix** shelves, **Top 10** cards with integrated title banners, real-time **Daily Mix**, per-user **Weekly Mix**, unified Album Detail headers across Local/YouTube/SoundCloud/Audius/Favorites, and Browse Categories in Search across all 5 languages.
+
+- **🎬 Local `.mp4` Floating Video (`LOSSLESS` Badge) + Video/Audio & Album Checklist Popup**:
+  - Scans local `.mp4` files and automatically renders embedded video tracks inside the draggable 4-corner floating player using the **`LOSSLESS`** badge while routing all sound through the active audio pipeline (zero double-audio, full EQ & Crossfade).
+  - Opens a unified **Download Options Modal** choosing **Audio Only (`.m4a / .mp3`)** vs **Video (MP4)**, with an interactive track checklist when downloading albums and SHA-256-verified static `ffmpeg` + `yt-dlp` muxing.
+  - Fixes Repeat-One track-end stops and timeline progress flickering on track transitions.
+
+- **💬 Spy Jam Pinning, Message History & Support Desk Screenshots**:
+  - Adds **Pin/Unpin** and **Message Edit History** modals across both server channels and 1-on-1 DMs, live queue album creation buttons (`QueueModal`), and clean Spy Jam loading transitions.
+  - Upgrades **Support & Contact** (`ProfileView.tsx` & `/api/support-ticket`) with Ctrl+V clipboard screenshot pasting, draft preservation, drag-and-drop image attachments (up to 3 images), Google email sync, and readable OS/client summaries.
+
+- **🛡️ Phase 6 Security Hardening**:
+  - **SHA-256 Binary Integrity & Anti-CWD Hijacking:** Pins and verifies SHA-256 digests for auto-provisioned `ffmpeg` and `yt-dlp` (`SHA2-256SUMS`), removes relative `bin/` CWD lookups, and enforces **fail-closed SHA-256 verification** on OTA installers.
+  - **Strict Tauri CSP & Scoped Asset Protocol:** Enables an explicit Tauri **Content Security Policy** and narrows `assetProtocol.scope` to audio/video extensions instead of `**`.
+  - **100% Distributed Rate Limiting & API-Only Community Writes:** Migrates `/api/community`, `/api/livekit-token`, `/api/r2-upload`, `/api/library`, `/api/admin-config`, and all `/api/account` actions to **Upstash Redis** `checkDistributedRateLimit`, and removes direct `anon` fallback mutations for DM/server edit & pin operations.
+
+---
+
+## 🏗️ Kiến trúc hệ thống (System Architecture)
+
+| Lớp (Layer) | Công nghệ (Stack) | Vai trò chính |
+| :--- | :--- | :--- |
+| **Desktop Client** | Tauri v2, Rust, React 19, TypeScript, Tailwind CSS, SQLite (`spytify.db`) | Phát nhạc cục bộ (`Rodio` + Web Audio EQ 10-band + Crossfade 12s), quét file `.mp3/.flac/.m4a/.mp4`, LAN audio proxy có token bảo vệ, Discord Rich Presence, Silent OTA Updater |
+| **API Gateway** | Vercel Serverless Functions (`api/*.js`) | Xác thực phiên HMAC `spytify_v1.` (`token_version`), Google OAuth bridge, 2FA TOTP, Email OTP (Resend), Community/DM moderation, Support Tickets đính kèm ảnh |
+| **Rate Limiter & Cache** | Upstash Redis REST (`checkDistributedRateLimit`) | Giới hạn tần suất phân tán chống spam/brute-force trên toàn bộ endpoint nhạy cảm kèm fallback an toàn |
+| **Database & Realtime** | Supabase Postgres + Realtime + RLS | Lưu hồ sơ, máy chủ/kênh chat, tin nhắn & đồng bộ thư viện đám mây; WebSocket broadcast + Postgres state |
+| **Voice, Video & Media** | LiveKit Cloud WebRTC + Cloudflare R2 + Cloud Streams | Phòng thoại WebRTC, chia sẻ màn hình 1080p 60fps kèm âm thanh, Watch Party, lưu trữ ảnh/tệp chia sẻ `$0` egress |
 
 ---
 
 ## ✨ Tính năng cốt lõi (Core Features)
 
-- **🎵 Phát nhạc đa nguồn không quảng cáo**: Gom nhạc cục bộ (`MP3`, `FLAC`, `WAV`), YouTube (hỗ trợ mix 10+ giờ & tự fallback bản YouTube thay thế khi Audius lỗi), SoundCloud và Audius vào một hàng đợi thống nhất; tích hợp **10-Band EQ + Spatial 3D**, **Crossfade 12s**, **Smart DJ**, **Karaoke tách lời**, **Listen Along** và **Desktop Mini Bar**.
-- **🎙️ Trạm sóng cộng đồng Spy Jam**: Gọi thoại **LiveKit WebRTC**, **chia sẻ màn hình 1080p 60 FPS kèm âm thanh hệ thống miễn phí 100%**, **YouTube Watch Party** đồng bộ thời gian thực, Bot nhạc `/play` & Radio 24/7, cùng **Spytify Remote PWA** (`www.spytify.stream/app/`) điều khiển từ iPhone / iPad / Android.
-- **🔒 Local-First & Siêu nhẹ**: Nền tảng **Tauri v2 + Rust + SQLite cục bộ** (~15 MB installer, ~60–100 MB RAM, tự xả bộ nhớ Spy Jam sau 30s rời tab), hỗ trợ Google Sign-In, Email OTP, 2FA (TOTP), Cloud Sync và **Silent In-Place Auto-Updater**.
+- **🎵 Phát nhạc & Video đa nguồn không quảng cáo**: Gom nhạc/video cục bộ (`MP3`, `FLAC`, `WAV`, `M4A`, `MP4`), YouTube, SoundCloud và Audius vào một hàng đợi thống nhất; tích hợp **10-Band EQ + Spatial 3D**, **Crossfade 12s**, **Smart DJ**, **Karaoke tách lời**, **Listen Along** và **Desktop Mini Bar**.
+- **🎙️ Trạm sóng cộng đồng Spy Jam**: Gọi thoại **LiveKit WebRTC**, **chia sẻ màn hình 1080p 60fps kèm âm thanh hệ thống miễn phí 100%**, **YouTube Watch Party** đồng bộ thời gian thực, ghim tin nhắn & lịch sử chỉnh sửa, Bot nhạc `/play` & Radio 24/7, cùng **Spy Jam Web PWA** (`www.spytify.stream/app/`).
+- **🔒 Local-First & Siêu nhẹ**: Bộ cài ~15 MB, RAM ~60–100 MB (tự xả bộ nhớ Spy Jam sau 30s rời tab), hỗ trợ Google Sign-In, Email OTP, 2FA (TOTP), Cloud Sync và **Silent In-Place Auto-Updater** kiểm chứng SHA-256.
 
 ---
 
@@ -100,8 +98,8 @@ Spytify **v1.4.0** adds official release client attestation, OTA SHA-256 checksu
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.4.1)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.4.1)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.4.2)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.4.2)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)
@@ -109,6 +107,8 @@ Spytify **v1.4.0** adds official release client attestation, OTA SHA-256 checksu
 ```bash
 npm install
 npm test               # Chạy unit test (Vitest)
+npm run build          # Kiểm tra TypeScript & build frontend
+cd src-tauri && cargo test   # Chạy unit test Rust
 npm run tauri dev      # Chạy môi trường phát triển Desktop
 npm run tauri build    # Đóng gói bản cài đặt tại src-tauri/target/release/bundle/
 ```

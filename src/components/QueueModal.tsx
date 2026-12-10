@@ -15,8 +15,10 @@ import {
   RotateCw,
   Sparkles,
   AudioLines,
+  FolderPlus,
 } from 'lucide-react';
 import { Track } from '../types';
+import { LanguageCode, pickLang } from '../locales/i18n';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 
 type QueueOnlineSource = 'youtube' | 'soundcloud' | 'audius';
@@ -52,6 +54,8 @@ interface QueueModalProps {
   onCycleRecommendMode?: () => void;
   isAiLoadingSmartDj?: boolean;
   onRefreshSmartDj?: () => void;
+  onAddTrackToAlbum?: (track: Track) => void;
+  onCreateAlbumFromQueue?: (tracks: Track[], suggestedTitle?: string) => void;
 }
 
 export const QueueModal: React.FC<QueueModalProps> = ({
@@ -77,7 +81,10 @@ export const QueueModal: React.FC<QueueModalProps> = ({
   onCycleRecommendMode,
   isAiLoadingSmartDj = false,
   onRefreshSmartDj,
+  onAddTrackToAlbum,
+  onCreateAlbumFromQueue,
 }) => {
+  const resolvedLanguage = (language as LanguageCode) || 'vi';
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
@@ -142,6 +149,23 @@ export const QueueModal: React.FC<QueueModalProps> = ({
         return true;
       });
   }, [upcomingTracks, queueSourceFilters]);
+
+  const albumCandidateTracks = useMemo(() => {
+    const list: Track[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (t: Track | null | undefined) => {
+      if (!t) return;
+      const key = `${t.id}::${t.path_or_url || ''}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(t);
+    };
+    pushUnique(currentTrack);
+    for (const entry of filteredUpcomingEntries) {
+      pushUnique(entry.track);
+    }
+    return list;
+  }, [currentTrack, filteredUpcomingEntries]);
 
   // Combine Smart DJ candidate tracks
   const allSmartDjCandidates = useMemo(() => {
@@ -471,13 +495,13 @@ export const QueueModal: React.FC<QueueModalProps> = ({
               )}
             </div>
 
-            {hasOnlineTracksInQueue && (
+            {(hasOnlineTracksInQueue || (Boolean(onCreateAlbumFromQueue) && albumCandidateTracks.length > 0)) && (
               <div
                 className="flex flex-wrap items-center gap-1.5 mb-2.5 px-1"
                 role="group"
                 aria-label={language === 'vi' ? 'Lọc nguồn trong hàng đợi' : 'Filter queue by source'}
               >
-                {([
+                {hasOnlineTracksInQueue && ([
                   { id: 'youtube' as QueueOnlineSource, label: 'YouTube', icon: <YoutubeIcon className="w-3 h-3 text-[#ff4e6b]" /> },
                   { id: 'soundcloud' as QueueOnlineSource, label: 'SoundCloud', icon: <SoundCloudIcon className="w-3 h-3 text-orange-400" /> },
                   { id: 'audius' as QueueOnlineSource, label: 'Audius', icon: <AudiusIcon className="w-3 h-3 text-zinc-200" /> },
@@ -507,6 +531,31 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                     </button>
                   );
                 })}
+                {onCreateAlbumFromQueue && albumCandidateTracks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateAlbumFromQueue(albumCandidateTracks, activeContextTitle)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold border border-white/20 bg-white/[0.08] hover:bg-white/[0.14] text-white transition-colors cursor-pointer"
+                    title={pickLang(resolvedLanguage, {
+                      vi: 'Tạo album mới từ danh sách đang phát',
+                      en: 'Create new album from this queue',
+                      ja: 'このキューから新しいアルバムを作成',
+                      zh: '从当前队列创建新专辑',
+                      ko: '이 대기열로 새 앨범 만들기',
+                    })}
+                  >
+                    <FolderPlus className="w-3 h-3 text-zinc-200" />
+                    <span>
+                      {pickLang(resolvedLanguage, {
+                        vi: 'Tạo album',
+                        en: 'Create album',
+                        ja: 'アルバム作成',
+                        zh: '创建专辑',
+                        ko: '앨범 만들기',
+                      })}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -622,6 +671,27 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                           {formatTime(track.duration_secs)}
                         </span>
                       ) : null}
+
+                      {/* Add to Album Action (left of Delete) */}
+                      {onAddTrackToAlbum && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAddTrackToAlbum(track);
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                          title={pickLang(resolvedLanguage, {
+                            vi: 'Thêm vào album',
+                            en: 'Add to album',
+                            ja: 'アルバムに追加',
+                            zh: '添加到专辑',
+                            ko: '앨범에 추가',
+                          })}
+                        >
+                          <FolderPlus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
 
                       {/* Delete / Remove Action */}
                       <button

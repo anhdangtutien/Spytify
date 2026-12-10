@@ -46,6 +46,8 @@ interface AlbumsViewProps {
   currentUser?: User | null;
   onPlayNext?: (track: Track) => void;
   onAddToQueue?: (track: Track) => void;
+  selectedAlbumId?: string | null;
+  onSelectAlbumId?: (albumId: string | null) => void;
 }
 
 export const AlbumsView: React.FC<AlbumsViewProps> = ({
@@ -75,13 +77,31 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
   currentUser,
   onPlayNext,
   onAddToQueue,
+  selectedAlbumId: controlledSelectedAlbumId,
+  onSelectAlbumId,
 }) => {
   const isLight = themeMode === 'light';
   const isChristmas = seasonalTheme === 'christmas';
   const isChristmasLight = isLight && isChristmas;
   const isChristmasDark = !isLight && isChristmas;
-  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+  const [internalSelectedAlbumId, setInternalSelectedAlbumId] = useState<string | null>(null);
+  const selectedAlbumId =
+    controlledSelectedAlbumId !== undefined ? controlledSelectedAlbumId : internalSelectedAlbumId;
+  const setSelectedAlbumId = (nextId: string | null) => {
+    if (onSelectAlbumId) {
+      onSelectAlbumId(nextId);
+    }
+    if (controlledSelectedAlbumId === undefined) {
+      setInternalSelectedAlbumId(nextId);
+    }
+  };
   const [albumFilterQuery, setAlbumFilterQuery] = useState('');
+  const [isDetailCoverHovered, setIsDetailCoverHovered] = useState(false);
+
+  useEffect(() => {
+    setAlbumFilterQuery('');
+    setIsDetailCoverHovered(false);
+  }, [selectedAlbumId]);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -1342,20 +1362,22 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
       {/* ─── CHI TIẾT ALBUM ĐANG CHỌN (SPOTIFY-INSPIRED) ──────────────────── */}
       {selectedAlbum ? (
         <div
-          className={`rounded-2xl overflow-hidden border transition-colors ${
+          className={`relative rounded-2xl overflow-visible border transition-colors ${
+            isDetailCoverHovered ? 'z-30' : 'z-10'
+          } ${
             isChristmasLight
               ? 'bg-[#f7fafd] border-[#ccd9e7] shadow-[0_14px_40px_rgba(20,34,44,0.08)]'
               : isLight
               ? 'bg-[#f6f4ef] border-slate-900/[0.08] shadow-[0_14px_40px_rgba(15,23,42,0.08)]'
               : isChristmasDark
               ? 'bg-[#091712] border-[#173025] shadow-[0_20px_60px_rgba(0,0,0,0.52)]'
-              : 'bg-[#101014] border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
+              : 'bg-[#07070a]/80 backdrop-blur-2xl border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.65)]'
           }`}
         >
           {/* Hero Header with Ambient Cover Backdrop */}
-          <div className="relative overflow-hidden px-5 sm:px-7 pt-5 pb-6">
+          <div className="relative overflow-visible px-5 sm:px-7 pt-5 pb-6">
             {/* Ambient Gradient Layer */}
-            <div className="absolute inset-0 pointer-events-none overflow-hidden">
+            <div className="absolute inset-0 pointer-events-none overflow-hidden rounded-t-2xl">
               {heroCoverUrl ? (
                 <img
                   src={heroCoverUrl}
@@ -1363,7 +1385,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   referrerPolicy="no-referrer"
                   aria-hidden="true"
                   className={`w-full h-full object-cover scale-125 blur-3xl ${
-                    isLight ? 'opacity-30 saturate-125' : 'opacity-55 saturate-150'
+                    isLight ? 'opacity-30 saturate-125' : 'opacity-25 saturate-125'
                   }`}
                 />
               ) : (
@@ -1376,7 +1398,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       ? `linear-gradient(180deg, ${accentColor}26 0%, #f6f4ef 100%)`
                       : isChristmasDark
                       ? `linear-gradient(180deg, ${accentColor}38 0%, #091712 100%)`
-                      : `linear-gradient(180deg, ${accentColor}45 0%, #101014 100%)`,
+                      : `linear-gradient(180deg, ${accentColor}24 0%, #07070a 100%)`,
                   }}
                 />
               )}
@@ -1388,7 +1410,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     ? 'bg-gradient-to-b from-[#f6f4ef]/45 via-[#f6f4ef]/80 to-[#f6f4ef]'
                     : isChristmasDark
                     ? 'bg-gradient-to-b from-[#06110d]/35 via-[#091712]/68 to-[#091712]'
-                    : 'bg-gradient-to-b from-black/25 via-[#101014]/60 to-[#101014]'
+                    : 'bg-gradient-to-b from-[#050508]/55 via-[#07070a]/82 to-[#07070a]'
                 }`}
               />
             </div>
@@ -1418,6 +1440,8 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               <div
                 data-keep-dark="true"
                 onClick={() => handleOpenEditModal(selectedAlbum)}
+                onMouseEnter={() => setIsDetailCoverHovered(true)}
+                onMouseLeave={() => setIsDetailCoverHovered(false)}
                 title={language === 'vi' ? 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album' : 'Click to edit cover or album details'}
                 className="relative w-48 h-48 sm:w-56 sm:h-56 lg:w-[252px] lg:h-[252px] shrink-0 group/cover cursor-pointer"
               >
@@ -2410,14 +2434,14 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <div
                     key={album.id}
                     onClick={() => setSelectedAlbumId(album.id)}
-                    className={`relative hover:z-20 p-4 rounded-2xl border transition-all duration-300 flex flex-col group cursor-pointer ${
+                    className={`relative hover:z-30 p-4 rounded-2xl border transition-all duration-300 flex flex-col group cursor-pointer ${
                       isChristmasLight
                         ? 'bg-[#f7fafd]/95 hover:bg-white border-[#ccd9e7] hover:border-[#b3c7dc] shadow-sm hover:shadow-md'
                         : isLight
                         ? 'bg-[#f6f4ef]/90 hover:bg-white border-slate-900/[0.08] hover:border-slate-900/[0.16] shadow-sm hover:shadow-md'
                         : isChristmasDark
                         ? 'bg-[#0c1e17]/85 hover:bg-[#122b21] border-[#183428] hover:border-[#244c3b]'
-                        : 'bg-zinc-900/35 hover:bg-zinc-900/75 border-white/[0.06] hover:border-white/[0.14]'
+                        : 'bg-[#08080c]/70 hover:bg-[#101016]/85 backdrop-blur-xl border-white/[0.06] hover:border-white/[0.14]'
                     }`}
                   >
                     {/* Clean Square Cover at rest -> Tilted 3-Layer Obsidian Fan + Rising Vinyl Disc on hover */}

@@ -7,7 +7,7 @@ import {
   sanitizeRealtimeCommunityMessage,
   sanitizeSafeMediaUrl,
 } from './communitySanitizer';
-import { decodeMessageEnvelope, MESSAGE_ENVELOPE_V2_PREFIX } from '../services/messageEnvelope';
+import { encodeMessageEnvelope, decodeMessageEnvelope, MESSAGE_ENVELOPE_V2_PREFIX } from '../services/messageEnvelope';
 
 describe('communitySanitizer (poison-pill UI crash protection)', () => {
   it('blocks non-string / object poison pills inside track_embed', () => {
@@ -134,5 +134,68 @@ describe('communitySanitizer (poison-pill UI crash protection)', () => {
     expect(clean?.bots).toHaveLength(1);
     expect(clean?.icon).toBe('javascript:alert(1)'.slice(0, 24));
     expect(decodeMessageEnvelope('plain', 'corrupt' as any).file_attachment).toBeNull();
+  });
+
+  it('preserves pinned metadata through encodeMessageEnvelope, decodeMessageEnvelope, and sanitizeCloudMessageRow', () => {
+    const pinnedAt = '2026-12-10T16:35:00.000Z';
+    const encoded = encodeMessageEnvelope({
+      content: 'Important rule',
+      reactions: { '👍': ['u1'] },
+      pinned: true,
+      pinned_by: 'usr_admin',
+      pinned_at: pinnedAt,
+    });
+    const decoded = decodeMessageEnvelope(encoded);
+    expect(decoded.content).toBe('Important rule');
+    expect(decoded.pinned).toBe(true);
+    expect(decoded.pinned_by).toBe('usr_admin');
+    expect(decoded.pinned_at).toBe(pinnedAt);
+    expect(decoded.reactions).toEqual({ '👍': ['u1'] });
+
+    const cloudRow = sanitizeCloudMessageRow({
+      id: 'msg_pin_1',
+      room_id: 'dm_u1_u2',
+      sender_id: 'u1',
+      content: encoded,
+    });
+    expect(cloudRow.pinned).toBe(true);
+    expect(cloudRow.pinned_by).toBe('usr_admin');
+    expect(cloudRow.pinned_at).toBe(pinnedAt);
+
+    const unpinnedEncoded = encodeMessageEnvelope({
+      content: 'Plain again',
+      pinned: false,
+      pinned_by: 'usr_admin',
+      pinned_at: pinnedAt,
+    });
+    expect(unpinnedEncoded).toBe('Plain again');
+  });
+
+  it('preserves edit_history metadata through encodeMessageEnvelope, decodeMessageEnvelope, and sanitizeCloudMessageRow', () => {
+    const history = [
+      { content: 'First draft', edited_at: '2026-12-10T16:40:00.000Z' },
+      { content: 'Second draft', edited_at: '2026-12-10T16:42:00.000Z' },
+    ];
+    const encoded = encodeMessageEnvelope({
+      content: 'Final version',
+      pinned: true,
+      pinned_by: 'usr_admin',
+      pinned_at: '2026-12-10T16:45:00.000Z',
+      edit_history: history,
+    });
+    const decoded = decodeMessageEnvelope(encoded);
+    expect(decoded.content).toBe('Final version');
+    expect(decoded.pinned).toBe(true);
+    expect(decoded.edit_history).toEqual(history);
+
+    const cloudRow = sanitizeCloudMessageRow({
+      id: 'msg_hist_1',
+      room_id: 'dm_u1_u2',
+      sender_id: 'u1',
+      content: encoded,
+    });
+    expect(cloudRow.edited).toBe(true);
+    expect(cloudRow.edit_history).toEqual(history);
+    expect(cloudRow.pinned).toBe(true);
   });
 });

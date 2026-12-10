@@ -6,6 +6,7 @@ import {
   HistoryItem,
   User,
   CommunityFileAttachment,
+  MessageEditHistoryEntry,
   MessageReplyRef,
   SharedAlbumEmbed,
 } from '../types';
@@ -23,6 +24,8 @@ import {
   sanitizeUsernameInput,
   validateUsername,
   isValidUsername,
+  isOfficialSpytifyEmail,
+  OFFICIAL_SPYTIFY_DISPLAY_NAME,
   validateDisplayName,
   isValidDisplayName,
   hasValidEmail,
@@ -436,22 +439,31 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_profiles TO anon, authent
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_albums TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_favorites TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_history TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_direct_messages TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_community_servers TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_community_messages TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_community_invites TO anon, authenticated;
+-- Community & DM tables: reads via anon/realtime only; all mutations go through authenticated /api/community (service_role)
+GRANT SELECT ON public.spytify_direct_messages TO anon, authenticated;
+GRANT SELECT ON public.spytify_community_servers TO anon, authenticated;
+GRANT SELECT ON public.spytify_community_messages TO anon, authenticated;
+GRANT SELECT ON public.spytify_community_invites TO anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.spytify_direct_messages FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.spytify_community_servers FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.spytify_community_messages FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.spytify_community_invites FROM anon, authenticated;
 ALTER TABLE public.spytify_direct_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.spytify_community_servers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.spytify_community_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.spytify_community_invites ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow public read-write for spytify_direct_messages" ON public.spytify_direct_messages;
-CREATE POLICY "Allow public read-write for spytify_direct_messages" ON public.spytify_direct_messages FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public read for spytify_direct_messages" ON public.spytify_direct_messages;
+CREATE POLICY "Allow public read for spytify_direct_messages" ON public.spytify_direct_messages FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Allow public read-write for spytify_community_servers" ON public.spytify_community_servers;
-CREATE POLICY "Allow public read-write for spytify_community_servers" ON public.spytify_community_servers FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public read for spytify_community_servers" ON public.spytify_community_servers;
+CREATE POLICY "Allow public read for spytify_community_servers" ON public.spytify_community_servers FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Allow public read-write for spytify_community_messages" ON public.spytify_community_messages;
-CREATE POLICY "Allow public read-write for spytify_community_messages" ON public.spytify_community_messages FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public read for spytify_community_messages" ON public.spytify_community_messages;
+CREATE POLICY "Allow public read for spytify_community_messages" ON public.spytify_community_messages FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Allow public read-write for spytify_community_invites" ON public.spytify_community_invites;
-CREATE POLICY "Allow public read-write for spytify_community_invites" ON public.spytify_community_invites FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public read for spytify_community_invites" ON public.spytify_community_invites;
+CREATE POLICY "Allow public read for spytify_community_invites" ON public.spytify_community_invites FOR SELECT USING (true);
 
 -- Private storage for files shared in server chat (maximum 1 MiB per file)
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
@@ -1234,7 +1246,7 @@ export async function cloudLoginOrLinkGoogleUser(params: {
     if (prof.thought) importedUser.thought = prof.thought;
     const needsCredentialSetup =
       !apiRes.data.hasPassword ||
-      !isValidUsername(importedUser.username) ||
+      !isValidUsername(importedUser.username, importedUser.email) ||
       !isValidDisplayName(importedUser.display_name) ||
       !hasValidEmail(importedUser.email);
     return {
@@ -1320,7 +1332,7 @@ export async function cloudLoginOrLinkGoogleUser(params: {
         const hasRealPassword = isRealPasswordHash(profile.password_hash);
         const needsCredentialSetup =
           !hasRealPassword ||
-          !isValidUsername(importedUser.username) ||
+          !isValidUsername(importedUser.username, importedUser.email) ||
           !isValidDisplayName(importedUser.display_name) ||
           !hasValidEmail(importedUser.email);
         return {
@@ -1338,7 +1350,7 @@ export async function cloudLoginOrLinkGoogleUser(params: {
   const user = await invoke<User>('auth_google_login', {
     googleId,
     email: cleanEmail,
-    displayName: fallbackName,
+    displayName: isOfficialSpytifyEmail(cleanEmail) ? OFFICIAL_SPYTIFY_DISPLAY_NAME : fallbackName,
     avatar: incomingGoogleAvatar,
   });
 
@@ -1358,7 +1370,7 @@ export async function cloudLoginOrLinkGoogleUser(params: {
  */
 export async function cloudUpdateGoogleUsername(user: User, rawUsername: string): Promise<User> {
   const cleanUsername = sanitizeUsernameInput(rawUsername);
-  const usernameErr = validateUsername(cleanUsername);
+  const usernameErr = validateUsername(cleanUsername, 'vi', user.email);
   if (usernameErr) {
     throw new Error(usernameErr);
   }
@@ -1412,7 +1424,7 @@ export async function cloudSetupUsernameAndPassword(
   newPasswordPlain?: string
 ): Promise<User> {
   const cleanUsername = sanitizeUsernameInput(rawUsername);
-  const usernameErr = validateUsername(cleanUsername);
+  const usernameErr = validateUsername(cleanUsername, 'vi', user.email);
   if (usernameErr) {
     throw new Error(usernameErr);
   }
@@ -1488,7 +1500,7 @@ export async function cloudUpdateProfileIdentity(
   rawDisplayName: string
 ): Promise<User> {
   const cleanUsername = sanitizeUsernameInput(rawUsername);
-  const usernameErr = validateUsername(cleanUsername);
+  const usernameErr = validateUsername(cleanUsername, 'vi', user.email);
   if (usernameErr) {
     throw new Error(usernameErr);
   }
@@ -2303,6 +2315,11 @@ export interface CloudDirectMessageRow {
   reply_to?: MessageReplyRef | null;
   reactions?: Record<string, string[]>;
   album_embed?: SharedAlbumEmbed | null;
+  pinned?: boolean;
+  pinned_by?: string | null;
+  pinned_at?: string | null;
+  edited?: boolean;
+  edit_history?: MessageEditHistoryEntry[];
   created_at: string;
   sent_at?: string;
 }
@@ -3754,41 +3771,28 @@ export async function deleteCloudServerMessage(messageId: string): Promise<boole
 }
 
 /**
- * Chỉnh sửa nội dung một tin nhắn riêng cụ thể trên Supabase Cloud
+ * Chỉnh sửa nội dung một tin nhắn riêng cụ thể trên Supabase Cloud (qua /api/community)
  */
 export async function editCloudDirectMessage(messageId: string, content: string): Promise<boolean> {
   if (!messageId) return false;
   const apiRes = await callCommunityApi('edit_message', { messageId, content });
-  if (apiRes.status === 200 && apiRes.data?.ok) return true;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
-  const client = getSupabaseClient();
-  if (!client) return false;
-  try {
-    const { error } = await client.from('spytify_direct_messages').update({ content }).eq('id', messageId);
-    return !error;
-  } catch (err) {
-    console.warn('Could not edit cloud direct message:', err);
-    return false;
-  }
+  return apiRes.status === 200 && Boolean(apiRes.data?.ok);
 }
 
 export async function editCloudServerMessage(messageId: string, content: string): Promise<boolean> {
   if (!messageId) return false;
   const apiRes = await callCommunityApi('edit_message', { messageId, content });
-  if (apiRes.status === 200 && apiRes.data?.ok) return true;
-  if (apiRes.status > 0 && apiRes.status !== 404 && apiRes.status !== 503) return false;
-  const client = getSupabaseClient();
-  if (!client) return false;
-  try {
-    const results = await Promise.all([
-      client.from('spytify_community_messages').update({ content }).eq('id', messageId),
-      client.from('spytify_direct_messages').update({ content }).eq('id', messageId),
-    ]);
-    return results.some(r => !r.error);
-  } catch (err) {
-    console.warn('Could not edit cloud server message:', err);
-    return false;
-  }
+  return apiRes.status === 200 && Boolean(apiRes.data?.ok);
+}
+
+export async function pinCloudMessage(
+  messageId: string,
+  pinned: boolean,
+  _fallbackEncodedContent?: string
+): Promise<boolean> {
+  if (!messageId) return false;
+  const apiRes = await callCommunityApi('pin_message', { messageId, pinned });
+  return apiRes.status === 200 && Boolean(apiRes.data?.ok);
 }
 
 /**
@@ -3812,6 +3816,12 @@ export async function clearCloudDirectMessages(roomId: string): Promise<boolean>
 
 export type SupportTicketCategory = 'bug' | 'security' | 'account' | 'feature' | 'other';
 
+export interface SupportTicketAttachment {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+}
+
 export interface SubmitSupportTicketResult {
   ok: boolean;
   ticketId?: string;
@@ -3827,6 +3837,7 @@ export async function submitSupportTicket(payload: {
   category: SupportTicketCategory;
   title: string;
   description: string;
+  attachments?: SupportTicketAttachment[];
   appVersion?: string;
   platform?: string;
   username?: string;
@@ -3837,8 +3848,9 @@ export async function submitSupportTicket(payload: {
     `${DEFAULT_API_ORIGIN}/api/support-ticket`
   );
   const token = await getApiAuthToken().catch(() => null);
+  const hasAttachments = Array.isArray(payload.attachments) && payload.attachments.length > 0;
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timeoutId = controller ? setTimeout(() => controller.abort(), 10_000) : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), hasAttachments ? 20_000 : 10_000) : null;
 
   try {
     const attestHeaders = await getClientAttestationHeaders('POST', '/api/support-ticket');

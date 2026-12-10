@@ -7,16 +7,42 @@ import {
 } from './supabase';
 
 export const OFFICIAL_COMMUNITY_SERVER_ID = 'srv_spytify_official';
-export const OFFICIAL_COMMUNITY_OWNER_ID = 'spytify_official_team';
+export const OFFICIAL_COMMUNITY_OWNER_ID = 'usr_9481e0971887170122';
 export const OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID = 'ch_official_welcome';
 export const OFFICIAL_COMMUNITY_GENERAL_CHANNEL_ID = 'ch_official_general';
 export const OFFICIAL_COMMUNITY_MUSIC_CHANNEL_ID = 'ch_official_music';
 export const OFFICIAL_COMMUNITY_VOICE_CHANNEL_ID = 'ch_official_voice';
 export const OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID = 'msg_spytify_official_welcome_v1';
 export const OFFICIAL_COMMUNITY_CREATOR_USERNAME = 'anhdangtutien';
+export const OFFICIAL_COMMUNITY_OFFICIAL_USERNAME = 'spytify';
+export const OFFICIAL_COMMUNITY_ADMIN_USERNAME_ALT = 'spytifycorp';
+export const OFFICIAL_COMMUNITY_DISPLAY_NAME = 'Spytify Administration';
+export const LEGACY_OFFICIAL_WELCOME_CREATED_AT = '2026-01-01T00:00:00.000Z';
 
 const OPTED_OUT_KEY_PREFIX = 'spytify_left_official_server_';
-const OFFICIAL_SERVER_CREATED_AT = '2026-01-01T00:00:00.000Z';
+const OFFICIAL_WELCOME_PUBLISHED_AT_KEY = 'spytify_official_welcome_published_at';
+
+function isValidNonLegacyPublishedAt(raw?: string | null): boolean {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed === LEGACY_OFFICIAL_WELCOME_CREATED_AT) return false;
+  const parsed = Date.parse(trimmed);
+  return !Number.isNaN(parsed);
+}
+
+export function getOrInitOfficialWelcomePublishedAt(): string {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem(OFFICIAL_WELCOME_PUBLISHED_AT_KEY);
+      if (isValidNonLegacyPublishedAt(stored)) {
+        return stored!.trim();
+      }
+      const nowIso = new Date().toISOString();
+      localStorage.setItem(OFFICIAL_WELCOME_PUBLISHED_AT_KEY, nowIso);
+      return nowIso;
+    }
+  } catch {}
+  return new Date().toISOString();
+}
 
 function getOptOutKey(userId?: string | null): string | null {
   const clean = (userId || '').trim();
@@ -54,7 +80,18 @@ export function clearOfficialServerOptOut(userId?: string | null): void {
 }
 
 function isCreatorUsername(username?: string | null): boolean {
-  return (username || '').trim().toLowerCase() === OFFICIAL_COMMUNITY_CREATOR_USERNAME;
+  const clean = (username || '').trim().toLowerCase();
+  return (
+    clean === OFFICIAL_COMMUNITY_CREATOR_USERNAME ||
+    clean === OFFICIAL_COMMUNITY_OFFICIAL_USERNAME ||
+    clean === OFFICIAL_COMMUNITY_ADMIN_USERNAME_ALT
+  );
+}
+
+export function isOfficialCommunityAdmin(userId?: string | null, username?: string | null): boolean {
+  const cleanId = (userId || '').trim();
+  if (cleanId && cleanId === OFFICIAL_COMMUNITY_OWNER_ID) return true;
+  return isCreatorUsername(username);
 }
 
 export function createOfficialCommunityServerTemplate(
@@ -62,7 +99,7 @@ export function createOfficialCommunityServerTemplate(
   username?: string | null
 ): CommunityServer {
   const cleanUserId = (userId || '').trim();
-  const isCreator = isCreatorUsername(username);
+  const isCreator = isOfficialCommunityAdmin(cleanUserId, username);
   const resolvedOwnerId = isCreator && cleanUserId ? cleanUserId : OFFICIAL_COMMUNITY_OWNER_ID;
   return {
     id: OFFICIAL_COMMUNITY_SERVER_ID,
@@ -110,7 +147,11 @@ export function createOfficialCommunityServerTemplate(
   };
 }
 
-export function buildOfficialWelcomeMessage(): CommunityMessage {
+export function buildOfficialWelcomeMessage(publishedAt?: string): CommunityMessage {
+  const resolvedPublishedAt = isValidNonLegacyPublishedAt(publishedAt)
+    ? String(publishedAt).trim()
+    : getOrInitOfficialWelcomePublishedAt();
+
   const content = [
     '🎧 Chào mừng bạn đến với Cộng đồng Spytify!',
     '',
@@ -132,11 +173,44 @@ export function buildOfficialWelcomeMessage(): CommunityMessage {
     server_id: OFFICIAL_COMMUNITY_SERVER_ID,
     channel_id: OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID,
     user_id: OFFICIAL_COMMUNITY_OWNER_ID,
-    username: 'spytify',
-    display_name: 'Spytify Team • Official',
+    username: OFFICIAL_COMMUNITY_OFFICIAL_USERNAME,
+    display_name: OFFICIAL_COMMUNITY_DISPLAY_NAME,
     avatar: null,
     content,
-    created_at: OFFICIAL_SERVER_CREATED_AT,
+    created_at: resolvedPublishedAt,
+  };
+}
+
+export function normalizeOfficialWelcomeMessage(msg: CommunityMessage): CommunityMessage {
+  if (!msg || msg.id !== OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID) {
+    return msg;
+  }
+  const resolvedCreatedAt = isValidNonLegacyPublishedAt(msg.created_at)
+    ? String(msg.created_at).trim()
+    : getOrInitOfficialWelcomePublishedAt();
+  const cleanIncomingUser = String(msg.username || '').trim();
+  const resolvedUsername =
+    msg.user_id === OFFICIAL_COMMUNITY_OWNER_ID &&
+    cleanIncomingUser &&
+    cleanIncomingUser !== 'spytify_official_team' &&
+    cleanIncomingUser !== 'operative'
+      ? cleanIncomingUser
+      : OFFICIAL_COMMUNITY_OFFICIAL_USERNAME;
+  const cleanIncomingDisplay = String(msg.display_name || '').trim();
+  const resolvedDisplayName =
+    msg.user_id === OFFICIAL_COMMUNITY_OWNER_ID &&
+    cleanIncomingDisplay &&
+    cleanIncomingDisplay !== 'Spytify Team • Official' &&
+    cleanIncomingDisplay !== 'Spytify Official' &&
+    cleanIncomingDisplay !== 'Operative'
+      ? cleanIncomingDisplay
+      : OFFICIAL_COMMUNITY_DISPLAY_NAME;
+  return {
+    ...msg,
+    user_id: OFFICIAL_COMMUNITY_OWNER_ID,
+    username: resolvedUsername,
+    display_name: resolvedDisplayName,
+    created_at: resolvedCreatedAt,
   };
 }
 
@@ -173,17 +247,21 @@ export function mergeUserIntoOfficialServer(
 
   const prevMembers = Array.isArray(existingServer.member_ids) ? existingServer.member_ids : [];
   const prevMods = Array.isArray(existingServer.moderator_ids) ? existingServer.moderator_ids : [];
-  const isCreator = isCreatorUsername(username);
+  const isOfficialAdmin = isOfficialCommunityAdmin(cleanUserId, username);
   const hadMember = prevMembers.includes(cleanUserId);
   const hadBot = prevMembers.includes('usr_music_bot');
-  const nextOwnerId = isCreator ? cleanUserId : existingServer.owner_id || OFFICIAL_COMMUNITY_OWNER_ID;
-  const ownerNeedsClaim = isCreator && existingServer.owner_id !== cleanUserId;
-  const ownerInMods = isCreator && prevMods.includes(cleanUserId);
+  const nextOwnerId = isOfficialAdmin
+    ? cleanUserId === OFFICIAL_COMMUNITY_OWNER_ID && existingServer.owner_id
+      ? existingServer.owner_id
+      : cleanUserId
+    : existingServer.owner_id || OFFICIAL_COMMUNITY_OWNER_ID;
+  const ownerNeedsClaim = isOfficialAdmin && nextOwnerId === cleanUserId && existingServer.owner_id !== cleanUserId;
+  const ownerInMods = isOfficialAdmin && prevMods.includes(cleanUserId);
 
   const nextMembers = Array.from(
     new Set([...prevMembers, cleanUserId, 'usr_music_bot'].filter(id => id && id !== 'usr_me'))
   );
-  const nextMods = isCreator ? prevMods.filter(id => id !== cleanUserId) : prevMods;
+  const nextMods = isOfficialAdmin ? prevMods.filter(id => id !== cleanUserId) : prevMods;
   const changed =
     !hadMember ||
     !hadBot ||
@@ -200,7 +278,7 @@ export function mergeUserIntoOfficialServer(
       is_verified: true,
       is_official: true,
       is_custom: true,
-      badge: nextOwnerId === cleanUserId ? 'OWNER' : prevMods.includes(cleanUserId) ? 'MOD' : 'MEMBER',
+      badge: nextOwnerId === cleanUserId || isOfficialAdmin ? 'OWNER' : prevMods.includes(cleanUserId) ? 'MOD' : 'MEMBER',
       member_ids: nextMembers,
       moderator_ids: nextMods,
     },

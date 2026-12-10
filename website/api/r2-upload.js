@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import {
   applyCors,
   authenticateApiCaller,
-  checkRateLimit,
+  checkDistributedRateLimit,
   resolveVerifiedSpytifyUserId,
   sendJson,
   timingSafeEqualStrings,
@@ -227,7 +227,7 @@ export default async function handler(req, res) {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
   }
 
-  if (!checkRateLimit(req, res, { bucket: 'r2_ip', limit: 30, windowMs: 60_000 })) {
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'r2_ip', limit: 30, windowMs: 60_000 }))) {
     return;
   }
 
@@ -245,12 +245,12 @@ export default async function handler(req, res) {
       return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
     }
     if (
-      !checkRateLimit(req, res, {
+      !(await checkDistributedRateLimit(req, res, {
         bucket: 'r2_usr',
         limit: 25,
         windowMs: 60_000,
         keySuffix: auth.userId,
-      })
+      }))
     ) {
       return;
     }

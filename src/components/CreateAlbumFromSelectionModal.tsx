@@ -11,6 +11,8 @@ interface CreateAlbumFromSelectionModalProps {
   onCreateAlbum: (title: string, description: string, selectedTracks: Track[]) => void;
   language?: LanguageCode;
   accentColor?: string;
+  initialTitle?: string;
+  initialSelectAll?: boolean;
 }
 
 export const CreateAlbumFromSelectionModal: React.FC<CreateAlbumFromSelectionModalProps> = ({
@@ -20,6 +22,8 @@ export const CreateAlbumFromSelectionModal: React.FC<CreateAlbumFromSelectionMod
   onCreateAlbum,
   language = 'vi',
   accentColor = '#ff2a55',
+  initialTitle = '',
+  initialSelectAll = false,
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -29,12 +33,14 @@ export const CreateAlbumFromSelectionModal: React.FC<CreateAlbumFromSelectionMod
   // Reset state when opened
   React.useEffect(() => {
     if (isOpen) {
-      setTitle('');
+      setTitle((initialTitle || '').trim());
       setDescription('');
-      setSelectedTrackIds(new Set());
+      setSelectedTrackIds(
+        initialSelectAll ? new Set(availableTracks.map(t => t.id)) : new Set()
+      );
       setSearchQuery('');
     }
-  }, [isOpen]);
+  }, [isOpen, availableTracks, initialTitle, initialSelectAll]);
 
   const filteredTracks = useMemo(() => {
     if (!searchQuery.trim()) return availableTracks;

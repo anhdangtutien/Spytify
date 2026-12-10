@@ -2,7 +2,7 @@ import {
   applyCors,
   authenticateApiCaller,
   buildSupabaseRestHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
   getSupabaseServerConfig,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
@@ -113,12 +113,12 @@ export default async function handler(req, res) {
   }
 
   if (
-    !checkRateLimit(req, res, {
+    !(await checkDistributedRateLimit(req, res, {
       bucket: 'lib_usr',
       limit: 60,
       windowMs: 60_000,
       keySuffix: verifiedUserId,
-    })
+    }))
   ) {
     return;
   }

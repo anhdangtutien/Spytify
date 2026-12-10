@@ -7,6 +7,14 @@ export const DISPLAY_NAME_MAX_LENGTH = 28;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 64;
 
+export const OFFICIAL_SPYTIFY_EMAIL = 'spytifycorp@gmail.com';
+export const OFFICIAL_SPYTIFY_USERNAME = 'spytify';
+export const OFFICIAL_SPYTIFY_DISPLAY_NAME = 'Spytify Administration';
+
+export function isOfficialSpytifyEmail(email?: string | null): boolean {
+  return String(email || '').trim().toLowerCase() === OFFICIAL_SPYTIFY_EMAIL;
+}
+
 export const RESERVED_USERNAMES = new Set([
   'google_user',
   'user',
@@ -44,7 +52,8 @@ export function sanitizeUsernameInput(raw: string): string {
 /** Validates username length, allowed ASCII characters, punctuation edges, and reserved placeholders. */
 export function validateUsername(
   raw: string | null | undefined,
-  language: LanguageCode = 'vi'
+  language: LanguageCode = 'vi',
+  ownerEmail?: string | null
 ): string | null {
   const clean = String(raw || '').trim().replace(/^@+/, '');
   if (!clean) {
@@ -65,7 +74,8 @@ export function validateUsername(
       ? 'Username không được bắt đầu/kết thúc bằng dấu ., -, _ hoặc chứa "..".'
       : 'Username cannot start/end with ., -, _ or contain "..".';
   }
-  if (RESERVED_USERNAMES.has(clean)) {
+  const allowOfficialHandle = clean === OFFICIAL_SPYTIFY_USERNAME && isOfficialSpytifyEmail(ownerEmail);
+  if (RESERVED_USERNAMES.has(clean) && !allowOfficialHandle) {
     return language === 'vi'
       ? 'Username mặc định này không hợp lệ, vui lòng đặt @username riêng.'
       : 'This reserved username is not allowed. Please choose your own.';
@@ -73,8 +83,8 @@ export function validateUsername(
   return null;
 }
 
-export function isValidUsername(raw: string | null | undefined): boolean {
-  return validateUsername(raw) === null;
+export function isValidUsername(raw: string | null | undefined, ownerEmail?: string | null): boolean {
+  return validateUsername(raw, 'vi', ownerEmail) === null;
 }
 
 /** Validates display name length and rejects system fallback placeholders. */

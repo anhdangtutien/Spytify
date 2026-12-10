@@ -11,9 +11,13 @@ import {
   verifyClientAttestation,
 } from './_security.js';
 
-const MAX_BODY_BYTES = 32 * 1024;
+const MAX_BODY_BYTES = 3 * 1024 * 1024;
+const MAX_TICKET_ATTACHMENTS = 3;
+const MAX_SINGLE_ATTACHMENT_BYTES = 900 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = Math.floor(2.2 * 1024 * 1024);
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/;
 const SUPPORT_TICKETS_ROOM_ID = 'spytify_support_tickets';
-const DEFAULT_SUPPORT_TO_EMAIL = 'lenguyenminhtriet2077@gmail.com';
+const DEFAULT_SUPPORT_TO_EMAIL = 'spytifycorp@gmail.com';
 const DEFAULT_RESEND_FROM_EMAIL = 'Spytify Support <onboarding@resend.dev>';
 
 const ALLOWED_CATEGORIES = new Set(['bug', 'security', 'account', 'feature', 'other']);
@@ -32,6 +36,67 @@ export function escapeHtml(raw) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+export function sanitizeTicketAttachments(raw) {
+  if (raw === undefined || raw === null) {
+    return { ok: true, attachments: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: 'Danh sách ảnh đính kèm không hợp lệ.' };
+  }
+  if (raw.length > MAX_TICKET_ATTACHMENTS) {
+    return { ok: false, error: `Chỉ hỗ trợ tối đa ${MAX_TICKET_ATTACHMENTS} ảnh đính kèm.` };
+  }
+
+  const attachments = [];
+  let totalBytes = 0;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false, error: 'Ảnh đính kèm không hợp lệ.' };
+    }
+    const rawDataUrl = typeof item.dataUrl === 'string' ? item.dataUrl.trim() : '';
+    const match = SAFE_IMAGE_DATA_URL_RE.exec(rawDataUrl);
+    if (!match) {
+      return { ok: false, error: 'Chỉ hỗ trợ ảnh PNG, JPG, WEBP hoặc GIF.' };
+    }
+
+    const rawExt = match[1].toLowerCase();
+    const ext = rawExt === 'jpeg' || rawExt === 'jpg' ? 'jpg' : rawExt;
+    const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+    const base64 = match[2];
+    const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+    const sizeBytes = Math.max(0, Math.floor((base64.length * 3) / 4) - padding);
+
+    if (sizeBytes <= 0 || sizeBytes > MAX_SINGLE_ATTACHMENT_BYTES) {
+      return {
+        ok: false,
+        error: `Mỗi ảnh đính kèm không được vượt quá ${Math.round(MAX_SINGLE_ATTACHMENT_BYTES / 1024)} KB.`,
+      };
+    }
+    totalBytes += sizeBytes;
+    if (totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+      return { ok: false, error: 'Tổng dung lượng ảnh đính kèm vượt quá giới hạn 2.2 MB.' };
+    }
+
+    const rawName = typeof item.name === 'string' ? item.name.trim() : '';
+    const cleanedName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const filename =
+      cleanedName && /\.[a-zA-Z0-9]{2,5}$/.test(cleanedName)
+        ? cleanedName
+        : `screenshot-${i + 1}.${ext}`;
+
+    attachments.push({
+      filename,
+      mimeType,
+      contentBase64: base64,
+      sizeBytes,
+    });
+  }
+
+  return { ok: true, attachments };
 }
 
 export function validateTicketPayload(body) {
@@ -53,6 +118,11 @@ export function validateTicketPayload(body) {
     return { ok: false, error: 'Nội dung chi tiết cần từ 10 đến 3000 ký tự.' };
   }
 
+  const attCheck = sanitizeTicketAttachments(body?.attachments);
+  if (!attCheck.ok) {
+    return { ok: false, error: attCheck.error };
+  }
+
   const appVersion =
     typeof body?.appVersion === 'string' ? body.appVersion.trim().slice(0, 32) : 'unknown';
   const platform =
@@ -68,6 +138,7 @@ export function validateTicketPayload(body) {
       categoryLabel: CATEGORY_LABELS[category] || CATEGORY_LABELS.bug,
       title,
       description,
+      attachments: attCheck.attachments,
       appVersion,
       platform,
       username,
@@ -115,6 +186,17 @@ async function sendTicketViaResend({
     String(process.env.RESEND_FROM_EMAIL || DEFAULT_RESEND_FROM_EMAIL).trim() ||
     DEFAULT_RESEND_FROM_EMAIL;
 
+  const attachmentLines =
+    Array.isArray(ticket.attachments) && ticket.attachments.length > 0
+      ? [
+          '',
+          `--- ẢNH ĐÍNH KÈM (${ticket.attachments.length}) ---`,
+          ...ticket.attachments.map(
+            (att, idx) => `${idx + 1}. ${att.filename} (${Math.max(1, Math.round(att.sizeBytes / 1024))} KB)`
+          ),
+        ]
+      : [];
+
   const subject = `[Spytify ${ticketId}] [${ticket.categoryLabel}] ${ticket.title}`;
   const text = [
     `Ticket ID: ${ticketId}`,
@@ -130,7 +212,24 @@ async function sendTicketViaResend({
     '',
     '--- NỘI DUNG ---',
     ticket.description,
+    ...attachmentLines,
   ].join('\n');
+
+  const attachmentHtml =
+    Array.isArray(ticket.attachments) && ticket.attachments.length > 0
+      ? `
+      <div style="margin-top:14px;background:#18181b;border:1px solid #27272a;border-radius:8px;padding:10px 14px;">
+        <div style="font-size:12px;font-weight:600;color:#ffffff;margin-bottom:6px;">Ảnh đính kèm (${ticket.attachments.length})</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:#d4d4d8;">
+          ${ticket.attachments
+            .map(
+              (att) =>
+                `<li>${escapeHtml(att.filename)} (${Math.max(1, Math.round(att.sizeBytes / 1024))} KB)</li>`
+            )
+            .join('')}
+        </ul>
+      </div>`
+      : '';
 
   const html = `
     <div style="font-family:Inter,Segoe UI,Arial,sans-serif;max-width:620px;margin:0 auto;padding:20px;background:#0f1014;color:#f4f4f5;border-radius:12px;border:1px solid #27272a;">
@@ -149,12 +248,30 @@ async function sendTicketViaResend({
       <div style="background:#18181b;border:1px solid #27272a;border-radius:8px;padding:12px 14px;">
         <div style="font-size:14px;font-weight:600;color:#ffffff;margin-bottom:8px;">${escapeHtml(ticket.title)}</div>
         <div style="font-size:13px;line-height:1.6;color:#d4d4d8;white-space:pre-wrap;">${escapeHtml(ticket.description)}</div>
-      </div>
+      </div>${attachmentHtml}
     </div>
   `;
 
+  const resendBody = {
+    from: fromEmail,
+    to: [supportToEmail],
+    reply_to: ticket.email,
+    subject,
+    text,
+    html,
+    ...(Array.isArray(ticket.attachments) && ticket.attachments.length > 0
+      ? {
+          attachments: ticket.attachments.map((att) => ({
+            filename: att.filename,
+            content: att.contentBase64,
+            content_type: att.mimeType,
+          })),
+        }
+      : {}),
+  };
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -162,14 +279,7 @@ async function sendTicketViaResend({
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [supportToEmail],
-        reply_to: ticket.email,
-        subject,
-        text,
-        html,
-      }),
+      body: JSON.stringify(resendBody),
       signal: controller.signal,
     });
     if (res.ok) {
@@ -250,7 +360,19 @@ export default async function handler(req, res) {
       sender_avatar: null,
       content: JSON.stringify({
         ticketId,
-        ...ticket,
+        email: ticket.email,
+        category: ticket.category,
+        categoryLabel: ticket.categoryLabel,
+        title: ticket.title,
+        description: ticket.description,
+        attachments: ticket.attachments.map(({ filename, mimeType, sizeBytes }) => ({
+          filename,
+          mimeType,
+          sizeBytes,
+        })),
+        appVersion: ticket.appVersion,
+        platform: ticket.platform,
+        username: ticket.username,
         verifiedUserId: verifiedUserId || null,
         createdAt: nowIso,
       }),

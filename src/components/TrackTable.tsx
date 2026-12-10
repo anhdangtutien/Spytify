@@ -28,6 +28,8 @@ interface TrackTableProps {
   onVolumeChange?: (vol: number) => void;
   recommendMode?: 'fresh' | 'mix' | 'off';
   onCycleRecommendMode?: () => void;
+  externalFilterQuery?: string;
+  hideSearchBar?: boolean;
 }
 
 const ROW_HEIGHT = 54;
@@ -50,6 +52,8 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   onOpenMobilePlayer,
   recommendMode = 'fresh',
   onCycleRecommendMode,
+  externalFilterQuery,
+  hideSearchBar = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -58,6 +62,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   const [sortBy, setSortBy] = useState<string>('default');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
   const [filterQuery, setFilterQuery] = useState<string>('');
+  const effectiveFilterQuery = externalFilterQuery !== undefined ? externalFilterQuery : filterQuery;
   const [displayList, setDisplayList] = useState<Track[]>(tracks);
   const hasTracks = tracks.length > 0;
 
@@ -76,7 +81,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   } | null>(null);
   const suppressClickIdxRef = useRef<number | null>(null);
 
-  const canReorder = Boolean(onReorderTracks && !filterQuery.trim() && sortBy === 'default');
+  const canReorder = Boolean(onReorderTracks && !effectiveFilterQuery.trim() && sortBy === 'default');
 
   useEffect(() => {
     if (!canReorder) return;
@@ -181,7 +186,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
 
   // Native Rust-powered fast filtering and sorting
   useEffect(() => {
-    if (!filterQuery.trim() && sortBy === 'default') {
+    if (!effectiveFilterQuery.trim() && sortBy === 'default') {
       setDisplayList(tracks);
       return;
     }
@@ -190,11 +195,11 @@ export const TrackTable: React.FC<TrackTableProps> = ({
 
     const processTracks = async () => {
       let current = tracks;
-      if (filterQuery.trim()) {
+      if (effectiveFilterQuery.trim()) {
         try {
-          current = await invoke<Track[]>('rust_filter_tracks', { tracks: current, query: filterQuery });
+          current = await invoke<Track[]>('rust_filter_tracks', { tracks: current, query: effectiveFilterQuery });
         } catch {
-          const q = filterQuery.trim().toLowerCase();
+          const q = effectiveFilterQuery.trim().toLowerCase();
           current = current.filter(t => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
         }
       }
@@ -221,7 +226,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
 
     processTracks();
     return () => { isCancelled = true; };
-  }, [tracks, sortBy, sortAsc, filterQuery]);
+  }, [tracks, sortBy, sortAsc, effectiveFilterQuery]);
 
   const handleSort = (field: string) => {
     if (sortBy === field) {
@@ -409,7 +414,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   return (
     <div ref={containerRef} data-tour="tracktable" className="w-full text-xs select-none pb-0">
       {/* Top Fast Filter & Status Bar */}
-      {tracks.length > 0 && (
+      {tracks.length > 0 && !hideSearchBar && (
         <div data-tour="tracktable-toolbar" className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 mb-2 bg-zinc-900/40 rounded-xl border border-white/5">
           <div className="relative flex-1 min-w-[160px] max-w-xs">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#555]" />

@@ -1,0 +1,1046 @@
+import { ArtistMix, SearchResult, Track, TrackSource } from '../types';
+import { LanguageCode } from '../locales/i18n';
+
+export interface WeeklyMixAlbum extends ArtistMix {
+  id: string;
+  mixNumber: string;
+  badge: string;
+  subtitle: string;
+  artistsCaption: string;
+  weekLabel: string;
+  accentHex: string;
+  heroCover: string | null;
+  mosaicCovers: string[];
+}
+
+const CHILL_CATEGORIES = ['cortisol', 'lofi', 'working', 'acoustic', 'nightdrive'] as const;
+const ENERGY_CATEGORIES = ['nightdrive', 'gym', 'lockin', 'edm', 'hiphop', 'phonk'] as const;
+
+const CHILL_KEYWORDS = [
+  'lofi',
+  'lo-fi',
+  'chill',
+  'acoustic',
+  'piano',
+  'ambient',
+  'sleep',
+  'study',
+  'focus',
+  'rain',
+  'ballad',
+  'jazz',
+  'cortisol',
+];
+
+const ENERGY_KEYWORDS = [
+  'remix',
+  'phonk',
+  'edm',
+  'trap',
+  'drill',
+  'gym',
+  'workout',
+  'drive',
+  'night',
+  'club',
+  'house',
+  'rock',
+  'rap',
+];
+
+const VALID_SOURCES = new Set<TrackSource>(['local', 'youtube', 'soundcloud', 'audius']);
+
+function normalizeSource(raw: unknown): TrackSource {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return VALID_SOURCES.has(s as TrackSource) ? (s as TrackSource) : 'youtube';
+}
+
+function normalizeKeyPart(val?: string | null): string {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getTrackKeys(item: { url_or_id?: string; title?: string; artist?: string }): {
+  idKey: string;
+  titleKey: string;
+} {
+  return {
+    idKey: normalizeKeyPart(item.url_or_id),
+    titleKey: `${normalizeKeyPart(item.title)}::${normalizeKeyPart(item.artist)}`,
+  };
+}
+
+/**
+ * Computes Monday-based ISO 8601 week key (`YYYY-Www`) and week number.
+ */
+export function getIsoWeekInfo(date: Date = new Date()): { weekKey: string; weekNumber: number } {
+  const utc = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = utc.getUTCDay() || 7; // Monday = 1, Sunday = 7
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const isoYear = utc.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNumber = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  const padded = String(weekNumber).padStart(2, '0');
+  return {
+    weekKey: `${isoYear}-W${padded}`,
+    weekNumber,
+  };
+}
+
+const WEEKLY_MIX_ORIGIN_STORAGE_PREFIX = 'spytify_weekly_mix_origin_';
+
+/**
+ * Returns local midnight timestamp (ms) of the Monday for the week containing `date`.
+ */
+export function getLocalMondayStartMs(date: Date = new Date()): number {
+  const local = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const dayNum = local.getDay() || 7; // Monday = 1, Sunday = 7
+  local.setDate(local.getDate() - (dayNum - 1));
+  return local.getTime();
+}
+
+/**
+ * Formats the local Monday date (`YYYY-MM-DD`) for storing a user's first Weekly Mix week.
+ */
+export function getLocalMondayKey(date: Date = new Date()): string {
+  const monday = new Date(getLocalMondayStartMs(date));
+  const y = monday.getFullYear();
+  const m = String(monday.getMonth() + 1).padStart(2, '0');
+  const d = String(monday.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseLocalDateKey(raw?: string | null): Date | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (match) {
+    const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/**
+ * Computes relative Weekly Mix week number (starting at 1 when first created,
+ * incrementing every Monday thereafter) persisted per user in localStorage.
+ */
+export function getUserWeeklyMixWeekNumber(params?: {
+  now?: Date;
+  userKey?: string | null;
+  originDate?: Date | string | null;
+}): number {
+  const now = params?.now ?? new Date();
+  const currentMondayMs = getLocalMondayStartMs(now);
+  let originMondayMs: number | null = null;
+
+  if (params?.originDate instanceof Date) {
+    if (!Number.isNaN(params.originDate.getTime())) {
+      originMondayMs = getLocalMondayStartMs(params.originDate);
+    }
+  } else if (typeof params?.originDate === 'string') {
+    const parsed = parseLocalDateKey(params.originDate);
+    if (parsed) {
+      originMondayMs = getLocalMondayStartMs(parsed);
+    }
+  }
+
+  if (originMondayMs === null) {
+    const cleanKey = String(params?.userKey || '').trim().toLowerCase() || 'guest';
+    const storageKey = `${WEEKLY_MIX_ORIGIN_STORAGE_PREFIX}${cleanKey}`;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const stored = localStorage.getItem(storageKey);
+        const parsedStored = parseLocalDateKey(stored);
+        if (parsedStored) {
+          originMondayMs = getLocalMondayStartMs(parsedStored);
+        } else {
+          localStorage.setItem(storageKey, getLocalMondayKey(now));
+          originMondayMs = currentMondayMs;
+        }
+      }
+    } catch {}
+  }
+
+  if (originMondayMs === null) {
+    return 1;
+  }
+
+  const weeksElapsed = Math.round((currentMondayMs - originMondayMs) / (7 * 86_400_000));
+  return Math.max(1, weeksElapsed + 1);
+}
+
+/**
+ * Computes real-time local calendar day info (`YYYY-MM-DD`) for Daily Mix rotation at 00:00.
+ */
+export function getLocalDayInfo(date: Date = new Date()): {
+  dayKey: string;
+  dayNumber: number;
+  monthNumber: number;
+  dayLabelVi: string;
+  dayLabelEn: string;
+  dayLabelJa: string;
+  dayLabelZh: string;
+  dayLabelKo: string;
+} {
+  const year = date.getFullYear();
+  const monthNumber = date.getMonth() + 1;
+  const dayNumber = date.getDate();
+  const mm = String(monthNumber).padStart(2, '0');
+  const dd = String(dayNumber).padStart(2, '0');
+  return {
+    dayKey: `${year}-${mm}-${dd}`,
+    dayNumber,
+    monthNumber,
+    dayLabelVi: `Hôm nay ${dd}/${mm} • Làm mới 00:00`,
+    dayLabelEn: `Today ${mm}/${dd} • Refreshes 00:00`,
+    dayLabelJa: `今日 ${mm}/${dd} • 00:00 更新`,
+    dayLabelZh: `今天 ${mm}/${dd} • 00:00 更新`,
+    dayLabelKo: `오늘 ${mm}/${dd} • 00:00 갱신`,
+  };
+}
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function seededShuffle<T>(items: readonly T[], seedInput: string): T[] {
+  const arr = [...items];
+  let state = hashSeed(seedInput) || 1;
+  for (let i = arr.length - 1; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = state % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function trackToSearchResult(t: Track): SearchResult | null {
+  const urlOrId = String(t?.path_or_url || t?.id || '').trim();
+  const title = String(t?.title || '').trim();
+  if (!urlOrId || !title) return null;
+  return {
+    title,
+    artist: String(t.artist || 'Unknown Artist').trim() || 'Unknown Artist',
+    album: String(t.album || 'Weekly Mix').trim() || 'Weekly Mix',
+    duration_secs: Number.isFinite(Number(t.duration_secs)) ? Math.max(0, Number(t.duration_secs)) : 200,
+    source: normalizeSource(t.source),
+    url_or_id: urlOrId,
+    thumbnail: t.cover_art || (t as unknown as { thumbnail?: string | null }).thumbnail || null,
+  };
+}
+
+function historyToSearchResult(h: Record<string, unknown>): SearchResult | null {
+  let parsedJson: Record<string, unknown> | null = null;
+  if (h?.track_json) {
+    try {
+      parsedJson =
+        typeof h.track_json === 'string'
+          ? (JSON.parse(h.track_json) as Record<string, unknown>)
+          : (h.track_json as Record<string, unknown>);
+    } catch {
+      parsedJson = null;
+    }
+  }
+  const urlOrId = String(
+    h?.path_or_url || parsedJson?.path_or_url || parsedJson?.url_or_id || h?.track_id || ''
+  ).trim();
+  const title = String(h?.track_title || parsedJson?.title || '').trim();
+  if (!urlOrId || !title) return null;
+
+  const thumbnail =
+    (typeof parsedJson?.thumbnail === 'string' && parsedJson.thumbnail) ||
+    (typeof parsedJson?.cover_art === 'string' && parsedJson.cover_art) ||
+    (typeof parsedJson?.album_art_url === 'string' && parsedJson.album_art_url) ||
+    (typeof h?.cover_art === 'string' && h.cover_art) ||
+    null;
+
+  return {
+    title,
+    artist: String(h?.artist || parsedJson?.artist || 'Unknown Artist').trim() || 'Unknown Artist',
+    album: String(parsedJson?.album || 'Weekly Replay').trim() || 'Weekly Replay',
+    duration_secs: Number.isFinite(Number(h?.duration_secs ?? parsedJson?.duration_secs))
+      ? Math.max(0, Number(h?.duration_secs ?? parsedJson?.duration_secs))
+      : 200,
+    source: normalizeSource(h?.source ?? parsedJson?.source),
+    url_or_id: urlOrId,
+    thumbnail,
+  };
+}
+
+function dedupeResults(items: SearchResult[], limit = 16): SearchResult[] {
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  const out: SearchResult[] = [];
+  for (const item of items) {
+    if (!item || !item.url_or_id || !item.title) continue;
+    const { idKey, titleKey } = getTrackKeys(item);
+    if (seenIds.has(idKey) || seenTitles.has(titleKey)) continue;
+    seenIds.add(idKey);
+    seenTitles.add(titleKey);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function collectMosaicCovers(tracks: SearchResult[]): string[] {
+  const covers: string[] = [];
+  const seen = new Set<string>();
+  for (const t of tracks) {
+    const thumb = typeof t.thumbnail === 'string' ? t.thumbnail.trim() : '';
+    if (!thumb || seen.has(thumb)) continue;
+    seen.add(thumb);
+    covers.push(thumb);
+    if (covers.length >= 4) break;
+  }
+  return covers;
+}
+
+function pickDistinctHeroCover(
+  tracks: SearchResult[],
+  usedCovers: Set<string>,
+  fallbackPool: (string | undefined | null)[] = []
+): string | null {
+  const candidates: string[] = [];
+  for (const t of tracks) {
+    const thumb = typeof t.thumbnail === 'string' ? t.thumbnail.trim() : '';
+    if (thumb) candidates.push(thumb);
+  }
+  for (const extra of fallbackPool) {
+    const url = typeof extra === 'string' ? extra.trim() : '';
+    if (url) candidates.push(url);
+  }
+  for (const c of candidates) {
+    if (!usedCovers.has(c)) {
+      usedCovers.add(c);
+      return c;
+    }
+  }
+  return candidates[0] || null;
+}
+
+function extractPrimaryArtistName(rawArtist?: string | null): string {
+  const cleaned = String(rawArtist || '')
+    .split(',')[0]
+    .split('&')[0]
+    .split(/ x | ft\.?| feat\.?/i)[0]
+    .trim();
+  if (!cleaned || cleaned.toLowerCase().includes('unknown')) return '';
+  return cleaned;
+}
+
+function formatArtistsCaption(tracks: SearchResult[], language: LanguageCode): string {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const t of tracks) {
+    const name = extractPrimaryArtistName(t.artist);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+    if (names.length >= 3) break;
+  }
+  if (names.length === 0) {
+    return pickWeeklyText(
+      language,
+      'Tuyển chọn cá nhân hóa hàng tuần',
+      'Personalized weekly selections',
+      '毎週のパーソナライズ選曲',
+      '每周个性化精选',
+      '맞춤형 주간 추천 트랙'
+    );
+  }
+  const joined = names.join(', ');
+  return pickWeeklyText(
+    language,
+    `${joined} và nhiều hơn nữa`,
+    `${joined} and more`,
+    `${joined} ほか`,
+    `${joined} 等更多`,
+    `${joined} 외 다수`
+  );
+}
+
+function matchesArtistList(artistName: string, artistTargets: string[]): boolean {
+  const lower = artistName.toLowerCase();
+  return artistTargets.some((target) => {
+    const clean = target.toLowerCase().trim();
+    return clean.length >= 2 && (lower.includes(clean) || clean.includes(lower));
+  });
+}
+
+function pickWeeklyText(
+  lang: LanguageCode,
+  vi: string,
+  en: string,
+  ja?: string,
+  zh?: string,
+  ko?: string
+): string {
+  if (lang === 'vi') return vi;
+  if (lang === 'ja') return ja || en;
+  if (lang === 'zh-CN') return zh || en;
+  if (lang === 'ko') return ko || en;
+  return en;
+}
+
+export interface BuildWeeklyMixParams {
+  history: Record<string, unknown>[];
+  favorites: Track[];
+  recentArtists: Array<{ artist: string; avatar?: string; count?: number }>;
+  curatedByCategory: Record<string, SearchResult[]>;
+  language: LanguageCode;
+  now?: Date;
+  userKey?: string | null;
+  originDate?: Date | string | null;
+}
+
+function buildMixPools(params: BuildWeeklyMixParams) {
+  const { history, favorites, recentArtists, curatedByCategory } = params;
+  const favResults = (Array.isArray(favorites) ? favorites : [])
+    .map(trackToSearchResult)
+    .filter((r): r is SearchResult => r !== null);
+
+  const historyResults: SearchResult[] = [];
+  const playFreqMap = new Map<string, { item: SearchResult; count: number }>();
+  for (const raw of Array.isArray(history) ? history : []) {
+    const item = historyToSearchResult(raw);
+    if (!item) continue;
+    historyResults.push(item);
+    const { titleKey } = getTrackKeys(item);
+    const existing = playFreqMap.get(titleKey);
+    if (existing) {
+      existing.count += 1;
+      if (!existing.item.thumbnail && item.thumbnail) {
+        existing.item.thumbnail = item.thumbnail;
+      }
+    } else {
+      playFreqMap.set(titleKey, { item, count: 1 });
+    }
+  }
+
+  const knownIdKeys = new Set<string>();
+  const knownTitleKeys = new Set<string>();
+  for (const item of [...favResults, ...historyResults]) {
+    const keys = getTrackKeys(item);
+    if (keys.idKey) knownIdKeys.add(keys.idKey);
+    if (keys.titleKey) knownTitleKeys.add(keys.titleKey);
+  }
+
+  const allCuratedPool = dedupeResults(Object.values(curatedByCategory || {}).flat(), 140);
+  const topArtistNames = (recentArtists || []).slice(0, 8).map((a) => a.artist).filter(Boolean);
+  const tasteCurated = allCuratedPool.filter((t) => matchesArtistList(t.artist, topArtistNames));
+
+  const freshCandidates = allCuratedPool.filter((t) => {
+    const { idKey, titleKey } = getTrackKeys(t);
+    return !knownIdKeys.has(idKey) && !knownTitleKeys.has(titleKey);
+  });
+  const discoverySource = freshCandidates.length >= 6 ? freshCandidates : allCuratedPool;
+
+  const replayRanked = Array.from(playFreqMap.values())
+    .sort((a, b) => b.count - a.count)
+    .map((entry) => entry.item);
+
+  const chillCuratedPool = dedupeResults(
+    CHILL_CATEGORIES.flatMap((cat) => curatedByCategory?.[cat] || []),
+    60
+  );
+  const chillUserPool = [...favResults, ...historyResults].filter((t) => {
+    const combined = `${t.title} ${t.artist} ${t.album}`.toLowerCase();
+    return CHILL_KEYWORDS.some((kw) => combined.includes(kw));
+  });
+
+  const energyCuratedPool = dedupeResults(
+    ENERGY_CATEGORIES.flatMap((cat) => curatedByCategory?.[cat] || []),
+    60
+  );
+  const energyUserPool = [...favResults, ...historyResults].filter((t) => {
+    const combined = `${t.title} ${t.artist} ${t.album}`.toLowerCase();
+    return ENERGY_KEYWORDS.some((kw) => combined.includes(kw));
+  });
+
+  return {
+    favResults,
+    historyResults,
+    allCuratedPool,
+    topArtistNames,
+    tasteCurated,
+    discoverySource,
+    replayRanked,
+    chillCuratedPool,
+    chillUserPool,
+    energyCuratedPool,
+    energyUserPool,
+    artistHighlight: topArtistNames.slice(0, 2).join(' & '),
+  };
+}
+
+/**
+ * Builds 5 personalized Weekly Mix Albums (`01`..`05`) that stay deterministic for
+ * the current ISO week and rotate automatically every Monday.
+ */
+export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlbum[] {
+  const { recentArtists, language, now } = params;
+  const { weekKey } = getIsoWeekInfo(now);
+  const displayWeekNumber = getUserWeeklyMixWeekNumber({
+    now,
+    userKey: params.userKey,
+    originDate: params.originDate,
+  });
+  const weekLabel = pickWeeklyText(
+    language,
+    `Tuần ${displayWeekNumber} • Làm mới Thứ 2`,
+    `Week ${displayWeekNumber} • Refreshes Mon`,
+    `第${displayWeekNumber}週 • 毎週月曜更新`,
+    `第${displayWeekNumber}周 • 周一更新`,
+    `${displayWeekNumber}주차 • 월요일 갱신`
+  );
+
+  const pools = buildMixPools(params);
+  const usedHeroCovers = new Set<string>();
+
+  const tasteTracks = dedupeResults(
+    [
+      ...seededShuffle([...pools.tasteCurated, ...pools.favResults], `${weekKey}:mix01:primary`).slice(0, 10),
+      ...seededShuffle(pools.allCuratedPool, `${weekKey}:mix01:fill`),
+    ],
+    14
+  );
+  const tasteCovers = collectMosaicCovers(tasteTracks);
+  const tasteHero = pickDistinctHeroCover(tasteTracks, usedHeroCovers, [recentArtists[0]?.avatar]);
+
+  const discoveryTracks = dedupeResults(
+    seededShuffle(pools.discoverySource, `${weekKey}:mix02:discovery`),
+    14
+  );
+  const discoveryCovers = collectMosaicCovers(discoveryTracks);
+  const discoveryHero = pickDistinctHeroCover(discoveryTracks, usedHeroCovers, [recentArtists[1]?.avatar]);
+
+  const replaySeeded = dedupeResults([...pools.replayRanked, ...pools.favResults], 14);
+  const replayTracks =
+    replaySeeded.length >= 8
+      ? replaySeeded
+      : dedupeResults(
+          [...replaySeeded, ...seededShuffle(pools.allCuratedPool, `${weekKey}:mix03:fill`)],
+          14
+        );
+  const replayCovers = collectMosaicCovers(replayTracks);
+  const replayHero = pickDistinctHeroCover(replayTracks, usedHeroCovers, [recentArtists[2]?.avatar]);
+
+  const chillTracks = dedupeResults(
+    [
+      ...seededShuffle(pools.chillUserPool, `${weekKey}:mix04:user`).slice(0, 6),
+      ...seededShuffle(
+        pools.chillCuratedPool.length > 0 ? pools.chillCuratedPool : pools.allCuratedPool,
+        `${weekKey}:mix04:pool`
+      ),
+    ],
+    14
+  );
+  const chillCovers = collectMosaicCovers(chillTracks);
+  const chillHero = pickDistinctHeroCover(chillTracks, usedHeroCovers, [recentArtists[3]?.avatar]);
+
+  const energyTracks = dedupeResults(
+    [
+      ...seededShuffle(pools.energyUserPool, `${weekKey}:mix05:user`).slice(0, 6),
+      ...seededShuffle(
+        pools.energyCuratedPool.length > 0 ? pools.energyCuratedPool : pools.allCuratedPool,
+        `${weekKey}:mix05:pool`
+      ),
+    ],
+    14
+  );
+  const energyCovers = collectMosaicCovers(energyTracks);
+  const energyHero = pickDistinctHeroCover(energyTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
+
+  const artistHighlight = pools.artistHighlight;
+
+  return [
+    {
+      id: `weekly_mix_01_${weekKey}`,
+      mixNumber: '01',
+      artist: 'Weekly Mix 01',
+      title: pickWeeklyText(
+        language,
+        'Weekly Mix 01 — Gu của bạn',
+        'Weekly Mix 01',
+        'Weekly Mix 01 — あなたの好み',
+        'Weekly Mix 01 — 专属品位',
+        'Weekly Mix 01 — 나의 취향'
+      ),
+      description: artistHighlight
+        ? pickWeeklyText(
+            language,
+            `Tuyển chọn hàng tuần xoay quanh ${artistHighlight} và các nghệ sĩ hợp gu`,
+            `Weekly blend tuned around ${artistHighlight}`,
+            `${artistHighlight} や好みのアーティストを中心とした週間ミックス`,
+            `围绕 ${artistHighlight} 与同风格艺人定制的每周混音`,
+            `${artistHighlight} 및 취향이 맞는 아티스트 중심 주간 믹스`
+          )
+        : pickWeeklyText(
+            language,
+            'Danh sách trộn bài cá nhân hóa làm mới mỗi thứ Hai',
+            'Personalized weekly blend refreshed every Monday',
+            '毎週月曜日に更新されるパーソナライズ週間ミックス',
+            '每周一自动刷新的个性化混音歌单',
+            '매주 월요일 새로고침되는 맞춤형 주간 믹스'
+          ),
+      subtitle: pickWeeklyText(
+        language,
+        'Gu nghe tuần này',
+        'Weekly Taste Blend',
+        '今週のマイテイスト',
+        '本周品位混音',
+        '이번 주 취향 믹스'
+      ),
+      artistsCaption: formatArtistsCaption(tasteTracks, language),
+      badge: 'WEEKLY MIX 01',
+      weekLabel,
+      accentHex: '#22e3ee',
+      cover_art: tasteHero || tasteCovers[0] || recentArtists[0]?.avatar || null,
+      heroCover: tasteHero,
+      mosaicCovers: tasteCovers,
+      track_count: tasteTracks.length,
+      tracks: tasteTracks,
+    },
+    {
+      id: `weekly_mix_02_${weekKey}`,
+      mixNumber: '02',
+      artist: 'Weekly Mix 02',
+      title: pickWeeklyText(
+        language,
+        'Weekly Mix 02 — Khám phá mới',
+        'Weekly Mix 02 — Discovery',
+        'Weekly Mix 02 — 新しい発見',
+        'Weekly Mix 02 — 每周新发现',
+        'Weekly Mix 02 — 새로운 발견'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Những giai điệu mới bạn chưa nghe qua, tuyển chọn riêng cho tuần này',
+        'Fresh tracks you have not played yet, curated for this week',
+        'まだ聴いていない新曲を今週向けに厳選',
+        '为你筛选本周尚未听过的新鲜旋律',
+        '아직 듣지 않은 새로운 트랙을 이번 주를 위해 엄선했어요'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Khám phá bài mới',
+        'Fresh Discovery',
+        '新曲ディスカバリー',
+        '新鲜发现',
+        '새 음악 발견'
+      ),
+      artistsCaption: formatArtistsCaption(discoveryTracks, language),
+      badge: 'WEEKLY MIX 02',
+      weekLabel,
+      accentHex: '#e5ff4a',
+      cover_art: discoveryHero || discoveryCovers[0] || null,
+      heroCover: discoveryHero,
+      mosaicCovers: discoveryCovers,
+      track_count: discoveryTracks.length,
+      tracks: discoveryTracks,
+    },
+    {
+      id: `weekly_mix_03_${weekKey}`,
+      mixNumber: '03',
+      artist: 'Weekly Mix 03',
+      title: pickWeeklyText(
+        language,
+        'Weekly Mix 03 — Nghe lại cực cuốn',
+        'Weekly Mix 03 — On Replay',
+        'Weekly Mix 03 — オン・リプレイ',
+        'Weekly Mix 03 — 循环热播',
+        'Weekly Mix 03 — 무한 반복'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Tổng hợp các bài hát bạn bật nhiều nhất và yêu thích gần đây',
+        'Your most-replayed tracks and recent favorites in one mix',
+        'よく聴く曲と最近のお気に入りをひとつに',
+        '汇聚你最近最常循环和喜爱的曲目',
+        '최근 가장 많이 재생하고 좋아한 곡을 모았어요'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Nghe lại & yêu thích',
+        'On Repeat & Favorites',
+        'リピート＆お気に入り',
+        '循环与红心收藏',
+        '반복 재생 & 좋아요'
+      ),
+      artistsCaption: formatArtistsCaption(replayTracks, language),
+      badge: 'WEEKLY MIX 03',
+      weekLabel,
+      accentHex: '#ff6355',
+      cover_art: replayHero || replayCovers[0] || null,
+      heroCover: replayHero,
+      mosaicCovers: replayCovers,
+      track_count: replayTracks.length,
+      tracks: replayTracks,
+    },
+    {
+      id: `weekly_mix_04_${weekKey}`,
+      mixNumber: '04',
+      artist: 'Weekly Mix 04',
+      title: pickWeeklyText(
+        language,
+        'Weekly Mix 04 — Chill & Tập trung',
+        'Weekly Mix 04 — Chill & Focus',
+        'Weekly Mix 04 — チル＆集中',
+        'Weekly Mix 04 — 舒缓与专注',
+        'Weekly Mix 04 — 칠 & 집중'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Lo-Fi, Acoustic và giai điệu thư giãn cho giờ làm việc hoặc ban đêm',
+        'Lo-Fi, Acoustic, and mellow ambient tracks for work or late nights',
+        '作業や夜のリラックスに最適なLo-Fi・アコースティック選曲',
+        '适合工作与深夜放松的 Lo-Fi、原声与舒缓氛围旋律',
+        '작업이나 늦은 밤에 어울리는 Lo-Fi, 어쿠스틱 릴랙스 트랙'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Chill & Tập trung',
+        'Chill & Deep Focus',
+        'チル＆ディープフォーカス',
+        '放松与深度专注',
+        '칠 & 딥 포커스'
+      ),
+      artistsCaption: formatArtistsCaption(chillTracks, language),
+      badge: 'WEEKLY MIX 04',
+      weekLabel,
+      accentHex: '#f598dc',
+      cover_art: chillHero || chillCovers[0] || null,
+      heroCover: chillHero,
+      mosaicCovers: chillCovers,
+      track_count: chillTracks.length,
+      tracks: chillTracks,
+    },
+    {
+      id: `weekly_mix_05_${weekKey}`,
+      mixNumber: '05',
+      artist: 'Weekly Mix 05',
+      title: pickWeeklyText(
+        language,
+        'Weekly Mix 05 — Năng lượng & Đêm muộn',
+        'Weekly Mix 05 — Night Drive',
+        'Weekly Mix 05 — ナイトドライブ',
+        'Weekly Mix 05 — 能量与夜驰',
+        'Weekly Mix 05 — 나이트 드라이브'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Nhịp bass, EDM, Hip-Hop và giai điệu lái xe đêm đầy năng lượng',
+        'Upbeat EDM, Hip-Hop, Workout, and Late Night Drive vibes',
+        'EDM・ヒップホップ・ナイトドライブ向けのハイエナジー選曲',
+        '动感 EDM、说唱与适合深夜驾驶的能量节拍',
+        '신나는 EDM, 힙합, 운동 및 심야 드라이브 바이브'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Năng lượng & Đêm muộn',
+        'Energy & Late Night',
+        'エナジー＆レイトナイト',
+        '高能与深夜律动',
+        '에너지 & 레이트 나이트'
+      ),
+      artistsCaption: formatArtistsCaption(energyTracks, language),
+      badge: 'WEEKLY MIX 05',
+      weekLabel,
+      accentHex: '#fbbf24',
+      cover_art: energyHero || energyCovers[0] || null,
+      heroCover: energyHero,
+      mosaicCovers: energyCovers,
+      track_count: energyTracks.length,
+      tracks: energyTracks,
+    },
+  ];
+}
+
+/**
+ * Builds 5 personalized Daily Mix Albums (`01`..`05`) seeded by local calendar day (`YYYY-MM-DD`),
+ * automatically rotating every midnight (`00:00`) in real-time.
+ */
+export function buildDailyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlbum[] {
+  const { recentArtists, curatedByCategory, language, now } = params;
+  const { dayKey, dayLabelVi, dayLabelEn, dayLabelJa, dayLabelZh, dayLabelKo } = getLocalDayInfo(now);
+  const dayLabel = pickWeeklyText(language, dayLabelVi, dayLabelEn, dayLabelJa, dayLabelZh, dayLabelKo);
+
+  const pools = buildMixPools(params);
+  const usedHeroCovers = new Set<string>();
+
+  // 01. Daily Mix 01 — Today's Blend
+  const todayTracks = dedupeResults(
+    [
+      ...seededShuffle([...pools.favResults, ...pools.tasteCurated], `daily:${dayKey}:01:primary`).slice(0, 8),
+      ...seededShuffle(pools.allCuratedPool, `daily:${dayKey}:01:fill`),
+    ],
+    14
+  );
+  const todayCovers = collectMosaicCovers(todayTracks);
+  const todayHero = pickDistinctHeroCover(todayTracks, usedHeroCovers, [recentArtists[0]?.avatar]);
+
+  // 02. Daily Mix 02 — Daily Discovery
+  const freshTracks = dedupeResults(
+    seededShuffle(pools.discoverySource, `daily:${dayKey}:02:discovery`),
+    14
+  );
+  const freshCovers = collectMosaicCovers(freshTracks);
+  const freshHero = pickDistinctHeroCover(freshTracks, usedHeroCovers, [recentArtists[1]?.avatar]);
+
+  // 03. Daily Mix 03 — Daily Chill
+  const chillTracks = dedupeResults(
+    [
+      ...seededShuffle(pools.chillUserPool, `daily:${dayKey}:03:user`).slice(0, 5),
+      ...seededShuffle(
+        pools.chillCuratedPool.length > 0 ? pools.chillCuratedPool : pools.allCuratedPool,
+        `daily:${dayKey}:03:pool`
+      ),
+    ],
+    14
+  );
+  const chillCovers = collectMosaicCovers(chillTracks);
+  const chillHero = pickDistinctHeroCover(chillTracks, usedHeroCovers, [recentArtists[2]?.avatar]);
+
+  // 04. Daily Mix 04 — Daily Energy
+  const energyTracks = dedupeResults(
+    [
+      ...seededShuffle(pools.energyUserPool, `daily:${dayKey}:04:user`).slice(0, 5),
+      ...seededShuffle(
+        pools.energyCuratedPool.length > 0 ? pools.energyCuratedPool : pools.allCuratedPool,
+        `daily:${dayKey}:04:pool`
+      ),
+    ],
+    14
+  );
+  const energyCovers = collectMosaicCovers(energyTracks);
+  const energyHero = pickDistinctHeroCover(energyTracks, usedHeroCovers, [recentArtists[3]?.avatar]);
+
+  // 05. Daily Mix 05 — Daily Asia & Global
+  const globalCats = ['vpop', 'kpop', 'jpop', 'usuk']
+    .flatMap((c) => curatedByCategory?.[c] || []);
+  const globalPool = globalCats.length >= 8 ? dedupeResults(globalCats, 60) : pools.allCuratedPool;
+  const globalTracks = dedupeResults(
+    seededShuffle(globalPool, `daily:${dayKey}:05:global`),
+    14
+  );
+  const globalCovers = collectMosaicCovers(globalTracks);
+  const globalHero = pickDistinctHeroCover(globalTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
+
+  const artistHighlight = pools.artistHighlight;
+
+  return [
+    {
+      id: `daily_mix_01_${dayKey}`,
+      mixNumber: '01',
+      artist: 'Daily Mix 01',
+      title: pickWeeklyText(
+        language,
+        'Daily Mix 01 — Giai điệu hôm nay',
+        "Daily Mix 01 — Today's Blend",
+        'Daily Mix 01 — 今日のブレンド',
+        'Daily Mix 01 — 今日主打',
+        'Daily Mix 01 — 오늘의 블렌드'
+      ),
+      description: artistHighlight
+        ? pickWeeklyText(
+            language,
+            `Danh sách phát trong ngày xoay quanh ${artistHighlight} và các nghệ sĩ bạn nghe`,
+            `Daily blend tuned around ${artistHighlight}`,
+            `${artistHighlight} やよく聴くアーティストに合わせた今日のミックス`,
+            `围绕 ${artistHighlight} 与你常听艺人调制的今日混音`,
+            `${artistHighlight} 및 자주 듣는 아티스트 중심의 오늘 믹스`
+          )
+        : pickWeeklyText(
+            language,
+            'Danh sách trộn bài cá nhân hóa làm mới mỗi ngày lúc 00:00',
+            'Personalized daily mix refreshed every midnight',
+            '毎日00:00に更新されるパーソナライズ・デイリーミックス',
+            '每天 00:00 自动刷新的个性化每日混音',
+            '매일 자정(00:00)에 새로고침되는 맞춤형 데일리 믹스'
+          ),
+      subtitle: pickWeeklyText(
+        language,
+        'Giai điệu hôm nay',
+        "Today's Blend",
+        '今日のブレンド',
+        '今日精选混音',
+        '오늘의 추천 믹스'
+      ),
+      artistsCaption: formatArtistsCaption(todayTracks, language),
+      badge: 'DAILY MIX 01',
+      weekLabel: dayLabel,
+      accentHex: '#00e5ff',
+      cover_art: todayHero || todayCovers[0] || recentArtists[0]?.avatar || null,
+      heroCover: todayHero,
+      mosaicCovers: todayCovers,
+      track_count: todayTracks.length,
+      tracks: todayTracks,
+    },
+    {
+      id: `daily_mix_02_${dayKey}`,
+      mixNumber: '02',
+      artist: 'Daily Mix 02',
+      title: pickWeeklyText(
+        language,
+        'Daily Mix 02 — Khám phá trong ngày',
+        'Daily Mix 02 — Daily Discovery',
+        'Daily Mix 02 — 今日のディスカバリー',
+        'Daily Mix 02 — 今日新发现',
+        'Daily Mix 02 — 오늘의 발견'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Những bản nhạc mới mẻ được chọn lọc riêng cho hôm nay',
+        'Fresh tracks curated specifically for today',
+        '今日のために厳選された新しいサウンド',
+        '专为今天挑选的新鲜曲目',
+        '오늘을 위해 특별히 엄선한 새로운 트랙'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Khám phá trong ngày',
+        'Daily Discovery',
+        'デイリーディスカバリー',
+        '每日新发现',
+        '데일리 디스커버리'
+      ),
+      artistsCaption: formatArtistsCaption(freshTracks, language),
+      badge: 'DAILY MIX 02',
+      weekLabel: dayLabel,
+      accentHex: '#ff6b9d',
+      cover_art: freshHero || freshCovers[0] || null,
+      heroCover: freshHero,
+      mosaicCovers: freshCovers,
+      track_count: freshTracks.length,
+      tracks: freshTracks,
+    },
+    {
+      id: `daily_mix_03_${dayKey}`,
+      mixNumber: '03',
+      artist: 'Daily Mix 03',
+      title: pickWeeklyText(
+        language,
+        'Daily Mix 03 — Chill & Thư giãn',
+        'Daily Mix 03 — Daily Chill',
+        'Daily Mix 03 — デイリーチル',
+        'Daily Mix 03 — 每日轻舒',
+        'Daily Mix 03 — 데일리 칠'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Giai điệu êm dịu, Lo-Fi và Acoustic cho một ngày nhẹ nhàng',
+        'Smooth Lo-Fi, Acoustic, and relaxing chill beats for today',
+        '穏やかな一日のためのLo-Fi＆アコースティックチル',
+        '伴你度过轻松一天的 Lo-Fi、原声与轻柔节拍',
+        '편안한 하루를 위한 부드러운 Lo-Fi 및 어쿠스틱 비트'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Chill & Thư giãn',
+        'Daily Chill',
+        'デイリーチル',
+        '每日舒缓',
+        '데일리 칠'
+      ),
+      artistsCaption: formatArtistsCaption(chillTracks, language),
+      badge: 'DAILY MIX 03',
+      weekLabel: dayLabel,
+      accentHex: '#5eead4',
+      cover_art: chillHero || chillCovers[0] || null,
+      heroCover: chillHero,
+      mosaicCovers: chillCovers,
+      track_count: chillTracks.length,
+      tracks: chillTracks,
+    },
+    {
+      id: `daily_mix_04_${dayKey}`,
+      mixNumber: '04',
+      artist: 'Daily Mix 04',
+      title: pickWeeklyText(
+        language,
+        'Daily Mix 04 — Bùng nổ năng lượng',
+        'Daily Mix 04 — Daily Energy',
+        'Daily Mix 04 — デイリーエナジー',
+        'Daily Mix 04 — 每日元气',
+        'Daily Mix 04 — 데일리 에너지'
+      ),
+      description: pickWeeklyText(
+        language,
+        'EDM, Hip-Hop và nhịp điệu khuấy động năng lượng suốt cả ngày',
+        'High-energy EDM, Hip-Hop, and workout rhythms',
+        '一日を盛り上げるEDM・ヒップホップ＆ワークアウトビート',
+        '为你全天注入活力的 EDM、嘻哈与运动节拍',
+        '하루 종일 에너지를 채우는 EDM, 힙합 및 운동 리듬'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Bùng nổ năng lượng',
+        'Daily Energy',
+        'デイリーエナジー',
+        '每日能量',
+        '데일리 에너지'
+      ),
+      artistsCaption: formatArtistsCaption(energyTracks, language),
+      badge: 'DAILY MIX 04',
+      weekLabel: dayLabel,
+      accentHex: '#facc15',
+      cover_art: energyHero || energyCovers[0] || null,
+      heroCover: energyHero,
+      mosaicCovers: energyCovers,
+      track_count: energyTracks.length,
+      tracks: energyTracks,
+    },
+    {
+      id: `daily_mix_05_${dayKey}`,
+      mixNumber: '05',
+      artist: 'Daily Mix 05',
+      title: pickWeeklyText(
+        language,
+        'Daily Mix 05 — Tuyển chọn Á - Âu',
+        'Daily Mix 05 — Daily Global',
+        'Daily Mix 05 — デイリーグローバル',
+        'Daily Mix 05 — 每日亚欧美精选',
+        'Daily Mix 05 — 데일리 글로벌'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Sự giao thoa giữa V-Pop, K-Pop, J-Pop và các bản hit US/UK',
+        'Cross-genre mix uniting V-Pop, K-Pop, J-Pop, and US/UK hits',
+        'V-Pop・K-Pop・J-PopとUS/UKヒットが交差するグローバル選曲',
+        '融合 V-Pop、K-Pop、J-Pop 与欧美热门的跨界混音',
+        'V-Pop, K-Pop, J-Pop과 US/UK 히트곡이 어우러진 믹스'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Tuyển chọn Á - Âu',
+        'Daily Global',
+        'デイリーグローバル',
+        '每日全球汇',
+        '데일리 글로벌'
+      ),
+      artistsCaption: formatArtistsCaption(globalTracks, language),
+      badge: 'DAILY MIX 05',
+      weekLabel: dayLabel,
+      accentHex: '#c084fc',
+      cover_art: globalHero || globalCovers[0] || null,
+      heroCover: globalHero,
+      mosaicCovers: globalCovers,
+      track_count: globalTracks.length,
+      tracks: globalTracks,
+    },
+  ];
+}

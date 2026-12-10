@@ -288,11 +288,12 @@ async fn search_youtube_music_with_visitor(
     client: &reqwest::Client,
     query: &str,
 ) -> Result<(Option<String>, Vec<SearchResult>), String> {
+    let client_version = format!("1.{}0101.01.00", super::charts::current_calendar_year());
     let payload = serde_json::json!({
         "context": {
             "client": {
                 "clientName": "WEB_REMIX",
-                "clientVersion": "1.20240717.01.00",
+                "clientVersion": client_version,
                 "hl": "vi",
                 "gl": "VN"
             }

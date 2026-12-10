@@ -1105,13 +1105,13 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
     case 'auth_setup_username_and_password': {
       const cleanUsername = String(args.newUsername || '').trim().replace(/^@+/, '').toLowerCase();
       const newPwd = String(args.newPassword || '');
-      const usernameErr = validateUsername(cleanUsername);
-      if (usernameErr) throw usernameErr;
-      const pwdCheck = evaluatePasswordStrength(newPwd);
-      if (!pwdCheck.isValid) throw pwdCheck.error || 'Mật khẩu chưa đạt yêu cầu bảo mật';
       const users = readJson<StoredWebUser[]>(USERS_KEY, []);
       const idx = users.findIndex(u => u.id === args.userId);
       if (idx === -1) throw 'Không tìm thấy tài khoản trên trình duyệt';
+      const usernameErr = validateUsername(cleanUsername, 'vi', users[idx]?.email);
+      if (usernameErr) throw usernameErr;
+      const pwdCheck = evaluatePasswordStrength(newPwd);
+      if (!pwdCheck.isValid) throw pwdCheck.error || 'Mật khẩu chưa đạt yêu cầu bảo mật';
       const conflict = users.find(
         u => u.id !== args.userId && u.username.toLowerCase() === cleanUsername && u.password_hash !== 'GOOGLE_OAUTH'
       );
@@ -1870,7 +1870,7 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
         };
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = 'audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac,.opus';
+        input.accept = 'audio/*,video/mp4,.mp3,.m4a,.mp4,.wav,.flac,.ogg,.aac,.opus';
         input.multiple = true;
         input.style.display = 'none';
 
@@ -1891,7 +1891,8 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
           }
           for (const file of files) {
             const baseName = file.name.replace(/\.[^.]+$/, '') || file.name;
-            const savedId = `local_file_${sanitizeDownloadFilename(baseName).toLowerCase()}_${file.size}`;
+            const extSuffix = file.name.toLowerCase().endsWith('.mp4') ? '.mp4' : '';
+            const savedId = `local_file_${sanitizeDownloadFilename(baseName).toLowerCase()}_${file.size}${extSuffix}`;
             const duration_secs = await getAudioDurationFromBlob(file, 200);
             const savedOk = await saveOfflineAudioBlob(savedId, file);
             const pathUrl = savedOk ? `indexeddb://${savedId}` : URL.createObjectURL(file);

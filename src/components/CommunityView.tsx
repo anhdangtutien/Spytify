@@ -12,9 +12,9 @@ import {
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, LayoutGrid, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
   Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
-  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv, Upload, Crop, User as UserIcon, CornerUpLeft, Smile
+  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv, Upload, Crop, User as UserIcon, CornerUpLeft, Smile, Pin, Pencil, History
 } from 'lucide-react';
-import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, MessageReplyRef, SharedAlbumEmbed, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
+import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, MessageEditHistoryEntry, MessageReplyRef, SharedAlbumEmbed, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
   sanitizeRealtimeCommunityMessage,
   sanitizeCloudServer,
@@ -60,6 +60,7 @@ import {
   deleteCloudServerMessage,
   editCloudDirectMessage,
   editCloudServerMessage,
+  pinCloudMessage,
   clearCloudDirectMessages,
   isSupabaseConfigured,
   CloudServerInvite,
@@ -77,6 +78,7 @@ import {
   shouldCountIncomingDmAsUnread,
 } from '../services/readStateSync';
 import {
+  OFFICIAL_COMMUNITY_OWNER_ID,
   OFFICIAL_COMMUNITY_SERVER_ID,
   OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID,
   hasOptedOutOfficialServer,
@@ -84,6 +86,7 @@ import {
   clearOfficialServerOptOut,
   createOfficialCommunityServerTemplate,
   buildOfficialWelcomeMessage,
+  normalizeOfficialWelcomeMessage,
   ensureOfficialCommunityServerForUser,
   leaveOfficialCommunityServer,
 } from '../services/officialCommunityServer';
@@ -104,6 +107,7 @@ import {
   upsertVoiceInviteQueue,
 } from '../utils/voiceInviteQueue';
 import { ImageCropModal } from './ImageCropModal';
+import { FeatureNoticeModal, FeatureNoticeState } from './FeatureNoticeModal';
 import { VoiceInviteDeck } from './VoiceInviteDeck';
 import { PrivateCallStage } from './PrivateCallStage';
 import {
@@ -872,8 +876,12 @@ const resolveServerRoleFlags = (srv: CommunityServer, userId?: string | null) =>
   if (!srv || srv.id === 'srv_none') {
     return { isOwner: false, isMod: false, canManage: false, badge: 'MEMBER' as const };
   }
+  const isOfficialAdmin =
+    srv.id === OFFICIAL_COMMUNITY_SERVER_ID &&
+    Boolean(userId) &&
+    userId === OFFICIAL_COMMUNITY_OWNER_ID;
   const isOwner = userId
-    ? srv.owner_id === userId
+    ? srv.owner_id === userId || isOfficialAdmin
     : (!srv.owner_id || srv.owner_id === 'usr_me');
   const mods = Array.isArray(srv.moderator_ids) ? srv.moderator_ids : [];
   const isMod = Boolean(
@@ -1356,6 +1364,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
     return 0;
   };
+  const [relativeTimeTick, setRelativeTimeTick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setRelativeTimeTick(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const formatMessageTimestamp = (timeStr?: string) => {
     if (!timeStr) return '';
     if (/^\d{1,2}:\d{2}(?::\d{2})?\s*(AM|PM)?$/i.test(timeStr)) return timeStr;
@@ -1370,6 +1384,58 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (isToday) return timeStrFormatted;
     const dateStrFormatted = date.toLocaleDateString([], { day: '2-digit', month: '2-digit' });
     return `${dateStrFormatted} ${timeStrFormatted}`;
+  };
+
+  const formatPublishedRealTime = (timeStr?: string) => {
+    if (!timeStr) return '';
+    const date = new Date(timeStr);
+    if (Number.isNaN(date.getTime())) return formatMessageTimestamp(timeStr);
+    const datePart = date.toLocaleDateString([], { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const timePart = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const diffMs = Math.max(0, Math.max(relativeTimeTick, Date.now()) - date.getTime());
+    const diffMins = Math.floor(diffMs / 60_000);
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+    const relLabel =
+      diffMins < 1
+        ? pickLang(language, {
+            vi: 'Vừa đăng',
+            en: 'Just published',
+            ja: 'たった今公開',
+            zh: '刚刚发布',
+            ko: '방금 게시됨',
+          })
+        : diffMins < 60
+        ? pickLang(language, {
+            vi: `${diffMins} phút trước`,
+            en: `${diffMins}m ago`,
+            ja: `${diffMins}分前`,
+            zh: `${diffMins}分钟前`,
+            ko: `${diffMins}분 전`,
+          })
+        : diffHours < 24
+        ? pickLang(language, {
+            vi: `${diffHours} giờ trước`,
+            en: `${diffHours}h ago`,
+            ja: `${diffHours}時間前`,
+            zh: `${diffHours}小时前`,
+            ko: `${diffHours}시간 전`,
+          })
+        : pickLang(language, {
+            vi: `${diffDays} ngày trước`,
+            en: `${diffDays}d ago`,
+            ja: `${diffDays}日前`,
+            zh: `${diffDays}天前`,
+            ko: `${diffDays}일 전`,
+          });
+    const prefix = pickLang(language, {
+      vi: 'Đã đăng',
+      en: 'Published',
+      ja: '公開',
+      zh: '发布于',
+      ko: '게시됨',
+    });
+    return `${prefix} ${datePart} ${timePart} • ${relLabel}`;
   };
 
   const WELCOME_NOTICE_DEDUPE_MS = 10 * 60 * 1000;
@@ -1644,8 +1710,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const msgMenuAnchorRectRef = useRef<DOMRect | null>(null);
   const getMsgMenuStyle = (
     rect: DOMRect | null,
-    menuWidth = 176,
-    menuHeight = 132
+    menuWidth = 184,
+    menuHeight = 168
   ): React.CSSProperties => {
     if (typeof window === 'undefined') {
       return { position: 'fixed', zIndex: 9999, width: `${menuWidth}px` };
@@ -1803,6 +1869,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       reply_to: msg.reply_to,
       reactions: nextReactions,
       album_embed: msg.album_embed,
+      pinned: msg.pinned,
+      pinned_by: msg.pinned_by,
+      pinned_at: msg.pinned_at,
+      edit_history: msg.edit_history,
     });
     const targetServerId = msg.server_id || selectedServer.id;
     editCloudServerMessage(msg.id, encoded)
@@ -1841,6 +1911,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       reply_to: msg.reply_to,
       reactions: nextReactions,
       album_embed: msg.album_embed,
+      pinned: msg.pinned,
+      pinned_by: msg.pinned_by,
+      pinned_at: msg.pinned_at,
+      edit_history: msg.edit_history,
     });
     const targetRoomId = currentDmRoomId;
     editCloudDirectMessage(msg.id, encoded)
@@ -1870,21 +1944,38 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
   };
 
+  const appendMessageEditHistory = (
+    prevHistory: MessageEditHistoryEntry[] | undefined,
+    previousContent: string | undefined
+  ): MessageEditHistoryEntry[] => {
+    const base = Array.isArray(prevHistory) ? prevHistory : [];
+    const prevText = String(previousContent || '');
+    return [...base, { content: prevText, edited_at: new Date().toISOString() }].slice(-20);
+  };
+
   const handleEditServerMessage = (msgId: string, newContent: string) => {
     const clean = newContent.trim();
     if (!clean) return;
     const targetMsg = messagesRef.current.find(m => m.id === msgId);
-    if (targetMsg && targetMsg.user_id && targetMsg.user_id !== currentUser?.id) {
+    if (targetMsg && targetMsg.user_id && targetMsg.user_id !== currentUser?.id && targetMsg.user_id !== 'usr_me') {
       setEditingServerMessageId(null);
       setEditingServerMessageText('');
       return;
     }
+    const nextEditHistory =
+      targetMsg && targetMsg.content !== clean
+        ? appendMessageEditHistory(targetMsg.edit_history, targetMsg.content)
+        : targetMsg?.edit_history;
     const encoded = encodeMessageEnvelope({
       content: clean,
       file_attachment: targetMsg?.file_attachment,
       reply_to: targetMsg?.reply_to,
       reactions: targetMsg?.reactions,
       album_embed: targetMsg?.album_embed,
+      pinned: targetMsg?.pinned,
+      pinned_by: targetMsg?.pinned_by,
+      pinned_at: targetMsg?.pinned_at,
+      edit_history: nextEditHistory,
     });
     const targetServerId = selectedServer.id;
     editCloudServerMessage(msgId, encoded)
@@ -1899,7 +1990,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       .catch(() => {});
     setMessages(prev => {
       const next = sortMessagesChronologically(
-        prev.map(m => (m.id === msgId ? { ...m, content: clean, edited: true } : m))
+        prev.map(m => (m.id === msgId ? { ...m, content: clean, edited: true, edit_history: nextEditHistory } : m))
       );
       persistServerMessagesCache(currentUser?.id, next);
       return next;
@@ -4145,8 +4236,46 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
 
     return null;
+  };
 
-    return null;
+  const resolveUserUsername = (userId?: string | null, fallbackUsername?: string | null): string => {
+    const cleanFallback = String(fallbackUsername || '').trim().replace(/^@+/, '');
+    if (userId) {
+      if (
+        userId === 'usr_me' ||
+        (currentUser && userId === currentUser.id)
+      ) {
+        if (currentUser?.username) return currentUser.username;
+      }
+      const reg = registeredUsers.find(u => u.id === userId);
+      if (reg?.username) return reg.username;
+      const rt = realtimeUserPresences[userId];
+      if (rt?.username) return rt.username;
+    }
+    return cleanFallback || 'operative';
+  };
+
+  const resolveUserDisplayName = (
+    userId?: string | null,
+    fallbackDisplayName?: string | null,
+    fallbackUsername?: string | null
+  ): string => {
+    if (userId) {
+      if (
+        userId === 'usr_me' ||
+        (currentUser && userId === currentUser.id)
+      ) {
+        if (currentUser?.display_name) return currentUser.display_name;
+        if (currentUser?.username) return currentUser.username;
+      }
+      const reg = registeredUsers.find(u => u.id === userId);
+      if (reg?.display_name) return reg.display_name;
+      if (reg?.username) return reg.username;
+      const rt = realtimeUserPresences[userId];
+      if (rt?.display_name) return rt.display_name;
+      if (rt?.username) return rt.username;
+    }
+    return String(fallbackDisplayName || '').trim() || resolveUserUsername(userId, fallbackUsername);
   };
 
   const renderAvatarContent = (name?: string | null, avatar?: string | null) => {
@@ -6223,6 +6352,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   }, [connectedVoiceServerId, dmCallConnected, dmCallHasConnectedOnce, activeDmFriend?.id, incomingVoiceInvites.length]);
   const [currentDmAutoDeleteHours, setCurrentDmAutoDeleteHours] = useState<0 | -1 | 6 | 12 | 24>(0);
   const [showDmSettingsMenu, setShowDmSettingsMenu] = useState(false);
+  const [showServerPinsPopover, setShowServerPinsPopover] = useState(false);
+  const [showDmPinsPopover, setShowDmPinsPopover] = useState(false);
+  const [historyModalMessage, setHistoryModalMessage] = useState<CommunityMessage | null>(null);
   const currentDmAutoDeleteHoursRef = useRef<number>(0);
   currentDmAutoDeleteHoursRef.current = currentDmAutoDeleteHours;
   const currentDmRoomIdRef = useRef<string | null>(null);
@@ -6644,6 +6776,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     | { type: 'delete_channel'; channelId: string; channelName: string; channelType: 'text' | 'voice' | 'stage' }
     | null
   >(null);
+  const [featureNotice, setFeatureNotice] = useState<FeatureNoticeState | null>(null);
   const [serverSettingsTab, setServerSettingsTab] = useState<'overview' | 'members' | 'tags' | 'invites' | 'danger'>('overview');
   const serverSettingsScrollRef = useRef<HTMLDivElement>(null);
   const serverSectionRefs = useRef<Record<'overview' | 'members' | 'tags' | 'invites' | 'danger', HTMLElement | null>>({
@@ -7241,7 +7374,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('blob:')) return false;
     if (trimmed.startsWith('indexeddb://')) return true;
     if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\\\')) return true;
-    return /\.(mp3|flac|wav|m4a|ogg|aac|opus|wma|alac|aiff)$/i.test(trimmed);
+    return /\.(mp3|flac|wav|m4a|mp4|ogg|aac|opus|wma|alac|aiff)$/i.test(trimmed);
   };
 
   const extractEmbeddedYtIdFromTrack = (t: Track): string | null => {
@@ -7798,6 +7931,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   const isMemberServerOwner = (memberId: string, srv: CommunityServer = selectedServer): boolean => {
     if (srv.id === 'srv_none') return false;
+    if (srv.id === OFFICIAL_COMMUNITY_SERVER_ID && memberId === OFFICIAL_COMMUNITY_OWNER_ID) {
+      return true;
+    }
     if (memberId === 'usr_me' || (currentUser?.id && memberId === currentUser.id)) {
       return resolveServerRoleFlags(srv, currentUser?.id).isOwner;
     }
@@ -9314,7 +9450,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!canManageServer) return;
     const sameTypeCount = selectedServer.channels.filter(c => c.type === channel.type).length;
     if (sameTypeCount <= 1) {
-      alert(`Không thể xóa ${channel.type === 'voice' ? 'phòng thoại' : 'kênh chat'} duy nhất còn lại của máy chủ.`);
+      setFeatureNotice({
+        tone: 'warning',
+        message:
+          channel.type === 'voice'
+            ? pickLang(language, {
+                vi: 'Không thể xóa phòng thoại duy nhất còn lại của máy chủ.',
+                en: 'Cannot delete the only remaining voice room on the server.',
+                ja: 'サーバーに残っている唯一のボイスチャンネルは削除できません。',
+                zh: '无法删除服务器中仅剩的语音频道。',
+                ko: '서버에 남은 유일한 음성 채널은 삭제할 수 없습니다.',
+              })
+            : pickLang(language, {
+                vi: 'Không thể xóa kênh chat duy nhất còn lại của máy chủ.',
+                en: 'Cannot delete the only remaining text channel on the server.',
+                ja: 'サーバーに残っている唯一のテキストチャンネルは削除できません。',
+                zh: '无法删除服务器中仅剩的文字频道。',
+                ko: '서버에 남은 유일한 채팅 채널은 삭제할 수 없습니다.',
+              }),
+      });
       return;
     }
     setConfirmActionModal({
@@ -11465,7 +11619,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     try {
       const savedMsgs = localStorage.getItem(`spytify_server_messages_${currentUser.id}`);
-      const parsedMsgs: CommunityMessage[] = savedMsgs ? JSON.parse(savedMsgs) : [];
+      const parsedMsgs: CommunityMessage[] = (savedMsgs ? JSON.parse(savedMsgs) : []).map(
+        (m: CommunityMessage) => normalizeOfficialWelcomeMessage(m)
+      );
       if (
         !hasOptedOutOfficialServer(currentUser.id) &&
         !parsedMsgs.some(m => m.id === OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)
@@ -12882,6 +13038,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
     });
 
+    socialCh.on('broadcast', { event: 'dm_message_pin' }, ({ payload }) => {
+      if (!payload?.messageId || !payload?.roomId) return;
+      if (currentDmRoomIdRef.current === payload.roomId) {
+        resyncActiveDmFromCloudRef.current?.(payload.roomId, { keepOptimisticOwn: true });
+      }
+    });
+
     socialCh.on('broadcast', { event: 'clear_dm_messages' }, ({ payload }) => {
       if (!payload?.roomId) return;
       if (currentDmRoomIdRef.current === payload.roomId) {
@@ -13285,6 +13448,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   // ──────── SUPABASE REALTIME SYNC (MESSAGES & VOICE STATE THEO SERVER) ────────
   useEffect(() => {
+    setShowServerPinsPopover(false);
+  }, [selectedServer.id, selectedChannel.id]);
+
+  useEffect(() => {
     if (!currentUser || selectedServer.id === 'srv_none') return;
     const client = getSupabaseClient();
     if (!client) return;
@@ -13419,6 +13586,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               reply_to: row.reply_to || null,
               reactions: row.reactions,
               album_embed: row.album_embed || null,
+              pinned: Boolean(row.pinned),
+              pinned_by: row.pinned_by || null,
+              pinned_at: row.pinned_at || null,
+              edited: Boolean(row.edited || (row.edit_history && row.edit_history.length > 0)),
+              edit_history: row.edit_history,
               created_at: row.created_at || '',
             };
             seenMessageIdsRef.current.add(row.id);
@@ -13488,6 +13660,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               reply_to: row.reply_to || existing?.reply_to || null,
               reactions: row.reactions || existing?.reactions,
               album_embed: row.album_embed || existing?.album_embed || null,
+              pinned: Boolean(row.pinned),
+              pinned_by: row.pinned_by || null,
+              pinned_at: row.pinned_at || null,
+              edited: Boolean(row.edited || existing?.edited || (row.edit_history && row.edit_history.length > 0)),
+              edit_history: row.edit_history || existing?.edit_history,
               created_at: row.created_at || '',
             });
           });
@@ -13506,8 +13683,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             }
           });
 
-          if (currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID && !cloudMap.has(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)) {
-            cloudMap.set(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID, buildOfficialWelcomeMessage());
+          if (currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID) {
+            const existingWelcome = cloudMap.get(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID);
+            cloudMap.set(
+              OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID,
+              existingWelcome ? normalizeOfficialWelcomeMessage(existingWelcome) : buildOfficialWelcomeMessage()
+            );
           }
 
           const thisSrvMsgs = dedupeSystemNoticeMessages(Array.from(cloudMap.values()))
@@ -13630,8 +13811,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   reply_to: row.reply_to || existing?.reply_to || null,
                   reactions: row.reactions,
                   album_embed: row.album_embed || existing?.album_embed || null,
+                  pinned: Boolean(row.pinned),
+                  pinned_by: row.pinned_by || null,
+                  pinned_at: row.pinned_at || null,
+                  edit_history: row.edit_history || existing?.edit_history,
                   created_at: row.created_at || '',
-                  ...(wasEdited ? { edited: true } : {}),
+                  ...(wasEdited || (row.edit_history && row.edit_history.length > 0) ? { edited: true } : {}),
                 });
               });
 
@@ -13645,8 +13830,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 }
               });
 
-              if (currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID && !cloudMap.has(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID)) {
-                cloudMap.set(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID, buildOfficialWelcomeMessage());
+              if (currentSrvId === OFFICIAL_COMMUNITY_SERVER_ID) {
+                const existingWelcome = cloudMap.get(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID);
+                cloudMap.set(
+                  OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID,
+                  existingWelcome ? normalizeOfficialWelcomeMessage(existingWelcome) : buildOfficialWelcomeMessage()
+                );
               }
 
               const thisSrvMsgs = dedupeSystemNoticeMessages(Array.from(cloudMap.values()))
@@ -13745,6 +13934,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     channel.on('broadcast', { event: 'message_reaction' }, ({ payload }) => {
+      if (!payload?.messageId) return;
+      scheduleServerMessagesCloudResync(false);
+    });
+
+    channel.on('broadcast', { event: 'message_pin' }, ({ payload }) => {
       if (!payload?.messageId) return;
       scheduleServerMessagesCloudResync(false);
     });
@@ -15637,6 +15831,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   };
 
   useEffect(() => {
+    setShowDmPinsPopover(false);
     setPendingDmFile(null);
     setDmFileError(null);
     if (!currentUser || !activeDmFriend || !currentDmRoomId) {
@@ -15699,8 +15894,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 reply_to: r.reply_to || null,
                 reactions: r.reactions,
                 album_embed: r.album_embed || null,
+                pinned: Boolean(r.pinned),
+                pinned_by: r.pinned_by || null,
+                pinned_at: r.pinned_at || null,
+                edit_history: r.edit_history || prevMsg?.edit_history,
                 created_at: r.created_at || '',
-                ...(wasEdited ? { edited: true } : {}),
+                ...(wasEdited || (r.edit_history && r.edit_history.length > 0) ? { edited: true } : {}),
               });
             });
           if (opts?.keepOptimisticOwn !== false) {
@@ -15796,6 +15995,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     });
 
     dmChannel.on('broadcast', { event: 'dm_message_reaction' }, ({ payload }) => {
+      if (!payload?.messageId || payload.roomId !== currentDmRoomId) return;
+      scheduleDmCloudSync({ keepOptimisticOwn: true });
+    });
+
+    dmChannel.on('broadcast', { event: 'dm_message_pin' }, ({ payload }) => {
       if (!payload?.messageId || payload.roomId !== currentDmRoomId) return;
       scheduleDmCloudSync({ keepOptimisticOwn: true });
     });
@@ -15900,7 +16104,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     const targetRoomId = currentDmRoomId;
 
     const targetMsg = dmMessages.find(m => m.id === msgId);
-    if (targetMsg && targetMsg.user_id && targetMsg.user_id !== currentUser?.id) {
+    if (targetMsg && targetMsg.user_id && targetMsg.user_id !== currentUser?.id && targetMsg.user_id !== 'usr_me') {
       setEditingMessageId(null);
       return;
     }
@@ -15919,9 +16123,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     setEditingMessageId(null);
     const storageKey = `spytify_dm_messages_${targetRoomId}`;
+    const nextEditHistory =
+      targetMsg && targetMsg.content !== clean
+        ? appendMessageEditHistory(targetMsg.edit_history, targetMsg.content)
+        : targetMsg?.edit_history;
 
     setDmMessages(prev => {
-      const next = prev.map(m => (m.id === msgId ? { ...m, content: clean, edited: true } : m));
+      const next = prev.map(m =>
+        m.id === msgId ? { ...m, content: clean, edited: true, edit_history: nextEditHistory } : m
+      );
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
       } catch {}
@@ -15934,6 +16144,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       reply_to: targetMsg?.reply_to,
       reactions: targetMsg?.reactions,
       album_embed: targetMsg?.album_embed,
+      pinned: targetMsg?.pinned,
+      pinned_by: targetMsg?.pinned_by,
+      pinned_at: targetMsg?.pinned_at,
+      edit_history: nextEditHistory,
     });
     editCloudDirectMessage(msgId, encodedForCloud)
       .then((ok) => {
@@ -15951,6 +16165,387 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         });
       })
       .catch(() => {});
+  };
+
+  const getPinnedMessagePreview = (m: CommunityMessage): string => {
+    const txt = String(m.content || '').replace(/\s+/g, ' ').trim();
+    if (txt) return txt.slice(0, 140);
+    if (m.track_embed?.title) return `🎵 ${m.track_embed.title}`;
+    if (m.album_embed?.name) return `💿 ${m.album_embed.name}`;
+    if (m.file_attachment?.name) return `📎 ${m.file_attachment.name}`;
+    if (m.image_url) {
+      return pickLang(language, {
+        vi: '🖼️ Hình ảnh',
+        en: '🖼️ Image',
+        ja: '🖼️ 画像',
+        zh: '🖼️ 图片',
+        ko: '🖼️ 이미지',
+      });
+    }
+    return '...';
+  };
+
+  const getSortedPinnedMessages = (list: CommunityMessage[]): CommunityMessage[] =>
+    list
+      .filter((m) => Boolean(m.pinned))
+      .slice()
+      .sort((a, b) => {
+        const ta = Date.parse(a.pinned_at || '') || parseMsgTimestamp(a.created_at, a.id);
+        const tb = Date.parse(b.pinned_at || '') || parseMsgTimestamp(b.created_at, b.id);
+        return tb - ta;
+      });
+
+  const handleTogglePinServerMessage = (msg: CommunityMessage) => {
+    if (!canManageServer) return;
+    const nextPinned = !Boolean(msg.pinned);
+    const nextPinnedBy = nextPinned ? (currentUser?.id || null) : null;
+    const nextPinnedAt = nextPinned ? new Date().toISOString() : null;
+    const targetServerId = msg.server_id || selectedServer.id;
+    const fallbackEncoded = encodeMessageEnvelope({
+      content: msg.content,
+      file_attachment: msg.file_attachment,
+      reply_to: msg.reply_to,
+      reactions: msg.reactions,
+      album_embed: msg.album_embed,
+      pinned: nextPinned,
+      pinned_by: nextPinnedBy,
+      pinned_at: nextPinnedAt,
+      edit_history: msg.edit_history,
+    });
+
+    setMessages((prev) => {
+      const next = sortMessagesChronologically(
+        prev.map((m) =>
+          m.id === msg.id
+            ? { ...m, pinned: nextPinned, pinned_by: nextPinnedBy, pinned_at: nextPinnedAt }
+            : m
+        )
+      );
+      persistServerMessagesCache(currentUser?.id, next);
+      return next;
+    });
+
+    showVoiceToast(
+      nextPinned
+        ? pickLang(language, {
+            vi: 'Đã ghim tin nhắn vào kênh',
+            en: 'Message pinned to channel',
+            ja: 'チャンネルにピン留めしました',
+            zh: '已置顶到频道',
+            ko: '채널에 메시지를 고정했습니다',
+          })
+        : pickLang(language, {
+            vi: 'Đã bỏ ghim tin nhắn',
+            en: 'Message unpinned',
+            ja: 'ピン留めを解除しました',
+            zh: '已取消置顶',
+            ko: '고정을 해제했습니다',
+          })
+    );
+
+    pinCloudMessage(msg.id, nextPinned, fallbackEncoded)
+      .then((ok) => {
+        if (!ok) return;
+        activeChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'message_pin',
+          payload: { messageId: msg.id, serverId: targetServerId, pinned: nextPinned },
+        });
+      })
+      .catch(() => {});
+  };
+
+  const handleTogglePinDmMessage = (msg: CommunityMessage) => {
+    if (!currentDmRoomId) return;
+    const targetRoomId = currentDmRoomId;
+    const nextPinned = !Boolean(msg.pinned);
+    const nextPinnedBy = nextPinned ? (currentUser?.id || null) : null;
+    const nextPinnedAt = nextPinned ? new Date().toISOString() : null;
+    const storageKey = `spytify_dm_messages_${targetRoomId}`;
+    const fallbackEncoded = encodeMessageEnvelope({
+      content: msg.content,
+      file_attachment: msg.file_attachment,
+      reply_to: msg.reply_to,
+      reactions: msg.reactions,
+      album_embed: msg.album_embed,
+      pinned: nextPinned,
+      pinned_by: nextPinnedBy,
+      pinned_at: nextPinnedAt,
+      edit_history: msg.edit_history,
+    });
+
+    setDmMessages((prev) => {
+      const next = prev.map((m) =>
+        m.id === msg.id
+          ? { ...m, pinned: nextPinned, pinned_by: nextPinnedBy, pinned_at: nextPinnedAt }
+          : m
+      );
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    showVoiceToast(
+      nextPinned
+        ? pickLang(language, {
+            vi: 'Đã ghim tin nhắn riêng',
+            en: 'Direct message pinned',
+            ja: 'DMをピン留めしました',
+            zh: '已置顶私信消息',
+            ko: '다이렉트 메시지를 고정했습니다',
+          })
+        : pickLang(language, {
+            vi: 'Đã bỏ ghim tin nhắn',
+            en: 'Message unpinned',
+            ja: 'ピン留めを解除しました',
+            zh: '已取消置顶',
+            ko: '고정을 해제했습니다',
+          })
+    );
+
+    pinCloudMessage(msg.id, nextPinned, fallbackEncoded)
+      .then((ok) => {
+        if (!ok) return;
+        const payload = { messageId: msg.id, roomId: targetRoomId, pinned: nextPinned };
+        activeDmChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'dm_message_pin',
+          payload,
+        });
+        globalSocialChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'dm_message_pin',
+          payload,
+        });
+      })
+      .catch(() => {});
+  };
+
+  const renderPinnedPopoverPanel = ({
+    pinnedList,
+    canUnpin,
+    onUnpin,
+    onClose,
+  }: {
+    pinnedList: CommunityMessage[];
+    canUnpin: boolean;
+    onUnpin: (msg: CommunityMessage) => void;
+    onClose: () => void;
+  }) => (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`absolute right-0 top-full mt-2 w-80 sm:w-96 max-h-[65vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150 ${
+          isLight
+            ? 'bg-white border-slate-200 text-slate-900'
+            : 'bg-[#101016]/98 backdrop-blur-xl border-white/[0.1] text-zinc-100'
+        }`}
+      >
+        <div
+          className={`px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0 ${
+            isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/[0.08] bg-white/[0.02]'
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <Pin className="w-3.5 h-3.5 text-amber-400" />
+            <span>
+              {pickLang(language, {
+                vi: 'Tin nhắn đã ghim',
+                en: 'Pinned Messages',
+                ja: 'ピン留めされたメッセージ',
+                zh: '已置顶消息',
+                ko: '고정된 메시지',
+              })}
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-nums font-bold ${
+                isLight ? 'bg-slate-200 text-slate-700' : 'bg-white/[0.08] text-zinc-300'
+              }`}
+            >
+              {pinnedList.length}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className={`p-1 rounded-lg cursor-pointer transition-colors ${
+              isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-zinc-400'
+            }`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="p-2.5 space-y-2 overflow-y-auto custom-scrollbar">
+          {pinnedList.length === 0 ? (
+            <div className="py-8 px-4 text-center space-y-1.5">
+              <Pin className="w-6 h-6 mx-auto text-zinc-500 opacity-60" />
+              <p className={`text-xs font-medium ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>
+                {pickLang(language, {
+                  vi: 'Chưa có tin nhắn nào được ghim',
+                  en: 'No pinned messages yet',
+                  ja: 'ピン留めされたメッセージはありません',
+                  zh: '暂无置顶消息',
+                  ko: '고정된 메시지가 없습니다',
+                })}
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                {pickLang(language, {
+                  vi: 'Mở tùy chọn ⋮ trên tin nhắn bất kỳ để ghim lên đầu.',
+                  en: 'Open the ⋮ menu on any message to pin it here.',
+                  ja: 'メッセージの ⋮ メニューからピン留めできます。',
+                  zh: '打开任意消息的 ⋮ 菜单即可置顶。',
+                  ko: '메시지의 ⋮ 메뉴에서 고정할 수 있습니다.',
+                })}
+              </p>
+            </div>
+          ) : (
+            pinnedList.map((m) => {
+              const authorName = resolveUserDisplayName(m.user_id, m.display_name, m.username);
+              const authorHandle = resolveUserUsername(m.user_id, m.username);
+              return (
+                <div
+                  key={m.id}
+                  className={`p-2.5 rounded-xl border space-y-1.5 transition-colors ${
+                    isLight
+                      ? 'bg-slate-50 border-slate-200/80 hover:border-slate-300'
+                      : 'bg-white/[0.03] border-white/[0.08] hover:border-white/[0.15]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div
+                        className={`w-5 h-5 rounded-full overflow-hidden flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                          isLight ? 'bg-slate-200 text-slate-800' : 'bg-zinc-800 text-white'
+                        }`}
+                      >
+                        {renderAvatarContent(authorName, resolveUserAvatar(m.user_id, m.avatar))}
+                      </div>
+                      <span className="text-xs font-semibold truncate">{authorName}</span>
+                      <span className="text-[10px] text-zinc-500 truncate">@{authorHandle}</span>
+                    </div>
+                    <span className="text-[10px] tabular-nums text-zinc-500 shrink-0">
+                      {formatMessageTimestamp(m.created_at)}
+                    </span>
+                  </div>
+                  <p className={`text-xs leading-relaxed break-words line-clamp-3 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                    {getPinnedMessagePreview(m)}
+                  </p>
+                  <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        jumpToMessageById(m.id);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                        isLight
+                          ? 'bg-slate-200/80 hover:bg-slate-300 text-slate-900'
+                          : 'bg-white/[0.08] hover:bg-white/[0.14] text-white'
+                      }`}
+                    >
+                      {pickLang(language, {
+                        vi: 'Đi tới',
+                        en: 'Jump',
+                        ja: '移動',
+                        zh: '跳转',
+                        ko: '이동',
+                      })}
+                    </button>
+                    {canUnpin && (
+                      <button
+                        type="button"
+                        onClick={() => onUnpin(m)}
+                        className="px-2 py-1 rounded-lg text-[11px] font-medium text-amber-400 hover:bg-amber-500/15 cursor-pointer transition-colors"
+                      >
+                        {pickLang(language, {
+                          vi: 'Bỏ ghim',
+                          en: 'Unpin',
+                          ja: '解除',
+                          zh: '取消置顶',
+                          ko: '고정 해제',
+                        })}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </>
+  );
+
+  const renderStickyPinnedBanner = ({
+    pinnedList,
+    onOpenPopover,
+  }: {
+    pinnedList: CommunityMessage[];
+    onOpenPopover: () => void;
+  }) => {
+    if (pinnedList.length === 0) return null;
+    const latest = pinnedList[0];
+    const authorName = resolveUserDisplayName(latest.user_id, latest.display_name, latest.username);
+    return (
+      <div
+        className={`px-3 sm:px-4 py-1.5 border-b flex items-center justify-between gap-3 shrink-0 z-10 ${
+          isLight
+            ? 'bg-amber-50/90 border-amber-200/80 text-slate-800'
+            : 'bg-[#121218]/90 backdrop-blur-md border-white/[0.07] text-zinc-200'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => jumpToMessageById(latest.id)}
+          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group"
+        >
+          <Pin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span className="text-[11px] font-semibold text-amber-400 shrink-0">
+            {pickLang(language, {
+              vi: 'Đã ghim',
+              en: 'Pinned',
+              ja: 'ピン留め',
+              zh: '置顶',
+              ko: '고정됨',
+            })}
+            :
+          </span>
+          <span className="text-xs font-semibold truncate shrink-0 max-w-[140px]">{authorName}</span>
+          <span className={`text-xs truncate group-hover:underline ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+            {getPinnedMessagePreview(latest)}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenPopover}
+          className={`px-2 py-0.5 rounded-md text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
+            isLight
+              ? 'bg-amber-200/70 hover:bg-amber-300/80 text-amber-950'
+              : 'bg-white/[0.07] hover:bg-white/[0.13] text-zinc-300 hover:text-white'
+          }`}
+        >
+          {pinnedList.length > 1
+            ? pickLang(language, {
+                vi: `Xem tất cả (${pinnedList.length})`,
+                en: `View all (${pinnedList.length})`,
+                ja: `すべて表示 (${pinnedList.length})`,
+                zh: `查看全部 (${pinnedList.length})`,
+                ko: `모두 보기 (${pinnedList.length})`,
+              })
+            : pickLang(language, {
+                vi: 'Danh sách ghim',
+                en: 'Pinned list',
+                ja: 'ピン一覧',
+                zh: '置顶列表',
+                ko: '고정 목록',
+              })}
+        </button>
+      </div>
+    );
   };
 
   const handleClearCurrentDmChat = () => {
@@ -19271,6 +19866,53 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <Users className="w-4 h-4" />
                   </button>
 
+                  {/* Tin nhắn đã ghim (DM) */}
+                  {(() => {
+                    const pinnedDmMessages = getSortedPinnedMessages(dmMessages);
+                    return (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowDmSettingsMenu(false);
+                            setShowDmPinsPopover(prev => !prev);
+                          }}
+                          className={`w-8 h-8 rounded-lg transition-colors cursor-pointer relative flex items-center justify-center ${
+                            showDmPinsPopover
+                              ? isLight
+                                ? 'bg-slate-200 text-slate-900'
+                                : 'bg-white/[0.12] text-white'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                              : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                          }`}
+                          title={pickLang(language, {
+                            vi: 'Tin nhắn đã ghim',
+                            en: 'Pinned Messages',
+                            ja: 'ピン留めされたメッセージ',
+                            zh: '已置顶消息',
+                            ko: '고정된 메시지',
+                          })}
+                        >
+                          <Pin className={`w-4 h-4 ${pinnedDmMessages.length > 0 ? 'text-amber-400' : ''}`} />
+                          {pinnedDmMessages.length > 0 && (
+                            <span className="absolute -top-1 -right-1 px-1 min-w-[15px] h-3.5 rounded-full bg-amber-400 text-zinc-950 font-bold tabular-nums text-[9px] flex items-center justify-center">
+                              {pinnedDmMessages.length > 9 ? '9+' : pinnedDmMessages.length}
+                            </span>
+                          )}
+                        </button>
+                        {showDmPinsPopover &&
+                          renderPinnedPopoverPanel({
+                            pinnedList: pinnedDmMessages,
+                            canUnpin: true,
+                            onUnpin: (m) => handleTogglePinDmMessage(m),
+                            onClose: () => setShowDmPinsPopover(false),
+                          })}
+                      </div>
+                    );
+                  })()}
+
                   {/* Cài đặt đoạn chat */}
                   <div className="relative">
                     <button
@@ -19795,6 +20437,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   </div>
                 )}
 
+              {renderStickyPinnedBanner({
+                pinnedList: getSortedPinnedMessages(dmMessages),
+                onOpenPopover: () => setShowDmPinsPopover(true),
+              })}
+
               {/* Direct Messages History */}
               <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 pb-4 space-y-2.5 custom-scrollbar relative z-10">
                 {(currentDmAutoDeleteHours > 0 || currentDmAutoDeleteHours === -1) && (
@@ -19911,34 +20558,60 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                             ? isLight
                               ? 'bg-amber-100/80 ring-1 ring-amber-400'
                               : 'bg-white/[0.12] ring-1 ring-white/30'
+                            : msg.pinned
+                            ? isLight
+                              ? 'bg-amber-50/80 border border-amber-200/80'
+                              : 'bg-amber-500/[0.07] border border-amber-500/20'
                             : isLight
                             ? 'hover:bg-slate-100/80'
                             : 'hover:bg-white/[0.03]'
                         }`}
                       >
+                        {(() => {
+                          const dmAuthorDisplayName = resolveUserDisplayName(msg.user_id, msg.display_name, msg.username);
+                          const dmAuthorUsername = resolveUserUsername(msg.user_id, msg.username);
+                          const dmAuthorAvatar = resolveUserAvatar(msg.user_id, msg.avatar);
+                          return (
+                            <>
                         <div
-                          onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                          onClick={() => openUserProfileById(msg.user_id, dmAuthorDisplayName, dmAuthorUsername, dmAuthorAvatar)}
                           className={`w-8 h-8 rounded-full overflow-hidden border flex items-center justify-center font-semibold text-xs flex-shrink-0 mt-0.5 cursor-pointer hover:opacity-80 transition-opacity ${
                             isLight ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-zinc-800 border-white/[0.08] text-white'
                           }`}
                         >
-                          {renderAvatarContent(msg.display_name, resolveUserAvatar(msg.user_id, msg.avatar))}
+                          {renderAvatarContent(dmAuthorDisplayName, dmAuthorAvatar)}
                         </div>
 
                         <div className="flex-1 overflow-hidden min-w-0">
-                          <div className="flex items-center gap-2 mb-0.5">
+                          <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                             <span
-                              onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                              onClick={() => openUserProfileById(msg.user_id, dmAuthorDisplayName, dmAuthorUsername, dmAuthorAvatar)}
                               className={`text-xs font-semibold cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}
                             >
-                              {msg.display_name}
+                              {dmAuthorDisplayName}
                             </span>
                             <span className="text-[11px] font-sans text-zinc-500">
-                              @{msg.username}
+                              @{dmAuthorUsername}
                             </span>
                             <span className="text-[11px] font-sans tabular-nums text-zinc-500">
-                              {formatMessageTimestamp(msg.created_at)}
+                              {msg.id === OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID
+                                ? formatPublishedRealTime(msg.created_at)
+                                : formatMessageTimestamp(msg.created_at)}
                             </span>
+                            {msg.pinned && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/25 text-amber-400 text-[10px] font-medium">
+                                <Pin className="w-2.5 h-2.5" />
+                                <span>
+                                  {pickLang(language, {
+                                    vi: 'Đã ghim',
+                                    en: 'Pinned',
+                                    ja: '固定',
+                                    zh: '已置顶',
+                                    ko: '고정됨',
+                                  })}
+                                </span>
+                              </span>
+                            )}
                             {msg.edited && (
                               <span className="text-[10px] text-zinc-500">(đã sửa)</span>
                             )}
@@ -20279,7 +20952,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               />
                               <div
                                 onClick={(e) => e.stopPropagation()}
-                                style={getMsgMenuStyle(msgMenuAnchorRectRef.current)}
+                                style={getMsgMenuStyle(msgMenuAnchorRectRef.current, 208, 236)}
                                 className={`spyjam-font rounded-xl border shadow-2xl p-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 ${
                                   isLight
                                     ? 'bg-white border-slate-200 text-slate-800'
@@ -20298,13 +20971,27 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                       isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
                                     }`}
                                   >
-                                    <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
-                                    <span>Chỉnh sửa tin nhắn</span>
+                                    <Pencil className="w-3.5 h-3.5 text-zinc-400" />
+                                    <span>
+                                      {pickLang(language, {
+                                        vi: 'Chỉnh sửa tin nhắn',
+                                        en: 'Edit message',
+                                        ja: 'メッセージを編集',
+                                        zh: '编辑消息',
+                                        ko: '메시지 수정',
+                                      })}
+                                    </span>
                                   </button>
                                 ) : (
                                   msg.user_id === currentUser?.id && (
                                     <div className="px-2.5 py-1 text-[10px] text-zinc-500 italic">
-                                      Đã quá 1 tiếng (không thể sửa)
+                                      {pickLang(language, {
+                                        vi: 'Đã quá 1 tiếng (không thể sửa)',
+                                        en: 'Over 1 hour ago (cannot edit)',
+                                        ja: '1時間経過のため編集不可',
+                                        zh: '已超过1小时（无法编辑）',
+                                        ko: '1시간이 지나 수정할 수 없음',
+                                      })}
                                     </div>
                                   )
                                 )}
@@ -20313,15 +21000,83 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   type="button"
                                   onClick={() => {
                                     setActiveMessageMenuId(null);
-                                    navigator.clipboard.writeText(msg.content);
-                                    showVoiceToast('Đã sao chép nội dung tin nhắn');
+                                    handleTogglePinDmMessage(msg);
+                                  }}
+                                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 cursor-pointer transition-colors ${
+                                    isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                  }`}
+                                >
+                                  <Pin className={`w-3.5 h-3.5 ${msg.pinned ? 'text-amber-400' : 'text-zinc-400'}`} />
+                                  <span>
+                                    {msg.pinned
+                                      ? pickLang(language, {
+                                          vi: 'Bỏ ghim tin nhắn',
+                                          en: 'Unpin message',
+                                          ja: 'ピン留め解除',
+                                          zh: '取消置顶',
+                                          ko: '고정 해제',
+                                        })
+                                      : pickLang(language, {
+                                          vi: 'Ghim tin nhắn',
+                                          en: 'Pin message',
+                                          ja: 'メッセージを固定',
+                                          zh: '置顶消息',
+                                          ko: '메시지 고정',
+                                        })}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveMessageMenuId(null);
+                                    setHistoryModalMessage(msg);
+                                  }}
+                                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 cursor-pointer transition-colors ${
+                                    isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                  }`}
+                                >
+                                  <History className="w-3.5 h-3.5 text-zinc-400" />
+                                  <span>
+                                    {pickLang(language, {
+                                      vi: 'Xem lịch sử tin nhắn',
+                                      en: 'View message history',
+                                      ja: 'メッセージ履歴を見る',
+                                      zh: '查看消息历史',
+                                      ko: '메시지 기록 보기',
+                                    })}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveMessageMenuId(null);
+                                    try { navigator.clipboard.writeText(msg.content); } catch {}
+                                    showVoiceToast(
+                                      pickLang(language, {
+                                        vi: 'Đã sao chép nội dung tin nhắn',
+                                        en: 'Copied message text',
+                                        ja: 'メッセージをコピーしました',
+                                        zh: '已复制消息内容',
+                                        ko: '메시지를 복사했습니다',
+                                      })
+                                    );
                                   }}
                                   className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 cursor-pointer transition-colors ${
                                     isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
                                   }`}
                                 >
                                   <Copy className="w-3.5 h-3.5 text-zinc-400" />
-                                  <span>Sao chép nội dung</span>
+                                  <span>
+                                    {pickLang(language, {
+                                      vi: 'Sao chép nội dung',
+                                      en: 'Copy text',
+                                      ja: 'テキストをコピー',
+                                      zh: '复制内容',
+                                      ko: '텍스트 복사',
+                                    })}
+                                  </span>
                                 </button>
 
                                 <button
@@ -20333,13 +21088,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                   className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 hover:bg-red-500/10 text-red-400 cursor-pointer transition-colors"
                                 >
                                   <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                                  <span>Xóa tin nhắn</span>
+                                  <span>
+                                    {pickLang(language, {
+                                      vi: 'Xóa tin nhắn',
+                                      en: 'Delete message',
+                                      ja: 'メッセージを削除',
+                                      zh: '删除消息',
+                                      ko: '메시지 삭제',
+                                    })}
+                                  </span>
                                 </button>
                               </div>
                             </>,
                             document.body
                           )}
                         </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     );
                   })
@@ -21507,6 +22273,58 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 text-xs text-zinc-400">
+            {/* Pinned Channel Messages Popover Button */}
+            {!isVoice && (() => {
+              const pinnedChannelMessages = getSortedPinnedMessages(
+                messages.filter(
+                  (m) =>
+                    (!m.server_id || m.server_id === selectedServer.id) &&
+                    (!m.channel_id || m.channel_id === selectedChannel.id)
+                )
+              );
+              return (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowServerPinsPopover((prev) => !prev);
+                    }}
+                    title={pickLang(language, {
+                      vi: 'Tin nhắn đã ghim',
+                      en: 'Pinned Messages',
+                      ja: 'ピン留めされたメッセージ',
+                      zh: '已置顶消息',
+                      ko: '고정된 메시지',
+                    })}
+                    className={`p-2 rounded-lg border transition-colors cursor-pointer relative flex items-center justify-center ${
+                      showServerPinsPopover
+                        ? isLight
+                          ? 'bg-slate-200 border-slate-300 text-slate-900'
+                          : 'bg-white/[0.12] border-white/20 text-white'
+                        : isLight
+                        ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                        : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Pin className={`w-4 h-4 ${pinnedChannelMessages.length > 0 ? 'text-amber-400' : ''}`} />
+                    {pinnedChannelMessages.length > 0 && (
+                      <span className="absolute -top-1 -right-1 px-1 min-w-[15px] h-3.5 rounded-full bg-amber-400 text-zinc-950 font-bold tabular-nums text-[9px] flex items-center justify-center">
+                        {pinnedChannelMessages.length > 9 ? '9+' : pinnedChannelMessages.length}
+                      </span>
+                    )}
+                  </button>
+                  {showServerPinsPopover &&
+                    renderPinnedPopoverPanel({
+                      pinnedList: pinnedChannelMessages,
+                      canUnpin: canManageServer,
+                      onUnpin: (m) => handleTogglePinServerMessage(m),
+                      onClose: () => setShowServerPinsPopover(false),
+                    })}
+                </div>
+              );
+            })()}
+
             {/* Member List Toggle Button — Minimal & Modern */}
             <button
               onClick={toggleMemberList}
@@ -22528,6 +23346,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               );
             })()}
 
+            {/* Sticky Pinned Messages Strip (Server Channel) */}
+            {renderStickyPinnedBanner({
+              pinnedList: getSortedPinnedMessages(
+                messages.filter(
+                  (m) =>
+                    (!m.server_id || m.server_id === selectedServer.id) &&
+                    (!m.channel_id || m.channel_id === selectedChannel.id)
+                )
+              ),
+              onOpenPopover: () => setShowServerPinsPopover(true),
+            })}
+
             {/* Messages Stream */}
             <div className="relative min-h-0 flex-1">
               <div
@@ -22607,6 +23437,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           ? isLight
                             ? 'bg-amber-100/80 ring-1 ring-amber-400'
                             : 'bg-white/[0.12] ring-1 ring-white/30'
+                          : msg.pinned
+                          ? isLight
+                            ? 'bg-amber-50/85 border border-amber-200/80'
+                            : 'bg-amber-500/[0.07] border border-amber-500/20'
                           : isWelcomeMsg
                           ? isLight
                             ? 'bg-emerald-50/90 border border-emerald-200'
@@ -22628,37 +23462,63 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           : 'hover:bg-[#101016]/40'
                       }`}
                     >
+                      {(() => {
+                        const srvAuthorDisplayName = resolveUserDisplayName(msg.user_id, msg.display_name, msg.username);
+                        const srvAuthorUsername = resolveUserUsername(msg.user_id, msg.username);
+                        const srvAuthorAvatar = resolveUserAvatar(msg.user_id, msg.avatar);
+                        return (
+                          <>
                       <div
-                        onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                        onClick={() => openUserProfileById(msg.user_id, srvAuthorDisplayName, srvAuthorUsername, srvAuthorAvatar)}
                         className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5 cursor-pointer hover:opacity-80 transition-opacity"
                         style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
                       >
-                        {renderAvatarContent(msg.display_name, resolveUserAvatar(msg.user_id, msg.avatar))}
+                        {renderAvatarContent(srvAuthorDisplayName, srvAuthorAvatar)}
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-0.5">
+                        <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                           <span
-                            onClick={() => openUserProfileById(msg.user_id, msg.display_name, msg.username, msg.avatar)}
+                            onClick={() => openUserProfileById(msg.user_id, srvAuthorDisplayName, srvAuthorUsername, srvAuthorAvatar)}
                             className={`text-xs font-semibold cursor-pointer hover:opacity-80 transition-opacity ${isLight ? 'text-[#0f172a]' : 'text-white'}`}
                           >
-                            {msg.display_name}
+                            {srvAuthorDisplayName}
                           </span>
-                          <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>@{msg.username}</span>
+                          <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>@{srvAuthorUsername}</span>
                           {isWelcomeMsg && (
                             <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded-md">
                               Thành viên mới
                             </span>
                           )}
-                          <span className={`text-[11px] tabular-nums ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>{formatMessageTimestamp(msg.created_at)}</span>
+                          <span className={`text-[11px] tabular-nums ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                            {msg.id === OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID
+                              ? formatPublishedRealTime(msg.created_at)
+                              : formatMessageTimestamp(msg.created_at)}
+                          </span>
+                          {msg.pinned && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/25 text-amber-400 text-[10px] font-medium">
+                              <Pin className="w-2.5 h-2.5" />
+                              <span>
+                                {pickLang(language, {
+                                  vi: 'Đã ghim',
+                                  en: 'Pinned',
+                                  ja: '固定',
+                                  zh: '已置顶',
+                                  ko: '고정됨',
+                                })}
+                              </span>
+                            </span>
+                          )}
                           {msg.edited && (
                             <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
                               {language === 'vi' ? '(đã sửa)' : '(edited)'}
                             </span>
                           )}
-                          {(msg.user_id === currentUser?.id || isServerOwner || isServerMod || Boolean(msg.content)) && !isWelcomeMsg && (() => {
-                            const canEditSrvMsg = msg.user_id === currentUser?.id && !isPureInviteLink;
-                            const canDeleteSrvMsg = msg.user_id === currentUser?.id || isServerOwner || isServerMod;
+                          {!isWelcomeMsg && (() => {
+                            const canEditSrvMsg =
+                              Boolean(currentUser?.id && (msg.user_id === currentUser.id || msg.user_id === 'usr_me')) &&
+                              !isPureInviteLink;
+                            const canDeleteSrvMsg = msg.user_id === currentUser?.id || canManageServer;
                             const isSrvMenuOpen = activeServerMsgMenuId === msg.id;
                             return (
                               <div className={`ml-auto relative shrink-0 flex items-center gap-0.5 transition-opacity ${isSrvMenuOpen || reactionPickerMsgId === msg.id ? 'opacity-100' : 'opacity-0 group-hover/srvmsg:opacity-100'}`}>
@@ -22718,13 +23578,44 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                     />
                                     <div
                                       onClick={(e) => e.stopPropagation()}
-                                      style={getMsgMenuStyle(msgMenuAnchorRectRef.current)}
+                                      style={getMsgMenuStyle(msgMenuAnchorRectRef.current, 208, 236)}
                                       className={`spyjam-font rounded-xl border shadow-2xl p-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 ${
                                         isLight
                                           ? 'bg-white border-slate-200 text-slate-800'
                                           : 'bg-[#141419] border-white/[0.08] text-zinc-200'
                                       }`}
                                     >
+                                      {canManageServer && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveServerMsgMenuId(null);
+                                            handleTogglePinServerMessage(msg);
+                                          }}
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 cursor-pointer transition-colors ${
+                                            isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                          }`}
+                                        >
+                                          <Pin className={`w-3.5 h-3.5 ${msg.pinned ? 'text-amber-400' : 'text-zinc-400'}`} />
+                                          <span>
+                                            {msg.pinned
+                                              ? pickLang(language, {
+                                                  vi: 'Bỏ ghim tin nhắn',
+                                                  en: 'Unpin message',
+                                                  ja: 'ピン留め解除',
+                                                  zh: '取消置顶',
+                                                  ko: '고정 해제',
+                                                })
+                                              : pickLang(language, {
+                                                  vi: 'Ghim tin nhắn',
+                                                  en: 'Pin message',
+                                                  ja: 'メッセージを固定',
+                                                  zh: '置顶消息',
+                                                  ko: '메시지 고정',
+                                                })}
+                                          </span>
+                                        </button>
+                                      )}
                                       {canEditSrvMsg && (
                                         <button
                                           type="button"
@@ -22733,26 +23624,73 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                             setEditingServerMessageId(msg.id);
                                             setEditingServerMessageText(msg.content || '');
                                           }}
-                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 cursor-pointer transition-colors ${
                                             isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
                                           }`}
                                         >
-                                          {language === 'vi' ? 'Chỉnh sửa tin nhắn' : 'Edit message'}
+                                          <Pencil className="w-3.5 h-3.5 text-zinc-400" />
+                                          <span>
+                                            {pickLang(language, {
+                                              vi: 'Chỉnh sửa tin nhắn',
+                                              en: 'Edit message',
+                                              ja: 'メッセージを編集',
+                                              zh: '编辑消息',
+                                              ko: '메시지 수정',
+                                            })}
+                                          </span>
                                         </button>
                                       )}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setActiveServerMsgMenuId(null);
+                                          setHistoryModalMessage(msg);
+                                        }}
+                                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 cursor-pointer transition-colors ${
+                                          isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
+                                        }`}
+                                      >
+                                        <History className="w-3.5 h-3.5 text-zinc-400" />
+                                        <span>
+                                          {pickLang(language, {
+                                            vi: 'Xem lịch sử tin nhắn',
+                                            en: 'View message history',
+                                            ja: 'メッセージ履歴を見る',
+                                            zh: '查看消息历史',
+                                            ko: '메시지 기록 보기',
+                                          })}
+                                        </span>
+                                      </button>
                                       {msg.content && (
                                         <button
                                           type="button"
                                           onClick={() => {
                                             setActiveServerMsgMenuId(null);
                                             try { navigator.clipboard.writeText(msg.content); } catch {}
-                                            showVoiceToast(language === 'vi' ? 'Đã sao chép nội dung tin nhắn' : 'Copied message text');
+                                            showVoiceToast(
+                                              pickLang(language, {
+                                                vi: 'Đã sao chép nội dung tin nhắn',
+                                                en: 'Copied message text',
+                                                ja: 'メッセージをコピーしました',
+                                                zh: '已复制消息内容',
+                                                ko: '메시지를 복사했습니다',
+                                              })
+                                            );
                                           }}
-                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 cursor-pointer transition-colors ${
                                             isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-zinc-200'
                                           }`}
                                         >
-                                          {language === 'vi' ? 'Sao chép nội dung' : 'Copy text'}
+                                          <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                                          <span>
+                                            {pickLang(language, {
+                                              vi: 'Sao chép nội dung',
+                                              en: 'Copy text',
+                                              ja: 'テキストをコピー',
+                                              zh: '复制内容',
+                                              ko: '텍스트 복사',
+                                            })}
+                                          </span>
                                         </button>
                                       )}
                                       {canDeleteSrvMsg && (
@@ -22762,9 +23700,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                                             setActiveServerMsgMenuId(null);
                                             handleDeleteServerMessage(msg.id);
                                           }}
-                                          className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-red-500/10 text-red-400 cursor-pointer transition-colors"
+                                          className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 hover:bg-red-500/10 text-red-400 cursor-pointer transition-colors"
                                         >
-                                          {language === 'vi' ? 'Xóa tin nhắn' : 'Delete message'}
+                                          <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                                          <span>
+                                            {pickLang(language, {
+                                              vi: 'Xóa tin nhắn',
+                                              en: 'Delete message',
+                                              ja: 'メッセージを削除',
+                                              zh: '删除消息',
+                                              ko: '메시지 삭제',
+                                            })}
+                                          </span>
                                         </button>
                                       )}
                                     </div>
@@ -23071,6 +24018,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           language={language}
                         />
                       </div>
+                          </>
+                        );
+                      })()}
                       </div>
                     </React.Fragment>
                   );
@@ -29695,6 +30645,250 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           />
         </div>
       )}
+
+      {historyModalMessage && typeof document !== 'undefined' && createPortal(
+        (() => {
+          const histDisplayName = resolveUserDisplayName(
+            historyModalMessage.user_id,
+            historyModalMessage.display_name,
+            historyModalMessage.username
+          );
+          const histUsername = resolveUserUsername(
+            historyModalMessage.user_id,
+            historyModalMessage.username
+          );
+          const histAvatar = resolveUserAvatar(
+            historyModalMessage.user_id,
+            historyModalMessage.avatar
+          );
+          const prevVersions = Array.isArray(historyModalMessage.edit_history)
+            ? [...historyModalMessage.edit_history].reverse()
+            : [];
+          const hasEdits = Boolean(historyModalMessage.edited || prevVersions.length > 0);
+          return (
+            <div
+              onClick={() => setHistoryModalMessage(null)}
+              className="fixed inset-0 z-[10050] bg-black/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`spyjam-font w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[82vh] ${
+                  isLight
+                    ? 'bg-white border-slate-200 text-slate-900'
+                    : 'bg-[#0e0e13]/95 border-white/10 text-zinc-100'
+                }`}
+              >
+                <div className={`px-5 py-3.5 border-b flex items-center justify-between ${
+                  isLight ? 'border-slate-200 bg-slate-50/80' : 'border-white/[0.08] bg-white/[0.02]'
+                }`}>
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-8 h-8 rounded-xl flex items-center justify-center border"
+                      style={{
+                        backgroundColor: `${accentColor}1a`,
+                        borderColor: `${accentColor}40`,
+                        color: getReadableAccentColor(accentColor, themeMode),
+                      }}
+                    >
+                      <History className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold leading-tight">
+                        {pickLang(language, {
+                          vi: 'Lịch sử tin nhắn',
+                          en: 'Message History',
+                          ja: 'メッセージ履歴',
+                          zh: '消息历史',
+                          ko: '메시지 기록',
+                        })}
+                      </h3>
+                      <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {hasEdits
+                          ? prevVersions.length > 0
+                            ? pickLang(language, {
+                                vi: `Đã chỉnh sửa ${prevVersions.length} lần`,
+                                en: `Edited ${prevVersions.length} time(s)`,
+                                ja: `${prevVersions.length}回編集済み`,
+                                zh: `已编辑 ${prevVersions.length} 次`,
+                                ko: `${prevVersions.length}회 수정됨`,
+                              })
+                            : pickLang(language, {
+                                vi: 'Đã từng chỉnh sửa',
+                                en: 'Edited',
+                                ja: '編集済み',
+                                zh: '已编辑',
+                                ko: '수정됨',
+                              })
+                          : pickLang(language, {
+                              vi: 'Bản gốc • Chưa từng chỉnh sửa',
+                              en: 'Original • Never edited',
+                              ja: 'オリジナル • 未編集',
+                              zh: '原消息 • 未编辑',
+                              ko: '원본 • 수정 기록 없음',
+                            })}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryModalMessage(null)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className={`px-5 py-3 border-b flex items-center gap-3 flex-wrap ${
+                  isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/[0.05] bg-white/[0.01]'
+                }`}>
+                  <div
+                    className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 flex items-center justify-center text-xs font-bold shrink-0"
+                    style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
+                  >
+                    {renderAvatarContent(histDisplayName, histAvatar)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-semibold truncate">{histDisplayName}</span>
+                      <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>@{histUsername}</span>
+                      {historyModalMessage.pinned && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/25 text-amber-400 text-[10px] font-medium">
+                          <Pin className="w-2.5 h-2.5" />
+                          <span>
+                            {pickLang(language, {
+                              vi: 'Đã ghim',
+                              en: 'Pinned',
+                              ja: '固定',
+                              zh: '已置顶',
+                              ko: '고정됨',
+                            })}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                      {formatPublishedRealTime(historyModalMessage.created_at)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-5 overflow-y-auto space-y-3 custom-scrollbar">
+                  <div
+                    className={`rounded-xl border p-3.5 ${
+                      isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full"
+                        style={{
+                          backgroundColor: `${accentColor}22`,
+                          color: getReadableAccentColor(accentColor, themeMode),
+                        }}
+                      >
+                        {pickLang(language, {
+                          vi: 'Phiên bản hiện tại',
+                          en: 'Current version',
+                          ja: '現在のバージョン',
+                          zh: '当前版本',
+                          ko: '현재 버전',
+                        })}
+                      </span>
+                      <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                        {formatMessageTimestamp(historyModalMessage.created_at)}
+                      </span>
+                    </div>
+                    <p className={`text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                      isLight ? 'text-slate-800' : 'text-zinc-200'
+                    }`}>
+                      {historyModalMessage.content?.trim()
+                        ? historyModalMessage.content
+                        : getPinnedMessagePreview(historyModalMessage)}
+                    </p>
+                  </div>
+
+                  {prevVersions.length > 0 ? (
+                    <div className="space-y-2.5 pt-1">
+                      <p className={`text-[11px] font-semibold uppercase tracking-wider ${
+                        isLight ? 'text-slate-500' : 'text-zinc-400'
+                      }`}>
+                        {pickLang(language, {
+                          vi: 'Các bản trước khi chỉnh sửa',
+                          en: 'Previous versions',
+                          ja: '編集前のバージョン',
+                          zh: '历史版本',
+                          ko: '이전 수정 기록',
+                        })}
+                      </p>
+                      {prevVersions.map((entry, idx) => {
+                        const versionNumber = prevVersions.length - idx;
+                        const isInitialVersion = versionNumber === 1;
+                        return (
+                          <div
+                            key={`${entry.edited_at}_${idx}`}
+                            className={`rounded-xl border p-3 ${
+                              isLight ? 'bg-white border-slate-200/80' : 'bg-[#14141b] border-white/[0.07]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className={`text-[10px] font-medium ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                                {isInitialVersion
+                                  ? pickLang(language, {
+                                      vi: 'Bản gốc ban đầu',
+                                      en: 'Original text',
+                                      ja: '最初のテキスト',
+                                      zh: '初始内容',
+                                      ko: '최초 원본',
+                                    })
+                                  : pickLang(language, {
+                                      vi: `Bản chỉnh sửa #${versionNumber - 1}`,
+                                      en: `Revision #${versionNumber - 1}`,
+                                      ja: `改訂 #${versionNumber - 1}`,
+                                      zh: `修订版 #${versionNumber - 1}`,
+                                      ko: `수정본 #${versionNumber - 1}`,
+                                    })}
+                              </span>
+                              <span className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
+                                {formatPublishedRealTime(entry.edited_at)}
+                              </span>
+                            </div>
+                            <p className={`text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                              isLight ? 'text-slate-600' : 'text-zinc-300'
+                            }`}>
+                              {entry.content}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className={`text-center py-4 text-xs ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
+                      {pickLang(language, {
+                        vi: 'Tin nhắn này chưa có lịch sử chỉnh sửa nào trước đây.',
+                        en: 'This message has no previous edit history.',
+                        ja: 'このメッセージの編集履歴はありません。',
+                        zh: '此消息暂无历史编辑记录。',
+                        ko: '이 메시지의 이전 수정 기록이 없습니다.',
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })(),
+        document.body
+      )}
+
+      <FeatureNoticeModal
+        notice={featureNotice}
+        onClose={() => setFeatureNotice(null)}
+        accentColor={accentColor}
+        themeMode={isLight ? 'light' : 'dark'}
+        language={language}
+      />
     </div>
   );
 };

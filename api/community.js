@@ -2,7 +2,7 @@ import {
   applyCors,
   authenticateApiCaller,
   buildSupabaseRestHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
   getSupabaseServerConfig,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
@@ -14,6 +14,9 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_CHAT_MESSAGES_LIMIT = 80;
 const MAX_CONTENT_LEN = 24_000;
 const OFFICIAL_SERVER_ID = 'srv_spytify_official';
+const OFFICIAL_ADMIN_USER_ID = 'usr_9481e0971887170122';
+const OFFICIAL_ADMIN_DISPLAY_NAME = 'Spytify Administration';
+const LEGACY_OFFICIAL_WELCOME_TS = '2026-01-01T00:00:00.000Z';
 const SERVER_CHAT_ROOM_PREFIX = 'spytify_srv_chat_';
 const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry';
 const SERVER_INVITES_ROOM_ID = 'spytify_server_invites';
@@ -400,8 +403,67 @@ function isUserInServer(server, userId) {
   );
 }
 
+const MESSAGE_FILE_ENVELOPE_PREFIX = '\u001fspytify-file-v1:';
+const MESSAGE_V2_ENVELOPE_PREFIX = '\u001fspytify-msg-v2:';
+
+export function applyPinToEncodedContent(rawContent, pinned, pinnedBy, pinnedAt) {
+  const text = typeof rawContent === 'string' ? rawContent : '';
+  let envelope = null;
+
+  if (text.startsWith(MESSAGE_V2_ENVELOPE_PREFIX)) {
+    try {
+      const parsed = JSON.parse(text.slice(MESSAGE_V2_ENVELOPE_PREFIX.length));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.content === 'string') {
+        envelope = { ...parsed };
+      }
+    } catch {}
+  } else if (text.startsWith(MESSAGE_FILE_ENVELOPE_PREFIX)) {
+    try {
+      const parsed = JSON.parse(text.slice(MESSAGE_FILE_ENVELOPE_PREFIX.length));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.content === 'string') {
+        envelope = { content: parsed.content };
+        if (parsed.file_attachment) {
+          envelope.file_attachment = parsed.file_attachment;
+        }
+      }
+    } catch {}
+  }
+
+  if (!envelope) {
+    envelope = { content: text };
+  }
+
+  if (pinned) {
+    envelope.pinned = true;
+    if (typeof pinnedBy === 'string' && pinnedBy.trim()) {
+      envelope.pinned_by = pinnedBy.trim().slice(0, 160);
+    }
+    if (typeof pinnedAt === 'string' && pinnedAt.trim()) {
+      envelope.pinned_at = pinnedAt.trim().slice(0, 64);
+    }
+    return `${MESSAGE_V2_ENVELOPE_PREFIX}${JSON.stringify(envelope)}`;
+  }
+
+  delete envelope.pinned;
+  delete envelope.pinned_by;
+  delete envelope.pinned_at;
+
+  const extraKeys = Object.keys(envelope).filter((k) => k !== 'content' && envelope[k] !== undefined && envelope[k] !== null);
+  if (extraKeys.length === 0) {
+    return envelope.content;
+  }
+  if (extraKeys.length === 1 && extraKeys[0] === 'file_attachment') {
+    return `${MESSAGE_FILE_ENVELOPE_PREFIX}${JSON.stringify({
+      content: envelope.content,
+      file_attachment: envelope.file_attachment,
+    })}`;
+  }
+  return `${MESSAGE_V2_ENVELOPE_PREFIX}${JSON.stringify(envelope)}`;
+}
+
 function isUserServerManager(server, userId) {
   if (!server || server.deleted) return false;
+  if (server.id === OFFICIAL_SERVER_ID && userId === OFFICIAL_ADMIN_USER_ID) return true;
   return server.owner_id === userId || (Array.isArray(server.moderator_ids) && server.moderator_ids.includes(userId));
 }
 
@@ -429,7 +491,7 @@ export default async function handler(req, res) {
     });
   }
 
-  if (!checkRateLimit(req, res, { bucket: 'comm_ip', limit: 120, windowMs: 60_000 })) {
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'comm_ip', limit: 120, windowMs: 60_000 }))) {
     return;
   }
 
@@ -491,26 +553,72 @@ export default async function handler(req, res) {
         return sendJson(res, 403, { ok: false, error: 'Forbidden message ID' });
       }
 
-      if (safeMsgId === 'msg_spytify_official_welcome_v1' && serverId === OFFICIAL_SERVER_ID) {
-        const existingWelcome = await supabaseServiceFetch(
-          'spytify_community_messages?select=id&id=eq.msg_spytify_official_welcome_v1&limit=1'
-        );
-        if (existingWelcome.ok && Array.isArray(existingWelcome.data) && existingWelcome.data.length > 0) {
-          return sendJson(res, 200, { ok: true, id: safeMsgId, senderId: 'spytify_official_team' });
+      const isOfficialWelcomeSeed =
+        safeMsgId === 'msg_spytify_official_welcome_v1' && serverId === OFFICIAL_SERVER_ID;
+
+      if (isOfficialWelcomeSeed) {
+        const [existingComm, existingDm] = await Promise.all([
+          supabaseServiceFetch(
+            'spytify_community_messages?select=id,sender_id,sender_display_name,created_at,sent_at&id=eq.msg_spytify_official_welcome_v1&limit=1'
+          ),
+          supabaseServiceFetch(
+            'spytify_direct_messages?select=id,sender_id,sender_display_name,created_at,sent_at&id=eq.msg_spytify_official_welcome_v1&limit=1'
+          ),
+        ]);
+        const existingRow =
+          (existingComm.ok && Array.isArray(existingComm.data) && existingComm.data[0]) ||
+          (existingDm.ok && Array.isArray(existingDm.data) && existingDm.data[0]) ||
+          null;
+        if (existingRow) {
+          const needsMigration =
+            existingRow.sender_id !== OFFICIAL_ADMIN_USER_ID ||
+            existingRow.sender_display_name !== OFFICIAL_ADMIN_DISPLAY_NAME ||
+            !existingRow.created_at ||
+            existingRow.created_at === LEGACY_OFFICIAL_WELCOME_TS;
+          if (needsMigration) {
+            const publishedAt =
+              existingRow.created_at && existingRow.created_at !== LEGACY_OFFICIAL_WELCOME_TS
+                ? existingRow.created_at
+                : new Date().toISOString();
+            const patchBody = {
+              sender_id: OFFICIAL_ADMIN_USER_ID,
+              sender_username: 'spytify',
+              sender_display_name: OFFICIAL_ADMIN_DISPLAY_NAME,
+              created_at: publishedAt,
+              sent_at: publishedAt,
+            };
+            await Promise.allSettled([
+              supabaseServiceFetch(
+                'spytify_community_messages?id=eq.msg_spytify_official_welcome_v1',
+                { method: 'PATCH', body: patchBody }
+              ),
+              supabaseServiceFetch(
+                'spytify_direct_messages?id=eq.msg_spytify_official_welcome_v1',
+                { method: 'PATCH', body: patchBody }
+              ),
+            ]);
+          }
+          return sendJson(res, 200, { ok: true, id: safeMsgId, senderId: OFFICIAL_ADMIN_USER_ID });
         }
       }
 
-      const isOfficialWelcomeSeed =
-        safeMsgId === 'msg_spytify_official_welcome_v1' && serverId === OFFICIAL_SERVER_ID;
-      const effectiveSenderId = isOfficialWelcomeSeed ? 'spytify_official_team' : verifiedUserId;
+      const effectiveSenderId = isOfficialWelcomeSeed ? OFFICIAL_ADMIN_USER_ID : verifiedUserId;
       const profile = isOfficialWelcomeSeed ? null : await fetchProfileBasic(verifiedUserId);
       const safeUsername = isOfficialWelcomeSeed
         ? 'spytify'
         : String(profile?.username || msg?.sender_username || 'operative').slice(0, 80);
       const safeDisplayName = isOfficialWelcomeSeed
-        ? 'Spytify Official'
+        ? OFFICIAL_ADMIN_DISPLAY_NAME
         : String(profile?.display_name || msg?.sender_display_name || safeUsername).slice(0, 100);
-      const sentAt = typeof msg?.sent_at === 'string' ? msg.sent_at.slice(0, 64) : new Date().toISOString();
+      const rawSentAt = typeof msg?.sent_at === 'string' ? msg.sent_at.slice(0, 64) : '';
+      const rawCreatedAt = typeof msg?.created_at === 'string' ? msg.created_at.slice(0, 64) : '';
+      const nowIso = new Date().toISOString();
+      const sentAt = isOfficialWelcomeSeed
+        ? (rawSentAt && rawSentAt !== LEGACY_OFFICIAL_WELCOME_TS ? rawSentAt : nowIso)
+        : (rawSentAt || nowIso);
+      const resolvedCreatedAt = isOfficialWelcomeSeed
+        ? (rawCreatedAt && rawCreatedAt !== LEGACY_OFFICIAL_WELCOME_TS ? rawCreatedAt : sentAt)
+        : rawCreatedAt;
       const rawContent = typeof body?.encodedContent === 'string'
         ? body.encodedContent.slice(0, MAX_CONTENT_LEN)
         : typeof msg?.content === 'string'
@@ -531,7 +639,7 @@ export default async function handler(req, res) {
         content: rawContent,
         track_embed: safeTrackEmbed,
         image_url: safeImage,
-        created_at: typeof msg?.created_at === 'string' ? msg.created_at.slice(0, 64) : '',
+        created_at: resolvedCreatedAt,
         sent_at: sentAt,
       };
 
@@ -691,6 +799,77 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (action === 'pin_message') {
+      const messageId = typeof body?.messageId === 'string' ? body.messageId.trim() : '';
+      const pinned = Boolean(body?.pinned);
+      if (!messageId) {
+        return sendJson(res, 400, { ok: false, error: 'messageId is required' });
+      }
+      if (isReservedRecordId(messageId)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden message ID' });
+      }
+
+      const [legCheck, commCheck] = await Promise.all([
+        supabaseServiceFetch(`spytify_direct_messages?select=id,room_id,sender_id,content&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+        supabaseServiceFetch(`spytify_community_messages?select=id,server_id,sender_id,content&id=eq.${encodeURIComponent(messageId)}&limit=1`),
+      ]);
+      const legRow = legCheck.data?.[0] || null;
+      const commRow = commCheck.data?.[0] || null;
+      if (!legRow && !commRow) {
+        return sendJson(res, 404, { ok: false, error: 'Message not found' });
+      }
+      if (legRow && isReservedSystemRoom(legRow.room_id)) {
+        return sendJson(res, 403, { ok: false, error: 'Forbidden room target' });
+      }
+
+      const canPinRow = async (row) => {
+        if (!row) return true;
+        if (typeof row.room_id === 'string' && isUserInDmRoom(row.room_id, verifiedUserId)) {
+          return true;
+        }
+        const srvId =
+          row.server_id ||
+          (typeof row.room_id === 'string' && row.room_id.startsWith(SERVER_CHAT_ROOM_PREFIX)
+            ? row.room_id.slice(SERVER_CHAT_ROOM_PREFIX.length)
+            : null);
+        if (srvId) {
+          if (srvId === OFFICIAL_SERVER_ID && verifiedUserId === OFFICIAL_ADMIN_USER_ID) {
+            return true;
+          }
+          const srv = await fetchServerByIdService(srvId);
+          return isUserServerManager(srv, verifiedUserId);
+        }
+        return false;
+      };
+
+      const [legAllowed, commAllowed] = await Promise.all([canPinRow(legRow), canPinRow(commRow)]);
+      if (!legAllowed || !commAllowed) {
+        return sendJson(res, 403, { ok: false, error: 'Insufficient permissions to pin this message' });
+      }
+
+      const pinnedAt = pinned ? new Date().toISOString() : null;
+      const pinnedBy = pinned ? verifiedUserId : null;
+      const patchOps = [];
+      if (legRow) {
+        patchOps.push(
+          supabaseServiceFetch(`spytify_direct_messages?id=eq.${encodeURIComponent(messageId)}`, {
+            method: 'PATCH',
+            body: { content: applyPinToEncodedContent(legRow.content, pinned, pinnedBy, pinnedAt) },
+          })
+        );
+      }
+      if (commRow) {
+        patchOps.push(
+          supabaseServiceFetch(`spytify_community_messages?id=eq.${encodeURIComponent(messageId)}`, {
+            method: 'PATCH',
+            body: { content: applyPinToEncodedContent(commRow.content, pinned, pinnedBy, pinnedAt) },
+          })
+        );
+      }
+      await Promise.all(patchOps);
+      return sendJson(res, 200, { ok: true, pinned, pinned_by: pinnedBy, pinned_at: pinnedAt });
+    }
+
     if (action === 'delete_message') {
       const messageId = typeof body?.messageId === 'string' ? body.messageId.trim() : '';
       if (!messageId) {
@@ -720,6 +899,9 @@ export default async function handler(req, res) {
             ? row.room_id.slice(SERVER_CHAT_ROOM_PREFIX.length)
             : null);
         if (srvId) {
+          if (srvId === OFFICIAL_SERVER_ID && verifiedUserId === OFFICIAL_ADMIN_USER_ID) {
+            return true;
+          }
           const srv = await fetchServerByIdService(srvId);
           return isUserServerManager(srv, verifiedUserId);
         }

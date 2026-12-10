@@ -20,6 +20,7 @@ import playerBarSource from '../components/PlayerBar.tsx?raw';
 import searchViewSource from '../components/SearchView.tsx?raw';
 import aiMixViewSource from '../components/AiMixView.tsx?raw';
 import christmasOverlaySource from '../components/ChristmasOverlay.tsx?raw';
+import splashScreenSource from '../components/SplashScreen.tsx?raw';
 import appSource from '../App.tsx?raw';
 import livekitSource from '../services/livekit.ts?raw';
 import { getReadableAccentColor, formatCleanNotificationText } from '../utils/trackUtils';
@@ -427,12 +428,17 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(updateModalSource).not.toContain('#e4e4e7');
   });
 
-  it('includes About & Contact settings section with developer phone 0817238929 and Zalo link in ProfileView', () => {
+  it('includes Support & Contact settings section routed strictly through email spytifycorp@gmail.com with Google email sync and no phone/Zalo links', () => {
     expect(profileViewSource).toContain("'about_contact'");
     expect(profileViewSource).toContain("getTranslation(language, 'settings.navAboutContact')");
-    expect(profileViewSource).toContain('0817238929');
-    expect(profileViewSource).toContain('https://zalo.me/0817238929');
+    expect(profileViewSource).toContain('spytifycorp@gmail.com');
+    expect(profileViewSource).toContain('SPYTIFY SUPPORT DESK');
+    expect(profileViewSource).toContain('ticketGoogleEmail');
+    expect(profileViewSource).toContain('auth.getSession');
     expect(profileViewSource).toContain('SpytifyBrandLogo');
+    expect(profileViewSource).not.toContain('0817238929');
+    expect(profileViewSource).not.toContain('0817 238 929');
+    expect(profileViewSource).not.toContain('zalo.me');
     expect(profileViewSource).not.toMatch(/language\s*[!=]==\s*'vi'/);
   });
 
@@ -500,5 +506,13 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(communityViewSource).toContain('createPortal(stageNode, document.body)');
     expect(communityViewSource).toContain('document.documentElement?.requestFullscreen');
     expect(communityViewSource).not.toMatch(/videoTrack\.onended\s*=\s*\(\)\s*=>\s*\{\s*clearDmP2pFallbackTimer\(\);/);
+  });
+
+  it('synchronizes Christmas Dark (#06110d) and Light (#edf2f8) theme palette in SplashScreen and SpyJamLoadingScreen', () => {
+    expect(splashScreenSource).toContain("spytify_seasonal_theme");
+    expect(splashScreenSource).toContain("'#06110d'");
+    expect(splashScreenSource).toContain("'#edf2f8'");
+    expect(splashScreenSource).toContain('ChristmasAmbientParticles');
+    expect(appSource).toMatch(/<SpyJamLoadingScreen[\s\S]{0,160}seasonalTheme=\{seasonalTheme\}/);
   });
 });

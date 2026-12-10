@@ -202,6 +202,11 @@ export function sanitizeCloudMessageRow(row: any): any {
     reply_to: decoded.reply_to,
     reactions: decoded.reactions,
     album_embed: decoded.album_embed,
+    pinned: Boolean(decoded.pinned),
+    pinned_by: decoded.pinned_by,
+    pinned_at: decoded.pinned_at,
+    edited: Boolean(decoded.edit_history && decoded.edit_history.length > 0),
+    edit_history: decoded.edit_history,
     created_at: coerceCleanString(row.created_at, 64, ''),
     sent_at: typeof row.sent_at === 'string' ? row.sent_at.slice(0, 64) : undefined,
   };
@@ -241,6 +246,22 @@ export function sanitizeRealtimeCommunityMessage(raw: unknown): CommunityMessage
     reply_to: decoded.reply_to || sanitizeReplyRef(obj.reply_to as any),
     reactions: decoded.reactions || sanitizeReactions(obj.reactions as any),
     album_embed: decoded.album_embed,
+    pinned: Boolean(decoded.pinned || obj.pinned),
+    pinned_by:
+      decoded.pinned_by ||
+      (Boolean(decoded.pinned || obj.pinned) && typeof obj.pinned_by === 'string'
+        ? obj.pinned_by.slice(0, 160)
+        : null),
+    pinned_at:
+      decoded.pinned_at ||
+      (Boolean(decoded.pinned || obj.pinned) && typeof obj.pinned_at === 'string'
+        ? obj.pinned_at.slice(0, 64)
+        : null),
+    edited: Boolean(
+      (decoded.edit_history && decoded.edit_history.length > 0) ||
+        obj.edited
+    ),
+    edit_history: decoded.edit_history,
     created_at: coerceCleanString(obj.created_at, 64, ''),
   };
 }

@@ -4,7 +4,6 @@ import {
   authenticateApiCaller,
   buildSupabaseRestHeaders,
   checkDistributedRateLimit,
-  checkRateLimit,
   getSessionSecret,
   getSupabaseServerConfig,
   hashPasswordPbkdf2,
@@ -24,6 +23,31 @@ import {
 const MAX_BODY_BYTES = 128 * 1024;
 const SESSION_TTL_SEC = 30 * 24 * 3600;
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export const OFFICIAL_SPYTIFY_EMAIL = 'spytifycorp@gmail.com';
+export const OFFICIAL_SPYTIFY_USERNAME = 'spytify';
+export const OFFICIAL_SPYTIFY_DISPLAY_NAME = 'Spytify Administration';
+export const RESERVED_USERNAMES = new Set([
+  'google_user',
+  'user',
+  'guest',
+  'anonymous',
+  'unknown',
+  'null',
+  'undefined',
+  'admin',
+  'spytify',
+  'spyjam',
+]);
+
+export function isReservedUsernameForEmail(username, email) {
+  const cleanUser = String(username || '').trim().replace(/^@+/, '').toLowerCase();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (cleanUser === OFFICIAL_SPYTIFY_USERNAME && cleanEmail === OFFICIAL_SPYTIFY_EMAIL) {
+    return false;
+  }
+  return RESERVED_USERNAMES.has(cleanUser);
+}
 
 export { isRealPasswordHash };
 
@@ -396,6 +420,9 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Email không hợp lệ.' });
       }
       const rawEmail = rawEmailInput || null;
+      if (isReservedUsernameForEmail(rawUsername, rawEmail)) {
+        return sendJson(res, 403, { ok: false, error: 'Username này thuộc hệ thống Spytify và không thể đăng ký.' });
+      }
       const displayName = typeof body?.displayName === 'string' && body.displayName.trim()
         ? body.displayName.trim().slice(0, 64)
         : rawUsername;
@@ -486,7 +513,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'google_login') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_google', limit: 15, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_google', limit: 15, windowMs: 60_000 }))) {
         return;
       }
       const auth = await authenticateApiCaller(req);
@@ -541,15 +568,20 @@ export default async function handler(req, res) {
       } else {
         isNewUser = true;
         const userId = generateDeterministicUserId(cleanEmail);
+        const isOfficialAccount = cleanEmail === OFFICIAL_SPYTIFY_EMAIL;
         const baseUsername = (cleanEmail.split('@')[0] || 'spy')
           .toLowerCase()
           .replace(/[^a-z0-9._-]/g, '');
-        const fallbackUsername = baseUsername.length >= 3 ? baseUsername : `spy_${userId.slice(4, 10)}`;
+        const fallbackUsername = isOfficialAccount
+          ? OFFICIAL_SPYTIFY_USERNAME
+          : baseUsername.length >= 3
+            ? baseUsername
+            : `spy_${userId.slice(4, 10)}`;
 
         const newRow = {
           id: userId,
           username: fallbackUsername,
-          display_name: fallbackName,
+          display_name: isOfficialAccount ? OFFICIAL_SPYTIFY_DISPLAY_NAME : fallbackName,
           email: cleanEmail,
           google_id: googleId,
           password_hash: 'GOOGLE_OAUTH',
@@ -581,7 +613,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'get_security_status') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_sec', limit: 30, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_sec', limit: 30, windowMs: 60_000 }))) {
         return;
       }
       const auth = await authenticateApiCaller(req);
@@ -612,7 +644,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'update_profile') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_upd', limit: 30, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_upd', limit: 30, windowMs: 60_000 }))) {
         return;
       }
       const auth = await authenticateApiCaller(req);
@@ -642,6 +674,10 @@ export default async function handler(req, res) {
         if (!/^[a-z0-9._-]{2,32}$/.test(cleanUname)) {
           return sendJson(res, 400, { ok: false, error: 'Invalid username' });
         }
+        const existingProfile = await findProfileById(userId);
+        if (isReservedUsernameForEmail(cleanUname, existingProfile?.email)) {
+          return sendJson(res, 403, { ok: false, error: 'Username này thuộc hệ thống Spytify và không thể sử dụng.' });
+        }
         updatePayload.username = cleanUname;
         const conflictRes = await supabaseServiceFetch(
           `spytify_profiles?select=id&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
@@ -668,7 +704,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'setup_credentials' || action === 'change_password') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_creds', limit: 10, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_creds', limit: 10, windowMs: 60_000 }))) {
         return;
       }
       const auth = await authenticateApiCaller(req);
@@ -726,6 +762,9 @@ export default async function handler(req, res) {
         const cleanUname = body.newUsername.trim().replace(/^@+/, '').toLowerCase();
         if (!/^[a-z0-9._-]{2,32}$/.test(cleanUname)) {
           return sendJson(res, 400, { ok: false, error: 'Username không hợp lệ (2–32 ký tự chữ, số, ., _, -).' });
+        }
+        if (isReservedUsernameForEmail(cleanUname, profile?.email)) {
+          return sendJson(res, 403, { ok: false, error: 'Username này thuộc hệ thống Spytify và không thể sử dụng.' });
         }
         const conflictRes = await supabaseServiceFetch(
           `spytify_profiles?select=id&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
@@ -881,7 +920,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'set_two_factor') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_2fa_set', limit: 15, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_2fa_set', limit: 15, windowMs: 60_000 }))) {
         return;
       }
       const auth = await authenticateApiCaller(req);
@@ -960,7 +999,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'lookup_account') {
-      if (!checkRateLimit(req, res, { bucket: 'acct_lookup', limit: 20, windowMs: 60_000 })) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_lookup', limit: 20, windowMs: 60_000 }))) {
         return;
       }
       const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : '';

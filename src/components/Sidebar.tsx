@@ -238,15 +238,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {navItem('local', getTranslation(language, 'nav.localMusic'), <HardDrive className="w-4 h-4" />,
           <span className="text-[10px] text-[#666] font-mono">{localTrackCount}</span>
         )}
-        {navItem('youtube', 'YouTube', <YoutubeIcon className="w-4 h-4" />,
-          <span className="text-[8.5px] px-1.5 py-0.2 rounded font-mono font-bold bg-red-600/15 text-red-500 border border-red-500/30">YT</span>
-        )}
-        {navItem('soundcloud', 'SoundCloud', <SoundCloudIcon className="w-4 h-4" />,
-          <span className="text-[8.5px] px-1.5 py-0.2 rounded font-mono font-bold bg-orange-500/15 text-orange-400 border border-orange-500/30">SC</span>
-        )}
-        {navItem('audius', 'Audius', <AudiusIcon className="w-4 h-4 text-white" />,
-          <span className="text-[8.5px] px-1.5 py-0.2 rounded font-mono font-bold bg-white/[0.08] text-zinc-300 border border-white/[0.12]">AU</span>
-        )}
+        {navItem('youtube', 'YouTube', <YoutubeIcon className="w-4 h-4" />)}
+        {navItem('soundcloud', 'SoundCloud', <SoundCloudIcon className="w-4 h-4" />)}
+        {navItem('audius', 'Audius', <AudiusIcon className="w-4 h-4 text-white" />)}
         {navItem('favorites', getTranslation(language, 'nav.favorites'), <Heart className="w-4 h-4" style={{ color: accentColor }} />,
           <span className="text-[10px] text-[#666] font-mono">{favoritesCount}</span>
         )}

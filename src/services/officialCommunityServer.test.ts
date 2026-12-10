@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  LEGACY_OFFICIAL_WELCOME_CREATED_AT,
+  OFFICIAL_COMMUNITY_ADMIN_USERNAME_ALT,
   OFFICIAL_COMMUNITY_CREATOR_USERNAME,
+  OFFICIAL_COMMUNITY_DISPLAY_NAME,
+  OFFICIAL_COMMUNITY_OFFICIAL_USERNAME,
   OFFICIAL_COMMUNITY_OWNER_ID,
   OFFICIAL_COMMUNITY_SERVER_ID,
   OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID,
@@ -9,8 +13,10 @@ import {
   clearOfficialServerOptOut,
   createOfficialCommunityServerTemplate,
   hasOptedOutOfficialServer,
+  isOfficialCommunityAdmin,
   markOfficialServerOptedOut,
   mergeUserIntoOfficialServer,
+  normalizeOfficialWelcomeMessage,
   removeUserFromOfficialServer,
 } from './officialCommunityServer';
 
@@ -58,6 +64,25 @@ describe('official Spytify community server', () => {
     expect(claimed.server?.owner_id).toBe('usr_creator');
     expect(claimed.server?.badge).toBe('OWNER');
     expect(claimed.server?.moderator_ids).toEqual([]);
+
+    const officialAccountSrv = createOfficialCommunityServerTemplate(
+      'usr_9481e0971887170122',
+      OFFICIAL_COMMUNITY_OFFICIAL_USERNAME
+    );
+    expect(officialAccountSrv.badge).toBe('OWNER');
+    expect(officialAccountSrv.owner_id).toBe('usr_9481e0971887170122');
+
+    // spytifycorp@gmail.com account (spytifycorp / usr_9481e0971887170122) keeps OWNER badge
+    // even when anhdangtutien already holds owner_id on the cloud server
+    expect(isOfficialCommunityAdmin('usr_9481e0971887170122', OFFICIAL_COMMUNITY_ADMIN_USERNAME_ALT)).toBe(true);
+    const officialMergedWithCreatorOwner = mergeUserIntoOfficialServer(
+      claimed.server,
+      'usr_9481e0971887170122',
+      OFFICIAL_COMMUNITY_ADMIN_USERNAME_ALT
+    );
+    expect(officialMergedWithCreatorOwner.server?.badge).toBe('OWNER');
+    expect(officialMergedWithCreatorOwner.server?.owner_id).toBe('usr_creator');
+    expect(officialMergedWithCreatorOwner.server?.member_ids).toContain('usr_9481e0971887170122');
   });
 
   it('auto-joins new and existing accounts while preserving existing members and custom channels', () => {
@@ -101,12 +126,40 @@ describe('official Spytify community server', () => {
     });
   });
 
-  it('builds a deterministic sincere thank-you welcome message targeted to #chào-mừng', () => {
+  it('builds a deterministic sincere thank-you welcome message targeted to #chào-mừng for Spytify Administration with a real timestamp', () => {
+    expect(OFFICIAL_COMMUNITY_OWNER_ID).toBe('usr_9481e0971887170122');
     const msg = buildOfficialWelcomeMessage();
     expect(msg.id).toBe(OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID);
     expect(msg.server_id).toBe(OFFICIAL_COMMUNITY_SERVER_ID);
     expect(msg.channel_id).toBe(OFFICIAL_COMMUNITY_WELCOME_CHANNEL_ID);
+    expect(msg.user_id).toBe('usr_9481e0971887170122');
+    expect(msg.username).toBe('spytify');
+    expect(msg.display_name).toBe(OFFICIAL_COMMUNITY_DISPLAY_NAME);
+    expect(msg.display_name).toBe('Spytify Administration');
+    expect(msg.created_at).not.toBe(LEGACY_OFFICIAL_WELCOME_CREATED_AT);
+    expect(Number.isNaN(Date.parse(msg.created_at))).toBe(false);
     expect(msg.content).toContain('Cảm ơn bạn thật nhiều');
     expect(msg.content).toContain('Rời máy chủ');
+
+    const normalizedLegacy = normalizeOfficialWelcomeMessage({
+      ...msg,
+      user_id: 'spytify_official_team',
+      display_name: 'Spytify Official',
+      created_at: LEGACY_OFFICIAL_WELCOME_CREATED_AT,
+    });
+    expect(normalizedLegacy.user_id).toBe('usr_9481e0971887170122');
+    expect(normalizedLegacy.display_name).toBe('Spytify Administration');
+    expect(normalizedLegacy.created_at).not.toBe(LEGACY_OFFICIAL_WELCOME_CREATED_AT);
+
+    const realIso = '2026-12-10T16:00:00.000Z';
+    const normalizedPreserved = normalizeOfficialWelcomeMessage({
+      ...msg,
+      user_id: 'spytify_official_team',
+      display_name: 'Spytify Official',
+      created_at: realIso,
+    });
+    expect(normalizedPreserved.user_id).toBe('usr_9481e0971887170122');
+    expect(normalizedPreserved.display_name).toBe('Spytify Administration');
+    expect(normalizedPreserved.created_at).toBe(realIso);
   });
 });

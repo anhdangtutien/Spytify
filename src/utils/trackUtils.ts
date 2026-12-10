@@ -393,3 +393,49 @@ export function isSameArtistName(a?: string, b?: string): boolean {
   }
   return normA === normB || normA.includes(normB) || normB.includes(normA);
 }
+
+/**
+ * Computes the next clamped UI volume (0..1) for keyboard arrow / PageUp / PageDown / Home / End shortcuts.
+ * Returns null when the key does not control volume.
+ */
+export function adjustVolumeByKey(
+  currentVolume: number,
+  key: string,
+  shiftKey = false
+): number | null {
+  const safe = Math.max(0, Math.min(1, Number.isFinite(currentVolume) ? currentVolume : 0.8));
+  const step = shiftKey ? 0.01 : 0.05;
+  let next: number;
+  if (key === 'ArrowUp' || key === 'ArrowRight') {
+    next = safe + step;
+  } else if (key === 'ArrowDown' || key === 'ArrowLeft') {
+    next = safe - step;
+  } else if (key === 'PageUp') {
+    next = safe + 0.1;
+  } else if (key === 'PageDown') {
+    next = safe - 0.1;
+  } else if (key === 'Home') {
+    next = 0;
+  } else if (key === 'End') {
+    next = 1;
+  } else {
+    return null;
+  }
+  const clamped = Math.max(0, Math.min(1, next));
+  return Math.round(clamped * 100) / 100;
+}
+
+const MP4_MEDIA_EXTENSION_REGEX = /\.mp4(?:[?#].*)?$/i;
+
+/**
+ * Returns true if the given track is a local .mp4 file (including web-imported indexeddb:// .mp4 IDs)
+ * whose media container may carry a video stream in addition to audio.
+ */
+export function isLocalVideoCandidate(
+  track: Pick<Track, 'source' | 'path_or_url' | 'id'> | null | undefined
+): boolean {
+  if (!track || track.source !== 'local') return false;
+  const path = (track.path_or_url || '').trim();
+  const id = (track.id || '').trim();
+  return MP4_MEDIA_EXTENSION_REGEX.test(path) || MP4_MEDIA_EXTENSION_REGEX.test(id);
+}

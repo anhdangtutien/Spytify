@@ -340,8 +340,36 @@ async fn resolve_audius_stream(url_or_id: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn scan_music_folder(folder_path: String) -> Result<Vec<Track>, String> {
-    Ok(scanner::scan_folder(folder_path))
+async fn scan_music_folder(folder_path: String) -> Result<Vec<Track>, String> {
+    tokio::task::spawn_blocking(move || scanner::scan_folder(folder_path))
+        .await
+        .map_err(|e| format!("Scan folder task error: {}", e))
+}
+
+#[tauri::command]
+async fn scan_music_files(file_paths: Vec<String>) -> Result<Vec<Track>, String> {
+    tokio::task::spawn_blocking(move || scanner::scan_files(file_paths))
+        .await
+        .map_err(|e| format!("Scan files task error: {}", e))
+}
+
+#[tauri::command]
+fn get_default_music_directories() -> Result<Vec<String>, String> {
+    let mut dirs_list: Vec<String> = Vec::new();
+    let mut push_unique = |p: std::path::PathBuf| {
+        if p.exists() && p.is_dir() {
+            let s = p.to_string_lossy().to_string();
+            if !dirs_list.iter().any(|x| x.eq_ignore_ascii_case(&s)) {
+                dirs_list.push(s);
+            }
+        }
+    };
+
+    if let Ok(profile) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        push_unique(std::path::PathBuf::from(profile).join("Music"));
+    }
+    push_unique(downloader::Downloader::get_default_download_dir());
+    Ok(dirs_list)
 }
 
 #[tauri::command]
@@ -703,114 +731,9 @@ async fn search_online(query: String, source: String) -> Result<Vec<SearchResult
     }
 }
 
-fn filter_actual_songs(results: Vec<SearchResult>) -> Vec<SearchResult> {
-    let banned_keywords = [
-        "bảng xếp hạng", "bxh", "ranking", "xếp hạng", "top 10 ", "top 10:", "top 10 -",
-        "top 20", "top 50", "top 100", "top 100:", "top 50:", "countdown", "leaderboard",
-        "compilation", "tổng hợp", "những bài hát", "full album", "mixtape", "nonstop",
-        "liên khúc", "review", "reaction", "mashup", "hay nhất mọi thời đại", "tuyển tập",
-        "ca khúc hay nhất", "bài hát hay nhất", "best songs of", "top songs of", "top hits of",
-        "billboard hot 100 top", "billboard 2024", "billboard 2025", "10 hour", "1 hour",
-        "2 hour", "3 hour", "podcast", "livestream", "24/7", "trực tiếp", "karaoke", "beat chuẩn"
-    ];
-
-    let mut unique: Vec<SearchResult> = Vec::new();
-    for r in results {
-        let t = r.title.to_lowercase();
-        if banned_keywords.iter().any(|&k| t.contains(k)) {
-            continue;
-        }
-        if r.duration_secs < 60 || r.duration_secs > 480 {
-            continue;
-        }
-        let t_norm = r.title.trim().to_lowercase();
-        if !unique.iter().any(|u| u.url_or_id == r.url_or_id || u.title.trim().to_lowercase() == t_norm) {
-            unique.push(r);
-        }
-    }
-    unique
-}
-
 #[tauri::command]
-async fn get_trending_hits(category: String) -> Result<Vec<SearchResult>, String> {
-    let raw = match category.to_lowercase().as_str() {
-        "cortisol" | "low_cortisol" => {
-            return sources::youtube::search_youtube("low cortisol playlist peaceful chill study relax aesthetic").await;
-        }
-        "working" | "deep_focus" => {
-            return sources::youtube::search_youtube("deep focus music for working study coding lofi ambient chill").await;
-        }
-        "lockin" | "grind" => {
-            return sources::youtube::search_youtube("lock in playlist study grind phonk focus aesthetic beats").await;
-        }
-        "gym" | "workout" => {
-            return sources::youtube::search_youtube("gym workout motivation aggressive phonk edm beast mode bass").await;
-        }
-        "nightdrive" => {
-            return sources::youtube::search_youtube("late night drive synthwave phonk chill playlist aesthetic").await;
-        }
-        "usuk" | "global" => {
-            sources::youtube::search_youtube("global top hits official music video audio").await
-        }
-        "kpop" => {
-            sources::youtube::search_youtube("kpop viral hits music video audio official").await
-        }
-        "jpop" => {
-            sources::youtube::search_youtube("jpop viral hits official mv audio").await
-        }
-        "anime" => {
-            sources::youtube::search_youtube("anime opening ost viral hits official").await
-        }
-        "kpop_jpop" => {
-            sources::youtube::search_youtube("kpop jpop viral hits official mv audio").await
-        }
-        "vpop" | "vietnam" => {
-            sources::youtube::search_youtube("vpop thinh hanh official music video").await
-        }
-        "soundcloud" => {
-            return sources::soundcloud::search_soundcloud("trending hits remix electronic chill").await;
-        }
-        "audius" => return sources::audius::get_trending_audius(20).await,
-        "lofi" => {
-            return sources::youtube::search_youtube("lofi hip hop radio beats to relax study to live chill").await;
-        }
-        "edm" | "electronic" => {
-            sources::youtube::search_youtube("festival edm electronic dance banger official audio").await
-        }
-        "hiphop" | "rap" => {
-            sources::youtube::search_youtube("hip hop rap top billboard hits official audio").await
-        }
-        "rock" | "metal" => {
-            sources::youtube::search_youtube("rock alternative viral hits official music video").await
-        }
-        "acoustic" | "indie" => {
-            sources::youtube::search_youtube("acoustic indie pop viral songs guitar chill").await
-        }
-        _ => {
-            // Priority: US/UK -> K-Pop/J-Pop -> V-Pop
-            let (usuk_res, asian_res, vpop_res) = tokio::join!(
-                sources::youtube::search_youtube("global top hits official music video audio"),
-                sources::youtube::search_youtube("kpop jpop viral hits official mv audio"),
-                sources::youtube::search_youtube("vpop thinh hanh official music video")
-            );
-            let mut list = Vec::new();
-            if let Ok(usuk) = usuk_res {
-                list.extend(usuk);
-            }
-            if let Ok(asian) = asian_res {
-                list.extend(asian);
-            }
-            if let Ok(vpop) = vpop_res {
-                list.extend(vpop);
-            }
-            Ok(list)
-        }
-    };
-
-    match raw {
-        Ok(list) => Ok(filter_actual_songs(list)),
-        Err(e) => Err(e),
-    }
+async fn get_trending_hits(category: String, force_refresh: Option<bool>) -> Result<Vec<SearchResult>, String> {
+    sources::charts::get_realtime_trending_hits(&category, force_refresh.unwrap_or(false)).await
 }
 
 fn extract_core_song_title(raw_title: &str, artist: &str) -> String {
@@ -1544,8 +1467,13 @@ fn get_default_download_directory() -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn download_track(track: Track, target_dir: Option<String>) -> Result<Track, String> {
-    let downloaded = downloader::Downloader::download(&track, target_dir).await?;
+async fn download_track(
+    track: Track,
+    target_dir: Option<String>,
+    mode: Option<String>,
+) -> Result<Track, String> {
+    let download_mode = downloader::DownloadMode::from_opt(mode.as_deref());
+    let downloaded = downloader::Downloader::download(&track, target_dir, download_mode).await?;
     proxy::register_allowed_audio_file(&downloaded.path_or_url);
     Ok(downloaded)
 }
@@ -2311,11 +2239,13 @@ async fn download_and_install_update(
         }
     }
 
-    if let Some(expected_hex) = resolved_expected_sha256 {
-        if actual_sha256 != expected_hex {
-            let _ = std::fs::remove_file(&dest_path);
-            return Err("Mã kiểm tra SHA-256 của bản cập nhật không khớp — đã hủy cài đặt vì lý do bảo mật!".to_string());
-        }
+    let expected_hex = resolved_expected_sha256.ok_or_else(|| {
+        let _ = std::fs::remove_file(&dest_path);
+        "Không thể xác minh mã SHA-256 của bản cập nhật từ máy chủ phát hành — đã hủy cài đặt để đảm bảo an toàn!".to_string()
+    })?;
+    if actual_sha256 != expected_hex {
+        let _ = std::fs::remove_file(&dest_path);
+        return Err("Mã kiểm tra SHA-256 của bản cập nhật không khớp — đã hủy cài đặt vì lý do bảo mật!".to_string());
     }
 
     let _ = app.emit("update-download-progress", UpdateProgressPayload {
@@ -2628,6 +2558,8 @@ pub fn run() {
             close_mini_player_window,
             exit_app,
             scan_music_folder,
+            scan_music_files,
+            get_default_music_directories,
             play_track,
             play_track_verified,
             pause_track,
