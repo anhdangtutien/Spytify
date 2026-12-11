@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Track } from '../types';
 import { optimizeThumbnailUrl, handleImageError, adjustVolumeByKey } from '../utils/trackUtils';
 import { LanguageCode } from '../locales/i18n';
+import { useSmoothProgress } from '../utils/smoothProgress';
 
 function formatTime(secs: number): string {
   if (isNaN(secs) || secs < 0) return '0:00';
@@ -172,7 +173,12 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
   const isSuperNarrow = containerWidth < 320;
 
   const effectiveDuration = duration && duration > 0 ? duration : currentTrack?.duration_secs || 0;
-  const progressPercent = effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
+  const smoothProgress = useSmoothProgress({
+    trackId: currentTrack?.id ?? null,
+    displayTime: currentTime,
+    duration: effectiveDuration,
+    isPlaying,
+  });
   const lastVolRef = useRef(0.8);
   const safeVolume = Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8));
 
@@ -232,14 +238,14 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
     >
       {/* Top Edge Progress Seekbar */}
       <div
-        className="w-full h-[3px] hover:h-[5px] bg-white/10 cursor-pointer transition-all relative no-drag z-30 group"
+        className="w-full h-[3px] hover:h-[5px] bg-white/10 overflow-hidden cursor-pointer transition-all relative no-drag z-30 group"
         onClick={handleSeekClick}
         style={{ WebkitAppRegion: 'no-drag' } as any}
         title={`${isVi ? 'Tua nhạc' : 'Seek'}: ${formatTime(currentTime)} / ${formatTime(effectiveDuration)}`}
       >
         <div
           className="h-full"
-          style={{ width: `${progressPercent}%`, backgroundColor: accentColor }}
+          style={{ ...smoothProgress.fillStyle, backgroundColor: accentColor }}
         />
       </div>
 

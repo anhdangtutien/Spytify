@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Play, Pause, SkipBack, SkipForward, X, Music, Pin } from 'lucide-react';
 import { Track } from '../types';
 import { MarqueeText } from './MarqueeText';
+import { useSmoothProgress } from '../utils/smoothProgress';
 
 function formatTime(secs: number): string {
   if (isNaN(secs) || secs < 0) return '0:00';
@@ -149,7 +150,12 @@ export const StandaloneMiniPlayer: React.FC = () => {
   };
 
   const effectiveDuration = duration > 0 ? duration : currentTrack?.duration_secs || 0;
-  const progressPercent = effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
+  const smoothProgress = useSmoothProgress({
+    trackId: currentTrack?.id ?? null,
+    displayTime: currentTime,
+    duration: effectiveDuration,
+    isPlaying,
+  });
 
   return (
     <div
@@ -277,9 +283,9 @@ export const StandaloneMiniPlayer: React.FC = () => {
           }}
         >
           <div
-            className="h-full rounded-full transition-all"
+            className="h-full rounded-full"
             style={{
-              width: `${progressPercent}%`,
+              ...smoothProgress.fillStyle,
               backgroundColor: accentColor,
             }}
           />

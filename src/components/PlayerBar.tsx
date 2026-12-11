@@ -14,6 +14,7 @@ import { MarqueeText } from './MarqueeText';
 import { fetchLyrics, LyricsData } from '../services/lyricsService';
 import { MAX_CUSTOM_SLEEP_MINUTES, formatSleepTimerRemaining } from '../utils/sleepTimer';
 import { isTrackLiveStream } from '../utils/playbackTransition';
+import { useSmoothProgress } from '../utils/smoothProgress';
 
 interface PlayerBarProps {
   currentTrack: Track | null;
@@ -318,9 +319,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const displayTime = isDragging ? dragValue : safeCurrentTime;
   const isBuffering = !isLive && effectiveDuration <= 0 && isPlaying;
   const safeDuration = effectiveDuration > 0 ? effectiveDuration : 100;
-  const progressPercent = (!isLive && effectiveDuration > 0)
-    ? Math.min(100, Math.max(0, (displayTime / safeDuration) * 100))
-    : 0;
+  const smoothProgress = useSmoothProgress({
+    trackId: currentTrack?.id ?? null,
+    displayTime,
+    duration: effectiveDuration,
+    isPlaying,
+    isDragging,
+    isLive,
+  });
+  const progressPercent = smoothProgress.percent;
 
   const lastCommitTimeRef = useRef(0);
   const commitSeek = (v: number) => {
@@ -535,12 +542,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       {isCompact && (
         <div
           onClick={(e) => handleSeekFromEvent(e, true)}
-          className="absolute top-0 left-0 right-0 h-[3px] hover:h-[6px] transition-[height] duration-150 bg-[#181822] cursor-pointer group/compact-seek z-20"
+          className="absolute top-0 left-0 right-0 h-[3px] hover:h-[6px] transition-[height] duration-150 bg-[#181822] overflow-hidden cursor-pointer group/compact-seek z-20"
         >
           <div 
             className="h-full pointer-events-none"
             style={{ 
-              width: isLive ? '100%' : `${progressPercent}%`, 
+              ...smoothProgress.fillStyle,
               backgroundColor: accentColor,
               boxShadow: `0 0 8px ${accentColor}`
             }}
@@ -961,14 +968,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   {/* Progress fill */}
                   <div
                     className="h-full rounded-full"
-                    style={{ width: `${progressPercent}%`, backgroundColor: accentColor }}
+                    style={{ ...smoothProgress.fillStyle, backgroundColor: accentColor }}
                   />
                 </div>
 
                 {/* Thumb handle on hover */}
                 <div
-                  className="absolute w-3 h-3 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none -translate-x-1/2 shadow-md border-2 border-white"
-                  style={{ left: `${progressPercent}%`, backgroundColor: accentColor, boxShadow: `0 0 10px ${accentColor}` }}
+                  className="absolute w-3 h-3 rounded-full opacity-0 group-hover:opacity-100 pointer-events-none -translate-x-1/2 shadow-md border-2 border-white"
+                  style={{
+                    left: `${progressPercent}%`,
+                    backgroundColor: accentColor,
+                    boxShadow: `0 0 10px ${accentColor}`,
+                    transition: smoothProgress.smoothMs
+                      ? `left ${smoothProgress.smoothMs}ms linear, opacity 150ms ease`
+                      : 'opacity 150ms ease',
+                  }}
                 />
 
                 {/* Range input */}
@@ -1417,16 +1431,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden pointer-events-none relative">
                     <div
                       className="h-full rounded-full"
-                      style={{ width: `${progressPercent}%`, backgroundColor: accentColor }}
+                      style={{ ...smoothProgress.fillStyle, backgroundColor: accentColor }}
                     />
                   </div>
                   {/* Thumb handle */}
                   <div
-                    className="absolute w-4 h-4 rounded-full bg-white shadow-lg pointer-events-none transition-transform -translate-x-1/2"
+                    className="absolute w-4 h-4 rounded-full bg-white shadow-lg pointer-events-none -translate-x-1/2"
                     style={{
                       left: `${progressPercent}%`,
                       transform: `translateX(-50%) scale(${isDragging ? 1.3 : 1})`,
                       boxShadow: `0 0 12px ${accentColor}80`,
+                      transition: smoothProgress.smoothMs
+                        ? `left ${smoothProgress.smoothMs}ms linear, transform 150ms ease`
+                        : 'transform 150ms ease',
                     }}
                   />
                 </div>
