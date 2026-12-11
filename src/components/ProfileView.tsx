@@ -4651,11 +4651,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                 })
                               : discordRpcStatus.state === 'error'
                               ? pickLang(language, {
-                                  vi: `Không kết nối được Discord Desktop (${discordRpcStatus.message || 'Kiểm tra Discord App / Activity Privacy'})`,
-                                  en: `Discord Desktop unavailable (${discordRpcStatus.message || 'Open Discord Desktop & check Activity Privacy'})`,
-                                  ja: `Discord デスクトップ未接続 (${discordRpcStatus.message || 'Discord を開いて設定を確認'})`,
-                                  zh: `未连接到 Discord 桌面端 (${discordRpcStatus.message || '请打开桌面端并开启状态共享'})`,
-                                  ko: `Discord 데스크톱 연결 실패 (${discordRpcStatus.message || 'Discord 실행 및 활동 공유 확인'})`,
+                                  vi: 'Không kết nối được Discord Desktop',
+                                  en: 'Discord Desktop unavailable',
+                                  ja: 'Discord デスクトップ未接続',
+                                  zh: '未连接到 Discord 桌面端',
+                                  ko: 'Discord 데스크톱 연결 실패',
                                 })
                               : discordRpcStatus.state === 'web'
                               ? pickLang(language, {
@@ -4961,11 +4961,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <div>
                         <p className={`text-xs font-medium ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
                           {pickLang(language, {
-                            vi: 'Hiện hướng dẫn khi mở ứng dụng',
-                            en: 'Show guide when app starts',
-                            ja: 'アプリ起動時にガイドを表示',
-                            zh: '启动应用时显示引导',
-                            ko: '앱 시작 시 가이드 표시',
+                            vi: 'Hiện hướng dẫn sau cập nhật',
+                            en: 'Show guide after updates',
+                            ja: 'アップデート後にガイドを表示',
+                            zh: '更新后显示使用引导',
+                            ko: '업데이트 후 가이드 표시',
                           })}
                         </p>
                         <p className={`text-[11px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
@@ -5467,7 +5467,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   </div>
 
-                  {/* GitHub & Bug Reports Card */}
+                  {/* GitHub Repository Card */}
                   <div className={`${subCardCls} p-3.5 space-y-2.5`}>
                     <div className="flex items-center justify-between gap-2">
                       <span
@@ -5478,11 +5478,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <Globe className="w-3.5 h-3.5" style={{ color: accentColor }} />
                         <span>
                           {pickLang(language, {
-                            vi: 'GitHub & Báo lỗi',
-                            en: 'GitHub & Bug Reports',
-                            ja: 'GitHub・不具合報告',
-                            zh: 'GitHub 与反馈',
-                            ko: 'GitHub 및 버그 신고',
+                            vi: 'Mã nguồn GitHub',
+                            en: 'GitHub Repository',
+                            ja: 'GitHub リポジトリ',
+                            zh: 'GitHub 开源仓库',
+                            ko: 'GitHub 저장소',
                           })}
                         </span>
                       </span>
@@ -5500,22 +5500,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>GitHub</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleOpenBugTicketModal}
-                        className={`${btnSecondaryCls} flex items-center gap-1.5`}
-                      >
-                        <AlertCircle className="w-3.5 h-3.5" />
-                        <span>
-                          {pickLang(language, {
-                            vi: 'Báo lỗi',
-                            en: 'Report bug',
-                            ja: '不具合を報告',
-                            zh: '反馈问题',
-                            ko: '버그 신고',
-                          })}
-                        </span>
                       </button>
                     </div>
                   </div>
