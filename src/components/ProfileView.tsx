@@ -401,6 +401,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     if (typeof document !== 'undefined') {
       document.documentElement.classList.toggle('low-power-mode', next);
     }
+    if (
+      typeof window !== 'undefined' &&
+      '__TAURI_INTERNALS__' in window &&
+      !(window as unknown as { __TAURI_WEB_SHIM__?: boolean }).__TAURI_WEB_SHIM__
+    ) {
+      invoke('set_efficiency_mode', { enabled: next }).catch(() => {});
+    }
   };
 
   const handleToggleLoudnessNorm = (next: boolean) => {
@@ -4749,11 +4756,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </p>
                       <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                         {pickLang(language, {
-                          vi: 'Tắt làm mờ kính (backdrop-blur) và hiệu ứng nền giúp máy yếu mượt hơn.',
-                          en: 'Disable glass blur effects and decorative animations for lighter resource usage.',
-                          ja: 'ガラスのぼかし効果や背景アニメーションを無効化して軽量化します。',
-                          zh: '关闭毛玻璃模糊和背景装饰动画以减少资源占用。',
-                          ko: '배경 블러 효과와 장식 애니메이션을 꺼서 리소스를 절약합니다.',
+                          vi: 'Tắt làm mờ kính, giảm hiệu ứng nền và bật luôn Efficiency Mode (EcoQoS) trên Windows kể cả khi đang mở cửa sổ.',
+                          en: 'Disable glass blur, decorative animations, and keep Windows Efficiency Mode (EcoQoS) active even while focused.',
+                          ja: 'ぼかし効果や装飾アニメを無効化し、表示中もWindowsの効率モード（EcoQoS）を維持します。',
+                          zh: '关闭毛玻璃和装饰动画，并在窗口聚焦时也持续启用 Windows 效率模式（EcoQoS）。',
+                          ko: '블러와 장식 애니메이션을 끄고 창이 활성화된 상태에서도 Windows 효율성 모드(EcoQoS)를 유지합니다.',
                         })}
                       </p>
                     </div>

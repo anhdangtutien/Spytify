@@ -8798,6 +8798,13 @@ export default function App() {
       handleNextRef.current(true);
     }).then(fn => { unlistenNext = fn; });
 
+    // Đồng bộ chế độ Efficiency Mode (EcoQoS) nếu người dùng đang bật Chế độ hiệu năng nhẹ
+    try {
+      if (localStorage.getItem('spytify_low_power_mode') === 'true') {
+        invoke('set_efficiency_mode', { enabled: true }).catch(() => {});
+      }
+    } catch {}
+
     // Lắng nghe trạng thái cửa sổ từ Tauri backend (minimized / hidden / normal)
     listen<string>('app-window-state', (event) => {
       if (event.payload === 'hidden' || event.payload === 'minimized') {

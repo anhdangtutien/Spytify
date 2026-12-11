@@ -229,6 +229,7 @@ let audioCtx: AudioContext | null = null;
 let preampNode: GainNode | null = null;
 let filterNodes: BiquadFilterNode[] = [];
 let bassBoostNode: BiquadFilterNode | null = null;
+let eqOutNode: GainNode | null = null;
 let masterGainNode: GainNode | null = null;
 let loudnessCompressorNode: DynamicsCompressorNode | null = null;
 let loudnessMakeupNode: GainNode | null = null;
@@ -263,6 +264,7 @@ let vocalInverterR: GainNode | null = null;
 let vocalDiffL: GainNode | null = null;
 let vocalDiffR: GainNode | null = null;
 let vocalBassFilter: BiquadFilterNode | null = null;
+let vocalOutNode: GainNode | null = null;
 let isVocalCutActive = false;
 
 // Algorithmic Stereo Reverb (used by Slowed + Reverb DSP preset)
@@ -271,6 +273,244 @@ let reverbDryGain: GainNode | null = null;
 let reverbWetGain: GainNode | null = null;
 let reverbSumGain: GainNode | null = null;
 let reverbMixAmount = 0;
+
+// Dynamic DSP bypass state (prevents idle FFT/filter CPU burn when effects are OFF)
+let isEqChainConnected: boolean | null = null;
+let isSpatialConnected: boolean | null = null;
+let isReverbConnected: boolean | null = null;
+let isVocalCutConnected: boolean | null = null;
+let isLoudnessConnected: boolean | null = null;
+
+function safeDisconnect(from: AudioNode | null, to?: AudioNode | null): void {
+  if (!from) return;
+  try {
+    if (to) {
+      from.disconnect(to);
+    } else {
+      from.disconnect();
+    }
+  } catch {}
+}
+
+function isEqShapingActive(state: EqualizerState): boolean {
+  return (
+    state.enabled &&
+    (state.gains.some((g) => Math.abs(g) > 0.001) || Math.abs(state.bassBoost) > 0.001)
+  );
+}
+
+function syncEqChainRouting(active: boolean): void {
+  if (!preampNode || !eqOutNode || !bassBoostNode || filterNodes.length === 0) return;
+  if (isEqChainConnected === active) return;
+
+  if (active) {
+    safeDisconnect(preampNode, eqOutNode);
+    preampNode.connect(filterNodes[0]);
+    bassBoostNode.connect(eqOutNode);
+  } else {
+    safeDisconnect(preampNode, filterNodes[0]);
+    safeDisconnect(bassBoostNode, eqOutNode);
+    preampNode.connect(eqOutNode);
+  }
+  isEqChainConnected = active;
+}
+
+function ensureSpatialNodes(ctx: AudioContext): boolean {
+  if (spatialSplitter && spatialMerger && spatialWetGain) return true;
+  try {
+    spatialSplitter = ctx.createChannelSplitter(2);
+    spatialMerger = ctx.createChannelMerger(2);
+
+    spatialDirectGainL = ctx.createGain();
+    spatialDirectGainL.gain.value = 0.95;
+    spatialDirectGainR = ctx.createGain();
+    spatialDirectGainR.gain.value = 0.95;
+
+    spatialDelayL = ctx.createDelay(0.1);
+    spatialDelayL.delayTime.value = 0.016;
+    spatialDelayR = ctx.createDelay(0.1);
+    spatialDelayR.delayTime.value = 0.016;
+
+    spatialFilterL = ctx.createBiquadFilter();
+    spatialFilterL.type = 'lowpass';
+    spatialFilterL.frequency.value = 2400;
+
+    spatialFilterR = ctx.createBiquadFilter();
+    spatialFilterR.type = 'lowpass';
+    spatialFilterR.frequency.value = 2400;
+
+    spatialCrossGainL = ctx.createGain();
+    spatialCrossGainL.gain.value = -0.38;
+    spatialCrossGainR = ctx.createGain();
+    spatialCrossGainR.gain.value = -0.38;
+
+    spatialRoomDelayL = ctx.createDelay(0.1);
+    spatialRoomDelayL.delayTime.value = 0.024;
+    spatialRoomDelayR = ctx.createDelay(0.1);
+    spatialRoomDelayR.delayTime.value = 0.038;
+
+    spatialRoomFilterL = ctx.createBiquadFilter();
+    spatialRoomFilterL.type = 'highshelf';
+    spatialRoomFilterL.frequency.value = 3200;
+    spatialRoomFilterL.gain.value = -3.5;
+
+    spatialRoomFilterR = ctx.createBiquadFilter();
+    spatialRoomFilterR.type = 'highshelf';
+    spatialRoomFilterR.frequency.value = 3200;
+    spatialRoomFilterR.gain.value = -3.5;
+
+    spatialRoomGain = ctx.createGain();
+    spatialRoomGain.gain.value = 0.22;
+
+    spatialSplitter.connect(spatialDirectGainL, 0);
+    spatialDirectGainL.connect(spatialMerger, 0, 0);
+
+    spatialSplitter.connect(spatialDirectGainR, 1);
+    spatialDirectGainR.connect(spatialMerger, 0, 1);
+
+    spatialSplitter.connect(spatialFilterL, 0);
+    spatialFilterL.connect(spatialDelayL);
+    spatialDelayL.connect(spatialCrossGainL);
+    spatialCrossGainL.connect(spatialMerger, 0, 1);
+
+    spatialSplitter.connect(spatialFilterR, 1);
+    spatialFilterR.connect(spatialDelayR);
+    spatialDelayR.connect(spatialCrossGainR);
+    spatialCrossGainR.connect(spatialMerger, 0, 0);
+
+    spatialSplitter.connect(spatialRoomFilterL, 0);
+    spatialRoomFilterL.connect(spatialRoomDelayL);
+    spatialRoomDelayL.connect(spatialRoomGain);
+    spatialRoomGain.connect(spatialMerger, 0, 0);
+
+    spatialSplitter.connect(spatialRoomFilterR, 1);
+    spatialRoomFilterR.connect(spatialRoomDelayR);
+    spatialRoomDelayR.connect(spatialRoomGain);
+    spatialRoomGain.connect(spatialMerger, 0, 1);
+
+    if (spatialWetGain) {
+      spatialMerger.connect(spatialWetGain);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function syncSpatialRouting(ctx: AudioContext, is3DActive: boolean): void {
+  if (!eqOutNode || !masterGainNode || !spatialDryGain || !spatialWetGain) return;
+  if (isSpatialConnected === is3DActive) return;
+
+  if (is3DActive) {
+    if (!ensureSpatialNodes(ctx) || !spatialSplitter) return;
+    eqOutNode.connect(spatialSplitter);
+    spatialWetGain.connect(masterGainNode);
+  } else {
+    safeDisconnect(eqOutNode, spatialSplitter);
+    safeDisconnect(spatialWetGain, masterGainNode);
+  }
+  isSpatialConnected = is3DActive;
+}
+
+function syncReverbRouting(ctx: AudioContext, mix: number): void {
+  if (!masterGainNode || !reverbSumGain || !reverbWetGain) return;
+  const active = mix > 0.001;
+  if (isReverbConnected === active) return;
+
+  if (active) {
+    if (!reverbConvolver) {
+      reverbConvolver = ctx.createConvolver();
+      reverbConvolver.normalize = true;
+      reverbConvolver.buffer = createSyntheticReverbImpulse(ctx);
+      reverbConvolver.connect(reverbWetGain);
+    }
+    masterGainNode.connect(reverbConvolver);
+    reverbWetGain.connect(reverbSumGain);
+  } else {
+    safeDisconnect(masterGainNode, reverbConvolver);
+    safeDisconnect(reverbWetGain, reverbSumGain);
+  }
+  isReverbConnected = active;
+}
+
+function ensureVocalCutNodes(ctx: AudioContext): boolean {
+  if (vocalRemoverSplitter && vocalRemoverMerger && vocalRemoverWetGain) return true;
+  try {
+    vocalRemoverSplitter = ctx.createChannelSplitter(2);
+    vocalRemoverMerger = ctx.createChannelMerger(2);
+
+    vocalInverterR = ctx.createGain();
+    vocalInverterR.gain.value = -1.0;
+
+    vocalDiffL = ctx.createGain();
+    vocalDiffL.gain.value = 0.85;
+
+    vocalDiffR = ctx.createGain();
+    vocalDiffR.gain.value = -1.0;
+
+    vocalBassFilter = ctx.createBiquadFilter();
+    vocalBassFilter.type = 'lowpass';
+    vocalBassFilter.frequency.value = 160;
+
+    vocalRemoverSplitter.connect(vocalDiffL, 0);
+    vocalRemoverSplitter.connect(vocalInverterR, 1);
+    vocalInverterR.connect(vocalDiffL);
+
+    vocalRemoverSplitter.connect(vocalBassFilter, 0);
+    vocalRemoverSplitter.connect(vocalBassFilter, 1);
+
+    vocalDiffL.connect(vocalRemoverMerger, 0, 0);
+    vocalBassFilter.connect(vocalRemoverMerger, 0, 0);
+
+    vocalDiffL.connect(vocalDiffR);
+    vocalDiffR.connect(vocalRemoverMerger, 0, 1);
+    vocalBassFilter.connect(vocalRemoverMerger, 0, 1);
+
+    if (vocalRemoverWetGain) {
+      vocalRemoverMerger.connect(vocalRemoverWetGain);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function syncVocalCutRouting(ctx: AudioContext, active: boolean): void {
+  if (!reverbSumGain || !vocalOutNode || !vocalRemoverWetGain) return;
+  if (isVocalCutConnected === active) return;
+
+  if (active) {
+    if (!ensureVocalCutNodes(ctx) || !vocalRemoverSplitter) return;
+    reverbSumGain.connect(vocalRemoverSplitter);
+    vocalRemoverWetGain.connect(vocalOutNode);
+  } else {
+    safeDisconnect(reverbSumGain, vocalRemoverSplitter);
+    safeDisconnect(vocalRemoverWetGain, vocalOutNode);
+  }
+  isVocalCutConnected = active;
+}
+
+function syncLoudnessRouting(ctx: AudioContext, enabled: boolean): void {
+  if (!vocalOutNode || !analyserNode) return;
+  if (isLoudnessConnected === enabled) return;
+
+  if (enabled) {
+    if (!loudnessCompressorNode || !loudnessMakeupNode) {
+      loudnessCompressorNode = ctx.createDynamicsCompressor();
+      loudnessMakeupNode = ctx.createGain();
+      loudnessCompressorNode.connect(loudnessMakeupNode);
+    }
+    applyLoudnessNormParameters(ctx, true);
+    safeDisconnect(vocalOutNode, analyserNode);
+    vocalOutNode.connect(loudnessCompressorNode);
+    loudnessMakeupNode.connect(analyserNode);
+  } else {
+    safeDisconnect(vocalOutNode, loudnessCompressorNode);
+    safeDisconnect(loudnessMakeupNode, analyserNode);
+    vocalOutNode.connect(analyserNode);
+  }
+  isLoudnessConnected = enabled;
+}
 
 function createSyntheticReverbImpulse(
   ctx: AudioContext,
@@ -324,12 +564,15 @@ export function initAudioGraph(): boolean {
   if (
     filterNodes.length === EQ_FREQUENCIES.length &&
     preampNode &&
+    eqOutNode &&
     masterGainNode &&
     spatialDryGain &&
     spatialWetGain &&
     reverbSumGain &&
     vocalRemoverDryGain &&
-    vocalRemoverWetGain
+    vocalRemoverWetGain &&
+    vocalOutNode &&
+    analyserNode
   ) {
     return true;
   }
@@ -359,150 +602,31 @@ export function initAudioGraph(): boolean {
     bassBoostNode.frequency.value = 80;
     bassBoostNode.gain.value = 0;
 
-    // --- 3D Spatial Audio Engine (Binaural Haas Crossfeed + Diffuse Studio Ambience) ---
+    eqOutNode = ctx.createGain();
+    eqOutNode.gain.value = 1.0;
+
+    // Pre-wire internal filter serial chain (connected into preamp -> eqOut dynamically only when non-flat)
+    let previousNode: AudioNode = filterNodes[0];
+    for (let i = 1; i < filterNodes.length; i++) {
+      previousNode.connect(filterNodes[i]);
+      previousNode = filterNodes[i];
+    }
+    previousNode.connect(bassBoostNode);
+
+    // Dry 3D Spatial & Master anchors (wet 3D nodes are created & connected lazily only when spatial3D is ON)
     spatialDryGain = ctx.createGain();
     spatialDryGain.gain.value = 1.0;
 
     spatialWetGain = ctx.createGain();
     spatialWetGain.gain.value = 0.0;
 
-    spatialSplitter = ctx.createChannelSplitter(2);
-    spatialMerger = ctx.createChannelMerger(2);
-
-    // Direct binaural gains (L to L, R to R)
-    spatialDirectGainL = ctx.createGain();
-    spatialDirectGainL.gain.value = 0.95;
-    spatialDirectGainR = ctx.createGain();
-    spatialDirectGainR.gain.value = 0.95;
-
-    // Haas Crossfeed (simulating head shadow and interaural time difference for headphone holographic stage)
-    spatialDelayL = ctx.createDelay(0.1);
-    spatialDelayL.delayTime.value = 0.016; // 16ms ITD
-    spatialDelayR = ctx.createDelay(0.1);
-    spatialDelayR.delayTime.value = 0.016;
-
-    spatialFilterL = ctx.createBiquadFilter();
-    spatialFilterL.type = 'lowpass';
-    spatialFilterL.frequency.value = 2400; // head shadowing attenuates high frequencies
-
-    spatialFilterR = ctx.createBiquadFilter();
-    spatialFilterR.type = 'lowpass';
-    spatialFilterR.frequency.value = 2400;
-
-    spatialCrossGainL = ctx.createGain();
-    spatialCrossGainL.gain.value = -0.38; // Haas out-of-phase crossfeed for dramatic soundstage expansion
-    spatialCrossGainR = ctx.createGain();
-    spatialCrossGainR.gain.value = -0.38;
-
-    // Diffuse Room Reflection (early reflections providing open 3D room perception)
-    spatialRoomDelayL = ctx.createDelay(0.1);
-    spatialRoomDelayL.delayTime.value = 0.024; // 24ms
-    spatialRoomDelayR = ctx.createDelay(0.1);
-    spatialRoomDelayR.delayTime.value = 0.038; // 38ms asymmetric reflection
-
-    spatialRoomFilterL = ctx.createBiquadFilter();
-    spatialRoomFilterL.type = 'highshelf';
-    spatialRoomFilterL.frequency.value = 3200;
-    spatialRoomFilterL.gain.value = -3.5;
-
-    spatialRoomFilterR = ctx.createBiquadFilter();
-    spatialRoomFilterR.type = 'highshelf';
-    spatialRoomFilterR.frequency.value = 3200;
-    spatialRoomFilterR.gain.value = -3.5;
-
-    spatialRoomGain = ctx.createGain();
-    spatialRoomGain.gain.value = 0.22;
-
-    // Analyser node for real-time visual response
-    loudnessCompressorNode = ctx.createDynamicsCompressor();
-    loudnessMakeupNode = ctx.createGain();
-    applyLoudnessNormParameters(ctx, loudnessNormalizationEnabled);
-
-    analyserNode = ctx.createAnalyser();
-    analyserNode.fftSize = 256;
-    analyserNode.smoothingTimeConstant = 0.8;
-
     masterGainNode = ctx.createGain();
     masterGainNode.gain.value = 1.0;
 
-    // Connect chain: preamp -> filters[0..N] -> bassBoost
-    let previousNode: AudioNode = preampNode;
-    for (const filter of filterNodes) {
-      previousNode.connect(filter);
-      previousNode = filter;
-    }
-
-    previousNode.connect(bassBoostNode);
-
-    // 1) Dry path: bassBoost -> spatialDryGain -> masterGainNode
-    bassBoostNode.connect(spatialDryGain);
+    eqOutNode.connect(spatialDryGain);
     spatialDryGain.connect(masterGainNode);
 
-    // 2) 3D Wet path: bassBoost -> spatialSplitter -> [Binaural Matrix] -> spatialMerger -> spatialWetGain -> masterGainNode
-    bassBoostNode.connect(spatialSplitter);
-
-    // Direct L -> L, Direct R -> R
-    spatialSplitter.connect(spatialDirectGainL, 0);
-    spatialDirectGainL.connect(spatialMerger, 0, 0);
-
-    spatialSplitter.connect(spatialDirectGainR, 1);
-    spatialDirectGainR.connect(spatialMerger, 0, 1);
-
-    // Crossfeed L -> lowpass L -> delay L -> crossGain L -> Right ear (Merger 1)
-    spatialSplitter.connect(spatialFilterL, 0);
-    spatialFilterL.connect(spatialDelayL);
-    spatialDelayL.connect(spatialCrossGainL);
-    spatialCrossGainL.connect(spatialMerger, 0, 1);
-
-    // Crossfeed R -> lowpass R -> delay R -> crossGain R -> Left ear (Merger 0)
-    spatialSplitter.connect(spatialFilterR, 1);
-    spatialFilterR.connect(spatialDelayR);
-    spatialDelayR.connect(spatialCrossGainR);
-    spatialCrossGainR.connect(spatialMerger, 0, 0);
-
-    // Room reflection L -> Left ear
-    spatialSplitter.connect(spatialRoomFilterL, 0);
-    spatialRoomFilterL.connect(spatialRoomDelayL);
-    spatialRoomDelayL.connect(spatialRoomGain);
-    spatialRoomGain.connect(spatialMerger, 0, 0);
-
-    // Room reflection R -> Right ear
-    spatialSplitter.connect(spatialRoomFilterR, 1);
-    spatialRoomFilterR.connect(spatialRoomDelayR);
-    spatialRoomDelayR.connect(spatialRoomGain);
-    spatialRoomGain.connect(spatialMerger, 0, 1);
-
-    // Wet output: merger -> spatialWetGain -> masterGainNode
-    spatialMerger.connect(spatialWetGain);
-    spatialWetGain.connect(masterGainNode);
-
-    // --- Real-Time Karaoke Vocal Cut Processor ---
-    vocalRemoverDryGain = ctx.createGain();
-    vocalRemoverDryGain.gain.value = isVocalCutActive ? 0.0 : 1.0;
-
-    vocalRemoverWetGain = ctx.createGain();
-    vocalRemoverWetGain.gain.value = isVocalCutActive ? 1.0 : 0.0;
-
-    vocalRemoverSplitter = ctx.createChannelSplitter(2);
-    vocalRemoverMerger = ctx.createChannelMerger(2);
-
-    // Invert Right channel to perform (L - R) center cancellation
-    vocalInverterR = ctx.createGain();
-    vocalInverterR.gain.value = -1.0;
-
-    // Normalization & separation gain
-    vocalDiffL = ctx.createGain();
-    vocalDiffL.gain.value = 0.85;
-
-    vocalDiffR = ctx.createGain();
-    vocalDiffR.gain.value = -1.0; // Invert diff for stereo right channel (R - L)
-
-    // Bass Retention Filter (< 160Hz) to prevent losing kick drum & bassline
-    vocalBassFilter = ctx.createBiquadFilter();
-    vocalBassFilter.type = 'lowpass';
-    vocalBassFilter.frequency.value = 160;
-
-    // --- Algorithmic Stereo Reverb Stage ---
+    // Algorithmic Stereo Reverb dry path (ConvolverNode is created & connected lazily only when mix > 0)
     reverbDryGain = ctx.createGain();
     reverbDryGain.gain.value = Math.max(0, 1 - reverbMixAmount * 0.25);
 
@@ -512,49 +636,29 @@ export function initAudioGraph(): boolean {
     reverbSumGain = ctx.createGain();
     reverbSumGain.gain.value = 1.0;
 
-    reverbConvolver = ctx.createConvolver();
-    reverbConvolver.normalize = true;
-    reverbConvolver.buffer = createSyntheticReverbImpulse(ctx);
-
     masterGainNode.connect(reverbDryGain);
     reverbDryGain.connect(reverbSumGain);
 
-    masterGainNode.connect(reverbConvolver);
-    reverbConvolver.connect(reverbWetGain);
-    reverbWetGain.connect(reverbSumGain);
+    // Real-Time Karaoke Vocal Cut dry path (wet subtraction subgraph is created & connected lazily only when active)
+    vocalRemoverDryGain = ctx.createGain();
+    vocalRemoverDryGain.gain.value = isVocalCutActive ? 0.0 : 1.0;
 
-    // Connect reverb-summed signal to dry path & vocal remover splitter
+    vocalRemoverWetGain = ctx.createGain();
+    vocalRemoverWetGain.gain.value = isVocalCutActive ? 1.0 : 0.0;
+
+    vocalOutNode = ctx.createGain();
+    vocalOutNode.gain.value = 1.0;
+
     reverbSumGain.connect(vocalRemoverDryGain);
-    reverbSumGain.connect(vocalRemoverSplitter);
+    vocalRemoverDryGain.connect(vocalOutNode);
 
-    // L -> diffL, R -> inverterR -> diffL (L - R)
-    vocalRemoverSplitter.connect(vocalDiffL, 0);
-    vocalRemoverSplitter.connect(vocalInverterR, 1);
-    vocalInverterR.connect(vocalDiffL);
-
-    // Preserve stereo bass in mono
-    vocalRemoverSplitter.connect(vocalBassFilter, 0);
-    vocalRemoverSplitter.connect(vocalBassFilter, 1);
-
-    // Left channel output: (L - R) + Bass
-    vocalDiffL.connect(vocalRemoverMerger, 0, 0);
-    vocalBassFilter.connect(vocalRemoverMerger, 0, 0);
-
-    // Right channel output: (R - L) + Bass
-    vocalDiffL.connect(vocalDiffR);
-    vocalDiffR.connect(vocalRemoverMerger, 0, 1);
-    vocalBassFilter.connect(vocalRemoverMerger, 0, 1);
-
-    vocalRemoverMerger.connect(vocalRemoverWetGain);
-
-    // Dry & Wet outputs -> Loudness Normalization -> Analyser -> Destination
-    vocalRemoverDryGain.connect(loudnessCompressorNode);
-    vocalRemoverWetGain.connect(loudnessCompressorNode);
-    loudnessCompressorNode.connect(loudnessMakeupNode);
-    loudnessMakeupNode.connect(analyserNode);
+    // Analyser node for real-time visual response
+    analyserNode = ctx.createAnalyser();
+    analyserNode.fftSize = 256;
+    analyserNode.smoothingTimeConstant = 0.8;
     analyserNode.connect(ctx.destination);
 
-    // Initialize with saved state
+    // Initialize parameters & dynamic DSP routing from saved state
     const saved = loadEqualizerState();
     if (preampNode) {
       const targetDb = saved.enabled ? saved.preamp : 0;
@@ -566,11 +670,24 @@ export function initAudioGraph(): boolean {
     if (bassBoostNode) {
       bassBoostNode.gain.value = saved.enabled ? (saved.bassBoost / 100) * 15 : 0;
     }
+
+    const is3DActive = saved.enabled && Boolean(saved.spatial3D);
     if (spatialDryGain && spatialWetGain) {
-      const is3DActive = saved.enabled && Boolean(saved.spatial3D);
       spatialDryGain.gain.value = is3DActive ? 0.0 : 1.0;
       spatialWetGain.gain.value = is3DActive ? 1.0 : 0.0;
     }
+
+    isEqChainConnected = null;
+    isSpatialConnected = null;
+    isReverbConnected = null;
+    isVocalCutConnected = null;
+    isLoudnessConnected = null;
+
+    syncEqChainRouting(isEqShapingActive(saved));
+    syncSpatialRouting(ctx, is3DActive);
+    syncReverbRouting(ctx, reverbMixAmount);
+    syncVocalCutRouting(ctx, isVocalCutActive);
+    syncLoudnessRouting(ctx, loudnessNormalizationEnabled);
 
     return true;
   } catch (err) {
@@ -666,9 +783,12 @@ export function applyEqualizerStateToGraph(state: EqualizerState): void {
     bassBoostNode.gain.value = extraBassDb;
   }
 
-  // 4. 3D Spatial Audio Engine (Smooth click-free transition)
+  syncEqChainRouting(isEqShapingActive(state));
+
+  // 4. 3D Spatial Audio Engine (Smooth click-free transition + dynamic graph bypass)
+  const is3DActive = enabled && Boolean(spatial3D);
+  syncSpatialRouting(ctx, is3DActive);
   if (spatialDryGain && spatialWetGain) {
-    const is3DActive = enabled && Boolean(spatial3D);
     const dryTarget = is3DActive ? 0.0 : 1.0;
     const wetTarget = is3DActive ? 1.0 : 0.0;
     spatialDryGain.gain.cancelScheduledValues(ctx.currentTime);
@@ -723,6 +843,7 @@ export function setAudioReverbMix(mix: number): number {
   const ctx = getOrCreateAudioContext();
   if (!ctx) return reverbMixAmount;
   initAudioGraph();
+  syncReverbRouting(ctx, clamped);
   if (reverbDryGain && reverbWetGain) {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const now = ctx.currentTime;
@@ -740,6 +861,7 @@ export function setVocalCutEnabled(enabled: boolean): boolean {
   const ctx = getOrCreateAudioContext();
   if (!ctx) return false;
   initAudioGraph();
+  syncVocalCutRouting(ctx, enabled);
   if (vocalRemoverDryGain && vocalRemoverWetGain) {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const now = ctx.currentTime;
@@ -777,5 +899,5 @@ export function setLoudnessNormalizationEnabled(enabled: boolean): void {
   if (ctx.state === 'suspended') {
     ctx.resume().catch(() => {});
   }
-  applyLoudnessNormParameters(ctx, loudnessNormalizationEnabled);
+  syncLoudnessRouting(ctx, loudnessNormalizationEnabled);
 }

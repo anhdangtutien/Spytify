@@ -30,6 +30,8 @@ use std::sync::Mutex;
 static RELATED_CACHE: Mutex<Option<HashMap<String, Vec<SearchResult>>>> = Mutex::new(None);
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static IS_EXITING: AtomicBool = AtomicBool::new(false);
+static LOW_POWER_EFFICIENCY: AtomicBool = AtomicBool::new(false);
+static WINDOW_BACKGROUND_EFFICIENCY: AtomicBool = AtomicBool::new(false);
 
 struct PendingDeepLinkState(Mutex<Option<String>>);
 
@@ -430,7 +432,7 @@ pub fn set_process_tree_efficiency_mode(enabled: bool) {
     const PROCESS_POWER_THROTTLING: u32 = 4;
     const PROCESS_POWER_THROTTLING_EXECUTION_SPEED: u32 = 0x1;
     const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
-    const PROCESS_MODE_BACKGROUND_END_FALLBACK: u32 = 0x0000_4000; // BELOW_NORMAL_PRIORITY_CLASS
+    const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
 
     let throttling = ProcessPowerThrottlingState {
         version: 1,
@@ -442,7 +444,7 @@ pub fn set_process_tree_efficiency_mode(enabled: bool) {
         },
     };
     let priority = if enabled {
-        PROCESS_MODE_BACKGROUND_END_FALLBACK
+        IDLE_PRIORITY_CLASS
     } else {
         NORMAL_PRIORITY_CLASS
     };
@@ -479,9 +481,16 @@ pub fn set_process_tree_efficiency_mode(enabled: bool) {
 #[cfg(not(target_os = "windows"))]
 pub fn set_process_tree_efficiency_mode(_enabled: bool) {}
 
+pub fn refresh_efficiency_mode() {
+    let effective = LOW_POWER_EFFICIENCY.load(Ordering::SeqCst)
+        || WINDOW_BACKGROUND_EFFICIENCY.load(Ordering::SeqCst);
+    set_process_tree_efficiency_mode(effective);
+}
+
 #[tauri::command]
 fn set_efficiency_mode(enabled: bool) -> Result<(), String> {
-    set_process_tree_efficiency_mode(enabled);
+    LOW_POWER_EFFICIENCY.store(enabled, Ordering::SeqCst);
+    refresh_efficiency_mode();
     Ok(())
 }
 
@@ -2673,7 +2682,8 @@ pub fn run() {
                 }
             }
             if let Some(window) = app.get_webview_window("main") {
-                set_process_tree_efficiency_mode(false);
+                WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
+                refresh_efficiency_mode();
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -2717,7 +2727,8 @@ pub fn run() {
                     match event.id.as_ref() {
                         "show" => {
                             if let Some(window) = app.get_webview_window("main") {
-                                set_process_tree_efficiency_mode(false);
+                                WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
+                                refresh_efficiency_mode();
                                 let _ = window.show();
                                 let _ = window.unminimize();
                                 let _ = window.set_focus();
@@ -2755,7 +2766,8 @@ pub fn run() {
                     {
                         let app = tray.app_handle();
                         if let Some(window) = app.get_webview_window("main") {
-                            set_process_tree_efficiency_mode(false);
+                            WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
+                            refresh_efficiency_mode();
                             let _ = window.show();
                             let _ = window.unminimize();
                             let _ = window.set_focus();
@@ -2780,7 +2792,8 @@ pub fn run() {
                         let _ = window.hide();
                         let _ = window.emit("app-window-state", "hidden");
                         trim_process_memory();
-                        set_process_tree_efficiency_mode(true);
+                        WINDOW_BACKGROUND_EFFICIENCY.store(true, Ordering::SeqCst);
+                        refresh_efficiency_mode();
                     } else {
                         let _ = window.emit("app-close-requested", ());
                         api.prevent_close();
@@ -2796,11 +2809,17 @@ pub fn run() {
                     if let Ok(true) = window.is_minimized() {
                         let _ = window.emit("app-window-state", "minimized");
                         trim_process_memory();
-                        set_process_tree_efficiency_mode(true);
+                        WINDOW_BACKGROUND_EFFICIENCY.store(true, Ordering::SeqCst);
+                        refresh_efficiency_mode();
                     } else {
-                        set_process_tree_efficiency_mode(false);
+                        WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
+                        refresh_efficiency_mode();
                         let _ = window.emit("app-window-state", "normal");
                     }
+                }
+                WindowEvent::Focused(focused) => {
+                    WINDOW_BACKGROUND_EFFICIENCY.store(!focused, Ordering::SeqCst);
+                    refresh_efficiency_mode();
                 }
                 _ => {}
             }
