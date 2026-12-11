@@ -3,7 +3,7 @@ import { X, Sparkles, Download, ExternalLink, Calendar, CheckCircle2, Loader2, A
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { UpdateInfo, dismissUpdate } from '../services/updater';
+import { UpdateInfo, dismissUpdate, dismissUpdateForSession } from '../services/updater';
 import { LanguageCode, pickLang } from '../locales/i18n';
 
 interface UpdateModalProps {
@@ -76,6 +76,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
   const handleDismiss = () => {
     if (isDownloading) return; // Prevent dismissing while active download is in progress
+    if (updateInfo && !isRepair) {
+      dismissUpdateForSession(updateInfo);
+    }
+    onClose();
+  };
+
+  const handleSkipVersionPermanently = () => {
+    if (isDownloading) return;
     if (updateInfo && !isRepair) {
       dismissUpdate(updateInfo);
     }
@@ -379,10 +387,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         </div>
 
         {!isDownloading && !effectiveMandatory && (
-          <div className="text-center mt-3">
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
             <button
               onClick={handleDismiss}
-              className="text-xs text-zinc-500 hover:text-zinc-300 cursor-pointer transition-colors"
+              className="text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors"
             >
               {isRepair
                 ? pickLang(language, {
@@ -392,10 +400,31 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                     zh: '取消',
                     ko: '취소',
                   })
-                : isVi
-                ? 'Để sau (Nhắc tôi ở bản build kế tiếp)'
-                : 'Later (Remind me on next release)'}
+                : pickLang(language, {
+                    vi: 'Bỏ qua lần này',
+                    en: 'Skip for now',
+                    ja: '今回はスキップ',
+                    zh: '本次跳过',
+                    ko: '이번에는 건너뛰기',
+                  })}
             </button>
+            {!isRepair && (
+              <>
+                <span className="text-zinc-700 text-[10px]">•</span>
+                <button
+                  onClick={handleSkipVersionPermanently}
+                  className="text-[11px] text-zinc-500 hover:text-zinc-300 cursor-pointer transition-colors"
+                >
+                  {pickLang(language, {
+                    vi: 'Bỏ qua phiên bản này',
+                    en: 'Skip this version',
+                    ja: 'このバージョンをスキップ',
+                    zh: '跳过此版本',
+                    ko: '이 버전 건너뛰기',
+                  })}
+                </button>
+              </>
+            )}
           </div>
         )}
         {!isDownloading && effectiveMandatory && (

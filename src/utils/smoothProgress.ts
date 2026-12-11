@@ -1,4 +1,6 @@
-import { CSSProperties, useLayoutEffect, useRef } from 'react';
+import { CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+export const TIMELINE_TARGET_FPS = 12;
 
 export interface SmoothProgressSnapshot {
   trackId: string | null;
@@ -22,13 +24,15 @@ export interface SmoothProgressComputation {
   ratio: number;
   percent: number;
   smoothMs: number | null;
+  steps: number | null;
+  timingFunction: string | null;
   nextSnapshot: SmoothProgressSnapshot;
 }
 
 /**
- * Computes normalized progress ratio plus a linear GPU transition duration between
- * discrete playback ticks (e.g. 1Hz React state updates) while snapping immediately
- * on seeks, track changes, pauses, or drags.
+ * Computes normalized progress ratio plus a stepped GPU transition (capped at 12fps)
+ * between discrete playback ticks while snapping immediately on seeks, track changes,
+ * pauses, or drags.
  */
 export function computeSmoothProgressTransition(
   input: SmoothProgressInput
@@ -58,6 +62,8 @@ export function computeSmoothProgressTransition(
       ratio,
       percent,
       smoothMs: null,
+      steps: null,
+      timingFunction: null,
       nextSnapshot: {
         trackId,
         time: safeTime,
@@ -67,14 +73,23 @@ export function computeSmoothProgressTransition(
     };
   }
 
-  const delta = safeTime - prev.time;
-  if (delta === 0) {
+  const buildSteppedResult = (smoothMs: number | null, nextSnapshot: SmoothProgressSnapshot) => {
+    const steps =
+      smoothMs !== null ? Math.max(2, Math.round((smoothMs / 1000) * TIMELINE_TARGET_FPS)) : null;
+    const timingFunction = steps !== null ? `steps(${steps}, end)` : null;
     return {
       ratio,
       percent,
-      smoothMs: prev.smoothMs,
-      nextSnapshot: prev,
+      smoothMs,
+      steps,
+      timingFunction,
+      nextSnapshot,
     };
+  };
+
+  const delta = safeTime - prev.time;
+  if (delta === 0) {
+    return buildSteppedResult(prev.smoothMs, prev);
   }
 
   if (delta > 0 && delta <= 2.5) {
@@ -84,23 +99,20 @@ export function computeSmoothProgressTransition(
       wallDt >= 120 && wallDt <= Math.max(1600, expectedMs * 1.6) ? wallDt : expectedMs;
     const smoothMs = Math.round(Math.min(1500, Math.max(180, baseMs * 1.05)));
 
-    return {
-      ratio,
-      percent,
+    return buildSteppedResult(smoothMs, {
+      trackId,
+      time: safeTime,
+      wallMs: nowMs,
       smoothMs,
-      nextSnapshot: {
-        trackId,
-        time: safeTime,
-        wallMs: nowMs,
-        smoothMs,
-      },
-    };
+    });
   }
 
   return {
     ratio,
     percent,
     smoothMs: null,
+    steps: null,
+    timingFunction: null,
     nextSnapshot: {
       trackId,
       time: safeTime,
@@ -108,6 +120,17 @@ export function computeSmoothProgressTransition(
       smoothMs: null,
     },
   };
+}
+
+function readIsActiveDisplay(): boolean {
+  if (typeof document === 'undefined') return true;
+  if (document.hidden) return false;
+  if (typeof document.hasFocus === 'function' && !document.hasFocus()) return false;
+  const cls = document.documentElement?.classList;
+  if (cls && (cls.contains('app-minimized') || cls.contains('low-power-mode'))) {
+    return false;
+  }
+  return true;
 }
 
 export interface UseSmoothProgressOptions {
@@ -123,6 +146,8 @@ export interface SmoothProgressResult {
   ratio: number;
   percent: number;
   smoothMs: number | null;
+  steps: number | null;
+  timingFunction: string | null;
   fillStyle: CSSProperties;
 }
 
@@ -135,6 +160,33 @@ export function useSmoothProgress({
   isLive = false,
 }: UseSmoothProgressOptions): SmoothProgressResult {
   const prevRef = useRef<SmoothProgressSnapshot | null>(null);
+  const [isActiveDisplay, setIsActiveDisplay] = useState<boolean>(readIsActiveDisplay);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const sync = () => setIsActiveDisplay(readIsActiveDisplay());
+    sync();
+
+    let classObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      classObserver = new MutationObserver(sync);
+      classObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
+
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('blur', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      classObserver?.disconnect();
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('blur', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
+
   const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
   const computed = computeSmoothProgressTransition({
@@ -152,18 +204,27 @@ export function useSmoothProgress({
     prevRef.current = computed.nextSnapshot;
   });
 
+  const effectiveSmoothMs = isActiveDisplay ? computed.smoothMs : null;
+  const effectiveSteps = isActiveDisplay ? computed.steps : null;
+  const effectiveTiming = isActiveDisplay ? computed.timingFunction : null;
+
   const fillStyle: CSSProperties = {
     width: '100%',
     transform: `scaleX(${computed.ratio})`,
     transformOrigin: 'left center',
-    transition: computed.smoothMs ? `transform ${computed.smoothMs}ms linear` : 'none',
-    willChange: computed.smoothMs ? 'transform' : undefined,
+    transition:
+      effectiveSmoothMs && effectiveTiming
+        ? `transform ${effectiveSmoothMs}ms ${effectiveTiming}`
+        : 'none',
+    willChange: effectiveSmoothMs ? 'transform' : undefined,
   };
 
   return {
     ratio: computed.ratio,
     percent: computed.percent,
-    smoothMs: computed.smoothMs,
+    smoothMs: effectiveSmoothMs,
+    steps: effectiveSteps,
+    timingFunction: effectiveTiming,
     fillStyle,
   };
 }

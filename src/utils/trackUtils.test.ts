@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLocalVideoCandidate } from './trackUtils';
+import { isLocalVideoCandidate, optimizeThumbnailUrl } from './trackUtils';
 
 describe('isLocalVideoCandidate', () => {
   it('returns true for local .mp4 paths regardless of case or separators', () => {
@@ -65,5 +65,45 @@ describe('isLocalVideoCandidate', () => {
 
     expect(isLocalVideoCandidate(null)).toBe(false);
     expect(isLocalVideoCandidate(undefined)).toBe(false);
+  });
+});
+
+describe('optimizeThumbnailUrl', () => {
+  it('downsizes oversized mzstatic, dzcdn, sndcdn, and YouTube covers for thumb and card presets while keeping hero full-res', () => {
+    const apple = 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/1200x1200bb.jpg';
+    expect(optimizeThumbnailUrl(apple, undefined, 'thumb')).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/200x200bb.jpg'
+    );
+    expect(optimizeThumbnailUrl(apple, undefined, 'card')).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/400x400bb.jpg'
+    );
+    expect(optimizeThumbnailUrl(apple, undefined, 'hero')).toBe(apple);
+
+    const deezer = 'https://e-cdns-images.dzcdn.net/images/cover/abc123/1000x1000-000000-80-0-0.jpg';
+    expect(optimizeThumbnailUrl(deezer, undefined, 'thumb')).toBe(
+      'https://e-cdns-images.dzcdn.net/images/cover/abc123/250x250-000000-80-0-0.jpg'
+    );
+    expect(optimizeThumbnailUrl(deezer, undefined, 'card')).toBe(
+      'https://e-cdns-images.dzcdn.net/images/cover/abc123/500x500-000000-80-0-0.jpg'
+    );
+
+    const sc = 'https://i1.sndcdn.com/artworks-12345-abcde-original.jpg';
+    expect(optimizeThumbnailUrl(sc, undefined, 'thumb')).toBe(
+      'https://i1.sndcdn.com/artworks-12345-abcde-t300x300.jpg'
+    );
+    expect(optimizeThumbnailUrl(sc, undefined, 'card')).toBe(
+      'https://i1.sndcdn.com/artworks-12345-abcde-t500x500.jpg'
+    );
+
+    const yt = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg';
+    expect(optimizeThumbnailUrl(yt, undefined, 'thumb')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg'
+    );
+    expect(optimizeThumbnailUrl(yt, undefined, 'hero')).toBe(yt);
+  });
+
+  it('does not upscale already small CDN covers', () => {
+    const smallApple = 'https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg';
+    expect(optimizeThumbnailUrl(smallApple, undefined, 'card')).toBe(smallApple);
   });
 });

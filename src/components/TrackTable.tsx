@@ -683,7 +683,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                 >
                   {track.cover_art ? (
                     <img
-                      src={optimizeThumbnailUrl(track.cover_art, track.path_or_url || track.id)}
+                      src={optimizeThumbnailUrl(track.cover_art, track.path_or_url || track.id, 'thumb')}
                       alt={track.title}
                       referrerPolicy="no-referrer"
                       onError={(e) => handleImageError(e, track.path_or_url || track.id)}

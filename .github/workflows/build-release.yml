@@ -88,8 +88,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Performance & Listen Together Update'
-          releaseBody: 'Spytify v__VERSION__: Audio-Only YouTube Desktop mặc định (giảm mạnh RAM/GPU), Windows EcoQoS khi thu nhỏ, cache ảnh bìa ra ổ đĩa có tự dọn, Loudness Normalization, Discord Listen Together kèm bộ đếm người nghe & giao thức spytify://, cùng gia cố bảo mật toàn diện.'
+          releaseName: 'Spytify v__VERSION__ — Ultra-Light Performance & Efficiency Update'
+          releaseBody: 'Spytify v__VERSION__ (Cập nhật tùy chọn): Tối ưu sâu CPU/GPU & RAM (WebView2 Low-Memory Target, Windows 11 Efficiency Mode EcoQoS, dynamic bypass bộ lọc WebAudio khi tắt, auto-suspend AudioContext khi Pause, timeline 12fps & tắt canvas khi mất focus, giảm size ảnh bìa), Loudness Normalization, Listen Together live host count, cho phép bỏ qua bản cập nhật & bật/tắt nhắc cập nhật khi khởi động.'
           releaseDraft: false
           prerelease: false
 
@@ -202,8 +202,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Performance & Listen Together Update'
-          releaseBody: 'Spytify v__VERSION__: Desktop Audio-Only YouTube default (cuts iframe RAM/GPU drain), Windows EcoQoS Efficiency Mode on minimize/tray, auto-pruned disk cover cache, Low-Power blur toggle, WebAudio Loudness Normalization, Discord Listen Together (spytify:// + live host listener count), and defense-in-depth security hardening. Supports macOS Universal (Apple Silicon & Intel).'
+          releaseName: 'Spytify v__VERSION__ — Ultra-Light Performance & Efficiency Update'
+          releaseBody: 'Spytify v__VERSION__ (Optional Update): Deep CPU/GPU/RAM optimizations (WebView2 SetMemoryUsageTargetLevel LOW, Windows 11 Efficiency Mode EcoQoS, dynamic WebAudio DSP bypass + paused AudioContext suspend, 12fps timeline & blur-paused canvases, CDN cover downsizing + content-visibility), WebAudio Loudness Normalization, Discord Listen Together host listener count, skippable startup update prompts with Settings toggle, and security hardening.'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

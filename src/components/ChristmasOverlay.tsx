@@ -373,8 +373,12 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
     let rafId = 0;
     let lastTime = performance.now();
     const FRAME_INTERVAL = 1000 / 18; // Smooth & lightweight 18fps snow drift
+    let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
     const isPaused = () =>
-      document.hidden || document.documentElement.classList.contains('app-minimized');
+      document.hidden ||
+      isWindowBlurred ||
+      document.documentElement.classList.contains('app-minimized') ||
+      document.documentElement.classList.contains('low-power-mode');
 
     const stopLoop = () => {
       if (rafId) {
@@ -545,9 +549,23 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
     const syncPauseState = () => {
       if (isPaused()) {
         stopLoop();
+        if (document.documentElement.classList.contains('low-power-mode')) {
+          ctx.clearRect(0, 0, width, height);
+        }
       } else {
+        lastTime = performance.now();
         startLoop();
       }
+    };
+
+    const handleBlur = () => {
+      isWindowBlurred = true;
+      syncPauseState();
+    };
+
+    const handleFocus = () => {
+      isWindowBlurred = false;
+      syncPauseState();
     };
 
     let classObserver: MutationObserver | null = null;
@@ -561,6 +579,8 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
 
     startLoop();
     document.addEventListener('visibilitychange', syncPauseState);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
@@ -569,6 +589,8 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
       stopLoop();
       classObserver?.disconnect();
       document.removeEventListener('visibilitychange', syncPauseState);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
       playerBarObserver?.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);

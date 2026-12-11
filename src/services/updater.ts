@@ -209,6 +209,45 @@ export async function checkGitHubUpdate(force = false): Promise<{ hasUpdate: boo
   }
 }
 
+const sessionDismissedVersions = new Set<string>();
+const sessionDismissedPatchIds = new Set<string>();
+
+function normalizeVersionKey(version?: string | null): string {
+  return (version || '').replace(/^v/i, '').trim();
+}
+
+export function clearSessionDismissedUpdates(): void {
+  sessionDismissedVersions.clear();
+  sessionDismissedPatchIds.clear();
+}
+
+export function dismissUpdateForSession(info: Pick<UpdateInfo, 'version' | 'patchId'>): void {
+  const cleanVer = normalizeVersionKey(info.version);
+  if (cleanVer) {
+    sessionDismissedVersions.add(cleanVer);
+  }
+  if (info.patchId) {
+    sessionDismissedPatchIds.add(info.patchId);
+  }
+}
+
+export function isUpdateDismissedForSession(info: Pick<UpdateInfo, 'version' | 'patchId'>): boolean {
+  if (info.patchId && sessionDismissedPatchIds.has(info.patchId)) {
+    return true;
+  }
+  const cleanVer = normalizeVersionKey(info.version);
+  return Boolean(cleanVer && sessionDismissedVersions.has(cleanVer));
+}
+
+export function clearDismissedUpdatePreference(): void {
+  clearSessionDismissedUpdates();
+  try {
+    localStorage.removeItem('spytify_dismissed_update_version');
+    localStorage.removeItem('spytify_dismissed_update_time');
+    localStorage.removeItem('spytify_dismissed_patch_id');
+  } catch {}
+}
+
 export function dismissUpdate(infoOrTime: string | UpdateInfo) {
   const now = new Date().toISOString();
   if (typeof infoOrTime === 'string') {
@@ -348,6 +387,9 @@ export function evaluateUpdatePolicy(
   const isCfgMatchingTarget = Boolean(cfg?.version && compareSemver(cfg.version, targetVerClean) === 0);
 
   if (!force && !isMandatory) {
+    if (isUpdateDismissedForSession({ version: targetVerClean, patchId: cfg?.patchId })) {
+      return null;
+    }
     const cleanDismissedVer = dismissedVer ? dismissedVer.replace(/^v/i, '').trim() : '';
     if (cleanDismissedVer && cleanDismissedVer === targetVerClean) {
       if (!isHotfix || !cfg?.patchId || dismissedPatchId === cfg.patchId) {
@@ -524,4 +566,7 @@ export function setStartupUpdateNotifyEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(UPDATE_NOTIFY_ON_STARTUP_KEY, enabled ? 'true' : 'false');
   } catch {}
+  if (enabled) {
+    clearDismissedUpdatePreference();
+  }
 }

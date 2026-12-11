@@ -31,7 +31,17 @@ import {
   removeVoiceInviteFromQueue,
   upsertVoiceInviteQueue,
 } from './utils/voiceInviteQueue';
-import { loadEqualizerState, attachAudioElementToEqualizer, ensureAudioContextRunning, applyEqualizerStateToGraph, getOrCreateMasterAudioStream, setVocalCutEnabled, setAudioReverbMix } from './services/equalizer';
+import {
+  loadEqualizerState,
+  attachAudioElementToEqualizer,
+  ensureAudioContextRunning,
+  resumeAudioContextIfCreated,
+  suspendAudioContextIfIdle,
+  applyEqualizerStateToGraph,
+  getOrCreateMasterAudioStream,
+  setVocalCutEnabled,
+  setAudioReverbMix,
+} from './services/equalizer';
 import { livekitVoice } from './services/livekit';
 import { clearSpytifyApiToken } from './services/apiAuth';
 import {
@@ -4126,6 +4136,7 @@ export default function App() {
 
   // ─── WALL-CLOCK TIME TICKER (IMMUNE TO BACKGROUND TAB THROTTLING) ────────
   useEffect(() => {
+    if (!isPlaying) return;
     const interval = setInterval(() => {
       const track = currentTrackRef.current;
       if (!track || !isPlayingRef.current) return;
@@ -4325,7 +4336,21 @@ export default function App() {
       }
     }, 500);
     return () => clearInterval(interval);
-  }, [upcomingTrack, commitDisplayTime]);
+  }, [isPlaying, upcomingTrack, commitDisplayTime]);
+
+  // ─── AUTO-SUSPEND WEB AUDIO CONTEXT WHEN PAUSED ──────────────────────────
+  useEffect(() => {
+    if (isPlaying) {
+      resumeAudioContextIfCreated();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!isPlayingRef.current) {
+        suspendAudioContextIfIdle();
+      }
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying]);
 
   // ─── INSTANT RESYNC WHEN SWITCHING BACK TO APP WINDOW ────────────────────
   const syncPlaybackStateNow = useCallback(async () => {
@@ -4970,7 +4995,7 @@ export default function App() {
 
     // Mobile / Web WebKit Audio Session unlocker on first gesture
     const unlockAudioOnTouch = () => {
-      ensureAudioContextRunning();
+      resumeAudioContextIfCreated();
       if (bgKeepAliveAudioRef.current && isBackgroundPlayEnabledRef.current) {
         bgKeepAliveAudioRef.current.play().catch(() => {});
       }
@@ -4985,14 +5010,6 @@ export default function App() {
     window.addEventListener('touchstart', unlockAudioOnTouch, { passive: true });
     window.addEventListener('touchend', unlockAudioOnTouch, { passive: true });
     window.addEventListener('click', unlockAudioOnTouch, { passive: true });
-
-    try {
-      attachAudioElementToEqualizer(audio1);
-      attachAudioElementToEqualizer(audio2);
-      applyEqualizerStateToGraph(loadEqualizerState());
-    } catch (e) {
-      console.warn('Equalizer audio graph attach notice:', e);
-    }
 
     const setupAudioListeners = (audio: HTMLAudioElement, channel: 1 | 2) => {
       const onTimeUpdate = () => {
@@ -5124,6 +5141,7 @@ export default function App() {
 
   // ─── LOCAL playback polling ───────────────────────────────────────────────
   useEffect(() => {
+    if (!isPlaying || (currentTrack?.source !== 'local' && currentTrack?.source !== 'audius')) return;
     const interval = setInterval(async () => {
       if (currentTrackRef.current?.source !== 'local' && currentTrackRef.current?.source !== 'audius') return;
       // If native browser HTML5 audio is currently playing, it manages its own timeupdate & isPlaying
@@ -5156,7 +5174,7 @@ export default function App() {
       } catch (e) { console.error(e); }
     }, 500);
     return () => clearInterval(interval);
-  }, [handleNext, commitDisplayTime]);
+  }, [isPlaying, currentTrack?.source, handleNext, commitDisplayTime]);
 
   const showNotification = (msg: string) => {
     const cleanMsg = formatCleanNotificationText(msg);
@@ -7845,6 +7863,7 @@ export default function App() {
             }
             onlineAudio1Ref.current.src = fileUrl;
             onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
+            attachAudioElementToEqualizer(onlineAudio1Ref.current);
             await onlineAudio1Ref.current.play();
             if (playSessionIdRef.current !== myPlaySession) {
               clearAudioElement(onlineAudio1Ref.current);
@@ -8231,6 +8250,7 @@ export default function App() {
           inAudio.src = fileUrl;
           inAudio.currentTime = 0;
           inAudio.volume = 0;
+          attachAudioElementToEqualizer(inAudio);
           await inAudio.play();
           if (playSessionIdRef.current !== myPlaySession) {
             clearAudioElement(inAudio);

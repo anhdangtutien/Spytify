@@ -589,7 +589,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <div className={`${isCompact ? 'w-8 h-8 rounded-md' : 'w-12 h-12 rounded-lg'} overflow-hidden bg-[#101014] flex-shrink-0 border border-[#202028] relative group shadow-sm transition-all`}>
                 {currentTrack.cover_art ? (
                   <img
-                    src={optimizeThumbnailUrl(currentTrack.cover_art, currentTrack.path_or_url || currentTrack.id)}
+                    src={optimizeThumbnailUrl(currentTrack.cover_art, currentTrack.path_or_url || currentTrack.id, 'thumb')}
                     alt={currentTrack.title}
                     referrerPolicy="no-referrer"
                     onError={(e) => handleImageError(e, currentTrack.path_or_url || currentTrack.id)}
@@ -734,7 +734,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#161620] flex-shrink-0 border border-[#222]">
                     {previousTrack.cover_art ? (
                       <img
-                        src={optimizeThumbnailUrl(previousTrack.cover_art, previousTrack.path_or_url || previousTrack.id)}
+                        src={optimizeThumbnailUrl(previousTrack.cover_art, previousTrack.path_or_url || previousTrack.id, 'thumb')}
                         alt={previousTrack.title}
                         referrerPolicy="no-referrer"
                         onError={(e) => handleImageError(e, previousTrack.path_or_url || previousTrack.id)}
@@ -830,7 +830,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#161620] flex-shrink-0 border border-[#222]">
                     {upcomingTrack.cover_art ? (
                       <img
-                        src={optimizeThumbnailUrl(upcomingTrack.cover_art, upcomingTrack.path_or_url || upcomingTrack.id)}
+                        src={optimizeThumbnailUrl(upcomingTrack.cover_art, upcomingTrack.path_or_url || upcomingTrack.id, 'thumb')}
                         alt={upcomingTrack.title}
                         referrerPolicy="no-referrer"
                         onError={(e) => handleImageError(e, upcomingTrack.path_or_url || upcomingTrack.id)}
@@ -979,9 +979,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     left: `${progressPercent}%`,
                     backgroundColor: accentColor,
                     boxShadow: `0 0 10px ${accentColor}`,
-                    transition: smoothProgress.smoothMs
-                      ? `left ${smoothProgress.smoothMs}ms linear, opacity 150ms ease`
-                      : 'opacity 150ms ease',
+                    transition:
+                      smoothProgress.smoothMs && smoothProgress.timingFunction
+                        ? `left ${smoothProgress.smoothMs}ms ${smoothProgress.timingFunction}, opacity 150ms ease`
+                        : 'opacity 150ms ease',
                   }}
                 />
 
@@ -1441,9 +1442,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                       left: `${progressPercent}%`,
                       transform: `translateX(-50%) scale(${isDragging ? 1.3 : 1})`,
                       boxShadow: `0 0 12px ${accentColor}80`,
-                      transition: smoothProgress.smoothMs
-                        ? `left ${smoothProgress.smoothMs}ms linear, transform 150ms ease`
-                        : 'transform 150ms ease',
+                      transition:
+                        smoothProgress.smoothMs && smoothProgress.timingFunction
+                          ? `left ${smoothProgress.smoothMs}ms ${smoothProgress.timingFunction}, transform 150ms ease`
+                          : 'transform 150ms ease',
                     }}
                   />
                 </div>

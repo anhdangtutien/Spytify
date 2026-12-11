@@ -1961,7 +1961,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
 
           <div
             ref={soloArtistsScrollRef}
-            className="flex items-stretch gap-3 overflow-x-auto hover-scrollbar scroll-smooth py-1"
+            className="spytify-cv-section flex items-stretch gap-3 overflow-x-auto hover-scrollbar scroll-smooth py-1"
           >
             {recentArtists.map((artistItem, idx) => {
               const isLoadingThis = loadingArtistMix && loadingArtistName === artistItem.artist;
@@ -1984,8 +1984,10 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
                     className="relative w-full aspect-square rounded-xl overflow-hidden shadow-lg ring-1 ring-white/10 bg-[#14141c]"
                   >
                     <img
-                      src={artistItem.avatar}
+                      src={optimizeThumbnailUrl(artistItem.avatar, undefined, 'card')}
                       alt={artistItem.artist}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={(e) => {
                         const target = e.currentTarget as HTMLImageElement;
@@ -2084,7 +2086,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
 
           <div
             ref={recentArtistsScrollRef}
-            className="flex items-stretch gap-3 overflow-x-auto hover-scrollbar scroll-smooth py-1"
+            className="spytify-cv-section flex items-stretch gap-3 overflow-x-auto hover-scrollbar scroll-smooth py-1"
           >
             {recentArtists.map((artistItem, idx) => {
               const isLoadingThis = loadingArtistMix && loadingArtistName === artistItem.artist;
@@ -2361,7 +2363,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         ) : top10.length === 0 ? null : (
           <div
             ref={top10ScrollRef}
-            className="flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1"
+            className="spytify-cv-section flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1"
           >
             {top10.map((item, idx) => {
               const rank = idx + 1;

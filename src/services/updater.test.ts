@@ -20,7 +20,10 @@ import {
   UPDATE_NOTIFY_ON_STARTUP_KEY,
   buildRepairUpdateInfo,
   checkStartupUpdatePolicy,
+  clearSessionDismissedUpdates,
   compareSemver,
+  dismissUpdate,
+  dismissUpdateForSession,
   evaluateUpdatePolicy,
   fetchLatestReleaseForRepair,
   isStartupUpdateNotifyEnabled,
@@ -53,6 +56,7 @@ function setupBrowserGlobals(platform: string, userAgent: string, storageSeed: R
 describe('updater logic', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearSessionDismissedUpdates();
     setupBrowserGlobals('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
   });
 
@@ -289,6 +293,38 @@ describe('updater logic', () => {
     setStartupUpdateNotifyEnabled(true);
     expect((globalThis as any).localStorage.getItem(UPDATE_NOTIFY_ON_STARTUP_KEY)).toBe('true');
     expect(isStartupUpdateNotifyEnabled()).toBe(true);
+  });
+
+  it('allows skipping an optional update for current session while prompting again on next startup', () => {
+    setupBrowserGlobals('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    const cfg = {
+      version: '1.4.4',
+      minSupportedVersion: '1.4.0',
+      forceUpdate: false,
+      releaseNotes: 'Optional update',
+    };
+
+    const initial = evaluateUpdatePolicy(cfg, null, { force: false, currentVersion: '1.4.3' });
+    expect(initial?.hasUpdate).toBe(true);
+    expect(initial?.isMandatory).toBe(false);
+
+    // Clicking "Bỏ qua lần này" hides popup for current session without writing permanent skip to localStorage
+    dismissUpdateForSession(initial!.info);
+    expect(localStorage.getItem('spytify_dismissed_update_version')).toBeNull();
+    expect(evaluateUpdatePolicy(cfg, null, { force: false, currentVersion: '1.4.3' })).toBeNull();
+
+    // Next app launch clears in-memory session skips -> reminds again if toggle is ON
+    clearSessionDismissedUpdates();
+    const nextStartup = evaluateUpdatePolicy(cfg, null, { force: false, currentVersion: '1.4.3' });
+    expect(nextStartup?.hasUpdate).toBe(true);
+    expect(nextStartup?.isMandatory).toBe(false);
+
+    // Re-enabling startup notifications also clears any permanently dismissed version preference
+    dismissUpdate(nextStartup!.info);
+    expect(evaluateUpdatePolicy(cfg, null, { force: false, currentVersion: '1.4.3' })).toBeNull();
+    setStartupUpdateNotifyEnabled(true);
+    expect(localStorage.getItem('spytify_dismissed_update_version')).toBeNull();
+    expect(evaluateUpdatePolicy(cfg, null, { force: false, currentVersion: '1.4.3' })?.hasUpdate).toBe(true);
   });
 
   it('builds repair payload even on same version and preserves GitHub release metadata', async () => {

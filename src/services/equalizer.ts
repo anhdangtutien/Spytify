@@ -558,6 +558,18 @@ export function ensureAudioContextRunning(): void {
   }
 }
 
+export function resumeAudioContextIfCreated(): void {
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+}
+
+export function suspendAudioContextIfIdle(): void {
+  if (audioCtx && audioCtx.state === 'running') {
+    audioCtx.suspend().catch(() => {});
+  }
+}
+
 export function initAudioGraph(): boolean {
   const ctx = getOrCreateAudioContext();
   if (!ctx) return false;

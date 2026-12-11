@@ -192,9 +192,13 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
     let animationId = 0;
     let lastTime = performance.now();
-    const FRAME_INTERVAL = 1000 / 30; // 30fps smooth physics
+    const FRAME_INTERVAL = 1000 / 20; // Lightweight 20fps waveform physics
+    let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
     const isPaused = () =>
-      document.hidden || document.documentElement.classList.contains('app-minimized');
+      document.hidden ||
+      isWindowBlurred ||
+      document.documentElement.classList.contains('app-minimized') ||
+      document.documentElement.classList.contains('low-power-mode');
 
     const renderLoop = (now: number) => {
       animationId = 0;
@@ -412,6 +416,16 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       }
     };
 
+    const handleBlur = () => {
+      isWindowBlurred = true;
+      handleVisibilityChange();
+    };
+
+    const handleFocus = () => {
+      isWindowBlurred = false;
+      handleVisibilityChange();
+    };
+
     let classObserver: MutationObserver | null = null;
     if (typeof MutationObserver !== 'undefined') {
       classObserver = new MutationObserver(handleVisibilityChange);
@@ -424,11 +438,15 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
     wakeLoopRef.current = startLoop;
     startLoop();
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
 
     return () => {
       if (animationId) cancelAnimationFrame(animationId);
       classObserver?.disconnect();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
       wakeLoopRef.current = null;
       canvas.width = 0;
       canvas.height = 0;

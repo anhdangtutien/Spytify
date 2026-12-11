@@ -183,11 +183,19 @@ export function formatCleanNotificationText(message: string): string {
     .trim();
 }
 
+export type ThumbnailSizePreset = 'thumb' | 'card' | 'hero';
+
 /**
- * Optimizes thumbnail image URLs (e.g. YouTube maxresdefault -> mqdefault)
+ * Optimizes thumbnail image URLs (e.g. YouTube maxresdefault -> mqdefault,
+ * iTunes/Deezer/SoundCloud oversized covers -> appropriately sized CDN URLs)
+ * to avoid multi-megabyte GPU/Blink bitmap allocations on small tiles,
  * and rewrites blocked googleusercontent URLs when a YouTube video ID is available.
  */
-export function optimizeThumbnailUrl(url: string | undefined, fallbackIdOrUrl?: string): string {
+export function optimizeThumbnailUrl(
+  url: string | undefined,
+  fallbackIdOrUrl?: string,
+  size: ThumbnailSizePreset = 'card'
+): string {
   const cleanVid = extractCleanYtId(fallbackIdOrUrl) || extractCleanYtId(url);
   if (!url || !url.trim()) {
     return cleanVid ? `https://i.ytimg.com/vi/${cleanVid}/mqdefault.jpg` : DEFAULT_COVER_FALLBACK;
@@ -196,7 +204,36 @@ export function optimizeThumbnailUrl(url: string | undefined, fallbackIdOrUrl?: 
     return `https://i.ytimg.com/vi/${cleanVid}/mqdefault.jpg`;
   }
   if (url.includes('i.ytimg.com') || url.includes('img.youtube.com')) {
+    if (size === 'hero') return url;
     return url.replace('maxresdefault', 'mqdefault').replace('hqdefault', 'mqdefault');
+  }
+  if (size !== 'hero') {
+    if (url.includes('mzstatic.com')) {
+      const targetDim = size === 'thumb' ? 200 : 400;
+      return url.replace(
+        /\/(\d{3,4})x(\d{3,4})(bb|cc)?\.(jpg|jpeg|png|webp)(\?.*)?$/i,
+        (_m, w, h, suffix, ext, qs) => {
+          const maxCur = Math.max(parseInt(w, 10) || 0, parseInt(h, 10) || 0);
+          if (maxCur > targetDim) {
+            return `/${targetDim}x${targetDim}${suffix || 'bb'}.${ext}${qs || ''}`;
+          }
+          return _m;
+        }
+      );
+    }
+    if (url.includes('dzcdn.net')) {
+      const targetDim = size === 'thumb' ? 250 : 500;
+      return url.replace(/\/(\d{3,4})x(\d{3,4})-/i, (_m, w, h) => {
+        const maxCur = Math.max(parseInt(w, 10) || 0, parseInt(h, 10) || 0);
+        return maxCur > targetDim ? `/${targetDim}x${targetDim}-` : _m;
+      });
+    }
+    if (url.includes('sndcdn.com')) {
+      if (size === 'thumb') {
+        return url.replace(/-(?:original|t500x500|crop)\b/i, '-t300x300');
+      }
+      return url.replace(/-original\b/i, '-t500x500');
+    }
   }
   return url;
 }

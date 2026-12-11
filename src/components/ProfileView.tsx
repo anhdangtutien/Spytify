@@ -4841,28 +4841,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <div className="min-w-0">
                         <p className={`text-xs font-medium ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
                           {pickLang(language, {
-                            vi: 'Thông báo cập nhật khi vào ứng dụng',
-                            en: 'Notify about updates on startup',
-                            ja: '起動時にアップデートを通知',
-                            zh: '启动应用时通知更新',
-                            ko: '앱 시작 시 업데이트 알림',
+                            vi: 'Thông báo cập nhật mỗi khi khởi động ứng dụng',
+                            en: 'Notify about updates on every app startup',
+                            ja: 'アプリ起動時に毎回アップデートを通知',
+                            zh: '每次启动应用时通知更新',
+                            ko: '앱을 시작할 때마다 업데이트 알림',
                           })}
                         </p>
                         <p className={`text-[11px] mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
                           {notifyUpdateOnStartup
                             ? pickLang(language, {
-                                vi: 'Tự động kiểm tra và nhắc khi có phiên bản Spytify mới để tránh bỏ lỡ bản sửa lỗi',
-                                en: 'Automatically remind you when a new Spytify version is available',
-                                ja: '新しいバージョンが利用可能な場合に自動で通知します',
-                                zh: '有新版本时自动检查并提醒，避免错过修复更新',
-                                ko: '새 버전이 출시되면 놓치지 않도록 자동으로 알려줍니다',
+                                vi: 'Mở app sẽ tự kiểm tra và hiện popup nếu có bản mới (vẫn cho phép Bỏ qua nếu chưa muốn cập nhật).',
+                                en: 'Checks on launch and shows an optional update prompt when available (you can skip anytime).',
+                                ja: '起動時に更新を確認し、新バージョンがあれば通知します（いつでもスキップ可能）。',
+                                zh: '每次启动时自动检查新版本并提示，可随时选择跳过本次更新。',
+                                ko: '실행할 때마다 새 버전을 확인해 알리며 원하면 건너뛸 수 있습니다.',
                               })
                             : pickLang(language, {
-                                vi: 'Đã tắt nhắc tự động (vẫn có thể bấm Kiểm tra cập nhật thủ công bất cứ lúc nào)',
-                                en: 'Auto-reminders paused (you can still check manually anytime)',
-                                ja: '自動通知はオフです（いつでも手動で更新を確認できます）',
-                                zh: '已暂停自动提醒（仍可随时手动点击检查更新）',
-                                ko: '자동 알림이 꺼져 있습니다 (언제든 수동으로 업데이트 확인 가능)',
+                                vi: 'Đã tắt nhắc khi khởi động (bạn vẫn có thể bấm Kiểm tra cập nhật thủ công bất cứ lúc nào).',
+                                en: 'Startup reminders are off (you can still check manually anytime).',
+                                ja: '起動時の自動通知はオフです（いつでも手動で更新を確認できます）。',
+                                zh: '已关闭启动时更新提醒（仍可随时手动检查更新）。',
+                                ko: '시작 시 자동 알림이 꺼져 있습니다 (언제든 수동으로 확인 가능).',
                               })}
                         </p>
                       </div>

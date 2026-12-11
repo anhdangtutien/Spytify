@@ -244,7 +244,7 @@ describe('Light mode CSS & contrast safeguards', () => {
   });
 
   it('provides a toggle switch in ProfileView and startup check gate in App for startup update notifications', () => {
-    expect(profileViewSource).toContain('Thông báo cập nhật khi vào ứng dụng');
+    expect(profileViewSource).toContain('Thông báo cập nhật mỗi khi khởi động ứng dụng');
     expect(profileViewSource).toContain('isStartupUpdateNotifyEnabled');
     expect(profileViewSource).toContain('setStartupUpdateNotifyEnabled');
     expect(appSource).toContain('isStartupUpdateNotifyEnabled()');

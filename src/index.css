@@ -1232,4 +1232,9 @@ html.low-power-mode .spytify-fairy-bulb {
   animation: none !important;
 }
 
+.spytify-cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
 

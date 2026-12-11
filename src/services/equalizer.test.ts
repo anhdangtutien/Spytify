@@ -68,9 +68,14 @@ function installMockWebAudio() {
   class MockAudioContext {
     currentTime = 1.0;
     sampleRate = 48000;
-    state = 'running';
+    state: AudioContextState = 'running';
     destination = destination;
-    resume = vi.fn(async () => {});
+    resume = vi.fn(async () => {
+      this.state = 'running';
+    });
+    suspend = vi.fn(async () => {
+      this.state = 'suspended';
+    });
     createGain = vi.fn(() => {
       const n = createMockNode('GainNode', { gain: createAudioParam(1.0) });
       gainNodes.push(n);
@@ -244,5 +249,27 @@ describe('equalizer dynamic DSP graph bypass', () => {
 
     eq.setVocalCutEnabled(false);
     expect(mock.gainNodes.some((g) => g.connections.has(vocalSplitter))).toBe(false);
+  });
+
+  it('does not create AudioContext on resumeAudioContextIfCreated and suspends/resumes cleanly when idle', async () => {
+    installMockWebAudio();
+    const eq = await import('./equalizer');
+
+    // No AudioContext created before playback
+    eq.resumeAudioContextIfCreated();
+    eq.suspendAudioContextIfIdle();
+
+    // After initAudioGraph(), suspend/resume transitions AudioContext state cleanly
+    expect(eq.initAudioGraph()).toBe(true);
+    const ctx = eq.getOrCreateAudioContext()!;
+    expect(ctx.state).toBe('running');
+
+    eq.suspendAudioContextIfIdle();
+    await Promise.resolve();
+    expect(ctx.state).toBe('suspended');
+
+    eq.resumeAudioContextIfCreated();
+    await Promise.resolve();
+    expect(ctx.state).toBe('running');
   });
 });
