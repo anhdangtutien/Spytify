@@ -4,6 +4,7 @@ import {
   buildSupabaseRestHeaders,
   checkDistributedRateLimit,
   getSupabaseServerConfig,
+  rateLimitAccountKey,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
   sendJson,
@@ -15,7 +16,10 @@ const MAX_CHAT_MESSAGES_LIMIT = 80;
 const MAX_CONTENT_LEN = 24_000;
 const OFFICIAL_SERVER_ID = 'srv_spytify_official';
 const OFFICIAL_ADMIN_USER_ID = 'usr_9481e0971887170122';
-const OFFICIAL_ADMIN_USERNAMES = new Set(['anhdangtutien', 'spytify', 'spytifycorp']);
+const DEFAULT_OFFICIAL_ADMIN_USER_IDS = [
+  OFFICIAL_ADMIN_USER_ID,
+  'usr_ea9b7b2f6f64c38be1',
+];
 const OFFICIAL_ADMIN_DISPLAY_NAME = 'Spytify Administration';
 const OFFICIAL_BACKFILL_CACHE_KEY = 'spytify:official_backfill_v1';
 let lastOfficialBackfillAt = 0;
@@ -670,13 +674,18 @@ export function applyPinToEncodedContent(rawContent, pinned, pinnedBy, pinnedAt)
   return `${MESSAGE_V2_ENVELOPE_PREFIX}${JSON.stringify(envelope)}`;
 }
 
+export function getOfficialAdminUserIds(env = process.env) {
+  const raw = String(env?.SPYTIFY_OFFICIAL_ADMIN_IDS || '').trim();
+  const configured = raw
+    ? raw.split(',').map((id) => id.trim()).filter(Boolean)
+    : DEFAULT_OFFICIAL_ADMIN_USER_IDS;
+  return new Set([OFFICIAL_ADMIN_USER_ID, ...configured]);
+}
+
 async function isVerifiedOfficialAdmin(userId) {
   const clean = String(userId || '').trim();
   if (!clean) return false;
-  if (clean === OFFICIAL_ADMIN_USER_ID) return true;
-  const profile = await fetchProfileBasic(clean);
-  const uname = String(profile?.username || '').trim().toLowerCase();
-  return Boolean(uname && OFFICIAL_ADMIN_USERNAMES.has(uname));
+  return getOfficialAdminUserIds().has(clean);
 }
 
 function isUserServerManager(server, userId, isOfficialAdmin = false) {
@@ -721,6 +730,19 @@ export default async function handler(req, res) {
   const verifiedUserId = await resolveVerifiedSpytifyUserId(auth);
   if (!verifiedUserId) {
     return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+  }
+
+  const communityUserKey = rateLimitAccountKey(verifiedUserId);
+  if (
+    communityUserKey &&
+    !(await checkDistributedRateLimit(req, res, {
+      bucket: 'comm_user',
+      limit: 90,
+      windowMs: 60_000,
+      key: communityUserKey,
+    }))
+  ) {
+    return;
   }
 
   let body;
@@ -1166,10 +1188,19 @@ export default async function handler(req, res) {
       if (!thresholdIso) {
         return sendJson(res, 400, { ok: false, error: 'thresholdIso is required' });
       }
+      const thresholdMs = Date.parse(thresholdIso);
+      if (!Number.isFinite(thresholdMs) || thresholdMs > Date.now() + 60_000) {
+        return sendJson(res, 400, { ok: false, error: 'thresholdIso must be a valid past timestamp' });
+      }
       if (serverId) {
         const srv = await fetchServerByIdService(serverId);
-        if (!isUserInServer(srv, verifiedUserId)) {
-          return sendJson(res, 403, { ok: false, error: 'Not a member of this server' });
+        const isOfficialAdmin =
+          serverId === OFFICIAL_SERVER_ID ? await isVerifiedOfficialAdmin(verifiedUserId) : false;
+        if (!isUserServerManager(srv, verifiedUserId, isOfficialAdmin)) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: 'Only server managers can purge server messages',
+          });
         }
         await Promise.all([
           supabaseServiceFetch(
@@ -1288,6 +1319,12 @@ export default async function handler(req, res) {
       const serverId = typeof incoming?.id === 'string' ? incoming.id.trim() : '';
       const existing = serverId ? await fetchServerByIdService(serverId) : null;
       const isOfficialAdmin = serverId === OFFICIAL_SERVER_ID ? await isVerifiedOfficialAdmin(verifiedUserId) : false;
+      if (serverId === OFFICIAL_SERVER_ID && (!existing || existing.deleted) && !isOfficialAdmin) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: 'Only Spytify administration can initialize the official server',
+        });
+      }
       const validation = validateServerMutation({
         existingServer: existing,
         incomingServer: incoming,
@@ -1489,8 +1526,25 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'serverId and targetUserId are required' });
       }
       const srv = await fetchServerByIdService(serverId);
+      if (!srv && serverId !== OFFICIAL_SERVER_ID) {
+        return sendJson(res, 404, { ok: false, error: 'Server not found' });
+      }
       if (srv && !isUserInServer(srv, verifiedUserId)) {
         return sendJson(res, 403, { ok: false, error: 'Must be a server member to send invites' });
+      }
+      const isServerModerator = Boolean(
+        srv && Array.isArray(srv.moderator_ids) && srv.moderator_ids.includes(verifiedUserId)
+      );
+      if (
+        srv &&
+        srv.allow_member_invites === false &&
+        srv.owner_id !== verifiedUserId &&
+        !isServerModerator
+      ) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: 'Member invites are disabled for this server',
+        });
       }
       const profile = await fetchProfileBasic(verifiedUserId);
       const rowId = `srv_inv_${serverId}_${targetUserId}`;

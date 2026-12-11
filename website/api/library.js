@@ -161,6 +161,52 @@ export default async function handler(req, res) {
       if (!VALID_ID_RE.test(targetUserId)) {
         return sendJson(res, 400, { ok: false, error: 'Invalid targetUserId' });
       }
+      if (targetUserId !== verifiedUserId) {
+        const [followOut, followIn, serversRes] = await Promise.all([
+          supabaseServiceFetch(
+            `spytify_direct_messages?select=id&room_id=eq.spytify_follow_graph&sender_id=eq.${encodeURIComponent(verifiedUserId)}&receiver_id=eq.${encodeURIComponent(targetUserId)}&limit=1`
+          ),
+          supabaseServiceFetch(
+            `spytify_direct_messages?select=id&room_id=eq.spytify_follow_graph&sender_id=eq.${encodeURIComponent(targetUserId)}&receiver_id=eq.${encodeURIComponent(verifiedUserId)}&limit=1`
+          ),
+          supabaseServiceFetch(
+            'spytify_community_servers?select=server_data&deleted=eq.false&limit=250'
+          ),
+        ]);
+        let allowed =
+          (followOut.ok && Array.isArray(followOut.data) && followOut.data.length > 0) ||
+          (followIn.ok && Array.isArray(followIn.data) && followIn.data.length > 0);
+
+        if (!allowed && serversRes.ok && Array.isArray(serversRes.data)) {
+          for (const row of serversRes.data) {
+            let server = row?.server_data;
+            if (typeof server === 'string') {
+              try {
+                server = JSON.parse(server);
+              } catch {
+                continue;
+              }
+            }
+            if (!server || typeof server !== 'object') continue;
+            const ids = new Set([
+              ...(Array.isArray(server.member_ids) ? server.member_ids : []),
+              ...(Array.isArray(server.moderator_ids) ? server.moderator_ids : []),
+              server.owner_id,
+            ].filter(Boolean));
+            if (ids.has(verifiedUserId) && ids.has(targetUserId)) {
+              allowed = true;
+              break;
+            }
+          }
+        }
+
+        if (!allowed) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: 'You do not have permission to view this member music library',
+          });
+        }
+      }
       const tid = encodeURIComponent(targetUserId);
       const [albumsRes, favsRes] = await Promise.all([
         supabaseServiceFetch(

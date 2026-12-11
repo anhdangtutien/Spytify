@@ -1704,6 +1704,16 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
     env.VITE_SUPABASE_URL = 'https://example.supabase.co';
 
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('select=token_version')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([{ token_version: 1 }]) };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+
     const attackerToken = signSpytifySessionToken({
       userId: 'usr_attacker',
       username: 'attacker',
@@ -2634,5 +2644,130 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
     );
     expect(resOfficialAdmin200.statusCode).toBe(200);
     expect(resOfficialAdmin200.json()?.pinned).toBe(true);
+  });
+
+  it('binds official/admin privileges to immutable user IDs instead of claimable usernames or emails', () => {
+    expect(accountHelpers.isReservedUsernameForEmail('anhdangtutien', 'other@example.com')).toBe(true);
+    expect(accountHelpers.isReservedUsernameForEmail('spytifycorp', 'other@example.com')).toBe(true);
+    expect(accountHelpers.isProtectedAdminEmail('lenguyenminhtriet2077@gmail.com')).toBe(true);
+    expect(accountHelpers.isProtectedAdminEmail('attacker@example.com')).toBe(false);
+
+    const officialAdmins = communityHelpers.getOfficialAdminUserIds({});
+    expect(officialAdmins.has('usr_9481e0971887170122')).toBe(true);
+    expect(officialAdmins.has('anhdangtutien')).toBe(false);
+    expect(officialAdmins.has('spytifycorp')).toBe(false);
+
+    const profile = { id: 'usr_random_attacker', email: 'lenguyenminhtriet2077@gmail.com' };
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(profile, {}, {
+        authType: 'spytify_session',
+        userId: 'usr_random_attacker',
+      })
+    ).toBe(false);
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(profile, {}, {
+        authType: 'supabase',
+        email: profile.email,
+        emailVerified: false,
+      })
+    ).toBe(false);
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(profile, {}, {
+        authType: 'supabase',
+        email: profile.email,
+        emailVerified: true,
+      })
+    ).toBe(true);
+    expect(
+      adminConfigHelpers.isAuthorizedAdminProfile(
+        { id: 'usr_ea9b7b2f6f64c38be1', email: 'random@example.com' },
+        {},
+        { authType: 'spytify_session', userId: 'usr_ea9b7b2f6f64c38be1' }
+      )
+    ).toBe(true);
+  });
+
+  it('only lets server managers purge server history and rejects future purge thresholds', async () => {
+    const env = nodeEnv();
+    env.SPYTIFY_SESSION_SECRET = 'purge-session-secret';
+    env.SUPABASE_SERVICE_ROLE_KEY = 'srv-role-secret';
+    env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+
+    const memberToken = signSpytifySessionToken({
+      userId: 'usr_member',
+      username: 'member_user',
+      secret: 'purge-session-secret',
+    });
+    const ownerToken = signSpytifySessionToken({
+      userId: 'usr_owner',
+      username: 'owner_user',
+      secret: 'purge-session-secret',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string): Promise<any> => {
+        if (String(url).includes('spytify_community_servers') && String(url).includes('id=eq.srv_purge')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'srv_purge',
+                  owner_id: 'usr_owner',
+                  deleted: false,
+                  server_data: {
+                    id: 'srv_purge',
+                    owner_id: 'usr_owner',
+                    member_ids: ['usr_owner', 'usr_member'],
+                    moderator_ids: [],
+                    kicked_ids: [],
+                  },
+                },
+              ]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+      })
+    );
+
+    const pastIso = new Date(Date.now() - 86_400_000).toISOString();
+    const memberPurge = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${memberToken}` },
+        body: { action: 'purge_expired_messages', serverId: 'srv_purge', thresholdIso: pastIso },
+      },
+      memberPurge
+    );
+    expect(memberPurge.statusCode).toBe(403);
+
+    const futurePurge = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${ownerToken}` },
+        body: {
+          action: 'purge_expired_messages',
+          serverId: 'srv_purge',
+          thresholdIso: new Date(Date.now() + 365 * 86_400_000).toISOString(),
+        },
+      },
+      futurePurge
+    );
+    expect(futurePurge.statusCode).toBe(400);
+
+    const ownerPurge = createMockRes();
+    await communityHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${ownerToken}` },
+        body: { action: 'purge_expired_messages', serverId: 'srv_purge', thresholdIso: pastIso },
+      },
+      ownerPurge
+    );
+    expect(ownerPurge.statusCode).toBe(200);
   });
 });

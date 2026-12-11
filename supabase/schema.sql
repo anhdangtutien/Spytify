@@ -5,8 +5,10 @@
 -- Configure Spytify with the instance URL and anon/publishable key. Never put the
 -- service_role key in the desktop app.
 --
--- WARNING: The app's current RLS policies allow public read/write access. Use only
--- on an instance you control and review the policies before exposing user data.
+-- Access model: anon/authenticated may only read safe public profile columns and
+-- the public OTA config row. Every library/community/DM mutation goes through the
+-- Vercel API using service_role. Credentials, emails, Google IDs and 2FA secrets
+-- are never readable by the public key.
 
 CREATE TABLE IF NOT EXISTS public.spytify_profiles (
     id TEXT PRIMARY KEY,
@@ -31,6 +33,12 @@ ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS salt TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS google_id TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS bio TEXT;
 ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS thought TEXT;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS banner TEXT;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS banner_color TEXT;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS two_factor_scope TEXT NOT NULL DEFAULT 'both';
+ALTER TABLE public.spytify_profiles ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS public.spytify_albums (
     id TEXT PRIMARY KEY,
@@ -133,14 +141,45 @@ CREATE INDEX IF NOT EXISTS idx_spytify_community_invites_sender
     ON public.spytify_community_invites(sender_id, updated_at DESC);
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_profiles TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_albums TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_favorites TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_history TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_direct_messages TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_community_servers TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_community_messages TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.spytify_community_invites TO anon, authenticated;
+
+-- Profiles: public display columns only; secrets stay service_role-only.
+REVOKE ALL ON public.spytify_profiles FROM anon, authenticated;
+GRANT SELECT (
+    id,
+    username,
+    display_name,
+    avatar,
+    banner,
+    banner_color,
+    bio,
+    thought,
+    accent_color,
+    theme_mode,
+    language,
+    updated_at
+) ON public.spytify_profiles TO anon, authenticated;
+GRANT ALL ON public.spytify_profiles TO service_role;
+
+-- Library data is only read/written through /api/library (service_role).
+REVOKE ALL ON public.spytify_albums FROM anon, authenticated;
+REVOKE ALL ON public.spytify_favorites FROM anon, authenticated;
+REVOKE ALL ON public.spytify_history FROM anon, authenticated;
+GRANT ALL ON public.spytify_albums TO service_role;
+GRANT ALL ON public.spytify_favorites TO service_role;
+GRANT ALL ON public.spytify_history TO service_role;
+
+-- Direct messages: public clients may only read the OTA config row.
+REVOKE ALL ON public.spytify_direct_messages FROM anon, authenticated;
+GRANT SELECT (id, content, sent_at) ON public.spytify_direct_messages TO anon, authenticated;
+GRANT ALL ON public.spytify_direct_messages TO service_role;
+
+-- Community data is only read/written through /api/community (service_role).
+REVOKE ALL ON public.spytify_community_servers FROM anon, authenticated;
+REVOKE ALL ON public.spytify_community_messages FROM anon, authenticated;
+REVOKE ALL ON public.spytify_community_invites FROM anon, authenticated;
+GRANT ALL ON public.spytify_community_servers TO service_role;
+GRANT ALL ON public.spytify_community_messages TO service_role;
+GRANT ALL ON public.spytify_community_invites TO service_role;
 
 ALTER TABLE public.spytify_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.spytify_albums ENABLE ROW LEVEL SECURITY;
@@ -152,42 +191,37 @@ ALTER TABLE public.spytify_community_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.spytify_community_invites ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Allow public read-write for spytify_profiles" ON public.spytify_profiles;
-CREATE POLICY "Allow public read-write for spytify_profiles"
-    ON public.spytify_profiles FOR ALL USING (true) WITH CHECK (true);
-DROP POLICY IF EXISTS "Allow public read-write for spytify_albums" ON public.spytify_albums;
-CREATE POLICY "Allow public read-write for spytify_albums"
-    ON public.spytify_albums FOR ALL USING (true) WITH CHECK (true);
-DROP POLICY IF EXISTS "Allow public read-write for spytify_favorites" ON public.spytify_favorites;
-CREATE POLICY "Allow public read-write for spytify_favorites"
-    ON public.spytify_favorites FOR ALL USING (true) WITH CHECK (true);
-DROP POLICY IF EXISTS "Allow public read-write for spytify_history" ON public.spytify_history;
-CREATE POLICY "Allow public read-write for spytify_history"
-    ON public.spytify_history FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public read safe profiles" ON public.spytify_profiles;
+CREATE POLICY "Public read safe profiles"
+    ON public.spytify_profiles FOR SELECT TO anon, authenticated USING (true);
+
 DROP POLICY IF EXISTS "Allow public read-write for spytify_direct_messages" ON public.spytify_direct_messages;
-CREATE POLICY "Allow public read-write for spytify_direct_messages"
-    ON public.spytify_direct_messages FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public read remote config only" ON public.spytify_direct_messages;
+CREATE POLICY "Public read remote config only"
+    ON public.spytify_direct_messages FOR SELECT TO anon, authenticated
+    USING (id = 'remote_config_current');
+
+DROP POLICY IF EXISTS "Allow public read-write for spytify_albums" ON public.spytify_albums;
+DROP POLICY IF EXISTS "Allow public read-write for spytify_favorites" ON public.spytify_favorites;
+DROP POLICY IF EXISTS "Allow public read-write for spytify_history" ON public.spytify_history;
 DROP POLICY IF EXISTS "Allow public read-write for spytify_community_servers" ON public.spytify_community_servers;
-CREATE POLICY "Allow public read-write for spytify_community_servers"
-    ON public.spytify_community_servers FOR ALL USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS "Allow public read-write for spytify_community_messages" ON public.spytify_community_messages;
-CREATE POLICY "Allow public read-write for spytify_community_messages"
-    ON public.spytify_community_messages FOR ALL USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS "Allow public read-write for spytify_community_invites" ON public.spytify_community_invites;
-CREATE POLICY "Allow public read-write for spytify_community_invites"
-    ON public.spytify_community_invites FOR ALL USING (true) WITH CHECK (true);
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('spytify-chat-files', 'spytify-chat-files', false, 1048576)
 ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 1048576;
 
-GRANT USAGE ON SCHEMA storage TO anon, authenticated;
-GRANT SELECT, INSERT ON storage.objects TO anon, authenticated;
+REVOKE USAGE ON SCHEMA storage FROM anon;
+GRANT USAGE ON SCHEMA storage TO authenticated;
+REVOKE SELECT, INSERT ON storage.objects FROM anon;
+GRANT SELECT, INSERT ON storage.objects TO authenticated;
 DROP POLICY IF EXISTS "Spytify chat files read" ON storage.objects;
 CREATE POLICY "Spytify chat files read" ON storage.objects
-    FOR SELECT TO anon, authenticated
+    FOR SELECT TO authenticated
     USING (bucket_id = 'spytify-chat-files');
 DROP POLICY IF EXISTS "Spytify chat files upload" ON storage.objects;
 CREATE POLICY "Spytify chat files upload" ON storage.objects
-    FOR INSERT TO anon, authenticated
+    FOR INSERT TO authenticated
     WITH CHECK (bucket_id = 'spytify-chat-files');
     

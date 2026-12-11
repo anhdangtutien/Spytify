@@ -31,7 +31,7 @@ export const CURRENT_BUILD_DATE =
   typeof __SPYTIFY_BUILD_DATE__ !== 'undefined' && typeof __SPYTIFY_BUILD_DATE__ === 'string' && __SPYTIFY_BUILD_DATE__
     ? __SPYTIFY_BUILD_DATE__
     : '2026-12-11T01:30:00Z';
-export const CURRENT_VERSION = '1.4.5';
+export const CURRENT_VERSION = '1.4.6';
 
 function isMacOSPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;

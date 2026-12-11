@@ -7,11 +7,12 @@ import {
   readJsonBody,
   resolveVerifiedSpytifyUserId,
   sendJson,
+  verifyClientAttestation,
 } from './_security.js';
 
 const MAX_BODY_BYTES = 128 * 1024;
 const DEFAULT_ADMIN_EMAILS = ['lenguyenminhtriet2077@gmail.com', 'spytifycorp@gmail.com'];
-const DEFAULT_ADMIN_USER_IDS = ['usr_ea9b7b2f6f64c38be1'];
+const DEFAULT_ADMIN_USER_IDS = ['usr_ea9b7b2f6f64c38be1', 'usr_9481e0971887170122'];
 
 export function isTrustedAdminReleaseUrl(rawUrl, requireInstallerExt = false) {
   if (typeof rawUrl !== 'string') return false;
@@ -46,7 +47,7 @@ export function isTrustedAdminReleaseUrl(rawUrl, requireInstallerExt = false) {
   }
 }
 
-export function isAuthorizedAdminProfile(profile, env = process.env) {
+export function isAuthorizedAdminProfile(profile, env = process.env, auth = null) {
   if (!profile || typeof profile !== 'object') return false;
   const rawEmails = String(env?.SPYTIFY_ADMIN_EMAILS || '').trim();
   const rawIds = String(env?.SPYTIFY_ADMIN_USER_IDS || '').trim();
@@ -66,8 +67,18 @@ export function isAuthorizedAdminProfile(profile, env = process.env) {
   const profileEmail = typeof profile.email === 'string' ? profile.email.trim().toLowerCase() : '';
 
   if (profileId && allowedIds.has(profileId)) return true;
-  if (profileEmail && allowedEmails.has(profileEmail)) return true;
-  return false;
+
+  if (!auth) {
+    return Boolean(profileEmail && allowedEmails.has(profileEmail));
+  }
+
+  // Email-based admin access is only trusted when Supabase/Google verified the
+  // caller's email. A password session can never turn a claimed email into admin.
+  const verifiedEmail =
+    auth.authType === 'supabase' && auth.emailVerified === true && typeof auth.email === 'string'
+      ? auth.email.trim().toLowerCase()
+      : '';
+  return Boolean(verifiedEmail && allowedEmails.has(verifiedEmail));
 }
 
 function sanitizeActionUrl(rawUrl) {
@@ -318,6 +329,11 @@ export default async function handler(req, res) {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
   }
 
+  const attest = verifyClientAttestation(req, '/api/admin-config');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
+  }
+
   res.setHeader('Cache-Control', 'no-store');
 
   if (!String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()) {
@@ -360,7 +376,7 @@ export default async function handler(req, res) {
     `spytify_profiles?select=id,username,display_name,email&id=eq.${encodeURIComponent(verifiedUserId)}&limit=1`
   );
   const profile = profRes.ok && Array.isArray(profRes.data) ? profRes.data[0] : null;
-  if (!isAuthorizedAdminProfile(profile)) {
+  if (!isAuthorizedAdminProfile(profile, process.env, auth)) {
     return sendJson(res, 403, { ok: false, error: 'Admin privileges required' });
   }
 

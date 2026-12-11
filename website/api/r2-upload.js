@@ -5,7 +5,6 @@ import {
   checkDistributedRateLimit,
   resolveVerifiedSpytifyUserId,
   sendJson,
-  timingSafeEqualStrings,
 } from './_security.js';
 
 const ALLOWED_FOLDERS = new Set(['chat', 'avatars', 'banners', 'servers', 'files']);
@@ -21,6 +20,17 @@ const MIME_TO_EXT = {
   'image/gif': 'gif',
   'image/avif': 'avif',
 };
+
+const SAFE_ATTACHMENT_EXTENSIONS = new Set([
+  'pdf', 'txt', 'md', 'csv', 'json', 'xml', 'rtf', 'srt', 'vtt', 'lrc',
+  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp',
+  'zip', 'rar', '7z', 'tar', 'gz', 'epub', 'mobi',
+  'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp',
+  'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'wma',
+  'mp4', 'webm', 'mov', 'mkv',
+]);
+
+const UNSAFE_ATTACHMENT_MIME_RE = /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|(?:text|application)\/(?:javascript|x-javascript)|application\/(?:x-msdownload|x-msdos-program|x-sh|x-bat|vnd\.microsoft\.portable-executable))$/i;
 
 export function sanitizeR2Scope(scope) {
   if (typeof scope !== 'string') return 'general';
@@ -92,6 +102,12 @@ export function parseFilePayload({ dataBase64, fileName, mimeType } = {}) {
   const safeSlug = rawBase.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'file';
 
   const rawMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
+  if (UNSAFE_ATTACHMENT_MIME_RE.test(rawMime)) {
+    return { error: 'Unsupported attachment MIME type', status: 415 };
+  }
+  if (!SAFE_ATTACHMENT_EXTENSIONS.has(ext)) {
+    return { error: 'Unsupported attachment file type', status: 415 };
+  }
   const cleanMime = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(rawMime)
     ? rawMime
     : 'application/octet-stream';
@@ -219,7 +235,7 @@ async function readJsonBody(req) {
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'POST, OPTIONS',
-    allowHeaders: 'Content-Type, Authorization, x-spytify-upload-key',
+    allowHeaders: 'Content-Type, Authorization',
   });
   if (cors.handled) return;
 
@@ -231,29 +247,19 @@ export default async function handler(req, res) {
     return;
   }
 
-  const expectedSecret = process.env.R2_UPLOAD_SECRET?.trim();
-  const providedKey = req.headers?.['x-spytify-upload-key'];
-  const isServiceKeyAuthorized =
-    Boolean(expectedSecret) &&
-    typeof providedKey === 'string' &&
-    timingSafeEqualStrings(providedKey, expectedSecret);
-
-  let auth = null;
-  if (!isServiceKeyAuthorized) {
-    auth = await authenticateApiCaller(req);
-    if (!auth.ok) {
-      return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
-    }
-    if (
-      !(await checkDistributedRateLimit(req, res, {
-        bucket: 'r2_usr',
-        limit: 25,
-        windowMs: 60_000,
-        keySuffix: auth.userId,
-      }))
-    ) {
-      return;
-    }
+  const auth = await authenticateApiCaller(req);
+  if (!auth.ok) {
+    return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+  }
+  if (
+    !(await checkDistributedRateLimit(req, res, {
+      bucket: 'r2_usr',
+      limit: 25,
+      windowMs: 60_000,
+      keySuffix: auth.userId,
+    }))
+  ) {
+    return;
   }
 
   const accountId = process.env.R2_ACCOUNT_ID?.trim();
@@ -283,7 +289,7 @@ export default async function handler(req, res) {
 
   const folder = ALLOWED_FOLDERS.has(body?.folder) ? body.folder : 'chat';
   let safeScope = sanitizeR2Scope(body?.scope);
-  if ((folder === 'avatars' || folder === 'banners') && auth?.ok) {
+  if ((folder === 'avatars' || folder === 'banners') && auth.ok) {
     const verifiedUserId = await resolveVerifiedSpytifyUserId(
       auth,
       typeof body?.scope === 'string' ? body.scope : ''

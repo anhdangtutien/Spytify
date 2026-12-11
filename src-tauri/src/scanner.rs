@@ -7,12 +7,171 @@ use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, Tag, TagExt};
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use walkdir::WalkDir;
 
 const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "mp4", "aac", "opus", "wma", "webm"];
+const SCAN_CACHE_MAX_ENTRIES: usize = 20_000;
+
+#[derive(Clone, Serialize, Deserialize)]
+struct CachedTrackEntry {
+    mtime_secs: u64,
+    mtime_nanos: u32,
+    size: u64,
+    track: Track,
+}
+
+#[derive(Default)]
+struct ScanCacheState {
+    entries: HashMap<String, CachedTrackEntry>,
+    loaded: bool,
+    dirty: bool,
+}
+
+static SCAN_CACHE: OnceLock<Mutex<ScanCacheState>> = OnceLock::new();
+
+fn scan_cache_state() -> &'static Mutex<ScanCacheState> {
+    SCAN_CACHE.get_or_init(|| Mutex::new(ScanCacheState::default()))
+}
+
+fn scan_cache_path() -> PathBuf {
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        return PathBuf::from(local_app_data)
+            .join("Spytify")
+            .join("scanner_cache.json");
+    }
+    if let Ok(app_data) = std::env::var("APPDATA") {
+        return PathBuf::from(app_data)
+            .join("Spytify")
+            .join("scanner_cache.json");
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home)
+            .join(".spytify")
+            .join("scanner_cache.json");
+    }
+    std::env::temp_dir().join("Spytify").join("scanner_cache.json")
+}
+
+fn ensure_scan_cache_loaded(state: &mut ScanCacheState) {
+    if state.loaded {
+        return;
+    }
+    state.loaded = true;
+    if let Ok(raw) = fs::read_to_string(scan_cache_path()) {
+        if let Ok(entries) = serde_json::from_str::<HashMap<String, CachedTrackEntry>>(&raw) {
+            state.entries = entries;
+        }
+    }
+}
+
+fn scan_file_cache_key(file_path: &Path) -> String {
+    file_path.to_string_lossy().to_lowercase()
+}
+
+fn system_time_parts(time: std::time::SystemTime) -> (u64, u32) {
+    match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(duration) => (duration.as_secs(), duration.subsec_nanos()),
+        Err(_) => (0, 0),
+    }
+}
+
+fn cached_cover_still_exists(track: &Track) -> bool {
+    let Some(cover) = track.cover_art.as_deref() else {
+        return true;
+    };
+    if !cover.contains("/cover/") || !cover.starts_with("http://127.0.0.1:") {
+        return true;
+    }
+    let Some(filename) = cover.rsplit('/').next() else {
+        return true;
+    };
+    if !crate::proxy::is_valid_cover_filename(filename) {
+        return true;
+    }
+    crate::proxy::get_cover_cache_dir().join(filename).exists()
+}
+
+fn get_cached_track(
+    file_path: &Path,
+    mtime: std::time::SystemTime,
+    size: u64,
+) -> Option<Track> {
+    let (mtime_secs, mtime_nanos) = system_time_parts(mtime);
+    let mut guard = scan_cache_state().lock().ok()?;
+    ensure_scan_cache_loaded(&mut guard);
+    let entry = guard.entries.get(&scan_file_cache_key(file_path))?;
+    if entry.mtime_secs == mtime_secs
+        && entry.mtime_nanos == mtime_nanos
+        && entry.size == size
+        && cached_cover_still_exists(&entry.track)
+    {
+        return Some(entry.track.clone());
+    }
+    None
+}
+
+fn put_cached_track(
+    file_path: &Path,
+    mtime: std::time::SystemTime,
+    size: u64,
+    track: &Track,
+) {
+    let (mtime_secs, mtime_nanos) = system_time_parts(mtime);
+    if let Ok(mut guard) = scan_cache_state().lock() {
+        ensure_scan_cache_loaded(&mut guard);
+        if guard.entries.len() >= SCAN_CACHE_MAX_ENTRIES {
+            guard.entries.clear();
+        }
+        guard.entries.insert(
+            scan_file_cache_key(file_path),
+            CachedTrackEntry {
+                mtime_secs,
+                mtime_nanos,
+                size,
+                track: track.clone(),
+            },
+        );
+        guard.dirty = true;
+    }
+}
+
+fn persist_scan_cache() {
+    if let Ok(mut guard) = scan_cache_state().lock() {
+        ensure_scan_cache_loaded(&mut guard);
+        if !guard.dirty {
+            return;
+        }
+        if let Ok(raw) = serde_json::to_string(&guard.entries) {
+            let path = scan_cache_path();
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if fs::write(&path, raw).is_ok() {
+                guard.dirty = false;
+            }
+        }
+    }
+}
+
+fn extract_track_info_cached(
+    file_path: &Path,
+    mtime: std::time::SystemTime,
+    size: u64,
+) -> Option<Track> {
+    if let Some(cached) = get_cached_track(file_path, mtime, size) {
+        return Some(cached);
+    }
+    let track = extract_track_info(file_path)?;
+    put_cached_track(file_path, mtime, size, &track);
+    Some(track)
+}
+
 
 fn cover_ext_for_mime(mime: &str) -> &'static str {
     let lower = mime.to_lowercase();
@@ -174,9 +333,13 @@ pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
     // Step 2: Extract metadata in parallel across all CPU cores with Rayon (preserves sorted order)
     let tracks: Vec<Track> = audio_files_with_mtime
         .par_iter()
-        .filter_map(|(file_path, _)| extract_track_info(file_path))
+        .filter_map(|(file_path, mtime)| {
+            let size = fs::metadata(file_path).map(|m| m.len()).unwrap_or(0);
+            extract_track_info_cached(file_path, *mtime, size)
+        })
         .collect();
 
+    persist_scan_cache();
     crate::proxy::prune_cover_cache(400, 80 * 1024 * 1024);
     tracks
 }
@@ -200,9 +363,16 @@ pub fn scan_files(file_paths: Vec<String>) -> Vec<Track> {
 
     let tracks: Vec<Track> = valid_files
         .par_iter()
-        .filter_map(|file_path| extract_track_info(file_path))
+        .filter_map(|file_path| {
+            let mtime = fs::metadata(file_path)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            let size = fs::metadata(file_path).map(|m| m.len()).unwrap_or(0);
+            extract_track_info_cached(file_path, mtime, size)
+        })
         .collect();
 
+    persist_scan_cache();
     crate::proxy::prune_cover_cache(400, 80 * 1024 * 1024);
     tracks
 }

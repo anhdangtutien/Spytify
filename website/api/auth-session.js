@@ -7,6 +7,7 @@ import {
   getSessionSecret,
   getSupabaseServerConfig,
   hashPasswordPbkdf2,
+  rateLimitAccountKey,
   readJsonBody,
   sendJson,
   signSpytifySessionToken,
@@ -33,7 +34,7 @@ export default async function handler(req, res) {
     return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
-  if (!(await checkDistributedRateLimit(req, res, { bucket: 'auth_session', limit: 10, windowMs: 60_000 }))) {
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'auth_session', limit: 10, windowMs: 60_000, failClosed: true }))) {
     return;
   }
 
@@ -71,6 +72,20 @@ export default async function handler(req, res) {
   const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawIdentifier);
   if (!isEmail && !/^[a-z0-9._-]{1,64}$/.test(cleanUsername)) {
     return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
+  }
+
+  const sessionAccountKey = rateLimitAccountKey(rawIdentifier);
+  if (
+    sessionAccountKey &&
+    !(await checkDistributedRateLimit(req, res, {
+      bucket: 'auth_session_user',
+      limit: 5,
+      windowMs: 10 * 60_000,
+      key: sessionAccountKey,
+      failClosed: true,
+    }))
+  ) {
+    return;
   }
 
   const { url, restKey } = getSupabaseServerConfig();

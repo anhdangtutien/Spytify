@@ -1,10 +1,14 @@
 [package]
 name = "snutify"
-version = "1.4.5"
+version = "1.4.6"
 description = "Spytify - Spy Music"
 authors = ["Spytify Team", "anhdangtutien"]
 edition = "2021"
-default-run = "snutify"
+default-run = "Spytify"
+
+[[bin]]
+name = "Spytify"
+path = "src/main.rs"
 
 [lib]
 name = "snutify_lib"

@@ -236,8 +236,68 @@ async function sha256Hex(input: string): Promise<string> {
   );
 }
 
+const WEB_PBKDF2_ITERATIONS = 120_000;
+
+async function pbkdf2Hex(password: string, salt: string, iterations: number): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(salt),
+      iterations,
+      hash: 'SHA-256',
+    },
+    key,
+    256
+  );
+  return Array.from(new Uint8Array(bits))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 async function hashPassword(password: string, salt: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    try {
+      const hex = await pbkdf2Hex(password, salt, WEB_PBKDF2_ITERATIONS);
+      return `pbkdf2_sha256$${WEB_PBKDF2_ITERATIONS}$${hex}`;
+    } catch {}
+  }
   return sha256Hex(`${password}${salt}`);
+}
+
+async function verifyPassword(
+  password: string,
+  salt: string,
+  storedHash: string
+): Promise<{ valid: boolean; needsUpgrade: boolean }> {
+  const stored = String(storedHash || '').trim().toLowerCase();
+  const pbkdf2 = /^pbkdf2_sha256\$(\d{4,7})\$([0-9a-f]{64})$/.exec(stored);
+  if (pbkdf2) {
+    if (typeof crypto === 'undefined' || !crypto.subtle) {
+      return { valid: false, needsUpgrade: false };
+    }
+    const iterations = Math.max(10_000, Math.min(500_000, parseInt(pbkdf2[1], 10)));
+    const expected = pbkdf2[2];
+    try {
+      const actual = await pbkdf2Hex(password, salt, iterations);
+      const valid = actual === expected;
+      return { valid, needsUpgrade: valid && iterations < WEB_PBKDF2_ITERATIONS };
+    } catch {
+      return { valid: false, needsUpgrade: false };
+    }
+  }
+  if (/^[0-9a-f]{64}$/i.test(stored)) {
+    const actual = await sha256Hex(`${password}${salt}`);
+    return { valid: actual.toLowerCase() === stored, needsUpgrade: true };
+  }
+  return { valid: false, needsUpgrade: false };
 }
 
 async function generateDeterministicUserId(identifier: string): Promise<string> {
@@ -1035,9 +1095,45 @@ async function handleWebInvoke(cmd: string, args: Record<string, any> = {}): Pro
       );
       if (idx === -1) throw 'Tài khoản / Email hoặc mật khẩu không chính xác';
       const found = users[idx];
-      const inputHash = await hashPassword(password, found.salt);
-      if (inputHash !== found.password_hash) throw 'Tài khoản / Email hoặc mật khẩu không chính xác';
+      const verified = await verifyPassword(password, found.salt, found.password_hash);
+      if (!verified.valid) throw 'Tài khoản / Email hoặc mật khẩu không chính xác';
+      if (verified.needsUpgrade) {
+        const newSalt = crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now();
+        users[idx] = {
+          ...found,
+          password_hash: await hashPassword(password, newSalt),
+          salt: newSalt,
+        };
+        writeJson(USERS_KEY, users);
+      }
       return sanitizePublicUser(users[idx]);
+    }
+
+    case 'auth_verify_password': {
+      const users = readJson<StoredWebUser[]>(USERS_KEY, []);
+      const idx = users.findIndex(u => u.id === args.userId);
+      if (idx === -1) return false;
+      const found = users[idx];
+      const verified = await verifyPassword(String(args.password || ''), found.salt, found.password_hash);
+      if (verified.valid && verified.needsUpgrade) {
+        const newSalt = crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now();
+        users[idx] = {
+          ...found,
+          password_hash: await hashPassword(String(args.password || ''), newSalt),
+          salt: newSalt,
+        };
+        writeJson(USERS_KEY, users);
+      }
+      return verified.valid;
+    }
+
+    case 'auth_verify_password_hash': {
+      const verified = await verifyPassword(
+        String(args.password || ''),
+        String(args.salt || ''),
+        String(args.passwordHash || '')
+      );
+      return verified.valid;
     }
 
     case 'auth_google_login': {

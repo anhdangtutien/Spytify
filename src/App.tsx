@@ -6,10 +6,9 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
 import { Sidebar } from './components/Sidebar';
 import { PlayerBar } from './components/PlayerBar';
-import { SearchView } from './components/SearchView';
 import { AudioVisualizer } from './components/AudioVisualizer';
 import { HomeTrendingView } from './components/HomeTrendingView';
-import { LibraryAlbumView, LibraryAlbumViewKey } from './components/LibraryAlbumView';
+import type { LibraryAlbumViewKey } from './components/LibraryAlbumView';
 import { MiniPlayerWidget } from './components/MiniPlayerWidget';
 import { StandaloneMiniPlayer } from './components/StandaloneMiniPlayer';
 import { DesktopMiniBar } from './components/DesktopMiniBar';
@@ -85,6 +84,8 @@ import { checkGitHubUpdate, checkStartupUpdatePolicy, evaluateUpdatePolicy, isSt
 
 const CommunityView = lazy(() => import('./components/CommunityView').then(m => ({ default: m.CommunityView })));
 import type { MiniSpyJamSession, MiniSpyJamActions } from './components/CommunityView';
+const SearchView = lazy(() => import('./components/SearchView').then(m => ({ default: m.SearchView })));
+const LibraryAlbumView = lazy(() => import('./components/LibraryAlbumView').then(m => ({ default: m.LibraryAlbumView })));
 const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
 const AiMixView = lazy(() => import('./components/AiMixView').then(m => ({ default: m.AiMixView })));
 const AlbumsView = lazy(() => import('./components/AlbumsView').then(m => ({ default: m.AlbumsView })));
@@ -962,11 +963,15 @@ export default function App() {
           if (rawOrder) {
             const orderKeys: string[] = JSON.parse(rawOrder);
             if (Array.isArray(orderKeys) && orderKeys.length > 0) {
+              const orderIndex = new Map<string, number>();
+              orderKeys.forEach((key, index) => {
+                if (!orderIndex.has(key)) orderIndex.set(key, index);
+              });
               allScanned.sort((a, b) => {
                 const keyA = a.path_or_url || a.id || a.title;
                 const keyB = b.path_or_url || b.id || b.title;
-                const idxA = orderKeys.indexOf(keyA);
-                const idxB = orderKeys.indexOf(keyB);
+                const idxA = orderIndex.get(keyA) ?? -1;
+                const idxB = orderIndex.get(keyB) ?? -1;
                 if (idxA !== -1 && idxB !== -1) return idxA - idxB;
                 if (idxA !== -1) return -1;
                 if (idxB !== -1) return 1;
@@ -1021,7 +1026,7 @@ export default function App() {
 
     const handleFocusRescan = () => {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
-      if (Date.now() - lastLocalScanAtRef.current < 5000) return;
+      if (Date.now() - lastLocalScanAtRef.current < 30_000) return;
       scanSavedLocalFolders();
     };
     window.addEventListener('focus', handleFocusRescan);
@@ -2352,6 +2357,22 @@ export default function App() {
   });
   const audioFxPresetRef = useRef(audioFxPreset);
   audioFxPresetRef.current = audioFxPreset;
+
+  // HTMLMediaElement resets playbackRate to defaultPlaybackRate whenever a new
+  // src/load() is set. Keep Nightcore/Slowed active for every local/downloaded
+  // source by applying both values and the matching pitch-preservation mode.
+  const applyPlaybackRateToAudio = useCallback((audio: HTMLAudioElement | null | undefined) => {
+    if (!audio) return;
+    const rate = playbackRateRef.current;
+    const preservePitch = audioFxPresetRef.current === 'normal';
+    try {
+      audio.defaultPlaybackRate = rate;
+      audio.playbackRate = rate;
+      (audio as any).preservesPitch = preservePitch;
+      (audio as any).webkitPreservesPitch = preservePitch;
+      (audio as any).mozPreservesPitch = preservePitch;
+    } catch {}
+  }, []);
 
   // Desktop Mini Bar Mode (Resizes main window down to a sleek floating bar without titlebar)
   const [isDesktopMiniBar, setIsDesktopMiniBar] = useState(false);
@@ -4502,6 +4523,7 @@ export default function App() {
             if (isPlayingRef.current) {
               sendYtCmd('playVideo', [], ytChannel);
             }
+            sendYtCmd('setPlaybackRate', [playbackRateRef.current], ytChannel);
             // onReady simply confirms iframe widget initialization.
             // Do NOT mark ytHasStartedPlayingRef or cancel watchdog timer here,
             // as embed-blocked videos also fire onReady before showing error screen.
@@ -4591,6 +4613,7 @@ export default function App() {
               }
               isPlayingRef.current = true;
               setIsPlaying(true);
+              sendYtCmd('setPlaybackRate', [playbackRateRef.current], ytChannel);
               if (!playStartTimestampRef.current) {
                 playStartTimestampRef.current = Date.now();
               }
@@ -5014,6 +5037,7 @@ export default function App() {
         audio.src = url;
         audio.volume = initialVolume;
         audio.load();
+        applyPlaybackRateToAudio(audio);
         await audio.play();
         return true;
       } catch (err) {
@@ -5048,6 +5072,8 @@ export default function App() {
     onlineAudio1Ref.current = audio1;
     onlineAudio2Ref.current = audio2;
     onlineAudioRef.current = audio1;
+    applyPlaybackRateToAudio(audio1);
+    applyPlaybackRateToAudio(audio2);
 
     // Mobile / Web WebKit Audio Session unlocker on first gesture
     const unlockAudioOnTouch = () => {
@@ -5508,20 +5534,14 @@ export default function App() {
     playbackRateRef.current = rate;
     localStorage.setItem('spytify_playback_rate', String(rate));
 
-    const fx = audioFxPresetRef.current;
     const audios = [onlineAudio1Ref.current, onlineAudio2Ref.current, onlineAudioRef.current];
     audios.forEach((audio) => {
-      if (audio) {
-        try {
-          audio.playbackRate = rate;
-          (audio as any).preservesPitch = fx === 'normal';
-        } catch {}
-      }
+      applyPlaybackRateToAudio(audio);
     });
 
     sendYtCmd('setPlaybackRate', [rate], 1);
     sendYtCmd('setPlaybackRate', [rate], 2);
-  }, []);
+  }, [applyPlaybackRateToAudio]);
 
   const handleUpdateAudioFxPreset = useCallback((preset: 'normal' | 'nightcore' | 'slowed') => {
     setAudioFxPreset(preset);
@@ -5532,17 +5552,12 @@ export default function App() {
     const rate = playbackRateRef.current;
     const audios = [onlineAudio1Ref.current, onlineAudio2Ref.current, onlineAudioRef.current];
     audios.forEach((audio) => {
-      if (audio) {
-        try {
-          audio.playbackRate = rate;
-          (audio as any).preservesPitch = preset === 'normal';
-        } catch {}
-      }
+      applyPlaybackRateToAudio(audio);
     });
 
     sendYtCmd('setPlaybackRate', [rate], 1);
     sendYtCmd('setPlaybackRate', [rate], 2);
-  }, []);
+  }, [applyPlaybackRateToAudio]);
 
   useEffect(() => {
     setAudioReverbMix(audioFxPreset === 'slowed' ? 0.42 : 0);
@@ -6401,6 +6416,7 @@ export default function App() {
         sendYtCmd('setVolume', [Math.max(0, Math.min(100, Math.round(volPct)))], channel);
       }
       sendYtCmd('playVideo', [], channel);
+      sendYtCmd('setPlaybackRate', [playbackRateRef.current], channel);
     }
 
     [150, 450, 950, 1750].forEach((delay) => {
@@ -6433,6 +6449,7 @@ export default function App() {
           }
           sendYtCmd('playVideo', [], channel);
         }
+        sendYtCmd('setPlaybackRate', [playbackRateRef.current], channel);
       }, delay);
       ytLoadTimersRef.current.push(tid);
     });
@@ -6467,6 +6484,7 @@ export default function App() {
       if (isPlayingRef.current) {
         sendYtCmd('playVideo', [], channel);
       }
+      sendYtCmd('setPlaybackRate', [playbackRateRef.current], channel);
       if (ytMvHandoffActiveRef.current) {
         sendYtCmd('mute', [], channel);
         sendYtCmd('setVolume', [0], channel);
@@ -6541,6 +6559,7 @@ export default function App() {
             targetAudio.volume = toPerceptualVolume(volumeRef.current);
             (targetAudio as any).playsInline = true;
             targetAudio.setAttribute('playsinline', 'true');
+            applyPlaybackRateToAudio(targetAudio);
             targetAudio.play().then(() => {
               if (
                 playSessionIdRef.current !== sessionAtHidden ||
@@ -7060,6 +7079,7 @@ export default function App() {
         targetAudio.src = streamUrl;
         targetAudio.volume = duringCrossfade ? 0 : toPerceptualVolume(volumeRef.current);
         attachAudioElementToEqualizer(targetAudio);
+        applyPlaybackRateToAudio(targetAudio);
 
         if (res.duration_secs > 0) {
           durationRef.current = res.duration_secs;
@@ -7071,6 +7091,7 @@ export default function App() {
         } catch (playErr) {
           if (res.proxy_url && res.proxy_url !== streamUrl) {
             targetAudio.src = res.proxy_url;
+            applyPlaybackRateToAudio(targetAudio);
             await targetAudio.play();
           } else {
             throw playErr;
@@ -7357,6 +7378,7 @@ export default function App() {
               audioEl.volume = 0;
               audioEl.src = srcUrl;
               attachAudioElementToEqualizer(audioEl);
+              applyPlaybackRateToAudio(audioEl);
               if (cached.durationSecs > 0) {
                 durationRef.current = cached.durationSecs;
                 if (!isTrayModeRef.current) setDuration(cached.durationSecs);
@@ -8095,6 +8117,7 @@ export default function App() {
             onlineAudio1Ref.current.src = fileUrl;
             onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
             attachAudioElementToEqualizer(onlineAudio1Ref.current);
+            applyPlaybackRateToAudio(onlineAudio1Ref.current);
             await onlineAudio1Ref.current.play();
             if (playSessionIdRef.current !== myPlaySession) {
               clearAudioElement(onlineAudio1Ref.current);
@@ -8110,6 +8133,7 @@ export default function App() {
               const fileUrl = convertFileSrc(localPathTrimmed);
               onlineAudio1Ref.current.src = fileUrl;
               onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
+              applyPlaybackRateToAudio(onlineAudio1Ref.current);
               await onlineAudio1Ref.current.play();
               if (playSessionIdRef.current !== myPlaySession) {
                 clearAudioElement(onlineAudio1Ref.current);
@@ -8205,6 +8229,7 @@ export default function App() {
           onlineAudio1Ref.current.src = preloadedStream.streamUrl;
           onlineAudio1Ref.current.volume = toPerceptualVolume(volumeRef.current);
           attachAudioElementToEqualizer(onlineAudio1Ref.current);
+          applyPlaybackRateToAudio(onlineAudio1Ref.current);
           if (preloadedStream.durationSecs > 0) {
             durationRef.current = preloadedStream.durationSecs;
             if (!isTrayModeRef.current) setDuration(preloadedStream.durationSecs);
@@ -8229,6 +8254,7 @@ export default function App() {
             if (altUrl && altUrl !== preloadedStream.streamUrl) {
               try {
                 onlineAudio1Ref.current.src = altUrl;
+                applyPlaybackRateToAudio(onlineAudio1Ref.current);
                 await onlineAudio1Ref.current.play();
                 if (playSessionIdRef.current !== myPlaySession) {
                   clearAudioElement(onlineAudio1Ref.current);
@@ -8482,6 +8508,7 @@ export default function App() {
           inAudio.currentTime = 0;
           inAudio.volume = 0;
           attachAudioElementToEqualizer(inAudio);
+          applyPlaybackRateToAudio(inAudio);
           await inAudio.play();
           if (playSessionIdRef.current !== myPlaySession) {
             clearAudioElement(inAudio);
@@ -8556,6 +8583,7 @@ export default function App() {
         inAudio.src = preloadedStream.streamUrl;
         inAudio.volume = 0;
         attachAudioElementToEqualizer(inAudio);
+        applyPlaybackRateToAudio(inAudio);
         if (preloadedStream.durationSecs > 0) {
           durationRef.current = preloadedStream.durationSecs;
           if (!isTrayModeRef.current) setDuration(preloadedStream.durationSecs);
@@ -8578,6 +8606,7 @@ export default function App() {
           if (altUrl && altUrl !== preloadedStream.streamUrl) {
             try {
               inAudio.src = altUrl;
+              applyPlaybackRateToAudio(inAudio);
               await inAudio.play();
               if (playSessionIdRef.current !== myPlaySession) {
                 clearAudioElement(inAudio);
@@ -10141,6 +10170,7 @@ export default function App() {
               onlineAudioRef.current.src = streamProxy;
               onlineAudioRef.current.currentTime = currentTimeRef.current || 0;
               onlineAudioRef.current.volume = toPerceptualVolume(volumeRef.current);
+              applyPlaybackRateToAudio(onlineAudioRef.current);
               await onlineAudioRef.current.play();
               ytMusicFallbackActiveRef.current = true;
               return;
@@ -12387,23 +12417,25 @@ export default function App() {
                 />
               </Suspense>
             ) : currentView === 'search' ? (
-              <SearchView
-                language={language}
-                onPlaySearchResult={handlePlaySearchResult}
-                onSearchOnline={handleSearchOnline}
-                localTracks={tracks}
-                onTrackSelect={handlePlayTrack}
-                currentTrack={currentTrack}
-                accentColor={activeAccentColor}
-                initialQuery={topSearchQuery}
-                onQueryChange={setTopSearchQuery}
-                onAddToQueue={handleAddTrackToQueue}
-                onPlayNext={handlePlayNextInQueue}
-                onAddToAlbum={(track) => {
-                  setTrackToAddToAlbum(track);
-                  setIsAddToAlbumModalOpen(true);
-                }}
-              />
+              <Suspense fallback={null}>
+                <SearchView
+                  language={language}
+                  onPlaySearchResult={handlePlaySearchResult}
+                  onSearchOnline={handleSearchOnline}
+                  localTracks={tracks}
+                  onTrackSelect={handlePlayTrack}
+                  currentTrack={currentTrack}
+                  accentColor={activeAccentColor}
+                  initialQuery={topSearchQuery}
+                  onQueryChange={setTopSearchQuery}
+                  onAddToQueue={handleAddTrackToQueue}
+                  onPlayNext={handlePlayNextInQueue}
+                  onAddToAlbum={(track) => {
+                    setTrackToAddToAlbum(track);
+                    setIsAddToAlbumModalOpen(true);
+                  }}
+                />
+              </Suspense>
             ) : (currentView === 'youtube' || currentView === 'soundcloud' || currentView === 'audius' || currentView === 'local' || currentView === 'favorites') ? (
               (() => {
                 const viewKey = currentView as LibraryAlbumViewKey;
@@ -12517,50 +12549,52 @@ export default function App() {
                       };
 
                 return (
-                  <LibraryAlbumView
-                    viewKey={viewKey}
-                    badge={config.badge}
-                    title={config.title}
-                    subtitle={config.subtitle}
-                    folderPath={config.folderPath}
-                    sourceTintColor={config.sourceTintColor}
-                    tracks={displayedTracks}
-                    currentTrack={currentTrack}
-                    isPlaying={isPlaying}
-                    favorites={favorites}
-                    volume={volume}
-                    onVolumeChange={handleVolumeChange}
-                    recommendMode={recommendMode}
-                    onCycleRecommendMode={handleCycleRecommendMode}
-                    onTrackSelect={handlePlayTrack}
-                    onTogglePlay={handleTogglePlay}
-                    onToggleFavorite={(id) => {
-                      const t = displayedTracks.find(x => x.id === id);
-                      if (t) handleToggleFavorite(t);
-                    }}
-                    onAddToAlbum={(track) => {
-                      setTrackToAddToAlbum(track);
-                      setIsAddToAlbumModalOpen(true);
-                    }}
-                    onDownloadTrack={handleDownloadTrack}
-                    downloadingTrackIds={downloadingTrackIds}
-                    onOpenMobilePlayer={() => setIsMobilePlayerOpen(true)}
-                    onToggleMv={handleToggleYoutubeVideo}
-                    showMv={showYoutubeVideo}
-                    onReorderTracks={config.onReorderTracks}
-                    accentColor={activeAccentColor}
-                    themeMode={themeMode}
-                    seasonalTheme={seasonalTheme}
-                    language={language}
-                    currentUser={currentUser}
-                    onSelectFolder={config.onSelectFolder}
-                    onSelectAudioFiles={config.onSelectAudioFiles}
-                    onRescanLocalFolders={config.onRescanLocalFolders}
-                    onCreateAlbumFromDownloaded={config.onCreateAlbumFromDownloaded}
-                    onOpenSearch={config.onOpenSearch}
-                    quickQueries={config.quickQueries}
-                    onRunQuickQuery={config.onRunQuickQuery}
-                  />
+                  <Suspense fallback={null}>
+                    <LibraryAlbumView
+                      viewKey={viewKey}
+                      badge={config.badge}
+                      title={config.title}
+                      subtitle={config.subtitle}
+                      folderPath={config.folderPath}
+                      sourceTintColor={config.sourceTintColor}
+                      tracks={displayedTracks}
+                      currentTrack={currentTrack}
+                      isPlaying={isPlaying}
+                      favorites={favorites}
+                      volume={volume}
+                      onVolumeChange={handleVolumeChange}
+                      recommendMode={recommendMode}
+                      onCycleRecommendMode={handleCycleRecommendMode}
+                      onTrackSelect={handlePlayTrack}
+                      onTogglePlay={handleTogglePlay}
+                      onToggleFavorite={(id) => {
+                        const t = displayedTracks.find(x => x.id === id);
+                        if (t) handleToggleFavorite(t);
+                      }}
+                      onAddToAlbum={(track) => {
+                        setTrackToAddToAlbum(track);
+                        setIsAddToAlbumModalOpen(true);
+                      }}
+                      onDownloadTrack={handleDownloadTrack}
+                      downloadingTrackIds={downloadingTrackIds}
+                      onOpenMobilePlayer={() => setIsMobilePlayerOpen(true)}
+                      onToggleMv={handleToggleYoutubeVideo}
+                      showMv={showYoutubeVideo}
+                      onReorderTracks={config.onReorderTracks}
+                      accentColor={activeAccentColor}
+                      themeMode={themeMode}
+                      seasonalTheme={seasonalTheme}
+                      language={language}
+                      currentUser={currentUser}
+                      onSelectFolder={config.onSelectFolder}
+                      onSelectAudioFiles={config.onSelectAudioFiles}
+                      onRescanLocalFolders={config.onRescanLocalFolders}
+                      onCreateAlbumFromDownloaded={config.onCreateAlbumFromDownloaded}
+                      onOpenSearch={config.onOpenSearch}
+                      quickQueries={config.quickQueries}
+                      onRunQuickQuery={config.onRunQuickQuery}
+                    />
+                  </Suspense>
                 );
               })()
             ) : null}

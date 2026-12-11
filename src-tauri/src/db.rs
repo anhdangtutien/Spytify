@@ -4,6 +4,74 @@ use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 use uuid::Uuid;
 
+const PBKDF2_ITERATIONS: u32 = 120_000;
+
+fn to_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(&mut out, "{:02x}", byte);
+    }
+    out
+}
+
+fn constant_time_eq_hex(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    let mut key_block = [0u8; 64];
+    if key.len() > 64 {
+        let digest = Sha256::digest(key);
+        key_block[..32].copy_from_slice(&digest);
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut inner_pad = [0x36u8; 64];
+    let mut outer_pad = [0x5cu8; 64];
+    for i in 0..64 {
+        inner_pad[i] ^= key_block[i];
+        outer_pad[i] ^= key_block[i];
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(inner_pad);
+    inner.update(message);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(outer_pad);
+    outer.update(inner_hash);
+    let result = outer.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&result);
+    out
+}
+
+fn pbkdf2_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
+    let mut input = Vec::with_capacity(salt.len() + 4);
+    input.extend_from_slice(salt);
+    input.extend_from_slice(&1u32.to_be_bytes());
+
+    let mut u = hmac_sha256(password, &input);
+    let mut out = u;
+    for _ in 1..iterations.max(1) {
+        u = hmac_sha256(password, &u);
+        for i in 0..32 {
+            out[i] ^= u[i];
+        }
+    }
+    out
+}
+
 pub struct DatabaseManager {
     conn: Mutex<Connection>,
 }
@@ -170,10 +238,73 @@ impl DatabaseManager {
     }
 
     pub fn hash_password(password: &str, salt: &str) -> String {
-        let mut hasher = Sha256::new();
-        hasher.update(password.as_bytes());
-        hasher.update(salt.as_bytes());
-        format!("{:x}", hasher.finalize())
+        let digest = pbkdf2_sha256(password.as_bytes(), salt.as_bytes(), PBKDF2_ITERATIONS);
+        format!("pbkdf2_sha256${}${}", PBKDF2_ITERATIONS, to_hex(&digest))
+    }
+
+    pub fn verify_password(password: &str, salt: &str, stored_hash: &str) -> (bool, bool) {
+        let stored = stored_hash.trim().to_ascii_lowercase();
+        if let Some(rest) = stored.strip_prefix("pbkdf2_sha256$") {
+            let mut parts = rest.splitn(2, '$');
+            let iterations = parts.next().and_then(|value| value.parse::<u32>().ok());
+            let expected_hex = parts.next().unwrap_or("");
+            if let Some(iterations) = iterations {
+                let iterations = iterations.clamp(10_000, 500_000);
+                if expected_hex.len() == 64 && expected_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    let actual = to_hex(&pbkdf2_sha256(
+                        password.as_bytes(),
+                        salt.as_bytes(),
+                        iterations,
+                    ));
+                    let valid = constant_time_eq_hex(actual.as_bytes(), expected_hex.as_bytes());
+                    return (valid, valid && iterations < PBKDF2_ITERATIONS);
+                }
+            }
+            return (false, false);
+        }
+
+        // Legacy one-round SHA-256(password + salt); upgrade after login.
+        if stored.len() == 64 && stored.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let mut hasher = Sha256::new();
+            hasher.update(password.as_bytes());
+            hasher.update(salt.as_bytes());
+            let actual = format!("{:x}", hasher.finalize());
+            let valid = constant_time_eq_hex(actual.as_bytes(), stored.as_bytes());
+            return (valid, valid);
+        }
+
+        (false, false)
+    }
+
+    pub fn verify_password_for_user(&self, user_id: &str, password: &str) -> bool {
+        let conn = match self.conn.lock() {
+            Ok(conn) => conn,
+            Err(_) => return false,
+        };
+        let mut stmt = match conn.prepare("SELECT password_hash, salt FROM users WHERE id = ?1") {
+            Ok(stmt) => stmt,
+            Err(_) => return false,
+        };
+        let row: Result<(String, String), rusqlite::Error> = stmt.query_row(
+            params![user_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        );
+        let (stored_hash, salt) = match row {
+            Ok(row) => row,
+            Err(_) => return false,
+        };
+        drop(stmt);
+
+        let (valid, needs_upgrade) = Self::verify_password(password, &salt, &stored_hash);
+        if valid && needs_upgrade {
+            let new_salt = Uuid::new_v4().to_string();
+            let new_hash = Self::hash_password(password, &new_salt);
+            let _ = conn.execute(
+                "UPDATE users SET password_hash = ?1, salt = ?2, password_cipher = NULL WHERE id = ?3",
+                params![new_hash, new_salt, user_id],
+            );
+        }
+        valid
     }
 
     pub fn generate_deterministic_user_id(identifier: &str) -> String {
@@ -276,10 +407,19 @@ impl DatabaseManager {
             .map_err(|_| "Tài khoản / Email hoặc mật khẩu không chính xác".to_string())?;
 
         let (id, uname, stored_hash, salt, display_name, avatar, created_at, email, two_factor_enabled, two_factor_secret, two_factor_scope) = user_row;
-        let input_hash = Self::hash_password(password, &salt);
+        drop(stmt);
 
-        if input_hash != stored_hash {
+        let (valid, needs_upgrade) = Self::verify_password(password, &salt, &stored_hash);
+        if !valid {
             return Err("Tài khoản / Email hoặc mật khẩu không chính xác".to_string());
+        }
+        if needs_upgrade {
+            let new_salt = Uuid::new_v4().to_string();
+            let new_hash = Self::hash_password(password, &new_salt);
+            let _ = conn.execute(
+                "UPDATE users SET password_hash = ?1, salt = ?2, password_cipher = NULL WHERE id = ?3",
+                params![new_hash, new_salt, id],
+            );
         }
 
         Ok(User {
@@ -977,6 +1117,30 @@ impl DatabaseManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_hash_is_pbkdf2_and_upgrades_legacy_sha256() {
+        let salt = "salt-test";
+        let hash = DatabaseManager::hash_password("secret-pass", salt);
+        assert!(hash.starts_with("pbkdf2_sha256$"));
+        assert_eq!(
+            DatabaseManager::verify_password("secret-pass", salt, &hash),
+            (true, false)
+        );
+        assert_eq!(
+            DatabaseManager::verify_password("wrong-pass", salt, &hash),
+            (false, false)
+        );
+
+        let mut hasher = Sha256::new();
+        hasher.update(b"secret-pass");
+        hasher.update(salt.as_bytes());
+        let legacy = format!("{:x}", hasher.finalize());
+        assert_eq!(
+            DatabaseManager::verify_password("secret-pass", salt, &legacy),
+            (true, true)
+        );
+    }
 
     #[test]
     fn server_chat_messages_keep_only_the_latest_80() {

@@ -1,12 +1,15 @@
 use crate::db::DatabaseManager;
 use crate::models::User;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 #[derive(Default)]
 pub struct OAuthCallbackState {
@@ -603,10 +606,17 @@ pub async fn perform_google_oauth(
         .await
         .map_err(|e| format!("Không thể mở cổng 8989 để nhận callback Google: {}", e))?;
 
-    // 2. Build official Google OAuth 2.0 Auth URL
+    // 2. Build official Google OAuth 2.0 Auth URL with state + S256 PKCE
+    let state = Uuid::new_v4().simple().to_string();
+    let code_verifier = format!(
+        "{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let code_challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
     let auth_url = format!(
-        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account",
-        client_id, redirect_uri
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account&state={}&code_challenge={}&code_challenge_method=S256",
+        client_id, redirect_uri, state, code_challenge
     );
 
     // Open user's default browser to Google login page (without spawning cmd.exe shell)
@@ -632,35 +642,66 @@ pub async fn perform_google_oauth(
             .spawn();
     }
 
-    // 3. Wait for browser callback with timeout (90 seconds)
+    // 3. Wait for browser callback with timeout (90 seconds), validating OAuth state
     let timeout = Duration::from_secs(90);
+    let expected_state = state.clone();
     let code = tokio::time::timeout(timeout, async {
-        if let Ok((mut stream, _)) = listener.accept().await {
-            let mut buf = [0u8; 2048];
-            if let Ok(n) = stream.read(&mut buf).await {
-                let req_text = String::from_utf8_lossy(&buf[..n]);
-                // Parse GET /oauth/callback?code=4/0A...
-                if let Some(first_line) = req_text.lines().next() {
-                    if let Some(query_start) = first_line.find("?code=") {
-                        let query = &first_line[query_start + 6..];
-                        let code_val = query.split('&').next().unwrap_or("").split(' ').next().unwrap_or("");
-
-                        // Respond to browser with friendly message
-                        let response = build_html_response(
-                            "Spytify - Đăng nhập thành công",
-                            "Đăng nhập thành công!",
-                            "Ứng dụng Spytify đang được mở lại. Bạn có thể đóng tab trình duyệt này.",
-                            false,
-                        );
-                        let _ = stream.write_all(response.as_bytes()).await;
-                        let _ = stream.flush().await;
-
-                        return Ok(code_val.to_string());
-                    }
-                }
+        loop {
+            let (mut stream, _) = match listener.accept().await {
+                Ok(conn) => conn,
+                Err(err) => return Err(format!("Lỗi kết nối callback Google: {}", err)),
+            };
+            let mut buf = [0u8; 4096];
+            let n = match stream.read(&mut buf).await {
+                Ok(n) => n,
+                Err(_) => continue,
+            };
+            let req_text = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req_text.lines().next().unwrap_or("");
+            let path = first_line.split_whitespace().nth(1).unwrap_or("");
+            if !path.starts_with("/oauth/callback") {
+                let _ = stream
+                    .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+                continue;
             }
+
+            let query = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let params = parse_query_params(query);
+            if params.get("state").map(|s| s.as_str()) != Some(expected_state.as_str()) {
+                let response = build_html_response(
+                    "Spytify - Xác thực thất bại",
+                    "Xác thực thất bại",
+                    "Phiên đăng nhập Google không hợp lệ. Vui lòng thử lại từ Spytify.",
+                    true,
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.flush().await;
+                continue;
+            }
+
+            if let Some(code_val) = params.get("code").filter(|value| !value.is_empty()) {
+                let response = build_html_response(
+                    "Spytify - Đăng nhập thành công",
+                    "Đăng nhập thành công!",
+                    "Ứng dụng Spytify đang được mở lại. Bạn có thể đóng tab trình duyệt này.",
+                    false,
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.flush().await;
+                return Ok(code_val.clone());
+            }
+
+            let response = build_html_response(
+                "Spytify - Xác thực thất bại",
+                "Xác thực thất bại",
+                "Không nhận được mã xác thực từ Google. Vui lòng thử lại.",
+                true,
+            );
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.flush().await;
+            return Err("Không nhận được mã xác thực từ Google".to_string());
         }
-        Err("Không nhận được mã xác thực từ Google".to_string())
     })
     .await
     .map_err(|_| "Hết thời gian chờ đăng nhập từ trình duyệt Google (90s)".to_string())??;
@@ -672,6 +713,7 @@ pub async fn perform_google_oauth(
     params.insert("client_id", client_id.as_str());
     params.insert("redirect_uri", redirect_uri);
     params.insert("grant_type", "authorization_code");
+    params.insert("code_verifier", code_verifier.as_str());
     if let Some(secret) = client_secret.as_deref() {
         params.insert("client_secret", secret);
     }

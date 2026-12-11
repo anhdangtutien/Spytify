@@ -88,8 +88,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Ultra-Light Performance & Efficiency Update'
-          releaseBody: 'Spytify v__VERSION__ (Cập nhật tùy chọn): Tối ưu sâu CPU/GPU & RAM (WebView2 Low-Memory Target, Windows 11 Efficiency Mode EcoQoS, dynamic bypass bộ lọc WebAudio khi tắt, auto-suspend AudioContext khi Pause, timeline 12fps & tắt canvas khi mất focus, giảm size ảnh bìa), Loudness Normalization, Listen Together live host count, cho phép bỏ qua bản cập nhật & bật/tắt nhắc cập nhật khi khởi động.'
+          releaseName: 'Spytify v__VERSION__ — Security & Performance Update'
+          releaseBody: 'Spytify v__VERSION__: security hardening (Google/email pre-hijack protection, PBKDF2 local auth, OAuth state + PKCE, per-account rate limits, R2 upload allowlist, hardened Supabase Storage, member-list authorization), always-on Loudness Normalization, consistent Nightcore/Slowed for downloaded and online tracks, 12/18/24 FPS timeline per performance mode, cached local library scans, lazy-loaded Search/Library views, and the new v1.4.6 listen-together logo.'
           releaseDraft: false
           prerelease: false
 
@@ -202,8 +202,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Ultra-Light Performance & Efficiency Update'
-          releaseBody: 'Spytify v__VERSION__ (Optional Update): Deep CPU/GPU/RAM optimizations (WebView2 SetMemoryUsageTargetLevel LOW, Windows 11 Efficiency Mode EcoQoS, dynamic WebAudio DSP bypass + paused AudioContext suspend, 12fps timeline & blur-paused canvases, CDN cover downsizing + content-visibility), WebAudio Loudness Normalization, Discord Listen Together host listener count, skippable startup update prompts with Settings toggle, and security hardening.'
+          releaseName: 'Spytify v__VERSION__ — Security & Performance Update'
+          releaseBody: 'Spytify v__VERSION__ (Optional Update): security hardening (Google/email pre-hijack protection, PBKDF2 local auth, OAuth state + PKCE, per-account rate limits, R2 upload allowlist, hardened Supabase Storage, member-list authorization), always-on Loudness Normalization, consistent Nightcore/Slowed for downloaded and online tracks, 12/18/24 FPS timeline per performance mode, cached local library scans, lazy-loaded Search/Library views, and the new v1.4.6 listen-together logo.'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

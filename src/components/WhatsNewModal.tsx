@@ -26,6 +26,30 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
     {
       icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
       tag: pickLang(language, {
+        vi: 'Trải nghiệm • v1.4.6',
+        en: 'Playback • v1.4.6',
+        ja: '再生体験 • v1.4.6',
+        zh: '播放体验 • v1.4.6',
+        ko: '재생 경험 • v1.4.6',
+      }),
+      title: pickLang(language, {
+        vi: 'Cân bằng âm lượng luôn bật, timeline 12/18/24 FPS & Nightcore xuyên suốt',
+        en: 'Always-On Loudness, 12/18/24 FPS Timeline & Consistent Nightcore',
+        ja: '音量平準化を常時有効化・12/18/24 FPSタイムライン・Nightcoreを常時適用',
+        zh: '响度均衡常开、12/18/24 FPS 进度条与 Nightcore 全程生效',
+        ko: '음량 평준화 상시 활성화, 12/18/24 FPS 타임라인 및 Nightcore 일관 적용',
+      }),
+      desc: pickLang(language, {
+        vi: 'Cân bằng âm lượng giữa YouTube, Audius và nhạc máy được bật mặc định bằng compressor native nên gần như không tốn thêm CPU/RAM. Thanh timeline chạy 12/18/24 FPS theo chế độ hiệu năng thấp/trung bình/cao, và Nightcore/Slowed giữ đúng tốc độ cho cả bài đã tải lẫn nguồn online.',
+        en: 'Loudness normalization is now always on via a native compressor with negligible CPU/RAM cost. The timeline runs at 12/18/24 FPS for low/medium/high performance modes, and Nightcore/Slowed keeps its speed across downloaded and online sources.',
+        ja: '音量平準化はネイティブコンプレッサーにより常時有効（CPU/RAM負荷はほぼ無し）。タイムラインは低/中/高パフォーマンスで12/18/24 FPS、Nightcore/Slowedはダウンロード済み・オンライン双方で速度を維持します。',
+        zh: '响度均衡现在默认常开，使用原生压缩器，几乎不增加 CPU/RAM 占用。进度条按低/中/高性能模式以 12/18/24 FPS 运行，Nightcore/Slowed 在已下载与在线音源上均保持速度。',
+        ko: '음량 평준화가 네이티브 컴프레서로 항상 켜져 있으며 CPU/RAM 부담이 거의 없습니다. 타임라인은 저/중/고 성능 모드에서 12/18/24 FPS로 동작하고, Nightcore/Slowed는 다운로드 및 온라인 음원 모두에서 속도를 유지합니다.',
+      }),
+    },
+    {
+      icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
+      tag: pickLang(language, {
         vi: 'Hiệu năng tối ưu • v1.4.5',
         en: 'Performance Engine • v1.4.5',
         ja: 'パフォーマンス強化 • v1.4.5',

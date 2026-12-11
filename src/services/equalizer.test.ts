@@ -198,14 +198,13 @@ describe('equalizer dynamic DSP graph bypass', () => {
     }
   });
 
-  it('skips creating heavy Convolver, DynamicsCompressor, Spatial, and VocalCut subgraphs when all effects are OFF', async () => {
+  it('keeps the lightweight loudness compressor always on while skipping heavy Convolver, Spatial, and VocalCut subgraphs when effects are OFF', async () => {
     const mock = installMockWebAudio();
-    mock.storage.set('spytify_loudness_normalization', 'false');
     const eq = await import('./equalizer');
 
     expect(eq.initAudioGraph()).toBe(true);
     expect(mock.createConvolverSpy).not.toHaveBeenCalled();
-    expect(mock.createDynamicsCompressorSpy).not.toHaveBeenCalled();
+    expect(mock.createDynamicsCompressorSpy).toHaveBeenCalledTimes(1);
     expect(mock.createChannelSplitterSpy).not.toHaveBeenCalled();
   });
 
@@ -227,22 +226,13 @@ describe('equalizer dynamic DSP graph bypass', () => {
     expect(stillConnectedAfterOff).toBe(false);
   });
 
-  it('enables Loudness Normalization by default and cleanly disconnects/reconnects when toggled OFF/ON', async () => {
+  it('always connects loudness normalization on graph init without any user toggle', async () => {
     const mock = installMockWebAudio();
     const eq = await import('./equalizer');
 
-    expect(eq.isLoudnessNormalizationEnabled()).toBe(true);
     expect(eq.initAudioGraph()).toBe(true);
     expect(mock.createDynamicsCompressorSpy).toHaveBeenCalledTimes(1);
     const compressorNode = mock.createDynamicsCompressorSpy.mock.results[0].value as MockAudioNode;
-    expect(mock.gainNodes.some((g) => g.connections.has(compressorNode))).toBe(true);
-
-    eq.setLoudnessNormalizationEnabled(false);
-    expect(mock.gainNodes.some((g) => g.connections.has(compressorNode))).toBe(false);
-    const analyser = mock.analyserNodes[0];
-    expect(mock.gainNodes.some((g) => g.connections.has(analyser))).toBe(true);
-
-    eq.setLoudnessNormalizationEnabled(true);
     expect(mock.gainNodes.some((g) => g.connections.has(compressorNode))).toBe(true);
   });
 
@@ -346,10 +336,7 @@ describe('equalizer dynamic DSP graph bypass', () => {
     eq.setVocalCutEnabled(false);
     expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
 
-    // Toggle Loudness Normalization ON -> OFF
-    eq.setLoudnessNormalizationEnabled(true);
-    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
-    eq.setLoudnessNormalizationEnabled(false);
+    // Loudness normalization stays always-on across all effect toggles
     expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
   });
 });

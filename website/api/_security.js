@@ -68,12 +68,18 @@ export function buildSupabaseRestHeaders(apiKey, extraHeaders = {}) {
 }
 
 export function getSessionSecret() {
-  return String(
-    process.env.SPYTIFY_SESSION_SECRET ||
-      process.env.LIVEKIT_API_SECRET ||
-      process.env.R2_SECRET_ACCESS_KEY ||
-      ''
+  const explicit = String(process.env.SPYTIFY_SESSION_SECRET || '').trim();
+  if (explicit) return explicit;
+  const fallback = String(
+    process.env.LIVEKIT_API_SECRET || process.env.R2_SECRET_ACCESS_KEY || ''
   ).trim();
+  if (!fallback) return '';
+  // Never sign sessions with the raw LiveKit/R2 secret; derive a dedicated key
+  // so a leak/rotation in one subsystem does not directly expose session tokens.
+  return crypto
+    .createHmac('sha256', fallback)
+    .update('spytify_session_secret_v1')
+    .digest('hex');
 }
 
 export function sendJson(res, statusCode, payload) {
@@ -102,7 +108,7 @@ export function applyCors(req, res, options = {}) {
   const methods = options.methods || 'GET, POST, OPTIONS';
   const allowHeaders =
     options.allowHeaders ||
-    'Content-Type, Authorization, x-spytify-upload-key, x-spytify-client-ts, x-spytify-client-sig';
+    'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig';
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -165,6 +171,12 @@ export function getClientIp(req) {
   return normalized || 'unknown';
 }
 
+export function rateLimitAccountKey(value) {
+  const clean = String(value || '').trim().toLowerCase();
+  if (!clean) return '';
+  return crypto.createHash('sha256').update(clean).digest('hex').slice(0, 24);
+}
+
 export function resetRateLimiterForTests() {
   rateLimitStore.clear();
   supabaseUserCache.clear();
@@ -173,10 +185,14 @@ export function resetRateLimiterForTests() {
 }
 
 export function checkRateLimit(req, res, options) {
-  const { bucket, limit, windowMs, keySuffix = '' } = options;
+  const { bucket, limit, windowMs, keySuffix = '', key = '' } = options;
   const now = Date.now();
   const ip = getClientIp(req);
-  const compositeKey = keySuffix ? `${bucket}:${ip}:${keySuffix}` : `${bucket}:${ip}`;
+  const compositeKey = key
+    ? `${bucket}:${key}`
+    : keySuffix
+      ? `${bucket}:${ip}:${keySuffix}`
+      : `${bucket}:${ip}`;
 
   let timestamps = rateLimitStore.get(compositeKey);
   if (timestamps) {
@@ -220,9 +236,21 @@ export async function checkDistributedRateLimit(req, res, options) {
     return checkRateLimit(req, res, options);
   }
 
-  const { bucket, limit, windowMs, keySuffix = '' } = options;
+  const { bucket, limit, windowMs, keySuffix = '', key = '', failClosed = false } = options;
   const ip = getClientIp(req);
-  const compositeKey = keySuffix ? `rl:${bucket}:${ip}:${keySuffix}` : `rl:${bucket}:${ip}`;
+  const compositeKey = key
+    ? `rl:${bucket}:${key}`
+    : keySuffix
+      ? `rl:${bucket}:${ip}:${keySuffix}`
+      : `rl:${bucket}:${ip}`;
+
+  const rejectIfFailClosed = () => {
+    if (failClosed) {
+      sendJson(res, 503, { ok: false, error: 'Rate limiter unavailable' });
+      return false;
+    }
+    return checkRateLimit(req, res, options);
+  };
 
   try {
     const controller = new AbortController();
@@ -242,7 +270,7 @@ export async function checkDistributedRateLimit(req, res, options) {
     clearTimeout(timer);
 
     if (!pipeRes.ok) {
-      return checkRateLimit(req, res, options);
+      return rejectIfFailClosed();
     }
 
     const rawText = typeof pipeRes.text === 'function' ? await pipeRes.text().catch(() => '') : '';
@@ -253,7 +281,7 @@ export async function checkDistributedRateLimit(req, res, options) {
     const count = Number(pipeData?.[0]?.result);
     let pttl = Number(pipeData?.[1]?.result);
     if (!Number.isFinite(count) || count <= 0) {
-      return checkRateLimit(req, res, options);
+      return rejectIfFailClosed();
     }
 
     if (!Number.isFinite(pttl) || pttl < 0) {
@@ -276,7 +304,7 @@ export async function checkDistributedRateLimit(req, res, options) {
     res.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - count)));
     return true;
   } catch {
-    return checkRateLimit(req, res, options);
+    return rejectIfFailClosed();
   }
 }
 
@@ -556,9 +584,11 @@ async function verifyTokenVersionAgainstDb(userId, tokenVer) {
             version: dbVersion,
           });
         }
+      } else {
+        return { ok: false };
       }
     } catch {
-      return { ok: true };
+      return { ok: false };
     }
   }
 
@@ -653,6 +683,13 @@ export async function authenticateApiCaller(req) {
       authType: 'supabase',
       userId: user.id.trim(),
       email: typeof user.email === 'string' ? user.email.trim().toLowerCase() : '',
+      emailVerified: Boolean(
+        user.email_confirmed_at ||
+          user.confirmed_at ||
+          user.email_verified ||
+          (Array.isArray(user.identities) &&
+            user.identities.some((identity) => identity?.provider === 'google'))
+      ),
       googleId: user.id.trim(),
     };
 

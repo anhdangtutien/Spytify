@@ -165,15 +165,6 @@ export const EQ_PRESETS: EqualizerPreset[] = [
 
 const STORAGE_KEY = 'spytify_equalizer_settings_v1';
 const CUSTOM_PRESETS_KEY = 'spytify_custom_eq_presets_v1';
-const LOUDNESS_NORM_STORAGE_KEY = 'spytify_loudness_normalization';
-
-function readLoudnessNormPref(): boolean {
-  try {
-    return localStorage.getItem(LOUDNESS_NORM_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-}
 
 export function loadCustomPresets(): CustomEqualizerPreset[] {
   try {
@@ -233,7 +224,6 @@ let eqOutNode: GainNode | null = null;
 let masterGainNode: GainNode | null = null;
 let loudnessCompressorNode: DynamicsCompressorNode | null = null;
 let loudnessMakeupNode: GainNode | null = null;
-let loudnessNormalizationEnabled = readLoudnessNormPref();
 let analyserNode: AnalyserNode | null = null;
 
 // 3D Spatial Audio Engine Nodes (Binaural Haas Crossfeed + Diffuse Atmosphere)
@@ -486,26 +476,20 @@ function syncVocalCutRouting(ctx: AudioContext, active: boolean): void {
   isVocalCutConnected = active;
 }
 
-function syncLoudnessRouting(ctx: AudioContext, enabled: boolean): void {
+function syncLoudnessRouting(ctx: AudioContext): void {
   if (!vocalOutNode || !analyserNode) return;
-  if (isLoudnessConnected === enabled) return;
+  if (isLoudnessConnected) return;
 
-  if (enabled) {
-    if (!loudnessCompressorNode || !loudnessMakeupNode) {
-      loudnessCompressorNode = ctx.createDynamicsCompressor();
-      loudnessMakeupNode = ctx.createGain();
-      loudnessCompressorNode.connect(loudnessMakeupNode);
-    }
-    applyLoudnessNormParameters(ctx, true);
-    safeDisconnect(vocalOutNode, analyserNode);
-    vocalOutNode.connect(loudnessCompressorNode);
-    loudnessMakeupNode.connect(analyserNode);
-  } else {
-    safeDisconnect(vocalOutNode, loudnessCompressorNode);
-    safeDisconnect(loudnessMakeupNode, analyserNode);
-    vocalOutNode.connect(analyserNode);
+  if (!loudnessCompressorNode || !loudnessMakeupNode) {
+    loudnessCompressorNode = ctx.createDynamicsCompressor();
+    loudnessMakeupNode = ctx.createGain();
+    loudnessCompressorNode.connect(loudnessMakeupNode);
   }
-  isLoudnessConnected = enabled;
+  applyLoudnessNormParameters(ctx);
+  safeDisconnect(vocalOutNode, analyserNode);
+  vocalOutNode.connect(loudnessCompressorNode);
+  loudnessMakeupNode.connect(analyserNode);
+  isLoudnessConnected = true;
 }
 
 function createSyntheticReverbImpulse(
@@ -695,7 +679,7 @@ export function initAudioGraph(): boolean {
     syncSpatialRouting(ctx, is3DActive);
     syncReverbRouting(ctx, reverbMixAmount);
     syncVocalCutRouting(ctx, isVocalCutActive);
-    syncLoudnessRouting(ctx, loudnessNormalizationEnabled);
+    syncLoudnessRouting(ctx);
 
     return true;
   } catch (err) {
@@ -884,31 +868,13 @@ export function setVocalCutEnabled(enabled: boolean): boolean {
   return isVocalCutActive;
 }
 
-function applyLoudnessNormParameters(ctx: AudioContext, enabled: boolean): void {
+function applyLoudnessNormParameters(ctx: AudioContext): void {
   if (!loudnessCompressorNode || !loudnessMakeupNode) return;
   const now = ctx.currentTime;
-  loudnessCompressorNode.threshold.setTargetAtTime(enabled ? -18 : 0, now, 0.03);
-  loudnessCompressorNode.knee.setTargetAtTime(enabled ? 24 : 0, now, 0.03);
-  loudnessCompressorNode.ratio.setTargetAtTime(enabled ? 4 : 1, now, 0.03);
-  loudnessCompressorNode.attack.setTargetAtTime(enabled ? 0.008 : 0.003, now, 0.02);
+  loudnessCompressorNode.threshold.setTargetAtTime(-18, now, 0.03);
+  loudnessCompressorNode.knee.setTargetAtTime(24, now, 0.03);
+  loudnessCompressorNode.ratio.setTargetAtTime(4, now, 0.03);
+  loudnessCompressorNode.attack.setTargetAtTime(0.008, now, 0.02);
   loudnessCompressorNode.release.setTargetAtTime(0.25, now, 0.02);
-  loudnessMakeupNode.gain.setTargetAtTime(enabled ? 1.22 : 1.0, now, 0.04);
-}
-
-export function isLoudnessNormalizationEnabled(): boolean {
-  return loudnessNormalizationEnabled;
-}
-
-export function setLoudnessNormalizationEnabled(enabled: boolean): void {
-  loudnessNormalizationEnabled = Boolean(enabled);
-  try {
-    localStorage.setItem(LOUDNESS_NORM_STORAGE_KEY, loudnessNormalizationEnabled ? 'true' : 'false');
-  } catch {}
-  const ctx = getOrCreateAudioContext();
-  if (!ctx) return;
-  if (!initAudioGraph()) return;
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
-  }
-  syncLoudnessRouting(ctx, loudnessNormalizationEnabled);
+  loudnessMakeupNode.gain.setTargetAtTime(1.22, now, 0.04);
 }

@@ -9,6 +9,7 @@ import {
   hashPasswordPbkdf2,
   invalidateTokenVersionCache,
   isRealPasswordHash,
+  rateLimitAccountKey,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
   sendJson,
@@ -37,8 +38,27 @@ export const RESERVED_USERNAMES = new Set([
   'undefined',
   'admin',
   'spytify',
+  'spytifycorp',
   'spyjam',
+  'anhdangtutien',
 ]);
+
+export const DEFAULT_PROTECTED_ADMIN_EMAILS = [
+  OFFICIAL_SPYTIFY_EMAIL,
+  'lenguyenminhtriet2077@gmail.com',
+];
+
+export function isProtectedAdminEmail(email, env = process.env) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return false;
+  const rawEmails = String(env?.SPYTIFY_ADMIN_EMAILS || '').trim();
+  const allowed = new Set(
+    (rawEmails ? rawEmails.split(',') : DEFAULT_PROTECTED_ADMIN_EMAILS)
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return allowed.has(cleanEmail);
+}
 
 export function isReservedUsernameForEmail(username, email) {
   const cleanUser = String(username || '').trim().replace(/^@+/, '').toLowerCase();
@@ -318,13 +338,26 @@ export default async function handler(req, res) {
 
   try {
     if (action === 'login') {
-      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_login', limit: 10, windowMs: 60_000 }))) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_login', limit: 10, windowMs: 60_000, failClosed: true }))) {
         return;
       }
       const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : '';
       const password = typeof body?.password === 'string' ? body.password : '';
       if (!identifier || !password) {
         return sendJson(res, 400, { ok: false, error: 'Identifier and password are required' });
+      }
+      const loginAccountKey = rateLimitAccountKey(identifier);
+      if (
+        loginAccountKey &&
+        !(await checkDistributedRateLimit(req, res, {
+          bucket: 'acct_login_user',
+          limit: 5,
+          windowMs: 10 * 60_000,
+          key: loginAccountKey,
+          failClosed: true,
+        }))
+      ) {
+        return;
       }
 
       const profile = await findProfileByIdentifier(identifier);
@@ -408,7 +441,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'register') {
-      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_reg', limit: 8, windowMs: 60_000 }))) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_reg', limit: 8, windowMs: 60_000, failClosed: true }))) {
         return;
       }
       const rawUsername = typeof body?.username === 'string' ? body.username.trim().toLowerCase().replace(/^@+/, '') : '';
@@ -422,6 +455,25 @@ export default async function handler(req, res) {
       const rawEmail = rawEmailInput || null;
       if (isReservedUsernameForEmail(rawUsername, rawEmail)) {
         return sendJson(res, 403, { ok: false, error: 'Username này thuộc hệ thống Spytify và không thể đăng ký.' });
+      }
+      if (isProtectedAdminEmail(rawEmail)) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: 'Email này thuộc hệ thống Spytify và không thể đăng ký bằng mật khẩu.',
+        });
+      }
+      const registerAccountKey = rateLimitAccountKey(rawEmail || rawUsername);
+      if (
+        registerAccountKey &&
+        !(await checkDistributedRateLimit(req, res, {
+          bucket: 'acct_reg_user',
+          limit: 3,
+          windowMs: 60 * 60_000,
+          key: registerAccountKey,
+          failClosed: true,
+        }))
+      ) {
+        return;
       }
       const displayName = typeof body?.displayName === 'string' && body.displayName.trim()
         ? body.displayName.trim().slice(0, 64)
@@ -513,16 +565,32 @@ export default async function handler(req, res) {
     }
 
     if (action === 'google_login') {
-      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_google', limit: 15, windowMs: 60_000 }))) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_google', limit: 15, windowMs: 60_000, failClosed: true }))) {
         return;
       }
       const auth = await authenticateApiCaller(req);
-      if (!auth.ok || auth.authType !== 'supabase' || !auth.email) {
-        return sendJson(res, 401, { ok: false, error: 'Valid Supabase Google session token required' });
+      if (!auth.ok || auth.authType !== 'supabase' || !auth.email || auth.emailVerified !== true) {
+        return sendJson(res, 401, {
+          ok: false,
+          error: 'Verified Supabase/Google email session token required',
+        });
       }
 
       const cleanEmail = auth.email;
       const googleId = auth.googleId;
+      const googleAccountKey = rateLimitAccountKey(cleanEmail);
+      if (
+        googleAccountKey &&
+        !(await checkDistributedRateLimit(req, res, {
+          bucket: 'acct_google_user',
+          limit: 10,
+          windowMs: 60 * 60_000,
+          key: googleAccountKey,
+          failClosed: true,
+        }))
+      ) {
+        return;
+      }
       const fallbackName =
         (typeof body?.displayName === 'string' ? body.displayName.trim() : '') ||
         cleanEmail.split('@')[0] ||
@@ -545,29 +613,93 @@ export default async function handler(req, res) {
         }
       }
 
+      const deterministicUserId = generateDeterministicUserId(cleanEmail);
+      if (!profile) {
+        // A password registration may have pre-created this deterministic ID
+        // with a different email. Claim it instead of merge-overwriting it,
+        // otherwise the old claimant could keep a valid session token.
+        const byIdRes = await supabaseServiceFetch(
+          `spytify_profiles?select=*&id=eq.${encodeURIComponent(deterministicUserId)}&limit=1`
+        );
+        if (byIdRes.ok && Array.isArray(byIdRes.data) && byIdRes.data[0]) {
+          profile = byIdRes.data[0];
+        }
+      }
+
       let isNewUser = false;
       if (profile) {
         const resolvedAvatar = isCustomOrR2Avatar(profile.avatar)
           ? profile.avatar
           : incomingAvatar || profile.avatar || null;
-        if ((!profile.google_id && googleId) || (resolvedAvatar && resolvedAvatar !== profile.avatar)) {
+        const hasRealPassword = isRealPasswordHash(profile.password_hash);
+        const needsGoogleClaim = !profile.google_id || profile.google_id !== googleId;
+        if (needsGoogleClaim) {
+          // A verified Google email owns this address. If a password/Google
+          // identity was pre-claimed on it, take the account over and revoke
+          // every existing session/password so the previous claimant loses access.
+          const nextTokenVersion = (Number(profile.token_version) || 1) + 1;
+          const claimFields = {
+            google_id: googleId,
+            avatar: resolvedAvatar,
+            token_version: nextTokenVersion,
+            two_factor_enabled: false,
+            two_factor_secret: null,
+            two_factor_scope: 'both',
+            ...(hasRealPassword ? { password_hash: 'GOOGLE_OAUTH', salt: 'GOOGLE_OAUTH' } : {}),
+            updated_at: new Date().toISOString(),
+          };
+          let appliedClaimFields = claimFields;
+          let claimRes = await supabaseServiceFetch(
+            `spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`,
+            {
+              method: 'PATCH',
+              body: claimFields,
+            }
+          );
+          if (!claimRes.ok) {
+            // Older databases may not have the v1.4.6 auth columns yet. Still
+            // clear the claimant password / link Google, then let the SQL
+            // hardening phase add token_version + 2FA columns.
+            const {
+              token_version: _omitTokenVersion,
+              two_factor_enabled: _omit2fa,
+              two_factor_secret: _omit2faSecret,
+              two_factor_scope: _omit2faScope,
+              ...legacyClaimFields
+            } = claimFields;
+            appliedClaimFields = legacyClaimFields;
+            claimRes = await supabaseServiceFetch(
+              `spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`,
+              {
+                method: 'PATCH',
+                body: legacyClaimFields,
+              }
+            );
+          }
+          if (!claimRes.ok) {
+            return sendJson(res, 502, {
+              ok: false,
+              error: 'Could not secure the account for this Google identity',
+            });
+          }
+          invalidateTokenVersionCache(profile.id);
+          profile = { ...profile, ...appliedClaimFields };
+        } else if (resolvedAvatar && resolvedAvatar !== profile.avatar) {
           await supabaseServiceFetch(`spytify_profiles?id=eq.${encodeURIComponent(profile.id)}`, {
             method: 'PATCH',
             body: {
-              google_id: profile.google_id || googleId,
               avatar: resolvedAvatar,
               updated_at: new Date().toISOString(),
             },
           });
           profile = {
             ...profile,
-            google_id: profile.google_id || googleId,
             avatar: resolvedAvatar,
           };
         }
       } else {
         isNewUser = true;
-        const userId = generateDeterministicUserId(cleanEmail);
+        const userId = deterministicUserId;
         const isOfficialAccount = cleanEmail === OFFICIAL_SPYTIFY_EMAIL;
         const baseUsername = (cleanEmail.split('@')[0] || 'spy')
           .toLowerCase()
@@ -840,11 +972,24 @@ export default async function handler(req, res) {
     }
 
     if (action === 'reset_password') {
-      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_reset', limit: 8, windowMs: 60_000 }))) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_reset', limit: 8, windowMs: 60_000, failClosed: true }))) {
         return;
       }
       const targetUserId = typeof body?.userId === 'string' ? body.userId.trim() : '';
       const totpCode = typeof body?.totpCode === 'string' ? body.totpCode.trim() : '';
+      const resetAccountKey = rateLimitAccountKey(targetUserId);
+      if (
+        resetAccountKey &&
+        !(await checkDistributedRateLimit(req, res, {
+          bucket: 'acct_reset_user',
+          limit: 5,
+          windowMs: 15 * 60_000,
+          key: resetAccountKey,
+          failClosed: true,
+        }))
+      ) {
+        return;
+      }
       const rawAuth = req?.headers?.authorization || req?.headers?.Authorization;
       const hasBearer =
         typeof rawAuth === 'string' && rawAuth.trim().toLowerCase().startsWith('bearer ');
@@ -962,7 +1107,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'verify_2fa') {
-      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_2fa_ver', limit: 10, windowMs: 60_000 }))) {
+      if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_2fa_ver', limit: 10, windowMs: 60_000, failClosed: true }))) {
         return;
       }
       const userId = typeof body?.userId === 'string' ? body.userId.trim() : '';
@@ -970,6 +1115,19 @@ export default async function handler(req, res) {
       const challengeToken = typeof body?.challengeToken === 'string' ? body.challengeToken.trim() : '';
       if (!userId || !code) {
         return sendJson(res, 400, { ok: false, error: 'userId and code are required' });
+      }
+      const verifyAccountKey = rateLimitAccountKey(userId);
+      if (
+        verifyAccountKey &&
+        !(await checkDistributedRateLimit(req, res, {
+          bucket: 'acct_2fa_user',
+          limit: 5,
+          windowMs: 10 * 60_000,
+          key: verifyAccountKey,
+          failClosed: true,
+        }))
+      ) {
+        return;
       }
       const profile = await findProfileById(userId);
       const valid = Boolean(

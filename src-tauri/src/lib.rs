@@ -1467,6 +1467,20 @@ fn auth_get_credentials(user_id: String, db: State<'_, DatabaseManager>) -> Opti
 }
 
 #[tauri::command]
+fn auth_verify_password(
+    user_id: String,
+    password: String,
+    db: State<'_, DatabaseManager>,
+) -> bool {
+    db.verify_password_for_user(&user_id, &password)
+}
+
+#[tauri::command]
+fn auth_verify_password_hash(password: String, salt: String, password_hash: String) -> bool {
+    DatabaseManager::verify_password(&password, &salt, &password_hash).0
+}
+
+#[tauri::command]
 fn auth_set_two_factor(
     user_id: String,
     secret: String,
@@ -2977,6 +2991,8 @@ pub fn run() {
             auth_link_google_to_user,
             auth_hash_password,
             auth_get_credentials,
+            auth_verify_password,
+            auth_verify_password_hash,
             auth_set_two_factor,
             auth_set_two_factor_scope,
             auth_get_user_2fa,

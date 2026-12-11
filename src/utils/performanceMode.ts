@@ -18,14 +18,14 @@ const PERFORMANCE_PROFILES: Record<PerformanceMode, PerformanceProfile> = {
   high: {
     mode: 'high',
     visualizerFps: 60,
-    timelineFps: 60,
+    timelineFps: 24,
     christmasFps: 30,
     lowPowerCss: false,
   },
   medium: {
     mode: 'medium',
     visualizerFps: 24,
-    timelineFps: 24,
+    timelineFps: 18,
     christmasFps: 18,
     lowPowerCss: false,
   },

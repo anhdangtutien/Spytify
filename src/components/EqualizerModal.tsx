@@ -326,7 +326,12 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   };
 
   const handleToggleSpatial = () => {
-    const next: EqualizerState = { ...eqState, spatial3D: !eqState.spatial3D };
+    const turningOn = !eqState.spatial3D;
+    const next: EqualizerState = {
+      ...eqState,
+      enabled: turningOn ? true : eqState.enabled,
+      spatial3D: turningOn,
+    };
     setEqState(next);
     applyEqualizerStateToGraph(next);
     saveEqualizerState(next);
@@ -1419,6 +1424,15 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                       ja: '空間サラウンド',
                       zh: '空间环绕声',
                       ko: '공간 서라운드',
+                    })}
+                  </p>
+                  <p className={`text-[9px] leading-tight mt-0.5 ${subLabel}`}>
+                    {pickLang(language, {
+                      vi: 'Local / Audius / YouTube audio',
+                      en: 'Local / Audius / YouTube audio',
+                      ja: 'ローカル / Audius / YouTube audio',
+                      zh: '本地 / Audius / YouTube audio',
+                      ko: '로컬 / Audius / YouTube audio',
                     })}
                   </p>
                 </div>

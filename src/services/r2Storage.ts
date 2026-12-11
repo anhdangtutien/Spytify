@@ -39,7 +39,6 @@ export async function uploadImageToR2(
   }
 
   const endpoint = getR2UploadEndpoint();
-  const uploadKey = import.meta.env?.VITE_R2_UPLOAD_KEY?.trim();
   const authToken = await getApiAuthToken().catch(() => null);
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller
@@ -52,9 +51,6 @@ export async function uploadImageToR2(
     };
     if (authToken) {
       headers.Authorization = `Bearer ${authToken}`;
-    }
-    if (uploadKey) {
-      headers['x-spytify-upload-key'] = uploadKey;
     }
 
     const res = await fetch(endpoint, {
@@ -113,7 +109,6 @@ export async function uploadFileToR2(
   if (Date.now() < r2UnavailableUntil) return null;
 
   const endpoint = getR2UploadEndpoint();
-  const uploadKey = import.meta.env?.VITE_R2_UPLOAD_KEY?.trim();
   const authToken = await getApiAuthToken().catch(() => null);
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller
@@ -128,9 +123,6 @@ export async function uploadFileToR2(
     };
     if (authToken) {
       headers.Authorization = `Bearer ${authToken}`;
-    }
-    if (uploadKey) {
-      headers['x-spytify-upload-key'] = uploadKey;
     }
 
     const res = await fetch(endpoint, {
