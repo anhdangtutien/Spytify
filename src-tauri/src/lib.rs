@@ -509,10 +509,12 @@ pub fn set_webview_memory_usage_low(app: &tauri::AppHandle, low: bool) {
 pub fn set_webview_memory_usage_low(_app: &tauri::AppHandle, _low: bool) {}
 
 pub fn refresh_efficiency_mode(app: &tauri::AppHandle) {
-    let effective = LOW_POWER_EFFICIENCY.load(Ordering::SeqCst)
-        || WINDOW_BACKGROUND_EFFICIENCY.load(Ordering::SeqCst);
-    set_process_tree_efficiency_mode(effective);
-    set_webview_memory_usage_low(app, effective);
+    let background_only = WINDOW_BACKGROUND_EFFICIENCY.load(Ordering::SeqCst);
+    let low_mem = LOW_POWER_EFFICIENCY.load(Ordering::SeqCst) || background_only;
+    std::thread::spawn(move || {
+        set_process_tree_efficiency_mode(background_only);
+    });
+    set_webview_memory_usage_low(app, low_mem);
 }
 
 #[tauri::command]

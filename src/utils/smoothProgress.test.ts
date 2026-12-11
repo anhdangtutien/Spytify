@@ -13,8 +13,8 @@ describe('computeSmoothProgressTransition', () => {
     smoothMs: 1050,
   };
 
-  it('interpolates at capped 12fps steps on normal 1Hz playback ticks', () => {
-    expect(TIMELINE_TARGET_FPS).toBe(12);
+  it('interpolates at capped 24fps steps on normal 1Hz playback ticks', () => {
+    expect(TIMELINE_TARGET_FPS).toBe(24);
 
     const res = computeSmoothProgressTransition({
       trackId: 'track-1',
@@ -28,8 +28,8 @@ describe('computeSmoothProgressTransition', () => {
     expect(res.ratio).toBeCloseTo(11 / 200, 6);
     expect(res.percent).toBeCloseTo(5.5, 6);
     expect(res.smoothMs).toBe(1050);
-    expect(res.steps).toBe(13);
-    expect(res.timingFunction).toBe('steps(13, end)');
+    expect(res.steps).toBe(25);
+    expect(res.timingFunction).toBe('steps(25, end)');
   });
 
   it('adapts transition duration and step count for slowed, sped-up, and 4Hz karaoke ticks', () => {
@@ -43,7 +43,7 @@ describe('computeSmoothProgressTransition', () => {
       prev: basePrev,
     });
     expect(slowed.smoothMs).toBe(1313);
-    expect(slowed.steps).toBe(16);
+    expect(slowed.steps).toBe(32);
 
     // 1.5x nightcore: 1s track progression over 667ms wall time
     const nightcore = computeSmoothProgressTransition({
@@ -55,7 +55,7 @@ describe('computeSmoothProgressTransition', () => {
       prev: basePrev,
     });
     expect(nightcore.smoothMs).toBe(700);
-    expect(nightcore.steps).toBe(8);
+    expect(nightcore.steps).toBe(17);
 
     // 4Hz karaoke mode: +0.25s over 250ms wall time
     const karaoke = computeSmoothProgressTransition({
@@ -67,7 +67,7 @@ describe('computeSmoothProgressTransition', () => {
       prev: basePrev,
     });
     expect(karaoke.smoothMs).toBe(263);
-    expect(karaoke.steps).toBe(3);
+    expect(karaoke.steps).toBe(6);
   });
 
   it('preserves active transition and previous snapshot on unrelated mid-second re-renders', () => {
@@ -81,8 +81,8 @@ describe('computeSmoothProgressTransition', () => {
     });
 
     expect(res.smoothMs).toBe(1050);
-    expect(res.steps).toBe(13);
-    expect(res.timingFunction).toBe('steps(13, end)');
+    expect(res.steps).toBe(25);
+    expect(res.timingFunction).toBe('steps(25, end)');
     expect(res.nextSnapshot).toBe(basePrev);
   });
 

@@ -192,7 +192,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
     let animationId = 0;
     let lastTime = performance.now();
-    const FRAME_INTERVAL = 1000 / 20; // Lightweight 20fps waveform physics
+    const FRAME_INTERVAL = 1000 / 24; // Smooth 24fps waveform physics when focused (0fps when paused/blurred)
     let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
     const isPaused = () =>
       document.hidden ||

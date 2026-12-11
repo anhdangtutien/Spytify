@@ -173,7 +173,7 @@ import {
 } from './utils/playedOnlineLibrary';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix, SharedAlbumEmbed } from './types';
-import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal } from 'lucide-react';
+import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal, Loader2 } from 'lucide-react';
 import { SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './components/Icons';
 import { VoiceInviteDeck } from './components/VoiceInviteDeck';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode, pickLang } from './locales/i18n';
@@ -423,6 +423,7 @@ export default function App() {
   );
   const [showSpyJamSplash, setShowSpyJamSplash] = useState<boolean>(false);
   const [isSpyJamSplashFading, setIsSpyJamSplashFading] = useState<boolean>(false);
+  const [isSpyJamSplashReady, setIsSpyJamSplashReady] = useState<boolean>(false);
   const prevMountedCommunityRef = useRef<boolean>(hasMountedCommunity);
   const isSpyJamMountedReadyRef = useRef<boolean>(false);
   const spyJamSplashTimersRef = useRef<{ fade?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
@@ -433,20 +434,22 @@ export default function App() {
     spyJamSplashTimersRef.current = {};
   }, []);
 
-  const scheduleSpyJamSplashDismiss = useCallback((fadeDelayMs = 260, hideDelayMs = 500) => {
+  const scheduleSpyJamSplashDismiss = useCallback((fadeDelayMs = 320, hideDelayMs = 560) => {
     clearSpyJamSplashTimers();
+    setIsSpyJamSplashReady(true);
     spyJamSplashTimersRef.current.fade = setTimeout(() => {
       setIsSpyJamSplashFading(true);
     }, fadeDelayMs);
     spyJamSplashTimersRef.current.hide = setTimeout(() => {
       setShowSpyJamSplash(false);
       setIsSpyJamSplashFading(false);
+      setIsSpyJamSplashReady(false);
     }, hideDelayMs);
   }, [clearSpyJamSplashTimers]);
 
   const handleSpyJamReady = useCallback(() => {
     isSpyJamMountedReadyRef.current = true;
-    scheduleSpyJamSplashDismiss(260, 500);
+    scheduleSpyJamSplashDismiss(320, 560);
   }, [scheduleSpyJamSplashDismiss]);
 
   const handleSpyJamUnmount = useCallback(() => {
@@ -458,10 +461,11 @@ export default function App() {
     prevMountedCommunityRef.current = hasMountedCommunity;
     if (!prev && hasMountedCommunity) {
       setIsSpyJamSplashFading(false);
+      setIsSpyJamSplashReady(false);
       setShowSpyJamSplash(true);
       if (isSpyJamMountedReadyRef.current) {
         // Cached remount after 30s lazy unmount: child useEffect ran before parent useEffect in the same commit
-        scheduleSpyJamSplashDismiss(160, 380);
+        scheduleSpyJamSplashDismiss(280, 500);
       } else {
         clearSpyJamSplashTimers();
       }
@@ -469,6 +473,7 @@ export default function App() {
       isSpyJamMountedReadyRef.current = false;
       clearSpyJamSplashTimers();
       setIsSpyJamSplashFading(false);
+      setIsSpyJamSplashReady(false);
       setShowSpyJamSplash(false);
     }
   }, [hasMountedCommunity, clearSpyJamSplashTimers, scheduleSpyJamSplashDismiss]);
@@ -2599,9 +2604,15 @@ export default function App() {
   const consecutiveAutoSkipsRef = useRef(0);
   const lastAutoSkipTimestampRef = useRef(0);
   const handleYouTubeBlockedOrStalledRef = useRef<(track: Track) => void>(() => {});
+  const handleToggleYoutubeVideoRef = useRef<() => Promise<void>>(async () => {});
   const resolvedAltYtVideoIdRef = useRef<string | null>(null);
   const pendingYtSeekRef = useRef<number | null>(null);
   const ytVideoToggleResolvingRef = useRef(false);
+  const ytMvHandoffActiveRef = useRef(false);
+  const ytMvHandoffSessionRef = useRef(0);
+  const ytMvHandoffTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ytMvHandoffFadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [isYtMvBuffering, setIsYtMvBuffering] = useState(false);
   const lastSearchResultsRef = useRef<SearchResult[]>([]);
 
   // Dual-channel HTML5 audio elements
@@ -4344,11 +4355,12 @@ export default function App() {
       resumeAudioContextIfCreated();
       return;
     }
+    const sessionAtPause = playSessionIdRef.current;
     const timer = window.setTimeout(() => {
-      if (!isPlayingRef.current) {
+      if (!isPlayingRef.current && playSessionIdRef.current === sessionAtPause) {
         suspendAudioContextIfIdle();
       }
-    }, 2500);
+    }, 10_000);
     return () => window.clearTimeout(timer);
   }, [isPlaying]);
 
@@ -4472,14 +4484,19 @@ export default function App() {
         // YouTube events: onReady
         if (data.event === 'onReady') {
           if (ytChannel === activeYtChannelRef.current && currentTrackRef.current?.source === 'youtube') {
-            const curVol = volumeRef.current;
-            if (curVol > 0) {
-              sendYtCmd('unMute', [], ytChannel);
-            } else {
+            if (ytMvHandoffActiveRef.current) {
               sendYtCmd('mute', [], ytChannel);
-            }
-            if (!crossfadeActiveRef.current) {
-              sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], ytChannel);
+              sendYtCmd('setVolume', [0], ytChannel);
+            } else {
+              const curVol = volumeRef.current;
+              if (curVol > 0) {
+                sendYtCmd('unMute', [], ytChannel);
+              } else {
+                sendYtCmd('mute', [], ytChannel);
+              }
+              if (!crossfadeActiveRef.current) {
+                sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], ytChannel);
+              }
             }
             if (isPlayingRef.current) {
               sendYtCmd('playVideo', [], ytChannel);
@@ -4496,16 +4513,21 @@ export default function App() {
             ytChannel === activeYtChannelRef.current &&
             currentTrackRef.current?.source === 'youtube' &&
             isPlayingRef.current &&
-            !ytMusicFallbackActiveRef.current
+            (!ytMusicFallbackActiveRef.current || ytMvHandoffActiveRef.current)
           ) {
-            const curVol = volumeRef.current;
-            if (curVol > 0) {
-              sendYtCmd('unMute', [], ytChannel);
-            } else {
+            if (ytMvHandoffActiveRef.current) {
               sendYtCmd('mute', [], ytChannel);
-            }
-            if (!crossfadeActiveRef.current) {
-              sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], ytChannel);
+              sendYtCmd('setVolume', [0], ytChannel);
+            } else {
+              const curVol = volumeRef.current;
+              if (curVol > 0) {
+                sendYtCmd('unMute', [], ytChannel);
+              } else {
+                sendYtCmd('mute', [], ytChannel);
+              }
+              if (!crossfadeActiveRef.current) {
+                sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], ytChannel);
+              }
             }
             sendYtCmd('playVideo', [], ytChannel);
           }
@@ -4513,6 +4535,27 @@ export default function App() {
 
         if (data.event === 'onError') {
           if (ytChannel !== activeYtChannelRef.current || currentTrackRef.current?.source !== 'youtube') return;
+          if (ytMvHandoffActiveRef.current) {
+            const failedVid = ytChannel === 1 ? latestYtVideoId1Ref.current : latestYtVideoId2Ref.current;
+            if (failedVid) {
+              blockedYtVideoIdsRef.current.add(failedVid);
+            }
+            const wasOriginalVid = Boolean(
+              failedVid && originalYtVideoIdRef.current && failedVid === originalYtVideoIdRef.current
+            );
+            clearYtMvHandoff();
+            unmountAllYtIframes();
+            if (wasOriginalVid && ytMusicFallbackActiveRef.current) {
+              void handleToggleYoutubeVideoRef.current();
+            } else if (ytMusicFallbackActiveRef.current) {
+              showNotification(
+                language === 'vi'
+                  ? '⚠️ Video bị chặn nhúng — đang giữ nguyên âm thanh.'
+                  : '⚠️ Video is embed-blocked — keeping audio playing.'
+              );
+            }
+            return;
+          }
           const erroredTrack = currentTrackRef.current;
           console.warn('[YouTube Player] Embed blocked or unavailable, code:', data.info);
           handleYouTubeBlockedOrStalledRef.current(erroredTrack);
@@ -4533,6 +4576,12 @@ export default function App() {
                   resolvedAltYtVideoIdRef.current = activeVidPlaying;
                   setCachedUnblockedVideoId(currentTrackRef.current.title, currentTrackRef.current.artist, activeVidPlaying);
                 }
+              }
+              if (ytMvHandoffActiveRef.current) {
+                completeYtMvHandoff(ytChannel);
+                if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
+                if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
+                return;
               }
               if (pendingYtSeekRef.current && pendingYtSeekRef.current > 2) {
                 const seekSec = pendingYtSeekRef.current;
@@ -4651,7 +4700,7 @@ export default function App() {
             const withinSwitchWindow = elapsedSinceSwitchMs < 4000;
             const hasMatchingVideoId = Boolean(infoVid && expectedVid && infoVid === expectedVid);
             const isCurLive = checkIsLiveTrack(currentTrackRef.current);
-            if (typeof data.info.currentTime === 'number') {
+            if (typeof data.info.currentTime === 'number' && !ytMvHandoffActiveRef.current) {
               const rawCur = data.info.currentTime;
               if (
                 shouldAcceptYouTubeInfoTime({
@@ -4718,12 +4767,18 @@ export default function App() {
                 if (!isTrayModeRef.current && durChanged) setDuration(data.info.duration);
               }
             }
-            if (data.info.muted === true && volumeRef.current > 0 && !crossfadeActiveRef.current) {
+            if (data.info.muted === true && volumeRef.current > 0 && !crossfadeActiveRef.current && !ytMvHandoffActiveRef.current) {
               sendYtCmd('unMute', [], ytChannel);
               sendYtCmd('setVolume', [toPerceptualPlayerPercent(volumeRef.current)], ytChannel);
             }
             if (data.info.playerState === 1) {
               if (isVideoConfirmed || hasMatchingVideoId || elapsedSinceSwitchMs >= 450) {
+                if (ytMvHandoffActiveRef.current) {
+                  completeYtMvHandoff(ytChannel);
+                  if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
+                  if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
+                  return;
+                }
                 ytHasStartedPlayingRef.current = true;
                 if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
                 if (ytUnavailableRetryTimerRef.current) clearTimeout(ytUnavailableRetryTimerRef.current);
@@ -6155,7 +6210,100 @@ export default function App() {
     }
   }, [isTauriApp, isDesktopMiniBar, handleRestoreFromDesktopMiniBar, handleEnterDesktopMiniBar]);
 
+  const clearYtMvHandoff = () => {
+    ytMvHandoffActiveRef.current = false;
+    setIsYtMvBuffering(false);
+    if (ytMvHandoffTimeoutRef.current) {
+      clearTimeout(ytMvHandoffTimeoutRef.current);
+      ytMvHandoffTimeoutRef.current = null;
+    }
+    if (ytMvHandoffFadeTimerRef.current) {
+      clearInterval(ytMvHandoffFadeTimerRef.current);
+      ytMvHandoffFadeTimerRef.current = null;
+    }
+  };
+
+  const completeYtMvHandoff = (ytChannel: 1 | 2) => {
+    if (!ytMvHandoffActiveRef.current) return;
+    ytMvHandoffActiveRef.current = false;
+    if (ytMvHandoffTimeoutRef.current) {
+      clearTimeout(ytMvHandoffTimeoutRef.current);
+      ytMvHandoffTimeoutRef.current = null;
+    }
+    if (ytMvHandoffFadeTimerRef.current) {
+      clearInterval(ytMvHandoffFadeTimerRef.current);
+      ytMvHandoffFadeTimerRef.current = null;
+    }
+
+    const handoffSession = playSessionIdRef.current;
+    const handoffTrackId = currentTrackRef.current?.id;
+    const activeAudio = onlineAudioRef.current;
+    const exactTime =
+      activeAudio && !activeAudio.paused && Number.isFinite(activeAudio.currentTime)
+        ? activeAudio.currentTime
+        : (currentTimeRef.current || 0);
+
+    pendingYtSeekRef.current = null;
+    if (exactTime > 1) {
+      sendYtCmd('seekTo', [exactTime + 0.15, true], ytChannel);
+    }
+
+    ytHasStartedPlayingRef.current = true;
+    const targetYtPct = toPerceptualPlayerPercent(volumeRef.current);
+    const startAudioVol = activeAudio ? activeAudio.volume : 0;
+
+    let step = 0;
+    const TOTAL_STEPS = 3;
+    const finishHandoff = () => {
+      if (ytMvHandoffFadeTimerRef.current) {
+        clearInterval(ytMvHandoffFadeTimerRef.current);
+        ytMvHandoffFadeTimerRef.current = null;
+      }
+      setIsYtMvBuffering(false);
+      if (playSessionIdRef.current !== handoffSession || currentTrackRef.current?.id !== handoffTrackId) {
+        return;
+      }
+      sendYtCmd(volumeRef.current === 0 ? 'mute' : 'unMute', [], ytChannel);
+      sendYtCmd('setVolume', [toPerceptualPlayerPercent(volumeRef.current)], ytChannel);
+      clearAudioElement(onlineAudio1Ref.current);
+      clearAudioElement(onlineAudio2Ref.current);
+      ytMusicFallbackActiveRef.current = false;
+      ytMusicFallbackTriedRef.current = false;
+    };
+
+    if (volumeRef.current > 0) {
+      sendYtCmd('unMute', [], ytChannel);
+    } else {
+      sendYtCmd('mute', [], ytChannel);
+    }
+
+    ytMvHandoffFadeTimerRef.current = setInterval(() => {
+      if (
+        playSessionIdRef.current !== handoffSession ||
+        currentTrackRef.current?.id !== handoffTrackId ||
+        !showYoutubeVideoRef.current
+      ) {
+        if (ytMvHandoffFadeTimerRef.current) {
+          clearInterval(ytMvHandoffFadeTimerRef.current);
+          ytMvHandoffFadeTimerRef.current = null;
+        }
+        setIsYtMvBuffering(false);
+        return;
+      }
+      step += 1;
+      const t = step / TOTAL_STEPS;
+      sendYtCmd('setVolume', [Math.round(targetYtPct * t)], ytChannel);
+      if (activeAudio && !activeAudio.paused) {
+        activeAudio.volume = Math.max(0, startAudioVol * (1 - t));
+      }
+      if (step >= TOTAL_STEPS) {
+        finishHandoff();
+      }
+    }, 40);
+  };
+
   const unmountAllYtIframes = () => {
+    clearYtMvHandoff();
     sendYtCmd('pauseVideo', [], 1);
     sendYtCmd('stopVideo', [], 1);
     sendYtCmd('pauseVideo', [], 2);
@@ -6169,6 +6317,7 @@ export default function App() {
     setYtIframeSrc1(null);
     setYtIframeSrc2(null);
     setYtProbeVideoId(null);
+    showYoutubeVideoRef.current = false;
     setShowYoutubeVideo(false);
   };
 
@@ -6181,8 +6330,10 @@ export default function App() {
   ) => {
     clearYtLoadTimers();
     ytLastSwitchAtRef.current = Date.now();
-    ytExpectStartNearZeroRef.current = true;
-    desktopSeekCooldownRef.current = { targetTime: 0, expiresAt: Date.now() + 2800 };
+    if (!ytMvHandoffActiveRef.current) {
+      ytExpectStartNearZeroRef.current = true;
+      desktopSeekCooldownRef.current = { targetTime: 0, expiresAt: Date.now() + 2800 };
+    }
     if (channel === 1) {
       ytConfirmedVideoId1Ref.current = null;
     } else {
@@ -6237,12 +6388,17 @@ export default function App() {
       } else {
         sendYtCmd('loadVideoById', [videoId, 0], channel);
       }
-      if (volumeRef.current > 0) {
-        sendYtCmd('unMute', [], channel);
-      } else {
+      if (ytMvHandoffActiveRef.current) {
         sendYtCmd('mute', [], channel);
+        sendYtCmd('setVolume', [0], channel);
+      } else {
+        if (volumeRef.current > 0) {
+          sendYtCmd('unMute', [], channel);
+        } else {
+          sendYtCmd('mute', [], channel);
+        }
+        sendYtCmd('setVolume', [Math.max(0, Math.min(100, Math.round(volPct)))], channel);
       }
-      sendYtCmd('setVolume', [Math.max(0, Math.min(100, Math.round(volPct)))], channel);
       sendYtCmd('playVideo', [], channel);
     }
 
@@ -6252,7 +6408,7 @@ export default function App() {
           activeYtChannelRef.current !== channel ||
           currentTrackRef.current?.source !== 'youtube' ||
           !isPlayingRef.current ||
-          ytMusicFallbackActiveRef.current
+          (ytMusicFallbackActiveRef.current && !ytMvHandoffActiveRef.current)
         ) {
           return;
         }
@@ -6262,7 +6418,10 @@ export default function App() {
             JSON.stringify({ event: 'listening', id: channel, channel: 'widget' }), '*'
           );
         }
-        if (!crossfadeActiveRef.current) {
+        if (ytMvHandoffActiveRef.current) {
+          sendYtCmd('mute', [], channel);
+          sendYtCmd('setVolume', [0], channel);
+        } else if (!crossfadeActiveRef.current) {
           const curVol = volumeRef.current;
           sendYtCmd(curVol === 0 ? 'mute' : 'unMute', [], channel);
           sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], channel);
@@ -6292,7 +6451,7 @@ export default function App() {
       if (
         !desiredVid ||
         currentTrackRef.current?.source !== 'youtube' ||
-        ytMusicFallbackActiveRef.current ||
+        (ytMusicFallbackActiveRef.current && !ytMvHandoffActiveRef.current) ||
         (!crossfadeActiveRef.current && activeYtChannelRef.current !== channel) ||
         !isPlayingRef.current ||
         userInitiatedPauseRef.current
@@ -6307,16 +6466,21 @@ export default function App() {
       if (isPlayingRef.current) {
         sendYtCmd('playVideo', [], channel);
       }
-      if (volumeRef.current > 0) {
-        sendYtCmd('unMute', [], channel);
-      } else {
+      if (ytMvHandoffActiveRef.current) {
         sendYtCmd('mute', [], channel);
-      }
-      if (crossfadeActiveRef.current && activeYtChannelRef.current === channel) {
         sendYtCmd('setVolume', [0], channel);
       } else {
-        const curVol = volumeRef.current;
-        sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], channel);
+        if (volumeRef.current > 0) {
+          sendYtCmd('unMute', [], channel);
+        } else {
+          sendYtCmd('mute', [], channel);
+        }
+        if (crossfadeActiveRef.current && activeYtChannelRef.current === channel) {
+          sendYtCmd('setVolume', [0], channel);
+        } else {
+          const curVol = volumeRef.current;
+          sendYtCmd('setVolume', [toPerceptualPlayerPercent(curVol)], channel);
+        }
       }
     } catch {}
   };
@@ -7133,6 +7297,12 @@ export default function App() {
   const handleToggleYoutubeVideo = async () => {
     const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
     if (showYoutubeVideoRef.current) {
+      if (ytMvHandoffActiveRef.current) {
+        clearYtMvHandoff();
+        unmountAllYtIframes();
+        return;
+      }
+
       setShowYoutubeVideo(false);
       const track = currentTrackRef.current;
       if (
@@ -7145,7 +7315,7 @@ export default function App() {
       ) {
         const sessionAtToggle = playSessionIdRef.current;
         const rawVid = originalYtVideoIdRef.current || extractCleanYtId(track.path_or_url || track.id);
-        const resumeAt = Math.max(0, currentTimeRef.current || 0);
+        const curYtCh = activeYtChannelRef.current;
         if (rawVid && onlineAudio1Ref.current) {
           resolveAndCacheYtAudioStream(rawVid, track.title, track.artist, 3500).then(async (cached) => {
             if (
@@ -7158,38 +7328,87 @@ export default function App() {
             }
             const audioEl = onlineAudio1Ref.current;
             if (!audioEl) return;
-            const wasPlayingNow = isPlayingRef.current;
-            activeAudioChannelRef.current = 1;
-            onlineAudioRef.current = audioEl;
-            ytMusicFallbackActiveRef.current = true;
-            ytMusicFallbackTriedRef.current = true;
-            audioEl.pause();
-            audioEl.crossOrigin = 'anonymous';
-            (audioEl as any).playsInline = true;
-            audioEl.setAttribute('playsinline', 'true');
-            audioEl.setAttribute('webkit-playsinline', 'true');
-            audioEl.src = cached.streamUrl;
-            audioEl.volume = toPerceptualVolume(volumeRef.current);
-            attachAudioElementToEqualizer(audioEl);
-            if (cached.durationSecs > 0) {
-              durationRef.current = cached.durationSecs;
-              if (!isTrayModeRef.current) setDuration(cached.durationSecs);
-            }
-            const seekWhenReady = () => {
-              if (resumeAt > 1) {
-                try { audioEl.currentTime = resumeAt; } catch {}
+
+            const waitForMetadata = (el: HTMLAudioElement, timeoutMs = 2000) =>
+              el.readyState >= 1
+                ? Promise.resolve()
+                : new Promise<void>((resolve) => {
+                    let done = false;
+                    const finish = () => {
+                      if (done) return;
+                      done = true;
+                      el.removeEventListener('loadedmetadata', finish);
+                      el.removeEventListener('canplay', finish);
+                      resolve();
+                    };
+                    el.addEventListener('loadedmetadata', finish, { once: true });
+                    el.addEventListener('canplay', finish, { once: true });
+                    setTimeout(finish, timeoutMs);
+                  });
+
+            const playAudioSeamlessFromLiveClock = async (srcUrl: string) => {
+              const targetVol = toPerceptualVolume(volumeRef.current);
+              audioEl.pause();
+              audioEl.crossOrigin = 'anonymous';
+              (audioEl as any).playsInline = true;
+              audioEl.setAttribute('playsinline', 'true');
+              audioEl.setAttribute('webkit-playsinline', 'true');
+              audioEl.volume = 0;
+              audioEl.src = srcUrl;
+              attachAudioElementToEqualizer(audioEl);
+              if (cached.durationSecs > 0) {
+                durationRef.current = cached.durationSecs;
+                if (!isTrayModeRef.current) setDuration(cached.durationSecs);
               }
-            };
-            if (audioEl.readyState >= 1) {
-              seekWhenReady();
-            } else {
-              audioEl.addEventListener('loadedmetadata', seekWhenReady, { once: true });
-            }
-            try {
+              await waitForMetadata(audioEl, 2000);
+              if (
+                playSessionIdRef.current !== sessionAtToggle ||
+                currentTrackRef.current?.id !== track.id ||
+                showYoutubeVideoRef.current
+              ) {
+                clearAudioElement(audioEl);
+                return false;
+              }
+              const liveSec = Math.max(0, currentTimeRef.current || 0);
+              if (liveSec > 0.5) {
+                try {
+                  audioEl.currentTime = liveSec + 0.12;
+                } catch {}
+              }
+              const wasPlayingNow = isPlayingRef.current;
+              activeAudioChannelRef.current = 1;
+              onlineAudioRef.current = audioEl;
+              ytMusicFallbackActiveRef.current = true;
+              ytMusicFallbackTriedRef.current = true;
               if (wasPlayingNow) {
                 await audioEl.play();
-                seekWhenReady();
               }
+              const startYtPct = toPerceptualPlayerPercent(volumeRef.current);
+              await new Promise<void>((resolve) => {
+                let step = 0;
+                const STEPS = 3;
+                const rampTimer = setInterval(() => {
+                  if (
+                    playSessionIdRef.current !== sessionAtToggle ||
+                    currentTrackRef.current?.id !== track.id ||
+                    showYoutubeVideoRef.current
+                  ) {
+                    clearInterval(rampTimer);
+                    resolve();
+                    return;
+                  }
+                  step += 1;
+                  const t = step / STEPS;
+                  audioEl.volume = Math.min(1, Math.max(0, targetVol * t));
+                  sendYtCmd('setVolume', [Math.max(0, Math.round(startYtPct * (1 - t)))], curYtCh);
+                  if (step >= STEPS) {
+                    clearInterval(rampTimer);
+                    audioEl.volume = targetVol;
+                    sendYtCmd('mute', [], curYtCh);
+                    resolve();
+                  }
+                }, 40);
+              });
               if (
                 playSessionIdRef.current !== sessionAtToggle ||
                 currentTrackRef.current?.id !== track.id ||
@@ -7197,12 +7416,17 @@ export default function App() {
               ) {
                 clearAudioElement(audioEl);
                 ytMusicFallbackActiveRef.current = false;
-                return;
+                return false;
               }
               unmountAllYtIframes();
               setTimeout(() => {
                 invoke('trim_memory').catch(() => {});
               }, 500);
+              return true;
+            };
+
+            try {
+              await playAudioSeamlessFromLiveClock(cached.streamUrl);
             } catch {
               const altUrl =
                 cached.directUrl && cached.directUrl !== cached.streamUrl
@@ -7210,16 +7434,7 @@ export default function App() {
                   : cached.proxyUrl;
               if (altUrl && altUrl !== cached.streamUrl) {
                 try {
-                  audioEl.src = altUrl;
-                  if (wasPlayingNow) {
-                    await audioEl.play();
-                    seekWhenReady();
-                  }
-                  unmountAllYtIframes();
-                  setTimeout(() => {
-                    invoke('trim_memory').catch(() => {});
-                  }, 500);
-                  return;
+                  if (await playAudioSeamlessFromLiveClock(altUrl)) return;
                 } catch {}
               }
               clearAudioElement(audioEl);
@@ -7255,36 +7470,30 @@ export default function App() {
       return;
     }
 
-    // 2a. Audio-Only mode with unblocked original video -> switch directly to original video iframe
+    // 2a. Audio-Only mode with unblocked original video -> zero-gap handoff (keep audio playing while muted iframe buffers)
     const originalIsBlocked = Boolean(originalVid && blockedYtVideoIdsRef.current.has(originalVid));
     if (ytMusicFallbackActiveRef.current && !originalIsBlocked && originalVid) {
-      const resumeAt = Math.floor(onlineAudioRef.current?.currentTime || currentTimeRef.current || 0);
-      pendingYtSeekRef.current = resumeAt > 2 ? resumeAt : null;
-      clearAudioElement(onlineAudio1Ref.current);
-      clearAudioElement(onlineAudio2Ref.current);
-      ytMusicFallbackActiveRef.current = false;
-      ytMusicFallbackTriedRef.current = false;
-      ytHasStartedPlayingRef.current = false;
+      const liveSec = Math.max(0, onlineAudioRef.current?.currentTime || currentTimeRef.current || 0);
+      pendingYtSeekRef.current = liveSec > 1 ? Math.floor(liveSec) : null;
+      const handoffId = ++ytMvHandoffSessionRef.current;
+      ytMvHandoffActiveRef.current = true;
+      setIsYtMvBuffering(true);
       ytBufferingExtendedRef.current = false;
-      isPlayingRef.current = true;
-      setIsPlaying(true);
-      playStartTimestampRef.current = Date.now();
-      loadOrMountYtChannel(originalVid, curCh, toPerceptualPlayerPercent(volumeRef.current), true);
+      loadOrMountYtChannel(originalVid, curCh, 0, true, false);
       setShowYoutubeVideo(true);
 
-      if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
+      if (ytMvHandoffTimeoutRef.current) clearTimeout(ytMvHandoffTimeoutRef.current);
       const sessionAtMount = playSessionIdRef.current;
-      ytUnavailableTimerRef.current = setTimeout(() => {
+      ytMvHandoffTimeoutRef.current = setTimeout(() => {
         if (
           playSessionIdRef.current === sessionAtMount &&
-          !ytHasStartedPlayingRef.current &&
-          currentTrackRef.current?.source === 'youtube' &&
-          currentTrackRef.current?.id === track.id &&
-          !ytMusicFallbackActiveRef.current
+          ytMvHandoffActiveRef.current &&
+          ytMvHandoffSessionRef.current === handoffId
         ) {
-          handleYouTubeBlockedOrStalledRef.current(currentTrackRef.current);
+          clearYtMvHandoff();
+          unmountAllYtIframes();
         }
-      }, 4500);
+      }, 6000);
       return;
     }
 
@@ -7386,16 +7595,33 @@ export default function App() {
         resolvedAltYtVideoIdRef.current = altVid;
         setCachedUnblockedVideoId(track.title, track.artist, altVid);
 
-        const resumeAt = Math.floor(onlineAudioRef.current?.currentTime || currentTimeRef.current || 0);
-        pendingYtSeekRef.current = resumeAt > 2 ? resumeAt : null;
+        const liveSec = Math.max(0, onlineAudioRef.current?.currentTime || currentTimeRef.current || 0);
+        pendingYtSeekRef.current = liveSec > 1 ? Math.floor(liveSec) : null;
 
         if (ytMusicFallbackActiveRef.current) {
-          clearAudioElement(onlineAudio1Ref.current);
-          clearAudioElement(onlineAudio2Ref.current);
-          ytMusicFallbackActiveRef.current = false;
-        }
-        ytMusicFallbackTriedRef.current = false;
+          const handoffId = ++ytMvHandoffSessionRef.current;
+          ytMvHandoffActiveRef.current = true;
+          setIsYtMvBuffering(true);
+          ytBufferingExtendedRef.current = false;
+          loadOrMountYtChannel(altVid, curCh, 0, true, false);
+          setShowYoutubeVideo(true);
 
+          if (ytMvHandoffTimeoutRef.current) clearTimeout(ytMvHandoffTimeoutRef.current);
+          const sessionAtMount = playSessionIdRef.current;
+          ytMvHandoffTimeoutRef.current = setTimeout(() => {
+            if (
+              playSessionIdRef.current === sessionAtMount &&
+              ytMvHandoffActiveRef.current &&
+              ytMvHandoffSessionRef.current === handoffId
+            ) {
+              clearYtMvHandoff();
+              unmountAllYtIframes();
+            }
+          }, 6000);
+          return;
+        }
+
+        ytMusicFallbackTriedRef.current = false;
         ytHasStartedPlayingRef.current = false;
         ytBufferingExtendedRef.current = false;
         isPlayingRef.current = true;
@@ -7436,6 +7662,7 @@ export default function App() {
       loadOrMountYtChannel(originalVid, curCh, toPerceptualPlayerPercent(volumeRef.current));
     }
   };
+  handleToggleYoutubeVideoRef.current = handleToggleYoutubeVideo;
 
   // ─── Core play function ──────────────────────────────────────────────────
   const playTrackInternal = async (rawTrack: Track, isBackOrForward = false, isCrossfade = false) => {
@@ -7451,6 +7678,7 @@ export default function App() {
     }
     const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
     const myPlaySession = ++playSessionIdRef.current;
+    clearYtMvHandoff();
     userInitiatedPauseRef.current = false;
     resolvedAltYtVideoIdRef.current = null;
     pendingYtSeekRef.current = null;
@@ -7464,10 +7692,12 @@ export default function App() {
     ytExpectStartNearZeroRef.current = true;
     desktopSeekCooldownRef.current = { targetTime: 0, expiresAt: Date.now() + 2800 };
 
+    // Unlock WebAudio synchronously inside user gesture on both Desktop and Web before any async await
+    ensureAudioContextRunning();
+
     // Mobile / iOS WebKit: Prime audio elements synchronously during user gesture BEFORE any await
     if (isWebShim) {
       try {
-        ensureAudioContextRunning();
         if (onlineAudio1Ref.current) {
           (onlineAudio1Ref.current as any).playsInline = true;
           if (!onlineAudio1Ref.current.src || onlineAudio1Ref.current.src.startsWith('data:audio/wav')) {
@@ -10155,8 +10385,10 @@ export default function App() {
           return t;
         });
 
-        const hasSaved = updated.some(t => t.id === savedTrack.id || (t.path_or_url && t.path_or_url === savedTrack.path_or_url));
-        const nextTracks = hasSaved ? updated : [savedTrack, ...updated];
+        const remaining = updated.filter(
+          t => t.id !== savedTrack.id && (!savedTrack.path_or_url || t.path_or_url !== savedTrack.path_or_url)
+        );
+        const nextTracks = [savedTrack, ...remaining];
         tracksRef.current = nextTracks;
         return nextTracks;
       });
@@ -11437,6 +11669,33 @@ export default function App() {
           {/* Desktop Floating Header Bar (Overlay) */}
           {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2)) && renderDesktopYtHeader()}
 
+          {/* Smooth Cover-Art Poster Overlay while MV iframe buffers */}
+          {isYtMvBuffering && showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2) && (
+            <div className="absolute inset-0 z-10 bg-black pointer-events-none select-none overflow-hidden">
+              {currentTrack?.cover_art && (
+                <img
+                  src={optimizeThumbnailUrl(currentTrack.cover_art, currentTrack.path_or_url || currentTrack.id)}
+                  alt={currentTrack.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover opacity-80"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+              <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 border border-white/15 text-[11px] font-medium text-white">
+                <Loader2 className="w-3 h-3 animate-spin" style={{ color: activeAccentColor }} />
+                <span>
+                  {pickLang(language, {
+                    vi: 'Đang chuyển sang MV...',
+                    en: 'Loading MV...',
+                    ja: 'MVに切り替え中...',
+                    zh: '正在切换至 MV...',
+                    ko: 'MV로 전환 중...',
+                  })}
+                </span>
+              </div>
+            </div>
+          )}
+
           <iframe
             key={ytIframeSrc1}
             ref={ytIframe1Ref}
@@ -11511,6 +11770,34 @@ export default function App() {
 
           {/* Desktop Floating Header Bar (Overlay) */}
           {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1)) && renderDesktopYtHeader()}
+
+          {/* Smooth Cover-Art Poster Overlay while MV iframe buffers */}
+          {isYtMvBuffering && showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1) && (
+            <div className="absolute inset-0 z-10 bg-black pointer-events-none select-none overflow-hidden">
+              {currentTrack?.cover_art && (
+                <img
+                  src={optimizeThumbnailUrl(currentTrack.cover_art, currentTrack.path_or_url || currentTrack.id)}
+                  alt={currentTrack.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover opacity-80"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+              <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 border border-white/15 text-[11px] font-medium text-white">
+                <Loader2 className="w-3 h-3 animate-spin" style={{ color: activeAccentColor }} />
+                <span>
+                  {pickLang(language, {
+                    vi: 'Đang chuyển sang MV...',
+                    en: 'Loading MV...',
+                    ja: 'MVに切り替え中...',
+                    zh: '正在切换至 MV...',
+                    ko: 'MV로 전환 중...',
+                  })}
+                </span>
+              </div>
+            </div>
+          )}
+
           <iframe
             key={ytIframeSrc2}
             ref={ytIframe2Ref}
@@ -11916,6 +12203,7 @@ export default function App() {
                 accentColor={activeAccentColor}
                 overlay
                 fadingOut={isSpyJamSplashFading}
+                ready={isSpyJamSplashReady}
               />
             )}
           </div>

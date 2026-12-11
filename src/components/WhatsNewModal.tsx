@@ -26,11 +26,11 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
     {
       icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
       tag: pickLang(language, {
-        vi: 'Hiệu năng tối ưu • v1.4.3',
-        en: 'Performance Engine • v1.4.3',
-        ja: 'パフォーマンス強化 • v1.4.3',
-        zh: '性能优化 • v1.4.3',
-        ko: '성능 최적화 • v1.4.3',
+        vi: 'Hiệu năng tối ưu • v1.4.4',
+        en: 'Performance Engine • v1.4.4',
+        ja: 'パフォーマンス強化 • v1.4.4',
+        zh: '性能优化 • v1.4.4',
+        ko: '성능 최적화 • v1.4.4',
       }),
       title: pickLang(language, {
         vi: 'YouTube Audio-Only mặc định, Windows EcoQoS, Cache bìa đĩa & Chế độ nhẹ',

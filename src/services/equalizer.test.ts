@@ -64,6 +64,11 @@ function installMockWebAudio() {
   const destination = createMockNode('AudioDestinationNode');
   const gainNodes: Array<MockAudioNode & Record<string, unknown>> = [];
   const analyserNodes: Array<MockAudioNode & Record<string, unknown>> = [];
+  const createMediaElementSourceSpy = vi.fn(() => {
+    const n = createMockNode('MediaElementAudioSourceNode');
+    createdNodes.push(n);
+    return n;
+  });
 
   class MockAudioContext {
     currentTime = 1.0;
@@ -115,6 +120,7 @@ function installMockWebAudio() {
       sampleRate,
       getChannelData: () => new Float32Array(length),
     }));
+    createMediaElementSource = createMediaElementSourceSpy;
     createConvolver = createConvolverSpy;
     createDynamicsCompressor = createDynamicsCompressorSpy;
   }
@@ -146,10 +152,28 @@ function installMockWebAudio() {
     gainNodes,
     analyserNodes,
     destination,
+    createMediaElementSourceSpy,
     createConvolverSpy,
     createDynamicsCompressorSpy,
     createChannelSplitterSpy,
   };
+}
+
+function hasPathToNode(start: MockAudioNode, target: MockAudioNode): boolean {
+  const visited = new Set<MockAudioNode>();
+  const queue: MockAudioNode[] = [start];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur === target) return true;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    for (const next of cur.connections) {
+      if (!visited.has(next)) {
+        queue.push(next);
+      }
+    }
+  }
+  return false;
 }
 
 describe('equalizer dynamic DSP graph bypass', () => {
@@ -271,5 +295,58 @@ describe('equalizer dynamic DSP graph bypass', () => {
     eq.resumeAudioContextIfCreated();
     await Promise.resolve();
     expect(ctx.state).toBe('running');
+  });
+
+  it('always preserves a connected dry signal path from MediaElementAudioSourceNode to AudioDestinationNode across every DSP toggle', async () => {
+    const mock = installMockWebAudio();
+    const eq = await import('./equalizer');
+
+    const fakeAudioEl = { id: 'audio-el-1' } as unknown as HTMLAudioElement;
+    eq.attachAudioElementToEqualizer(fakeAudioEl);
+    expect(mock.createMediaElementSourceSpy).toHaveBeenCalledTimes(1);
+    const sourceNode = mock.createMediaElementSourceSpy.mock.results[0].value as MockAudioNode;
+    const preampNode = mock.gainNodes[0];
+
+    expect(hasPathToNode(preampNode, mock.destination)).toBe(true);
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+
+    // Toggle non-flat EQ, flat EQ, and disabled EQ
+    eq.applyEqualizerStateToGraph({
+      ...eq.DEFAULT_EQ_STATE,
+      enabled: true,
+      gains: [4.5, 2, 0, 0, 0, 0, 0, 0, 0, 3.5],
+      bassBoost: 40,
+    });
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+
+    eq.applyEqualizerStateToGraph({ ...eq.DEFAULT_EQ_STATE, enabled: true });
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+
+    eq.applyEqualizerStateToGraph({ ...eq.DEFAULT_EQ_STATE, enabled: false });
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+
+    // Toggle 3D Spatial ON -> OFF
+    eq.applyEqualizerStateToGraph({ ...eq.DEFAULT_EQ_STATE, enabled: true, spatial3D: true });
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+    eq.applyEqualizerStateToGraph({ ...eq.DEFAULT_EQ_STATE, enabled: true, spatial3D: false });
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+
+    // Toggle Reverb ON -> OFF
+    eq.setAudioReverbMix(0.45);
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+    eq.setAudioReverbMix(0);
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+
+    // Toggle Vocal Cut ON -> OFF
+    eq.setVocalCutEnabled(true);
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+    eq.setVocalCutEnabled(false);
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+
+    // Toggle Loudness Normalization ON -> OFF
+    eq.setLoudnessNormalizationEnabled(true);
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
+    eq.setLoudnessNormalizationEnabled(false);
+    expect(hasPathToNode(sourceNode, mock.destination)).toBe(true);
   });
 });

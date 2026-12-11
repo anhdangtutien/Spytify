@@ -1,6 +1,6 @@
 import { CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-export const TIMELINE_TARGET_FPS = 12;
+export const TIMELINE_TARGET_FPS = 24;
 
 export interface SmoothProgressSnapshot {
   trackId: string | null;
@@ -30,7 +30,7 @@ export interface SmoothProgressComputation {
 }
 
 /**
- * Computes normalized progress ratio plus a stepped GPU transition (capped at 12fps)
+ * Computes normalized progress ratio plus a stepped GPU transition (capped at 24fps)
  * between discrete playback ticks while snapping immediately on seeks, track changes,
  * pauses, or drags.
  */

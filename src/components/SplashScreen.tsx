@@ -225,6 +225,7 @@ interface SpyJamLoadingScreenProps {
   seasonalTheme?: SeasonalThemeMode;
   accentColor?: string;
   fadingOut?: boolean;
+  ready?: boolean;
   overlay?: boolean;
 }
 
@@ -236,10 +237,25 @@ export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
   seasonalTheme,
   accentColor = '#ff2a55',
   fadingOut = false,
+  ready = false,
   overlay = false,
 }) => {
   const effectiveSeasonal = readStoredSeasonalTheme(seasonalTheme);
   const palette = resolveSplashPalette(themeMode, effectiveSeasonal, accentColor, 'spyjam');
+  const [progress, setProgress] = useState<number>(0.08);
+
+  useEffect(() => {
+    if (ready || fadingOut) {
+      setProgress(1);
+      return;
+    }
+    const rafId = requestAnimationFrame(() => {
+      setProgress((prev) => (prev < 0.78 ? 0.78 : prev));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [ready, fadingOut]);
+
+  const effectiveProgress = ready || fadingOut ? 1 : progress;
 
   return (
     <div
@@ -257,10 +273,6 @@ export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
         @keyframes spyjamLogoBreathe {
           0%, 100% { transform: scale(1) translateY(0px); }
           50% { transform: scale(1.06) translateY(-3px); }
-        }
-        @keyframes spyjamBarSlide {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(220%); }
         }
         @keyframes spytifySplashTwinkle {
           0%, 100% { opacity: 0.25; transform: scale(0.85); }
@@ -298,10 +310,15 @@ export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
         className="relative mt-3 w-28 h-[2px] rounded-full overflow-hidden"
       >
         <div
-          className="w-12 h-full rounded-full"
+          className="w-full h-full rounded-full"
           style={{
             background: palette.barBackground,
-            animation: 'spyjamBarSlide 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite',
+            transform: `scaleX(${effectiveProgress})`,
+            transformOrigin: 'left center',
+            transition:
+              ready || fadingOut
+                ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+                : 'transform 550ms cubic-bezier(0.16, 1, 0.3, 1)',
           }}
         />
       </div>

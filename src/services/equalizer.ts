@@ -281,14 +281,10 @@ let isReverbConnected: boolean | null = null;
 let isVocalCutConnected: boolean | null = null;
 let isLoudnessConnected: boolean | null = null;
 
-function safeDisconnect(from: AudioNode | null, to?: AudioNode | null): void {
-  if (!from) return;
+function safeDisconnect(from: AudioNode | null, to: AudioNode | null): void {
+  if (!from || !to) return;
   try {
-    if (to) {
-      from.disconnect(to);
-    } else {
-      from.disconnect();
-    }
+    from.disconnect(to);
   } catch {}
 }
 
@@ -744,6 +740,9 @@ export function attachAudioElementToEqualizer(element: HTMLAudioElement | null |
   if (typeof window !== 'undefined' && (window as any).__TAURI_WEB_SHIM__) return;
   const ctx = getOrCreateAudioContext();
   if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
 
   if (!initAudioGraph() || !preampNode) return;
 

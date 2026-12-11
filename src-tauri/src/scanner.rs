@@ -57,26 +57,35 @@ pub fn scan_folder<P: AsRef<Path>>(folder_path: P) -> Vec<Track> {
     crate::proxy::register_allowed_audio_root(path);
 
     // Step 1: Collect all audio candidate file paths recursively (following symlinks/junctions)
-    let audio_files: Vec<PathBuf> = WalkDir::new(path)
+    // paired with modified timestamp so newest downloaded/added files stay at the top.
+    let mut audio_files_with_mtime: Vec<(PathBuf, std::time::SystemTime)> = WalkDir::new(path)
         .follow_links(true)
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
         .filter_map(|e| {
-            let path = e.path();
-            if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+            let file_path = e.path();
+            if let Some(ext) = file_path.extension().and_then(|s| s.to_str()) {
                 if SUPPORTED_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
-                    return Some(path.to_path_buf());
+                    let mtime = e
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .or_else(|| fs::metadata(file_path).and_then(|m| m.modified()).ok())
+                        .unwrap_or(std::time::UNIX_EPOCH);
+                    return Some((file_path.to_path_buf(), mtime));
                 }
             }
             None
         })
         .collect();
 
-    // Step 2: Extract metadata in parallel across all CPU cores with Rayon
-    let tracks: Vec<Track> = audio_files
+    audio_files_with_mtime.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    // Step 2: Extract metadata in parallel across all CPU cores with Rayon (preserves sorted order)
+    let tracks: Vec<Track> = audio_files_with_mtime
         .par_iter()
-        .filter_map(|file_path| extract_track_info(file_path))
+        .filter_map(|(file_path, _)| extract_track_info(file_path))
         .collect();
 
     crate::proxy::prune_cover_cache(400, 80 * 1024 * 1024);
