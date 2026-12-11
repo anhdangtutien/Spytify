@@ -1,6 +1,6 @@
 {
-  "name": "Spy Jam — Spytify Community",
-  "short_name": "Spy Jam",
+  "name": "Spytify",
+  "short_name": "Spytify",
   "description": "Trạm sóng cộng đồng Spy Jam, phòng thoại thời gian thực và Spytify Remote",
   "start_url": "./",
   "display": "standalone",
