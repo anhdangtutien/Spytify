@@ -901,13 +901,21 @@ impl Downloader {
             &original_track.album
         };
 
-        // Write tags into audio files on disk; skip .mp4 video containers to avoid rewriting video atoms
+        // Write tags into audio files on disk; for .mp4 containers, persist per-track cover cache
+        // (inheriting from sibling .mp3/.m4a if needed) instead of rewriting video atoms.
         let is_mp4_container = file_path
             .extension()
             .and_then(|e| e.to_str())
             .map(|e| e.eq_ignore_ascii_case("mp4"))
             .unwrap_or(false);
-        if !is_mp4_container {
+        let mut cached_mp4_cover_url: Option<String> = None;
+        if is_mp4_container {
+            if let Some((bytes, mime)) = cover_art {
+                cached_mp4_cover_url = scanner::save_track_cover_cache(file_path, bytes, mime);
+            } else if let Some((sibling_bytes, sibling_mime)) = scanner::extract_sibling_audio_cover_bytes(file_path) {
+                cached_mp4_cover_url = scanner::save_track_cover_cache(file_path, &sibling_bytes, &sibling_mime);
+            }
+        } else {
             let _ = scanner::write_metadata(file_path, title, artist, album, cover_art);
         }
 
@@ -922,7 +930,7 @@ impl Downloader {
                 local_track.album = album.to_string();
             }
             if local_track.cover_art.is_none() {
-                local_track.cover_art = original_track.cover_art.clone();
+                local_track.cover_art = cached_mp4_cover_url.or_else(|| original_track.cover_art.clone());
             }
             Ok(local_track)
         } else {
@@ -934,7 +942,7 @@ impl Downloader {
                 album: album.to_string(),
                 duration_secs: original_track.duration_secs,
                 path_or_url: path_str,
-                cover_art: original_track.cover_art.clone(),
+                cover_art: cached_mp4_cover_url.or_else(|| original_track.cover_art.clone()),
                 source: TrackSource::Local,
                 file_size_bytes: fs::metadata(file_path).map(|m| m.len()).ok(),
             })

@@ -18,7 +18,6 @@ let decodingRingtonePromise: Promise<AudioBuffer | null> | null = null;
 const activeOwners: Map<string, RingtoneVariant> = new Map();
 const activeNodes: Set<{ osc: OscillatorNode; gain: GainNode }> = new Set();
 let unlockAttached = false;
-let audioPrimed = false;
 
 function getVolumeForVariant(variant: RingtoneVariant): number {
   return variant === 'outgoing' ? 0.55 : 0.85;
@@ -147,55 +146,13 @@ function attachUnlockListeners(): void {
   }
   unlockAttached = true;
   const unlock = () => {
-    const AudioCtx = getAudioContextConstructor();
-    if (AudioCtx) {
-      if (!activeCtx || activeCtx.state === 'closed') {
-        activeCtx = new AudioCtx();
-      }
-      if (activeCtx.state === 'suspended') {
-        activeCtx.resume().catch(() => {});
-      }
+    if (activeCtx && activeCtx.state === 'suspended') {
+      activeCtx.resume().catch(() => {});
     }
 
-    if (isRinging) {
-      if (activeAudio && activeAudio.paused) {
-        activeAudio.muted = false;
-        activeAudio.play().catch(() => {});
-      }
-      return;
-    }
-
-    // Pre-prime the shared Audio element silently on first user gesture so future
-    // incoming calls (arriving asynchronously via Realtime without user gesture) can play!
-    if (!audioPrimed) {
-      audioPrimed = true;
-      const audio = ensureRingtoneAudio();
-      if (audio && audio.paused) {
-        const prevMuted = audio.muted;
-        audio.muted = true;
-        try {
-          const p = audio.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              if (!isRinging) {
-                try {
-                  audio.pause();
-                  audio.currentTime = 0;
-                } catch {}
-              }
-              audio.muted = prevMuted;
-            }).catch(() => {
-              audio.muted = prevMuted;
-              audioPrimed = false;
-            });
-          } else {
-            audio.muted = prevMuted;
-          }
-        } catch {
-          audio.muted = prevMuted;
-          audioPrimed = false;
-        }
-      }
+    if (isRinging && activeAudio && activeAudio.paused) {
+      activeAudio.muted = false;
+      activeAudio.play().catch(() => {});
     }
   };
   window.addEventListener('pointerdown', unlock, { passive: true, capture: true });

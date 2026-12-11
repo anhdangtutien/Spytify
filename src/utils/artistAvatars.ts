@@ -1,4 +1,15 @@
+import { invoke } from '@tauri-apps/api/core';
 import { optimizeThumbnailUrl } from './trackUtils';
+
+const ARTIST_AVATAR_MISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isDesktopTauriRuntime(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    '__TAURI_INTERNALS__' in window &&
+    !(window as unknown as { __TAURI_WEB_SHIM__?: boolean }).__TAURI_WEB_SHIM__
+  );
+}
 
 export const INVALID_DEEZER_AVATAR_HASHES: readonly string[] = [
   '3bdd07e6653666b8885b59c522ab3deb', // Deezer blank silhouette
@@ -384,40 +395,28 @@ export const fetchArtistPortraitOnline = async (artistName: string): Promise<str
     ) {
       return cached;
     }
-  } catch {}
-
-  // 1. Try Deezer Public API
-  try {
-    const res = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(clean)}&limit=5`);
-    if (res.ok) {
-      const json = await res.json();
-      if (json?.data && Array.isArray(json.data) && json.data.length > 0) {
-        const validCandidates = json.data.filter((item: any) =>
-          isValidArtistAvatarUrl(item?.picture_big || item?.picture_medium)
-        );
-        if (validCandidates.length > 0) {
-          // Prefer exact artist name match first, then highest fan count
-          const exactMatches = validCandidates.filter(
-            (item: any) => String(item?.name || '').trim().toLowerCase() === cleanNorm
-          );
-          const pool = exactMatches.length > 0 ? exactMatches : validCandidates;
-          const bestArtist = pool.reduce((max: any, item: any) =>
-            !max || (item.nb_fan || 0) > (max.nb_fan || 0) ? item : max,
-            null
-          );
-
-          const pic = bestArtist?.picture_big || bestArtist?.picture_medium;
-          if (isValidArtistAvatarUrl(pic) && pic) {
-            try {
-              localStorage.setItem(`spytify_artist_avatar_v2_${cleanNorm}`, pic);
-              localStorage.setItem(`spytify_artist_avatar_v2_${norm}`, pic);
-            } catch {}
-            return pic;
-          }
-        }
+    const missedAtRaw = localStorage.getItem(`spytify_artist_avatar_miss_v1_${cleanNorm}`);
+    if (missedAtRaw) {
+      const missedAt = Number(missedAtRaw);
+      if (Number.isFinite(missedAt) && Date.now() - missedAt < ARTIST_AVATAR_MISS_TTL_MS) {
+        return null;
       }
     }
   } catch {}
+
+  // 1. Try Deezer Public API via Tauri Rust backend (avoids WebView2/browser CORS errors in DevTools)
+  if (isDesktopTauriRuntime()) {
+    try {
+      const pic = await invoke<string | null>('fetch_artist_portrait', { artistName: clean });
+      if (isValidArtistAvatarUrl(pic) && pic) {
+        try {
+          localStorage.setItem(`spytify_artist_avatar_v2_${cleanNorm}`, pic);
+          localStorage.setItem(`spytify_artist_avatar_v2_${norm}`, pic);
+        } catch {}
+        return pic;
+      }
+    } catch {}
+  }
 
   // 2. Fallback to Apple iTunes Search API (has Access-Control-Allow-Origin: * for web & iOS PWA browsers)
   try {
@@ -435,6 +434,10 @@ export const fetchArtistPortraitOnline = async (artistName: string): Promise<str
         return highRes;
       }
     }
+  } catch {}
+
+  try {
+    localStorage.setItem(`spytify_artist_avatar_miss_v1_${cleanNorm}`, String(Date.now()));
   } catch {}
 
   return null;

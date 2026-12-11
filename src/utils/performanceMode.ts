@@ -1,0 +1,95 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export type PerformanceMode = 'high' | 'medium' | 'low';
+
+export interface PerformanceProfile {
+  mode: PerformanceMode;
+  visualizerFps: number;
+  timelineFps: number;
+  christmasFps: number;
+  lowPowerCss: boolean;
+}
+
+export const PERFORMANCE_MODE_STORAGE_KEY = 'spytify_performance_mode';
+export const LEGACY_LOW_POWER_STORAGE_KEY = 'spytify_low_power_mode';
+export const PERFORMANCE_MODE_EVENT = 'spytify:performance-mode-changed';
+
+const PERFORMANCE_PROFILES: Record<PerformanceMode, PerformanceProfile> = {
+  high: {
+    mode: 'high',
+    visualizerFps: 60,
+    timelineFps: 60,
+    christmasFps: 30,
+    lowPowerCss: false,
+  },
+  medium: {
+    mode: 'medium',
+    visualizerFps: 24,
+    timelineFps: 24,
+    christmasFps: 18,
+    lowPowerCss: false,
+  },
+  low: {
+    mode: 'low',
+    visualizerFps: 0,
+    timelineFps: 12,
+    christmasFps: 0,
+    lowPowerCss: true,
+  },
+};
+
+function isDesktopTauriRuntime(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    '__TAURI_INTERNALS__' in window &&
+    !(window as unknown as { __TAURI_WEB_SHIM__?: boolean }).__TAURI_WEB_SHIM__
+  );
+}
+
+export function normalizePerformanceMode(raw?: string | null): PerformanceMode | null {
+  if (raw === 'high' || raw === 'medium' || raw === 'low') {
+    return raw;
+  }
+  return null;
+}
+
+export function getPerformanceMode(): PerformanceMode {
+  try {
+    if (typeof localStorage === 'undefined') return 'medium';
+    const saved = normalizePerformanceMode(localStorage.getItem(PERFORMANCE_MODE_STORAGE_KEY));
+    if (saved) return saved;
+    if (localStorage.getItem(LEGACY_LOW_POWER_STORAGE_KEY) === 'true') {
+      return 'low';
+    }
+  } catch {}
+  return 'medium';
+}
+
+export function getPerformanceProfile(mode?: PerformanceMode): PerformanceProfile {
+  const resolved = mode ?? getPerformanceMode();
+  return PERFORMANCE_PROFILES[resolved];
+}
+
+export function applyPerformanceModeToDom(mode: PerformanceMode): void {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  document.documentElement.classList.toggle('low-power-mode', PERFORMANCE_PROFILES[mode].lowPowerCss);
+}
+
+export function setPerformanceMode(mode: PerformanceMode): void {
+  const safeMode = normalizePerformanceMode(mode) ?? 'medium';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PERFORMANCE_MODE_STORAGE_KEY, safeMode);
+      localStorage.setItem(LEGACY_LOW_POWER_STORAGE_KEY, safeMode === 'low' ? 'true' : 'false');
+    }
+  } catch {}
+
+  applyPerformanceModeToDom(safeMode);
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PERFORMANCE_MODE_EVENT, { detail: { mode: safeMode } }));
+    if (isDesktopTauriRuntime()) {
+      invoke('set_performance_mode', { mode: safeMode }).catch(() => {});
+    }
+  }
+}

@@ -16,6 +16,7 @@ import { DesktopMiniBar } from './components/DesktopMiniBar';
 import { CustomTitleBar } from './components/CustomTitleBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { startIncomingRingtone, stopIncomingRingtone } from './utils/ringtone';
+import { getPerformanceMode, setPerformanceMode } from './utils/performanceMode';
 import {
   MAX_CUSTOM_SLEEP_MINUTES,
   SLEEP_TIMER_END_OF_ALBUM,
@@ -9048,12 +9049,8 @@ export default function App() {
       handleNextRef.current(true);
     }).then(fn => { unlistenNext = fn; });
 
-    // Đồng bộ chế độ Efficiency Mode (EcoQoS) nếu người dùng đang bật Chế độ hiệu năng nhẹ
-    try {
-      if (localStorage.getItem('spytify_low_power_mode') === 'true') {
-        invoke('set_efficiency_mode', { enabled: true }).catch(() => {});
-      }
-    } catch {}
+    // Đồng bộ chế độ hiệu năng 3 mức (high / medium / low) ngay khi khởi động
+    setPerformanceMode(getPerformanceMode());
 
     // Lắng nghe trạng thái cửa sổ từ Tauri backend (minimized / hidden / normal)
     listen<string>('app-window-state', (event) => {
@@ -10364,11 +10361,29 @@ export default function App() {
     );
 
     try {
-      const savedTrack = await invoke<Track>('download_track', {
-        track,
+      const normTitle = track.title.trim().toLowerCase();
+      const normArtist = track.artist.trim().toLowerCase();
+      const inheritedCover =
+        track.cover_art ||
+        tracksRef.current.find(
+          t =>
+            Boolean(t.cover_art) &&
+            t.title.trim().toLowerCase() === normTitle &&
+            t.artist.trim().toLowerCase() === normArtist
+        )?.cover_art;
+      const trackToDownload = inheritedCover && !track.cover_art
+        ? { ...track, cover_art: inheritedCover }
+        : track;
+
+      const rawSavedTrack = await invoke<Track>('download_track', {
+        track: trackToDownload,
         targetDir: downloadFolder || null,
         mode: effectiveMode,
       });
+      const savedTrack =
+        !rawSavedTrack.cover_art && trackToDownload.cover_art
+          ? { ...rawSavedTrack, cover_art: trackToDownload.cover_art }
+          : rawSavedTrack;
 
       // Crucial fix: Mark the online track as downloaded in-place so its row in the current table remains intact,
       // and prepend savedTrack so it's instantly visible under "Nhạc trên máy" without breaking track tables!

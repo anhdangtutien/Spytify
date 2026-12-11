@@ -24,13 +24,14 @@ use tauri::{
     Emitter, Manager, State, WindowEvent,
 };
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 
 static RELATED_CACHE: Mutex<Option<HashMap<String, Vec<SearchResult>>>> = Mutex::new(None);
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static IS_EXITING: AtomicBool = AtomicBool::new(false);
-static LOW_POWER_EFFICIENCY: AtomicBool = AtomicBool::new(false);
+// 0 = low (super eco), 1 = medium (eco light / default), 2 = high (smooth FPS)
+static PERFORMANCE_MODE_LEVEL: AtomicU8 = AtomicU8::new(1);
 static WINDOW_BACKGROUND_EFFICIENCY: AtomicBool = AtomicBool::new(false);
 
 struct PendingDeepLinkState(Mutex<Option<String>>);
@@ -510,18 +511,95 @@ pub fn set_webview_memory_usage_low(_app: &tauri::AppHandle, _low: bool) {}
 
 pub fn refresh_efficiency_mode(app: &tauri::AppHandle) {
     let background_only = WINDOW_BACKGROUND_EFFICIENCY.load(Ordering::SeqCst);
-    let low_mem = LOW_POWER_EFFICIENCY.load(Ordering::SeqCst) || background_only;
+    let level = PERFORMANCE_MODE_LEVEL.load(Ordering::SeqCst);
+    let eco_cpu = background_only || level == 0;
+    let low_mem = background_only || level <= 1;
     std::thread::spawn(move || {
-        set_process_tree_efficiency_mode(background_only);
+        set_process_tree_efficiency_mode(eco_cpu);
     });
     set_webview_memory_usage_low(app, low_mem);
 }
 
 #[tauri::command]
-fn set_efficiency_mode(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    LOW_POWER_EFFICIENCY.store(enabled, Ordering::SeqCst);
+fn set_performance_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    let level = match mode.trim().to_ascii_lowercase().as_str() {
+        "low" => 0,
+        "high" => 2,
+        _ => 1,
+    };
+    PERFORMANCE_MODE_LEVEL.store(level, Ordering::SeqCst);
     refresh_efficiency_mode(&app);
     Ok(())
+}
+
+#[tauri::command]
+fn set_efficiency_mode(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    PERFORMANCE_MODE_LEVEL.store(if enabled { 0 } else { 1 }, Ordering::SeqCst);
+    refresh_efficiency_mode(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn fetch_artist_portrait(artist_name: String) -> Result<Option<String>, String> {
+    let clean = artist_name.trim().to_string();
+    if clean.len() < 2 {
+        return Ok(None);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .user_agent("Spytify/1.4")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let Ok(res) = client
+        .get("https://api.deezer.com/search/artist")
+        .query(&[("q", clean.as_str()), ("limit", "5")])
+        .send()
+        .await
+    else {
+        return Ok(None);
+    };
+    if !res.status().is_success() {
+        return Ok(None);
+    }
+    let Ok(json) = res.json::<serde_json::Value>().await else {
+        return Ok(None);
+    };
+    let Some(items) = json.get("data").and_then(|d| d.as_array()) else {
+        return Ok(None);
+    };
+    let clean_norm = clean.to_lowercase();
+    let valid: Vec<(bool, u64, String)> = items
+        .iter()
+        .filter_map(|item| {
+            let pic = item
+                .get("picture_big")
+                .or_else(|| item.get("picture_medium"))
+                .and_then(|v| v.as_str())?
+                .trim();
+            if !pic.starts_with("http") || pic.contains("/images/artist//") {
+                return None;
+            }
+            let exact = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(|n| n.trim().to_lowercase() == clean_norm)
+                .unwrap_or(false);
+            let fans = item.get("nb_fan").and_then(|v| v.as_u64()).unwrap_or(0);
+            Some((exact, fans, pic.to_string()))
+        })
+        .collect();
+    if valid.is_empty() {
+        return Ok(None);
+    }
+    let best = if valid.iter().any(|(exact, _, _)| *exact) {
+        valid
+            .into_iter()
+            .filter(|(exact, _, _)| *exact)
+            .max_by_key(|(_, fans, _)| *fans)
+    } else {
+        valid.into_iter().max_by_key(|(_, fans, _)| *fans)
+    };
+    Ok(best.map(|(_, _, pic)| pic))
 }
 
 #[tauri::command]
@@ -2918,6 +2996,8 @@ pub fn run() {
             download_track,
             trim_memory,
             set_efficiency_mode,
+            set_performance_mode,
+            fetch_artist_portrait,
             get_lan_stream_info,
             resolve_youtube_music_stream,
             check_youtube_embeddable,

@@ -12,7 +12,7 @@ import {
   Monitor, MonitorOff, Image as ImageIcon, Paperclip, Maximize2, Minimize2, LayoutGrid, Download, Tag, FileText,
   ListMusic, SkipForward, Square, AlertTriangle, LogOut,
   Video, VideoOff, ChevronDown, ChevronUp, ChevronRight, Bell, BellOff, Move, Menu,
-  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv, Upload, Crop, User as UserIcon, CornerUpLeft, Smile, Pin, Pencil, History
+  Sun, Moon, Globe, Laptop, Home, FolderPlus, Tv, Upload, Crop, User as UserIcon, CornerUpLeft, Smile, Pin, Pencil, History, RefreshCw
 } from 'lucide-react';
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, MessageEditHistoryEntry, MessageReplyRef, SharedAlbumEmbed, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
@@ -2699,9 +2699,39 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     livekitVoice.setAudioOutputDevice(selectedAudioOutputId);
   }, [selectedAudioOutputId]);
 
-  const refreshAudioDevices = async () => {
+  const formatMicAccessError = (err: unknown): string => {
+    const errName = (err as { name?: string })?.name || '';
+    if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+      return language === 'vi'
+        ? '🎙️ Trình duyệt/hệ thống đang chặn quyền Microphone. Hãy cấp quyền Micro rồi bấm Quét lại.'
+        : '🎙️ Microphone permission was denied. Please allow Microphone access and click Rescan.';
+    }
+    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      return language === 'vi'
+        ? '🎙️ Không tìm thấy thiết bị Microphone nào trên máy.'
+        : '🎙️ No microphone input device was found.';
+    }
+    if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+      return language === 'vi'
+        ? '🎙️ Microphone đang bận hoặc bị ứng dụng khác chiếm quyền.'
+        : '🎙️ Microphone is busy or in use by another application.';
+    }
+    return language === 'vi'
+      ? '🎙️ Không thể mở Microphone (hãy thử chọn thiết bị khác trong Cài đặt giọng nói).'
+      : '🎙️ Could not access Microphone (try selecting another input device in Voice Settings).';
+  };
+
+  const refreshAudioDevices = async (opts?: { requestPermission?: boolean }) => {
     try {
       if (!navigator.mediaDevices?.enumerateDevices) return;
+      if (opts?.requestPermission && navigator.mediaDevices.getUserMedia) {
+        try {
+          const probeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          probeStream.getTracks().forEach(t => t.stop());
+        } catch (permErr) {
+          showVoiceToast(formatMicAccessError(permErr));
+        }
+      }
       const devices = await navigator.mediaDevices.enumerateDevices();
       const inputs = devices.filter(d => d.kind === 'audioinput');
       const outputs = devices.filter(d => d.kind === 'audiooutput');
@@ -2712,12 +2742,59 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
   };
 
+  const acquireMicStreamWithFallback = async (opts: {
+    deviceId?: string;
+    noiseSuppression: boolean;
+    echoCancellation: boolean;
+  }): Promise<MediaStream> => {
+    const targetId = (opts.deviceId || '').trim();
+    const baseConstraints = buildMicConstraints({
+      noiseSuppression: opts.noiseSuppression,
+      echoCancellation: opts.echoCancellation,
+    });
+    const attempts: MediaStreamConstraints[] = [];
+    if (targetId) {
+      attempts.push({
+        audio: buildMicConstraints({
+          deviceId: targetId,
+          noiseSuppression: opts.noiseSuppression,
+          echoCancellation: opts.echoCancellation,
+        }),
+      });
+    }
+    attempts.push({ audio: baseConstraints });
+    if (targetId) {
+      attempts.push({ audio: { deviceId: { ideal: targetId } } });
+    }
+    attempts.push({ audio: true });
+
+    let lastErr: unknown = null;
+    for (let i = 0; i < attempts.length; i += 1) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(attempts[i]);
+      } catch (err: any) {
+        lastErr = err;
+        // Stop immediately on explicit permission denial rather than prompting repeatedly
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || err?.name === 'SecurityError') {
+          throw err;
+        }
+        if (i === 0 && targetId) {
+          console.warn('[Voice] Saved audio input device unavailable, falling back to default mic:', err?.name || err);
+        }
+      }
+    }
+    throw lastErr || new Error('Unable to acquire microphone stream');
+  };
+
   useEffect(() => {
-    refreshAudioDevices();
+    void refreshAudioDevices();
     if (navigator.mediaDevices?.addEventListener) {
-      navigator.mediaDevices.addEventListener('devicechange', refreshAudioDevices);
+      const handleDeviceChange = () => {
+        void refreshAudioDevices();
+      };
+      navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
       return () => {
-        navigator.mediaDevices.removeEventListener('devicechange', refreshAudioDevices);
+        navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
       };
     }
   }, []);
@@ -2822,21 +2899,10 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     // Nếu đang trong voice call, cập nhật stream mic và giữ nguyên đường Gain -> Noise Gate -> Outbound
     if (micStreamRef.current) {
       try {
-        const audioConstraints = buildMicConstraints({
+        const newStream = await acquireMicStreamWithFallback({
           deviceId: targetDeviceId,
           noiseSuppression: targetNs,
           echoCancellation: targetEc,
-        });
-        const newStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints }).catch(err => {
-          if (targetDeviceId) {
-            return navigator.mediaDevices.getUserMedia({
-              audio: buildMicConstraints({
-                noiseSuppression: targetNs,
-                echoCancellation: targetEc,
-              }),
-            });
-          }
-          throw err;
         });
         const newTrack = newStream.getAudioTracks()[0];
         if (newTrack) {
@@ -2853,7 +2919,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           if (audioContextRef.current && micGainRef.current && outboundStreamRef.current) {
             try {
               if (audioContextRef.current.state === 'suspended') {
-                audioContextRef.current.resume().catch(() => {});
+                await audioContextRef.current.resume().catch(() => {});
               }
               const newSource = audioContextRef.current.createMediaStreamSource(newStream);
               newSource.connect(micGainRef.current);
@@ -14392,27 +14458,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     };
 
     try {
-      const baseAudioConstraints = buildMicConstraints({
+      const stream = await acquireMicStreamWithFallback({
+        deviceId: selectedAudioInputIdRef.current || undefined,
         noiseSuppression: noiseSuppressionRef.current,
         echoCancellation: echoCancellationRef.current,
       });
-      const stream = await navigator.mediaDevices
-        .getUserMedia({
-          audio: selectedAudioInputIdRef.current
-            ? buildMicConstraints({
-                deviceId: selectedAudioInputIdRef.current,
-                noiseSuppression: noiseSuppressionRef.current,
-                echoCancellation: echoCancellationRef.current,
-              })
-            : baseAudioConstraints,
-        })
-        .catch((err: any) => {
-          if (selectedAudioInputIdRef.current) {
-            console.warn('[Voice] Saved audio input device unavailable, falling back to default mic:', err?.name || err);
-            return navigator.mediaDevices.getUserMedia({ audio: baseAudioConstraints });
-          }
-          throw err;
-        });
       stream.getAudioTracks().forEach(t => {
         t.enabled = !isMutedRef.current;
       });
@@ -14421,7 +14471,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
+        await audioCtx.resume().catch(() => {});
       }
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
@@ -14437,10 +14487,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       // Luồng mic đã qua gain + noise gate -> gửi tới cả P2P WebRTC và LiveKit SFU
       const outboundDest = audioCtx.createMediaStreamDestination();
       noiseGateGain.connect(outboundDest);
-      outboundDest.stream.getAudioTracks().forEach(t => {
+      const resolvedOutboundStream = audioCtx.state === 'running' ? outboundDest.stream : stream;
+      resolvedOutboundStream.getAudioTracks().forEach(t => {
         t.enabled = !isMutedRef.current;
       });
-      outboundStreamRef.current = outboundDest.stream;
+      outboundStreamRef.current = resolvedOutboundStream;
 
       micSourceNodeRef.current = source;
       audioContextRef.current = audioCtx;
@@ -14531,7 +14582,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           audioDeviceId: selectedAudioInputIdRef.current || undefined,
           noiseSuppression: noiseSuppressionRef.current,
           echoCancellation: echoCancellationRef.current,
-          micTrack: outboundDest.stream.getAudioTracks()[0] || null,
+          micTrack: resolvedOutboundStream.getAudioTracks()[0] || null,
           serverId: targetServerId,
         }
       ).then(ok => {
@@ -14602,7 +14653,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           payload: { action: 'screen_share', userId: myId, isScreenSharing: true },
         });
       }
-    } catch {
+    } catch (err) {
+      showVoiceToast(formatMicAccessError(err));
       connectedVoiceChannelRef.current = channelIdToConnect;
       connectedVoiceServerIdRef.current = targetServerId;
       setConnectedVoiceChannel(channelIdToConnect);
@@ -15225,32 +15277,17 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     try {
       setIsTestingMic(true);
       isTestingMicRef.current = true;
-      const fallbackConstraints = buildMicConstraints({
+      const stream = await acquireMicStreamWithFallback({
+        deviceId: selectedAudioInputIdRef.current || undefined,
         noiseSuppression: noiseSuppressionRef.current,
         echoCancellation: echoCancellationRef.current,
       });
-      const stream = await navigator.mediaDevices
-        .getUserMedia({
-          audio: selectedAudioInputIdRef.current
-            ? buildMicConstraints({
-                deviceId: selectedAudioInputIdRef.current,
-                noiseSuppression: noiseSuppressionRef.current,
-                echoCancellation: echoCancellationRef.current,
-              })
-            : fallbackConstraints,
-        })
-        .catch((err: any) => {
-          if (selectedAudioInputIdRef.current) {
-            return navigator.mediaDevices.getUserMedia({ audio: fallbackConstraints });
-          }
-          throw err;
-        });
       testStreamRef.current = stream;
       refreshAudioDevices();
 
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
+        await audioCtx.resume().catch(() => {});
       }
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
@@ -15274,6 +15311,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       loop();
     } catch (err) {
       console.warn('Cannot test microphone:', err);
+      showVoiceToast(formatMicAccessError(err));
       setIsTestingMic(false);
       isTestingMicRef.current = false;
     }
@@ -16719,27 +16757,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     };
 
     try {
-      const baseDmAudioConstraints = buildMicConstraints({
+      const stream = await acquireMicStreamWithFallback({
+        deviceId: selectedAudioInputIdRef.current || undefined,
         noiseSuppression: noiseSuppressionRef.current,
         echoCancellation: echoCancellationRef.current,
       });
-      const stream = await navigator.mediaDevices
-        .getUserMedia({
-          audio: selectedAudioInputIdRef.current
-            ? buildMicConstraints({
-                deviceId: selectedAudioInputIdRef.current,
-                noiseSuppression: noiseSuppressionRef.current,
-                echoCancellation: echoCancellationRef.current,
-              })
-            : baseDmAudioConstraints,
-        })
-        .catch((err: any) => {
-          if (selectedAudioInputIdRef.current) {
-            console.warn('[DM Voice] Saved audio input device unavailable, falling back to default mic:', err?.name || err);
-            return navigator.mediaDevices.getUserMedia({ audio: baseDmAudioConstraints });
-          }
-          throw err;
-        });
       stream.getAudioTracks().forEach(t => {
         t.enabled = !isMutedRef.current;
       });
@@ -16748,7 +16770,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
+        await audioCtx.resume().catch(() => {});
       }
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
@@ -16763,10 +16785,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
       const outboundDest = audioCtx.createMediaStreamDestination();
       noiseGateGain.connect(outboundDest);
-      outboundDest.stream.getAudioTracks().forEach(t => {
+      const resolvedOutboundStream = audioCtx.state === 'running' ? outboundDest.stream : stream;
+      resolvedOutboundStream.getAudioTracks().forEach(t => {
         t.enabled = !isMutedRef.current;
       });
-      outboundStreamRef.current = outboundDest.stream;
+      outboundStreamRef.current = resolvedOutboundStream;
 
       micSourceNodeRef.current = source;
       audioContextRef.current = audioCtx;
@@ -16812,7 +16835,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       };
       checkAudio();
       myVoiceParticipantRef.current = dmParticipant;
-    } catch {
+    } catch (err) {
+      showVoiceToast(formatMicAccessError(err));
       setIsMuted(true);
       myVoiceParticipantRef.current = { ...dmParticipant, isMuted: true };
     }
@@ -20105,7 +20129,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 return (
                 <div
                   className={`${
-                    hasDmCompactStage ? 'px-3 py-2.5 gap-2 max-h-[60%] overflow-y-auto' : 'p-4 gap-4'
+                    hasDmCompactStage ? 'px-3 py-2.5 gap-2 max-h-[78%] overflow-y-auto' : 'p-4 gap-4'
                   } border-b flex flex-col items-center justify-between flex-shrink-0 ${
                     isLight
                       ? 'bg-slate-100/95 border-slate-200'
@@ -20114,7 +20138,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 >
                   {/* Watch Party YouTube Stage slot trong cuộc gọi riêng 1-1 */}
                   {isDmWatchPartyExpanded && (
-                    <div ref={setWatchPartySlotEl} className="w-full h-[240px] sm:h-[300px] max-h-[38vh] flex-shrink-0" />
+                    <div ref={setWatchPartySlotEl} className="w-full h-[320px] sm:h-[420px] lg:h-[520px] max-h-[60vh] flex-shrink-0" />
                   )}
 
                   {/* Discord-style Screen Share Stage trong cuộc gọi riêng 1-1 */}
@@ -26367,9 +26391,24 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 }`}>
                   {/* Device Selector: Microphone */}
                   <div className="mb-4">
-                    <label className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                      {language === 'vi' ? 'Thiết bị đầu vào (Microphone)' : 'Input Device (Microphone)'}
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className={`block text-xs font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                        {language === 'vi' ? 'Thiết bị đầu vào (Microphone)' : 'Input Device (Microphone)'}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void refreshAudioDevices({ requestPermission: true })}
+                        title={language === 'vi' ? 'Cấp quyền & quét lại toàn bộ driver microphone' : 'Request permission & rescan microphone drivers'}
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium border flex items-center gap-1 transition-colors cursor-pointer ${
+                          isLight
+                            ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-600'
+                            : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>{language === 'vi' ? 'Quét lại' : 'Rescan'}</span>
+                      </button>
+                    </div>
                     <select
                       value={selectedAudioInputId}
                       onChange={e => handleSelectAudioInput(e.target.value)}

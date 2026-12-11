@@ -152,6 +152,11 @@ import {
 } from '../services/accountLifecycle';
 import { clearAppCache } from '../services/cacheCleanup';
 import {
+  PerformanceMode,
+  getPerformanceMode,
+  setPerformanceMode,
+} from '../utils/performanceMode';
+import {
   isLoudnessNormalizationEnabled,
   setLoudnessNormalizationEnabled,
 } from '../services/equalizer';
@@ -345,13 +350,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [loudnessNormEnabled, setLoudnessNormEnabledState] = useState<boolean>(() =>
     isLoudnessNormalizationEnabled()
   );
-  const [lowPowerMode, setLowPowerMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('spytify_low_power_mode') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [perfMode, setPerfMode] = useState<PerformanceMode>(() => getPerformanceMode());
   const [discordRpcStatus, setDiscordRpcStatus] = useState<DiscordRpcStatus>(() =>
     getDiscordRpcStatus()
   );
@@ -393,21 +392,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     window.dispatchEvent(new CustomEvent('spytify:discord-rpc-changed', { detail: { enabled: next } }));
   };
 
-  const handleToggleLowPowerMode = (next: boolean) => {
-    setLowPowerMode(next);
-    try {
-      localStorage.setItem('spytify_low_power_mode', next ? 'true' : 'false');
-    } catch {}
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.toggle('low-power-mode', next);
-    }
-    if (
-      typeof window !== 'undefined' &&
-      '__TAURI_INTERNALS__' in window &&
-      !(window as unknown as { __TAURI_WEB_SHIM__?: boolean }).__TAURI_WEB_SHIM__
-    ) {
-      invoke('set_efficiency_mode', { enabled: next }).catch(() => {});
-    }
+  const handleSelectPerformanceMode = (next: PerformanceMode) => {
+    setPerfMode(next);
+    setPerformanceMode(next);
   };
 
   const handleToggleLoudnessNorm = (next: boolean) => {
@@ -4742,41 +4729,119 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </button>
                   </div>
 
-                  {/* Low-Power / Reduced Blur Mode */}
-                  <div className="p-4 flex items-center justify-between gap-4">
+                  {/* 3-Tier Performance Mode Selector */}
+                  <div className="p-4 space-y-2.5">
                     <div className="min-w-0">
                       <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {pickLang(language, {
-                          vi: 'Chế độ hiệu năng nhẹ (Giảm tải GPU / RAM)',
-                          en: 'Low-Power Mode (Reduce GPU & RAM usage)',
-                          ja: '省電力モード (GPU / RAM 負荷軽減)',
-                          zh: '轻量节能模式 (降低 GPU / 内存占用)',
-                          ko: '저전력 모드 (GPU / RAM 사용량 감소)',
+                          vi: 'Hiệu năng ứng dụng',
+                          en: 'App Performance Mode',
+                          ja: 'アプリパフォーマンス',
+                          zh: '应用性能模式',
+                          ko: '앱 성능 모드',
                         })}
                       </p>
                       <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                         {pickLang(language, {
-                          vi: 'Tắt làm mờ kính, giảm hiệu ứng nền và bật luôn Efficiency Mode (EcoQoS) trên Windows kể cả khi đang mở cửa sổ.',
-                          en: 'Disable glass blur, decorative animations, and keep Windows Efficiency Mode (EcoQoS) active even while focused.',
-                          ja: 'ぼかし効果や装飾アニメを無効化し、表示中もWindowsの効率モード（EcoQoS）を維持します。',
-                          zh: '关闭毛玻璃和装饰动画，并在窗口聚焦时也持续启用 Windows 效率模式（EcoQoS）。',
-                          ko: '블러와 장식 애니메이션을 끄고 창이 활성화된 상태에서도 Windows 효율성 모드(EcoQoS)를 유지합니다.',
+                          vi: 'Chọn mức độ mượt giao diện, tiết kiệm RAM và tắt kính mờ phù hợp với máy.',
+                          en: 'Balance UI smoothness, RAM usage, and glass blur effects for your device.',
+                          ja: '描画の滑らかさ・RAM節約・すりガラス効果のバランスを選択します。',
+                          zh: '根据设备性能平衡界面流畅度、内存占用与毛玻璃效果。',
+                          ko: '기기에 맞게 화면 부드러움, RAM 절약 및 블러 효과를 선택하세요.',
                         })}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleLowPowerMode(!lowPowerMode)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
-                        lowPowerMode ? 'bg-emerald-500' : 'bg-zinc-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          lowPowerMode ? 'translate-x-6' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'high' as PerformanceMode,
+                            title: pickLang(language, {
+                              vi: 'Cao',
+                              en: 'High',
+                              ja: '高',
+                              zh: '高',
+                              ko: '높음',
+                            }),
+                            desc: pickLang(language, {
+                              vi: 'FPS mượt tối đa (60fps), giữ đầy đủ hiệu ứng & kính mờ.',
+                              en: 'Max smooth 60fps UI, full glass blur and animations.',
+                              ja: '最大60fpsの滑らかな描画、すりガラス・効果すべて有効。',
+                              zh: '最高 60fps 流畅界面，保留完整毛玻璃与动画。',
+                              ko: '최대 60fps 부드러운 화면과 모든 블러 효과 유지.',
+                            }),
+                          },
+                          {
+                            id: 'medium' as PerformanceMode,
+                            title: pickLang(language, {
+                              vi: 'Trung bình',
+                              en: 'Medium',
+                              ja: '標準 (Eco)',
+                              zh: '中 (均衡)',
+                              ko: '중간 (Eco)',
+                            }),
+                            desc: pickLang(language, {
+                              vi: 'Eco nhẹ (24fps), tiết kiệm RAM khi nghe nhạc.',
+                              en: 'Light Eco (24fps), reduced RAM usage while listening.',
+                              ja: 'ライトエコ（24fps）、メモリ消費を抑制。',
+                              zh: '轻量节能（24fps），听歌时更省内存。',
+                              ko: '라이트 에코 (24fps), 음악 감상 중 RAM 절약.',
+                            }),
+                          },
+                          {
+                            id: 'low' as PerformanceMode,
+                            title: pickLang(language, {
+                              vi: 'Thấp',
+                              en: 'Low (Super Eco)',
+                              ja: '低 (スーパーエコ)',
+                              zh: '低 (超级节能)',
+                              ko: '낮음 (슈퍼 에코)',
+                            }),
+                            desc: pickLang(language, {
+                              vi: 'Siêu Eco: tắt kính mờ, dừng hiệu ứng nền & bật Windows EcoQoS.',
+                              en: 'Super Eco: disable glass blur, pause ambient effects & Windows EcoQoS.',
+                              ja: 'スーパーエコ：ぼかし無効、背景停止・Windows EcoQoS有効。',
+                              zh: '超级节能：关闭毛玻璃、停止背景动效并启用 Windows EcoQoS。',
+                              ko: '슈퍼 에코: 블러 끄기, 배경 효과 중지 및 Windows EcoQoS.',
+                            }),
+                          },
+                        ]
+                      ).map(opt => {
+                        const isSelected = perfMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleSelectPerformanceMode(opt.id)}
+                            className={`text-left rounded-lg border px-3 py-2.5 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'border-emerald-500/80 bg-emerald-500/12'
+                                : isLight
+                                  ? 'border-slate-200 bg-white/70 hover:border-slate-300'
+                                  : 'border-white/10 bg-white/[0.03] hover:border-white/20'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                                {opt.title}
+                              </span>
+                              <span
+                                className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                                  isSelected
+                                    ? 'bg-emerald-500 ring-2 ring-emerald-500/30'
+                                    : isLight
+                                      ? 'bg-slate-300'
+                                      : 'bg-zinc-600'
+                                }`}
+                              />
+                            </div>
+                            <p className={`text-[11px] leading-snug mt-1 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                              {opt.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Version updater */}

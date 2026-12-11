@@ -4,6 +4,7 @@ import { LanguageCode, getTranslation } from '../locales/i18n';
 import { Track } from '../types';
 import { MarqueeText } from './MarqueeText';
 import { getReadableAccentColor } from '../utils/trackUtils';
+import { getPerformanceProfile, PERFORMANCE_MODE_EVENT } from '../utils/performanceMode';
 import {
   EqualizerState,
   loadEqualizerState,
@@ -192,9 +193,11 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
     let animationId = 0;
     let lastTime = performance.now();
-    const FRAME_INTERVAL = 1000 / 24; // Smooth 24fps waveform physics when focused (0fps when paused/blurred)
+    let frameFps = getPerformanceProfile().visualizerFps;
+    let frameInterval = frameFps > 0 ? 1000 / frameFps : Number.POSITIVE_INFINITY;
     let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
     const isPaused = () =>
+      frameFps <= 0 ||
       document.hidden ||
       isWindowBlurred ||
       document.documentElement.classList.contains('app-minimized') ||
@@ -203,7 +206,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
     const renderLoop = (now: number) => {
       animationId = 0;
       if (isPaused()) return;
-      if (now - lastTime < FRAME_INTERVAL) {
+      if (now - lastTime < frameInterval) {
         animationId = requestAnimationFrame(renderLoop);
         return;
       }
@@ -401,8 +404,14 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
     const startLoop = () => {
       if (animationId || isPaused()) return;
-      lastTime = performance.now() - FRAME_INTERVAL;
+      lastTime = performance.now() - frameInterval;
       animationId = requestAnimationFrame(renderLoop);
+    };
+
+    const handlePerformanceModeChange = () => {
+      frameFps = getPerformanceProfile().visualizerFps;
+      frameInterval = frameFps > 0 ? 1000 / frameFps : Number.POSITIVE_INFINITY;
+      handleVisibilityChange();
     };
 
     const handleVisibilityChange = () => {
@@ -440,6 +449,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleBlur);
     window.addEventListener('focus', handleFocus);
+    window.addEventListener(PERFORMANCE_MODE_EVENT, handlePerformanceModeChange);
 
     return () => {
       if (animationId) cancelAnimationFrame(animationId);
@@ -447,6 +457,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener(PERFORMANCE_MODE_EVENT, handlePerformanceModeChange);
       wakeLoopRef.current = null;
       canvas.width = 0;
       canvas.height = 0;

@@ -21,7 +21,9 @@
     } else {
       document.documentElement.classList.remove('christmas-theme');
     }
-    if (localStorage.getItem('spytify_low_power_mode') === 'true') {
+    var perfMode = localStorage.getItem('spytify_performance_mode');
+    var isLowPerf = perfMode === 'low' || (!perfMode && localStorage.getItem('spytify_low_power_mode') === 'true');
+    if (isLowPerf) {
       document.documentElement.classList.add('low-power-mode');
     } else {
       document.documentElement.classList.remove('low-power-mode');

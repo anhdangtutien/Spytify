@@ -152,6 +152,7 @@ function installMockWebAudio() {
     gainNodes,
     analyserNodes,
     destination,
+    storage,
     createMediaElementSourceSpy,
     createConvolverSpy,
     createDynamicsCompressorSpy,
@@ -199,6 +200,7 @@ describe('equalizer dynamic DSP graph bypass', () => {
 
   it('skips creating heavy Convolver, DynamicsCompressor, Spatial, and VocalCut subgraphs when all effects are OFF', async () => {
     const mock = installMockWebAudio();
+    mock.storage.set('spytify_loudness_normalization', 'false');
     const eq = await import('./equalizer');
 
     expect(eq.initAudioGraph()).toBe(true);
@@ -225,14 +227,12 @@ describe('equalizer dynamic DSP graph bypass', () => {
     expect(stillConnectedAfterOff).toBe(false);
   });
 
-  it('lazily creates and disconnects Loudness Normalization compressor when toggled ON/OFF', async () => {
+  it('enables Loudness Normalization by default and cleanly disconnects/reconnects when toggled OFF/ON', async () => {
     const mock = installMockWebAudio();
     const eq = await import('./equalizer');
 
+    expect(eq.isLoudnessNormalizationEnabled()).toBe(true);
     expect(eq.initAudioGraph()).toBe(true);
-    expect(mock.createDynamicsCompressorSpy).not.toHaveBeenCalled();
-
-    eq.setLoudnessNormalizationEnabled(true);
     expect(mock.createDynamicsCompressorSpy).toHaveBeenCalledTimes(1);
     const compressorNode = mock.createDynamicsCompressorSpy.mock.results[0].value as MockAudioNode;
     expect(mock.gainNodes.some((g) => g.connections.has(compressorNode))).toBe(true);
@@ -241,6 +241,9 @@ describe('equalizer dynamic DSP graph bypass', () => {
     expect(mock.gainNodes.some((g) => g.connections.has(compressorNode))).toBe(false);
     const analyser = mock.analyserNodes[0];
     expect(mock.gainNodes.some((g) => g.connections.has(analyser))).toBe(true);
+
+    eq.setLoudnessNormalizationEnabled(true);
+    expect(mock.gainNodes.some((g) => g.connections.has(compressorNode))).toBe(true);
   });
 
   it('connects and disconnects 3D Spatial and Vocal Cut subgraphs on demand', async () => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { getPerformanceProfile, PERFORMANCE_MODE_EVENT } from '../utils/performanceMode';
 import {
   DEFAULT_MAX_FLOOR_SNOW_PX,
   DEFAULT_MAX_LEDGE_SNOW_PX,
@@ -372,9 +373,11 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
 
     let rafId = 0;
     let lastTime = performance.now();
-    const FRAME_INTERVAL = 1000 / 18; // Smooth & lightweight 18fps snow drift
+    let frameFps = getPerformanceProfile().christmasFps;
+    let frameInterval = frameFps > 0 ? 1000 / frameFps : Number.POSITIVE_INFINITY;
     let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
     const isPaused = () =>
+      frameFps <= 0 ||
       document.hidden ||
       isWindowBlurred ||
       document.documentElement.classList.contains('app-minimized') ||
@@ -393,7 +396,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
         return;
       }
       rafId = requestAnimationFrame(tick);
-      if (now - lastTime < FRAME_INTERVAL) return;
+      if (now - lastTime < frameInterval) return;
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
@@ -568,6 +571,12 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
       syncPauseState();
     };
 
+    const handlePerformanceModeChange = () => {
+      frameFps = getPerformanceProfile().christmasFps;
+      frameInterval = frameFps > 0 ? 1000 / frameFps : Number.POSITIVE_INFINITY;
+      syncPauseState();
+    };
+
     let classObserver: MutationObserver | null = null;
     if (typeof MutationObserver !== 'undefined') {
       classObserver = new MutationObserver(syncPauseState);
@@ -581,6 +590,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
     document.addEventListener('visibilitychange', syncPauseState);
     window.addEventListener('blur', handleBlur);
     window.addEventListener('focus', handleFocus);
+    window.addEventListener(PERFORMANCE_MODE_EVENT, handlePerformanceModeChange);
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
@@ -591,6 +601,7 @@ export const ChristmasOverlay: React.FC<ChristmasOverlayProps> = React.memo(({
       document.removeEventListener('visibilitychange', syncPauseState);
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener(PERFORMANCE_MODE_EVENT, handlePerformanceModeChange);
       playerBarObserver?.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);

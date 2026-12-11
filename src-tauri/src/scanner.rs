@@ -14,19 +14,23 @@ use walkdir::WalkDir;
 
 const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "mp4", "aac", "opus", "wma", "webm"];
 
+fn cover_ext_for_mime(mime: &str) -> &'static str {
+    let lower = mime.to_lowercase();
+    if lower.contains("png") {
+        "png"
+    } else if lower.contains("webp") {
+        "webp"
+    } else {
+        "jpg"
+    }
+}
+
 fn cache_local_cover_art(data: &[u8], mime: &str) -> Option<String> {
     if data.is_empty() || data.len() > 5 * 1024 * 1024 {
         return None;
     }
 
-    let ext = if mime.contains("png") {
-        "png"
-    } else if mime.contains("webp") {
-        "webp"
-    } else {
-        "jpg"
-    };
-
+    let ext = cover_ext_for_mime(mime);
     let digest = Sha256::digest(data);
     let mut hex_prefix = String::with_capacity(16);
     for b in &digest[..8] {
@@ -45,6 +49,91 @@ fn cache_local_cover_art(data: &[u8], mime: &str) -> Option<String> {
 
     if data.len() <= 256 * 1024 {
         return Some(format!("data:{};base64,{}", mime, BASE64.encode(data)));
+    }
+    None
+}
+
+fn track_cover_cache_stem(file_path: &Path) -> String {
+    let normalized = file_path.to_string_lossy().to_lowercase();
+    let mut hasher = Sha256::new();
+    hasher.update(b"spytify_track_cover:");
+    hasher.update(normalized.as_bytes());
+    let digest = hasher.finalize();
+    let mut stem = String::with_capacity(24);
+    for b in &digest[..12] {
+        use std::fmt::Write;
+        let _ = write!(&mut stem, "{:02x}", b);
+    }
+    stem
+}
+
+pub fn save_track_cover_cache(file_path: &Path, data: &[u8], mime: &str) -> Option<String> {
+    if data.is_empty() || data.len() > 5 * 1024 * 1024 {
+        return None;
+    }
+    let ext = cover_ext_for_mime(mime);
+    let stem = track_cover_cache_stem(file_path);
+    let filename = format!("{}.{}", stem, ext);
+    let dir = crate::proxy::get_cover_cache_dir();
+    if fs::create_dir_all(&dir).is_ok() {
+        // Remove stale variant extensions for the same track before writing updated cover art
+        for other_ext in ["jpg", "png", "webp"] {
+            if other_ext != ext {
+                let stale = dir.join(format!("{}.{}", stem, other_ext));
+                if stale.exists() {
+                    let _ = fs::remove_file(stale);
+                }
+            }
+        }
+        let dest = dir.join(&filename);
+        if fs::write(&dest, data).is_ok() {
+            return Some(crate::proxy::get_local_cover_url(&filename));
+        }
+    }
+    None
+}
+
+pub fn load_track_cover_cache(file_path: &Path) -> Option<String> {
+    let dir = crate::proxy::get_cover_cache_dir();
+    let stem = track_cover_cache_stem(file_path);
+    for ext in ["jpg", "png", "webp"] {
+        let filename = format!("{}.{}", stem, ext);
+        let candidate = dir.join(&filename);
+        if candidate.exists() && candidate.is_file() {
+            return Some(crate::proxy::get_local_cover_url(&filename));
+        }
+    }
+    None
+}
+
+pub fn extract_sibling_audio_cover_bytes(file_path: &Path) -> Option<(Vec<u8>, String)> {
+    let self_ext = file_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase());
+    for ext in ["m4a", "mp3", "flac", "ogg", "opus"] {
+        if self_ext.as_deref() == Some(ext) {
+            continue;
+        }
+        let sibling = file_path.with_extension(ext);
+        if !sibling.exists() || !sibling.is_file() {
+            continue;
+        }
+        if let Ok(tagged) = Probe::open(&sibling).and_then(|p| p.read()) {
+            if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+                if let Some(pic) = tag.pictures().first() {
+                    let data = pic.data();
+                    if !data.is_empty() && data.len() <= 5 * 1024 * 1024 {
+                        let mime = pic
+                            .mime_type()
+                            .map(|m| m.as_str())
+                            .unwrap_or("image/jpeg")
+                            .to_string();
+                        return Some((data.to_vec(), mime));
+                    }
+                }
+            }
+        }
     }
     None
 }
@@ -166,7 +255,11 @@ pub fn extract_track_info(file_path: &Path) -> Option<Track> {
                 }
             }
 
-            // Fallback for cover art if not embedded in audio tags: check companion image files in folder
+            // Fallback for cover art if not embedded in audio tags: check per-track cover cache,
+            // companion image files in folder, or sibling downloaded audio files (.m4a/.mp3/...)
+            if cover_art.is_none() {
+                cover_art = load_track_cover_cache(file_path);
+            }
             if cover_art.is_none() {
                 if let Some(parent) = file_path.parent() {
                     let candidates = [
@@ -181,12 +274,15 @@ pub fn extract_track_info(file_path: &Path) -> Option<Track> {
                         if c.exists() && c.is_file() {
                             if let Ok(data) = fs::read(c) {
                                 if !data.is_empty() && data.len() <= 5 * 1024 * 1024 {
-                                    let mime = if c.extension().map(|e| e == "png").unwrap_or(false) {
-                                        "image/png"
-                                    } else {
-                                        "image/jpeg"
+                                    let mime = cover_ext_for_mime(
+                                        c.extension().and_then(|e| e.to_str()).unwrap_or("jpg"),
+                                    );
+                                    let mime_full = match mime {
+                                        "png" => "image/png",
+                                        "webp" => "image/webp",
+                                        _ => "image/jpeg",
                                     };
-                                    cover_art = cache_local_cover_art(&data, mime);
+                                    cover_art = cache_local_cover_art(&data, mime_full);
                                     if cover_art.is_some() {
                                         break;
                                     }
@@ -194,6 +290,12 @@ pub fn extract_track_info(file_path: &Path) -> Option<Track> {
                             }
                         }
                     }
+                }
+            }
+            if cover_art.is_none() {
+                if let Some((sibling_bytes, sibling_mime)) = extract_sibling_audio_cover_bytes(file_path) {
+                    cover_art = save_track_cover_cache(file_path, &sibling_bytes, &sibling_mime)
+                        .or_else(|| cache_local_cover_art(&sibling_bytes, &sibling_mime));
                 }
             }
 
@@ -228,10 +330,23 @@ pub fn extract_track_info(file_path: &Path) -> Option<Track> {
             })
         }
         Err(_) => {
-            // Fallback for audio files without valid tags
+            // Fallback for audio/video files without readable tags (e.g. untagged .mp4)
             let (parsed_artist, parsed_title) = parse_artist_title_from_filename(&filename);
             let album = "Spytify Library".to_string();
-            let _ = write_metadata(file_path, &parsed_title, &parsed_artist, &album, None);
+            let is_mp4_container = file_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("mp4"))
+                .unwrap_or(false);
+            if !is_mp4_container {
+                let _ = write_metadata(file_path, &parsed_title, &parsed_artist, &album, None);
+            }
+            let cover_art = load_track_cover_cache(file_path).or_else(|| {
+                extract_sibling_audio_cover_bytes(file_path).and_then(|(bytes, mime)| {
+                    save_track_cover_cache(file_path, &bytes, &mime)
+                        .or_else(|| cache_local_cover_art(&bytes, &mime))
+                })
+            });
 
             Some(Track {
                 id,
@@ -240,7 +355,7 @@ pub fn extract_track_info(file_path: &Path) -> Option<Track> {
                 album,
                 duration_secs: 0,
                 path_or_url: path_str,
-                cover_art: None,
+                cover_art,
                 source: TrackSource::Local,
                 file_size_bytes: file_size,
             })
@@ -458,6 +573,34 @@ mod tests {
         assert!(file_paths.iter().any(|p| p.ends_with("glimpse of us.m4a")));
         assert!(file_paths.iter().any(|p| p.ends_with("one more time.mp4")));
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mp4_track_cover_cache_persists_and_loads_during_rescan() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(2);
+        let root = std::env::temp_dir().join(format!("spytify_mp4_cover_test_{}", nonce));
+        fs::create_dir_all(&root).expect("create temp test folder");
+
+        let mp4_path = root.join("Tatsuya Kitani - Where Our Blue Is.mp4");
+        fs::write(&mp4_path, b"not-a-valid-mp4-header").expect("write dummy mp4");
+
+        let fake_png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        let saved_url = super::save_track_cover_cache(&mp4_path, &fake_png, "image/png")
+            .expect("save track cover cache");
+        assert!(saved_url.ends_with(".png"));
+
+        let loaded_url = super::load_track_cover_cache(&mp4_path).expect("load track cover cache");
+        assert_eq!(loaded_url, saved_url);
+
+        let extracted = super::extract_track_info(&mp4_path).expect("extract untagged mp4 info");
+        assert_eq!(extracted.cover_art.as_deref(), Some(saved_url.as_str()));
+
+        let stem = super::track_cover_cache_stem(&mp4_path);
+        let _ = fs::remove_file(crate::proxy::get_cover_cache_dir().join(format!("{}.png", stem)));
         let _ = fs::remove_dir_all(&root);
     }
 }

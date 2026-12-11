@@ -169,9 +169,9 @@ const LOUDNESS_NORM_STORAGE_KEY = 'spytify_loudness_normalization';
 
 function readLoudnessNormPref(): boolean {
   try {
-    return localStorage.getItem(LOUDNESS_NORM_STORAGE_KEY) === 'true';
+    return localStorage.getItem(LOUDNESS_NORM_STORAGE_KEY) !== 'false';
   } catch {
-    return false;
+    return true;
   }
 }
 

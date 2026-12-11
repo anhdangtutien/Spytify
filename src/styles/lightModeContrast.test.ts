@@ -472,7 +472,7 @@ describe('Light mode CSS & contrast safeguards', () => {
 
   it('prevents DM screen share stage overlap and fixes LiveKit/P2P voice call audio synchronization', () => {
     expect(communityViewSource).toContain('className="flex-1 flex flex-col h-full min-h-0 overflow-hidden"');
-    expect(communityViewSource).toContain("hasDmCompactStage ? 'px-3 py-2.5 gap-2 max-h-[60%] overflow-y-auto' : 'p-4 gap-4'");
+    expect(communityViewSource).toContain("hasDmCompactStage ? 'px-3 py-2.5 gap-2 max-h-[78%] overflow-y-auto' : 'p-4 gap-4'");
     expect(communityViewSource).toContain('className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 pb-4 space-y-2.5 custom-scrollbar relative z-10"');
     expect(communityViewSource).toMatch(/data-screen-share-fullscreen\s+data-keep-dark="true"/);
     expect(communityViewSource).toContain("max-h-[32vh] sm:max-h-[36vh]");

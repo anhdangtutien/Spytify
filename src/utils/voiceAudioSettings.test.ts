@@ -164,7 +164,7 @@ describe('voiceAudioSettings', () => {
     expect(communityViewSource).not.toContain('avg > micSensitivity');
     expect(communityViewSource).toContain('handleNoiseSuppressionChange(e.target.checked)');
     expect(communityViewSource).toContain('handleEchoCancellationChange(e.target.checked)');
-    expect(communityViewSource).toContain('micTrack: outboundDest.stream.getAudioTracks()[0] || null');
+    expect(communityViewSource).toContain('micTrack: resolvedOutboundStream.getAudioTracks()[0] || null');
     expect(communityViewSource).toContain("handleSelectAudioOutput('');");
     expect(communityViewSource).toContain('min="0"');
 

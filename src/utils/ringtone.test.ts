@@ -105,7 +105,7 @@ describe('Call ringtone playback', () => {
     expect(audio.currentTime).toBe(0);
   });
 
-  it('pre-primes HTMLAudioElement silently on first pointerdown user gesture before any call arrives', async () => {
+  it('does not instantiate or play ringtone audio on idle pointerdown when no call is ringing', () => {
     const pointerDownHandler = (
       window.addEventListener as unknown as ReturnType<typeof vi.fn>
     ).mock.calls.find(call => call[0] === 'pointerdown')?.[1] as (() => void) | undefined;
@@ -113,11 +113,7 @@ describe('Call ringtone playback', () => {
     expect(typeof pointerDownHandler).toBe('function');
     pointerDownHandler?.();
 
-    expect(instances).toHaveLength(1);
-    const audio = instances[0];
-    expect(audio.play).toHaveBeenCalledTimes(1);
-    await Promise.resolve();
-    expect(audio.pause).toHaveBeenCalledTimes(1);
+    expect(instances).toHaveLength(0);
   });
 
   it('keeps ringing across dual owners (community + app) until all active owners stop', () => {

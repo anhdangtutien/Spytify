@@ -1,4 +1,5 @@
 import { CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { getPerformanceProfile, PERFORMANCE_MODE_EVENT } from './performanceMode';
 
 export const TIMELINE_TARGET_FPS = 24;
 
@@ -16,6 +17,7 @@ export interface SmoothProgressInput {
   isPlaying: boolean;
   isDragging?: boolean;
   isLive?: boolean;
+  targetFps?: number;
   nowMs: number;
   prev: SmoothProgressSnapshot | null;
 }
@@ -44,6 +46,7 @@ export function computeSmoothProgressTransition(
     isPlaying,
     isDragging = false,
     isLive = false,
+    targetFps = TIMELINE_TARGET_FPS,
     nowMs,
     prev,
   } = input;
@@ -74,8 +77,9 @@ export function computeSmoothProgressTransition(
   }
 
   const buildSteppedResult = (smoothMs: number | null, nextSnapshot: SmoothProgressSnapshot) => {
+    const safeFps = Number.isFinite(targetFps) && targetFps > 0 ? targetFps : TIMELINE_TARGET_FPS;
     const steps =
-      smoothMs !== null ? Math.max(2, Math.round((smoothMs / 1000) * TIMELINE_TARGET_FPS)) : null;
+      smoothMs !== null ? Math.max(2, Math.round((smoothMs / 1000) * safeFps)) : null;
     const timingFunction = steps !== null ? `steps(${steps}, end)` : null;
     return {
       ratio,
@@ -127,7 +131,7 @@ function readIsActiveDisplay(): boolean {
   if (document.hidden) return false;
   if (typeof document.hasFocus === 'function' && !document.hasFocus()) return false;
   const cls = document.documentElement?.classList;
-  if (cls && (cls.contains('app-minimized') || cls.contains('low-power-mode'))) {
+  if (cls && cls.contains('app-minimized')) {
     return false;
   }
   return true;
@@ -161,10 +165,14 @@ export function useSmoothProgress({
 }: UseSmoothProgressOptions): SmoothProgressResult {
   const prevRef = useRef<SmoothProgressSnapshot | null>(null);
   const [isActiveDisplay, setIsActiveDisplay] = useState<boolean>(readIsActiveDisplay);
+  const [targetFps, setTargetFps] = useState<number>(() => getPerformanceProfile().timelineFps);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
-    const sync = () => setIsActiveDisplay(readIsActiveDisplay());
+    const sync = () => {
+      setIsActiveDisplay(readIsActiveDisplay());
+      setTargetFps(getPerformanceProfile().timelineFps);
+    };
     sync();
 
     let classObserver: MutationObserver | null = null;
@@ -179,11 +187,13 @@ export function useSmoothProgress({
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('blur', sync);
     window.addEventListener('focus', sync);
+    window.addEventListener(PERFORMANCE_MODE_EVENT, sync);
     return () => {
       classObserver?.disconnect();
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('blur', sync);
       window.removeEventListener('focus', sync);
+      window.removeEventListener(PERFORMANCE_MODE_EVENT, sync);
     };
   }, []);
 
@@ -196,6 +206,7 @@ export function useSmoothProgress({
     isPlaying,
     isDragging,
     isLive,
+    targetFps,
     nowMs,
     prev: prevRef.current,
   });
