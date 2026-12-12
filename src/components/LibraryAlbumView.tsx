@@ -44,6 +44,7 @@ interface LibraryAlbumViewProps {
   onToggleFavorite: (trackId: string) => void;
   onAddToAlbum?: (track: Track) => void;
   onDownloadTrack?: (track: Track) => void;
+  onRenameTrack?: (track: Track) => void;
   downloadingTrackIds?: Set<string>;
   onOpenMobilePlayer?: () => void;
   onToggleMv?: () => void;
@@ -84,6 +85,7 @@ export const LibraryAlbumView: React.FC<LibraryAlbumViewProps> = ({
   onToggleFavorite,
   onAddToAlbum,
   onDownloadTrack,
+  onRenameTrack,
   downloadingTrackIds,
   onOpenMobilePlayer,
   onToggleMv,
@@ -746,6 +748,7 @@ export const LibraryAlbumView: React.FC<LibraryAlbumViewProps> = ({
           accentColor={accentColor}
           language={language}
           onDownloadTrack={onDownloadTrack}
+          onRenameTrack={onRenameTrack}
           downloadingTrackIds={downloadingTrackIds}
           onOpenMobilePlayer={onOpenMobilePlayer}
           onToggleMv={onToggleMv}

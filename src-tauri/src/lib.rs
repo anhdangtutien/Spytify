@@ -2075,6 +2075,38 @@ struct CatalogTranscodeResult {
 }
 
 #[tauri::command]
+fn rename_local_track(path: String, new_title: String) -> Result<String, String> {
+    let file_path = std::path::PathBuf::from(path.trim());
+    if !file_path.is_file() {
+        return Err("File không tồn tại.".to_string());
+    }
+    let ext = file_path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !["mp3", "m4a", "flac", "wav", "ogg", "opus", "aac"].contains(&ext.as_str()) {
+        return Err("Chỉ hỗ trợ đổi tên file audio.".to_string());
+    }
+
+    let title = new_title
+        .trim()
+        .replace(['\r', '\n'], " ")
+        .chars()
+        .take(200)
+        .collect::<String>();
+    if title.is_empty() {
+        return Err("Tên bài không được để trống.".to_string());
+    }
+
+    let info = scanner::extract_track_info(&file_path)
+        .ok_or_else(|| "Không đọc được metadata bài hát.".to_string())?;
+    scanner::write_metadata(&file_path, &title, &info.artist, &info.album, None)
+        .map_err(|e| format!("Không ghi được tên bài: {}", e))?;
+    Ok(title)
+}
+
+#[tauri::command]
 async fn extract_audio_cover_data_url(path: String) -> Result<Option<String>, String> {
     use base64::Engine;
     use lofty::file::TaggedFileExt;
@@ -3393,6 +3425,7 @@ pub fn run() {
             download_track,
             transcode_catalog_upload,
             extract_audio_cover_data_url,
+            rename_local_track,
             trim_memory,
             set_efficiency_mode,
             set_performance_mode,

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
+  BadgeCheck,
   Check,
   ChevronDown,
   ChevronRight,
@@ -124,6 +125,26 @@ const EMPTY_ARTIST_FORM: ArtistFormState = {
   avatarUrl: '',
 };
 
+type ReviewPromptState =
+  | {
+      kind: 'artist';
+      artist: CatalogArtist;
+      decision: 'rejected' | 'changes_requested';
+      closeSelectedArtistAfter?: boolean;
+    }
+  | {
+      kind: 'track';
+      track: CatalogTrack;
+      decision: 'rejected' | 'changes_requested';
+    };
+
+interface ConfirmActionState {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
+}
+
 function artistStatusLabel(status: string | undefined, language: LanguageCode): string {
   switch (status) {
     case 'approved':
@@ -179,6 +200,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   const [artists, setArtists] = useState<CatalogArtist[]>([]);
   const [artistFilter, setArtistFilter] = useState<string | null>(null);
   const [selectedArtist, setSelectedArtist] = useState<CatalogArtist | null>(null);
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [expandedArtistAlbumId, setExpandedArtistAlbumId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [catalogAuthError, setCatalogAuthError] = useState(false);
@@ -197,6 +219,10 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   const [artistSaving, setArtistSaving] = useState(false);
   const [artistAvatarUploading, setArtistAvatarUploading] = useState(false);
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+  const [reviewPrompt, setReviewPrompt] = useState<ReviewPromptState | null>(null);
+  const [reviewNoteInput, setReviewNoteInput] = useState('');
+  const [confirmAction, setConfirmAction] = useState<ConfirmActionState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [editingTrack, setEditingTrack] = useState<CatalogTrack | null>(null);
   const [editForm, setEditForm] = useState({ title: '', artist: '', album: '', trackNo: '1', coverUrl: '' });
   const [editCoverUploading, setEditCoverUploading] = useState(false);
@@ -270,19 +296,112 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     []
   );
 
+  const trackBelongsToAlbum = useCallback((track: CatalogTrack, album: CatalogAlbum) => {
+    if (track.album_id) {
+      return track.album_id === album.id;
+    }
+    return (
+      track.album.trim().toLowerCase() === album.title.trim().toLowerCase() &&
+      track.artist.trim().toLowerCase() === album.artist.trim().toLowerCase()
+    );
+  }, []);
+
+  const albumBelongsToArtist = useCallback(
+    (album: CatalogAlbum, artist: CatalogArtist) =>
+      album.artist_id === artist.id ||
+      album.artist.trim().toLowerCase() === artist.stage_name.trim().toLowerCase() ||
+      tracks.some(track => track.album_id === album.id && trackBelongsToArtist(track, artist)),
+    [tracks, trackBelongsToArtist]
+  );
+
+  const pendingArtistSubmissions = useMemo(
+    () => artistSubmissions.filter(artist => artist.status === 'pending'),
+    [artistSubmissions]
+  );
+
+  const activeBrowseArtist = useMemo(
+    () =>
+      artistFilter
+        ? artists.find(artist => artist.id === artistFilter || artist.stage_name === artistFilter) || null
+        : null,
+    [artistFilter, artists]
+  );
+
+  const filteredArtists = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return artists;
+    return artists.filter(artist => {
+      if (`${artist.stage_name} ${artist.bio}`.toLowerCase().includes(q)) {
+        return true;
+      }
+      const hasMatchingAlbum = albums.some(
+        album =>
+          albumBelongsToArtist(album, artist) &&
+          `${album.title} ${album.artist}`.toLowerCase().includes(q)
+      );
+      if (hasMatchingAlbum) return true;
+      return tracks.some(
+        track =>
+          trackBelongsToArtist(track, artist) &&
+          `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(q)
+      );
+    });
+  }, [query, artists, albums, tracks, albumBelongsToArtist, trackBelongsToArtist]);
+
+  const filteredAlbums = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return albums.filter(album => {
+      if (activeBrowseArtist && !albumBelongsToArtist(album, activeBrowseArtist)) {
+        return false;
+      }
+      if (!q) return true;
+      if (`${album.title} ${album.artist}`.toLowerCase().includes(q)) {
+        return true;
+      }
+      return tracks.some(
+        track =>
+          trackBelongsToAlbum(track, album) &&
+          `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(q)
+      );
+    });
+  }, [albums, activeBrowseArtist, albumBelongsToArtist, query, tracks, trackBelongsToAlbum]);
+
+  const selectedAlbum = useMemo(
+    () =>
+      selectedAlbumId && selectedAlbumId !== '__singles__'
+        ? filteredAlbums.find(album => album.id === selectedAlbumId) || null
+        : null,
+    [filteredAlbums, selectedAlbumId]
+  );
+
+  const selectedAlbumTracks = useMemo(() => {
+    if (!selectedAlbum) return [];
+    return tracks
+      .filter(track => trackBelongsToAlbum(track, selectedAlbum))
+      .sort((a, b) => (a.track_no || 0) - (b.track_no || 0));
+  }, [selectedAlbum, tracks, trackBelongsToAlbum]);
+
+  const orphanArtistTracks = useMemo(() => {
+    if (!activeBrowseArtist) return [];
+    return tracks
+      .filter(
+        track =>
+          trackBelongsToArtist(track, activeBrowseArtist) &&
+          !filteredAlbums.some(album => trackBelongsToAlbum(track, album))
+      )
+      .sort((a, b) => (a.track_no || 0) - (b.track_no || 0));
+  }, [activeBrowseArtist, tracks, trackBelongsToArtist, filteredAlbums, trackBelongsToAlbum]);
+
   const filteredTracks = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filterArtist = artistFilter
-      ? artists.find(artist => artist.stage_name === artistFilter)
-      : null;
     return tracks.filter(track => {
-      if (filterArtist && !trackBelongsToArtist(track, filterArtist)) {
+      if (activeBrowseArtist && !trackBelongsToArtist(track, activeBrowseArtist)) {
         return false;
       }
       if (!q) return true;
       return `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(q);
     });
-  }, [query, tracks, artistFilter, artists, trackBelongsToArtist]);
+  }, [query, tracks, activeBrowseArtist, trackBelongsToArtist]);
 
   const selectedArtistAlbums = useMemo(() => {
     if (!selectedArtist) return [];
@@ -335,49 +454,70 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     }
   };
 
-  const handleDeleteTrack = async (track: CatalogTrack) => {
+  const handleDeleteTrack = (track: CatalogTrack) => {
     if ((!isAdmin && !isTrackOwner(track)) || busyTrackId) return;
-    const confirmed = window.confirm(
-      pickLang(language, {
+    setConfirmAction({
+      title: pickLang(language, {
+        vi: 'Xóa bài hát',
+        en: 'Delete track',
+        ja: '曲を削除',
+        zh: '删除歌曲',
+        ko: '곡 삭제',
+      }),
+      message: pickLang(language, {
         vi: `Xóa "${track.title}" khỏi kho nhạc?`,
         en: `Delete "${track.title}" from the library?`,
         ja: `「${track.title}」をライブラリから削除しますか？`,
         zh: `从音乐库删除“${track.title}”？`,
         ko: `"${track.title}"을(를) 라이브러리에서 삭제할까요?`,
-      })
-    );
-    if (!confirmed) return;
-    setBusyTrackId(track.id);
-    try {
-      if (await deleteCatalogTrack(track.id)) {
-        setTracks(prev => prev.filter(item => item.id !== track.id));
-        showNotification(
-          pickLang(language, { vi: 'Đã xóa bài hát.', en: 'Track deleted.', ja: '曲を削除しました。', zh: '歌曲已删除。', ko: '곡을 삭제했습니다.' })
-        );
-      }
-    } finally {
-      setBusyTrackId(null);
-    }
+      }),
+      confirmLabel: pickLang(language, { vi: 'Xóa bài', en: 'Delete', ja: '削除', zh: '删除', ko: '삭제' }),
+      onConfirm: async () => {
+        setBusyTrackId(track.id);
+        try {
+          if (await deleteCatalogTrack(track.id)) {
+            setTracks(prev => prev.filter(item => item.id !== track.id));
+            showNotification(
+              pickLang(language, { vi: 'Đã xóa bài hát.', en: 'Track deleted.', ja: '曲を削除しました。', zh: '歌曲已删除。', ko: '곡을 삭제했습니다.' })
+            );
+          }
+        } finally {
+          setBusyTrackId(null);
+        }
+      },
+    });
   };
 
-  const handleDeleteAlbum = async (album: CatalogAlbum) => {
+  const handleDeleteAlbum = (album: CatalogAlbum) => {
     if (!isAdmin) return;
-    const confirmed = window.confirm(
-      pickLang(language, {
+    setConfirmAction({
+      title: pickLang(language, {
+        vi: 'Xóa album',
+        en: 'Delete album',
+        ja: 'アルバムを削除',
+        zh: '删除专辑',
+        ko: '앨범 삭제',
+      }),
+      message: pickLang(language, {
         vi: `Xóa album "${album.title}" và toàn bộ bài hát?`,
         en: `Delete album "${album.title}" and all its tracks?`,
         ja: `アルバム「${album.title}」と全曲を削除しますか？`,
         zh: `删除专辑“${album.title}”及全部歌曲？`,
         ko: `앨범 "${album.title}"과(와) 모든 곡을 삭제할까요?`,
-      })
-    );
-    if (!confirmed) return;
-    if (await deleteCatalogAlbum(album.id)) {
-      await loadCatalog();
-      showNotification(
-        pickLang(language, { vi: 'Đã xóa album.', en: 'Album deleted.', ja: 'アルバムを削除しました。', zh: '专辑已删除。', ko: '앨범을 삭제했습니다.' })
-      );
-    }
+      }),
+      confirmLabel: pickLang(language, { vi: 'Xóa album', en: 'Delete', ja: '削除', zh: '删除', ko: '삭제' }),
+      onConfirm: async () => {
+        if (await deleteCatalogAlbum(album.id)) {
+          if (selectedAlbumId === album.id) {
+            setSelectedAlbumId(null);
+          }
+          await loadCatalog();
+          showNotification(
+            pickLang(language, { vi: 'Đã xóa album.', en: 'Album deleted.', ja: 'アルバムを削除しました。', zh: '专辑已删除。', ko: '앨범을 삭제했습니다.' })
+          );
+        }
+      },
+    });
   };
 
   const openUpload = () => {
@@ -462,31 +602,19 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     }
   };
 
-  const handleReviewArtist = async (
+  const submitArtistReview = async (
     artist: CatalogArtist,
-    decision: 'approved' | 'rejected' | 'changes_requested'
+    decision: 'approved' | 'rejected' | 'changes_requested',
+    note: string,
+    closeSelectedArtistAfter?: boolean
   ) => {
-    if (!isAdmin || reviewBusyId) return;
-    let note = '';
-    if (decision !== 'approved') {
-      const input = window.prompt(
-        pickLang(language, {
-          vi: 'Nhập lý do / nội dung cần chỉnh sửa:',
-          en: 'Enter the reason / requested changes:',
-          ja: '理由・修正内容を入力してください:',
-          zh: '请输入原因/需要修改的内容：',
-          ko: '사유/수정 요청 내용을 입력하세요:',
-        }),
-        artist.review_note || ''
-      );
-      if (input === null) return;
-      note = input.trim();
-      if (!note) return;
-    }
     setReviewBusyId(artist.id);
     try {
       if (await reviewArtistProfile(artist.id, decision, note)) {
         await loadCatalog();
+        if (closeSelectedArtistAfter) {
+          setSelectedArtist(null);
+        }
         showNotification(
           pickLang(language, {
             vi: 'Đã cập nhật hồ sơ artist.',
@@ -496,64 +624,84 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             ko: '아티스트 프로필을 업데이트했습니다.',
           })
         );
+        return true;
       }
+      return false;
     } finally {
       setReviewBusyId(null);
     }
   };
 
-  const handleDeleteArtist = async (artist: CatalogArtist) => {
+  const handleReviewArtist = async (
+    artist: CatalogArtist,
+    decision: 'approved' | 'rejected' | 'changes_requested',
+    opts?: { closeSelectedArtistAfter?: boolean }
+  ) => {
     if (!isAdmin || reviewBusyId) return;
-    const confirmed = window.confirm(
-      pickLang(language, {
+    if (decision !== 'approved') {
+      setReviewNoteInput(artist.review_note || '');
+      setReviewPrompt({
+        kind: 'artist',
+        artist,
+        decision,
+        closeSelectedArtistAfter: opts?.closeSelectedArtistAfter,
+      });
+      return;
+    }
+    await submitArtistReview(artist, decision, '', opts?.closeSelectedArtistAfter);
+  };
+
+  const handleDeleteArtist = (
+    artist: CatalogArtist,
+    opts?: { closeSelectedArtistAfter?: boolean }
+  ) => {
+    if (!isAdmin || reviewBusyId) return;
+    setConfirmAction({
+      title: pickLang(language, {
+        vi: 'Xóa hồ sơ artist',
+        en: 'Delete artist profile',
+        ja: 'アーティストを削除',
+        zh: '删除艺术家资料',
+        ko: '아티스트 프로필 삭제',
+      }),
+      message: pickLang(language, {
         vi: `Xóa hồ sơ artist "${artist.stage_name}"? Artist này sẽ mất quyền đăng nhạc.`,
         en: `Delete artist profile "${artist.stage_name}"? This artist will lose upload access.`,
         ja: `アーティスト「${artist.stage_name}」を削除しますか？アップロード権限が失われます。`,
         zh: `删除艺术家“${artist.stage_name}”？该艺术家将失去上传权限。`,
         ko: `"${artist.stage_name}" 아티스트 프로필을 삭제할까요? 업로드 권한이 사라집니다.`,
-      })
-    );
-    if (!confirmed) return;
-    setReviewBusyId(artist.id);
-    try {
-      if (await deleteArtistProfile(artist.id)) {
-        await loadCatalog();
-        showNotification(
-          pickLang(language, {
-            vi: 'Đã xóa hồ sơ artist.',
-            en: 'Artist profile deleted.',
-            ja: 'アーティストプロフィールを削除しました。',
-            zh: '艺术家资料已删除。',
-            ko: '아티스트 프로필을 삭제했습니다.',
-          })
-        );
-      }
-    } finally {
-      setReviewBusyId(null);
-    }
+      }),
+      confirmLabel: pickLang(language, { vi: 'Xóa hồ sơ', en: 'Delete', ja: '削除', zh: '删除', ko: '삭제' }),
+      onConfirm: async () => {
+        setReviewBusyId(artist.id);
+        try {
+          if (await deleteArtistProfile(artist.id)) {
+            await loadCatalog();
+            if (opts?.closeSelectedArtistAfter) {
+              setSelectedArtist(null);
+            }
+            showNotification(
+              pickLang(language, {
+                vi: 'Đã xóa hồ sơ artist.',
+                en: 'Artist profile deleted.',
+                ja: 'アーティストプロフィールを削除しました。',
+                zh: '艺术家资料已删除。',
+                ko: '아티스트 프로필을 삭제했습니다.',
+              })
+            );
+          }
+        } finally {
+          setReviewBusyId(null);
+        }
+      },
+    });
   };
 
-  const handleReviewTrack = async (
+  const submitTrackReview = async (
     track: CatalogTrack,
-    decision: 'published' | 'rejected' | 'changes_requested'
+    decision: 'published' | 'rejected' | 'changes_requested',
+    note: string
   ) => {
-    if (!isAdmin || reviewBusyId) return;
-    let note = '';
-    if (decision !== 'published') {
-      const input = window.prompt(
-        pickLang(language, {
-          vi: 'Nhập lý do / nội dung cần chỉnh sửa cho bài hát:',
-          en: 'Enter the reason / requested changes for this track:',
-          ja: 'この曲の理由・修正内容を入力してください:',
-          zh: '请输入该歌曲的原因/修改内容：',
-          ko: '이 곡의 사유/수정 요청 내용을 입력하세요:',
-        }),
-        track.review_note || ''
-      );
-      if (input === null) return;
-      note = input.trim();
-      if (!note) return;
-    }
     setReviewBusyId(track.id);
     try {
       if (await reviewCatalogTrack(track.id, decision, note)) {
@@ -567,9 +715,43 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             ko: '곡 상태를 업데이트했습니다.',
           })
         );
+        return true;
       }
+      return false;
     } finally {
       setReviewBusyId(null);
+    }
+  };
+
+  const handleReviewTrack = async (
+    track: CatalogTrack,
+    decision: 'published' | 'rejected' | 'changes_requested'
+  ) => {
+    if (!isAdmin || reviewBusyId) return;
+    if (decision !== 'published') {
+      setReviewNoteInput(track.review_note || '');
+      setReviewPrompt({ kind: 'track', track, decision });
+      return;
+    }
+    await submitTrackReview(track, decision, '');
+  };
+
+  const handleConfirmReviewPrompt = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const note = reviewNoteInput.trim();
+    if (!reviewPrompt || !note || reviewBusyId) return;
+    const ok =
+      reviewPrompt.kind === 'artist'
+        ? await submitArtistReview(
+            reviewPrompt.artist,
+            reviewPrompt.decision,
+            note,
+            reviewPrompt.closeSelectedArtistAfter
+          )
+        : await submitTrackReview(reviewPrompt.track, reviewPrompt.decision, note);
+    if (ok) {
+      setReviewPrompt(null);
+      setReviewNoteInput('');
     }
   };
 
@@ -1210,6 +1392,138 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   const cardCls = isLight ? 'bg-white border-slate-200' : 'bg-[#0e0e14] border-white/[0.08]';
   const mutedCls = isLight ? 'text-slate-500' : 'text-zinc-400';
 
+  const renderTrackTable = (list: CatalogTrack[], embedded = false) => (
+    <div className={embedded ? 'overflow-hidden' : `${cardCls} border rounded-2xl overflow-hidden`}>
+      <div className={`grid grid-cols-[40px_1fr_120px_90px_80px] gap-3 px-4 py-2.5 text-[10px] uppercase tracking-wider font-semibold ${mutedCls} border-b ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+        <span>#</span>
+        <span>{pickLang(language, { vi: 'Bài hát', en: 'Track', ja: '曲', zh: '歌曲', ko: '곡' })}</span>
+        <span>{pickLang(language, { vi: 'Album', en: 'Album', ja: 'アルバム', zh: '专辑', ko: '앨범' })}</span>
+        <span>{pickLang(language, { vi: 'Thời lượng', en: 'Duration', ja: '時間', zh: '时长', ko: '길이' })}</span>
+        <span />
+      </div>
+      {list.map((track, index) => {
+        const album = track.album_id ? albumById.get(track.album_id) : undefined;
+        const cover = track.cover_url || album?.cover_url || null;
+        return (
+          <div
+            key={track.id}
+            className={`grid grid-cols-[40px_1fr_120px_90px_80px] gap-3 px-4 py-2.5 items-center text-xs border-b last:border-b-0 ${isLight ? 'border-slate-100 hover:bg-slate-50' : 'border-white/[0.05] hover:bg-white/[0.03]'}`}
+          >
+            <span className={`font-mono text-[11px] ${mutedCls}`}>{index + 1}</span>
+            <button
+              type="button"
+              onClick={() => void handlePlay(track)}
+              className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+            >
+              <span className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-black/30">
+                {cover ? (
+                  <img
+                    src={optimizeThumbnailUrl(cover, track.id, 'thumb')}
+                    alt={track.title}
+                    className="w-full h-full object-cover"
+                    onError={e => handleImageError(e, track.id)}
+                  />
+                ) : (
+                  <span className="w-full h-full flex items-center justify-center"><Disc3 className={`w-4 h-4 ${mutedCls}`} /></span>
+                )}
+                <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                  {busyTrackId === track.id ? <Loader2 className="w-3.5 h-3.5 text-white animate-spin" /> : <Play className="w-3.5 h-3.5 text-white fill-white" />}
+                </span>
+              </span>
+              <span className="min-w-0">
+                <span className="font-semibold truncate block">{track.title}</span>
+                <span className={`text-[11px] truncate block ${mutedCls}`}>{track.artist}</span>
+                {track.status !== 'published' && (
+                  <span className={`inline-flex mt-1 text-[9px] font-semibold px-1.5 py-0.5 rounded border ${
+                    track.status === 'rejected'
+                      ? 'text-red-300 border-red-500/30 bg-red-500/10'
+                      : track.status === 'changes_requested'
+                      ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                      : track.status === 'uploading'
+                      ? 'text-zinc-300 border-zinc-500/30 bg-zinc-500/10'
+                      : 'text-sky-300 border-sky-500/30 bg-sky-500/10'
+                  }`}>
+                    {artistStatusLabel(track.status, language)}
+                  </span>
+                )}
+                {track.review_note && (
+                  <span className="block text-[10px] text-amber-300 truncate mt-0.5">
+                    {pickLang(language, { vi: 'Admin: ', en: 'Admin: ', ja: '管理者: ', zh: '管理员：', ko: '관리자: ' })}{track.review_note}
+                  </span>
+                )}
+              </span>
+            </button>
+            <span className={`truncate ${mutedCls}`}>{track.album || '—'}</span>
+            <span className={`font-mono text-[11px] ${mutedCls}`}>
+              {Math.floor(track.duration_secs / 60)}:{String(track.duration_secs % 60).padStart(2, '0')}
+            </span>
+            <span className="flex items-center justify-end gap-1">
+              <button
+                type="button"
+                onClick={() => void handlePlay(track)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-white/10 cursor-pointer"
+                title="Play"
+              >
+                <Play className="w-3.5 h-3.5" />
+              </button>
+              {isAdmin && ['pending', 'changes_requested', 'rejected'].includes(track.status) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleReviewTrack(track, 'published')}
+                    disabled={reviewBusyId === track.id}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-emerald-400 hover:bg-emerald-500/10 cursor-pointer disabled:opacity-50"
+                    title={pickLang(language, { vi: 'Duyệt phát hành', en: 'Approve & publish', ja: '承認して公開', zh: '通过并发布', ko: '승인 및 게시' })}
+                  >
+                    {reviewBusyId === track.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleReviewTrack(track, 'changes_requested')}
+                    disabled={reviewBusyId === track.id}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-amber-400 hover:bg-amber-500/10 cursor-pointer disabled:opacity-50"
+                    title={pickLang(language, { vi: 'Yêu cầu chỉnh sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleReviewTrack(track, 'rejected')}
+                    disabled={reviewBusyId === track.id}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer disabled:opacity-50"
+                    title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+              {(isAdmin || isTrackOwner(track)) && (
+                <button
+                  type="button"
+                  onClick={() => openTrackEditor(track)}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                  title={pickLang(language, { vi: 'Sửa bài', en: 'Edit track', ja: '曲を編集', zh: '编辑歌曲', ko: '곡 수정' })}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {(isAdmin || isTrackOwner(track)) && (
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteTrack(track)}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer"
+                  title="Delete"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className={`h-full overflow-y-auto no-scrollbar ${shellCls}`}>
       <div className="max-w-6xl mx-auto px-5 py-6 space-y-5">
@@ -1266,77 +1580,134 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         </div>
 
         {!isAdmin && (
-          <div className={`${cardCls} border rounded-2xl p-4 space-y-3`}>
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
-                  <UserRound className="w-4 h-4" />
-                </span>
-                <div>
+          <div className={`${cardCls} border rounded-2xl p-3 space-y-2.5`}>
+            {artistFormOpen ? (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
+                    <UserRound className="w-4 h-4" />
+                  </span>
                   <h2 className="text-sm font-semibold">
                     {pickLang(language, { vi: 'Hồ sơ Artist', en: 'Artist profile', ja: 'アーティスト情報', zh: '艺术家资料', ko: '아티스트 프로필' })}
                   </h2>
-                  <p className={`text-[11px] ${mutedCls}`}>
-                    {pickLang(language, {
-                      vi: 'Admin kiểm duyệt hồ sơ trước khi bạn được đăng nhạc.',
-                      en: 'An admin reviews your profile before you can upload music.',
-                      ja: '管理者が承認すると音楽をアップロードできます。',
-                      zh: '管理员审核通过后即可上传音乐。',
-                      ko: '관리자가 승인한 후 음악을 업로드할 수 있습니다.',
-                    })}
-                  </p>
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {myArtist && (
-                  <span className={`text-[10px] font-semibold px-2.5 py-1 rounded-lg border ${
-                    myArtist.status === 'approved'
-                      ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'
-                      : myArtist.status === 'rejected'
-                      ? 'text-red-300 border-red-500/30 bg-red-500/10'
-                      : myArtist.status === 'changes_requested'
-                      ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
-                      : 'text-sky-300 border-sky-500/30 bg-sky-500/10'
-                  }`}>
-                    {artistStatusLabel(myArtist.status, language)}
-                  </span>
-                )}
                 <button
                   type="button"
-                  onClick={openReviewTicket}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer border ${isLight ? 'border-slate-200 bg-slate-50 hover:bg-slate-100' : 'border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.09]'}`}
-                  title={pickLang(language, {
-                    vi: 'Gửi ticket nhờ admin kiểm duyệt nhanh',
-                    en: 'Send a ticket to request a faster review',
-                    ja: '管理者に迅速な審査を依頼するチケットを送信',
-                    zh: '发送工单请求管理员快速审核',
-                    ko: '관리자에게 빠른 검토를 요청하는 티켓 보내기',
-                  })}
+                  onClick={() => setArtistFormOpen(false)}
+                  disabled={artistSaving}
+                  className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
-                  <Send className="w-3 h-3" />
-                  {pickLang(language, { vi: 'Gửi ticket duyệt nhanh', en: 'Send review ticket', ja: '審査チケットを送信', zh: '发送审核工单', ko: '검토 티켓 보내기' })}
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </div>
-
-            {myArtist && (
-              <div className="flex items-center gap-3">
-                <div className={`w-12 h-12 rounded-xl overflow-hidden shrink-0 border ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#09090c] border-white/[0.08]'}`}>
-                  {myArtist.avatar_url ? (
-                    <img src={myArtist.avatar_url} alt={myArtist.stage_name} className="w-full h-full object-cover" onError={e => handleImageError(e, myArtist.stage_name)} />
-                  ) : (
-                    <span className={`w-full h-full flex items-center justify-center ${mutedCls}`}><UserRound className="w-5 h-5" /></span>
-                  )}
+            ) : myArtist ? (
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className={`w-10 h-10 rounded-xl overflow-hidden shrink-0 border ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#09090c] border-white/[0.08]'}`}>
+                    {myArtist.avatar_url ? (
+                      <img src={myArtist.avatar_url} alt={myArtist.stage_name} className="w-full h-full object-cover" onError={e => handleImageError(e, myArtist.stage_name)} />
+                    ) : (
+                      <span className={`w-full h-full flex items-center justify-center ${mutedCls}`}><UserRound className="w-4 h-4" /></span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="text-sm font-semibold truncate">{myArtist.stage_name}</p>
+                      {myArtist.status === 'approved' ? (
+                        <span
+                          className="inline-flex items-center text-emerald-400 shrink-0"
+                          title={artistStatusLabel('approved', language)}
+                        >
+                          <BadgeCheck className="w-4 h-4" />
+                        </span>
+                      ) : (
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                          myArtist.status === 'rejected'
+                            ? 'text-red-300 border-red-500/30 bg-red-500/10'
+                            : myArtist.status === 'changes_requested'
+                            ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                            : 'text-sky-300 border-sky-500/30 bg-sky-500/10'
+                        }`}>
+                          {artistStatusLabel(myArtist.status, language)}
+                        </span>
+                      )}
+                    </div>
+                    <p className={`text-[11px] truncate ${mutedCls}`}>
+                      {myArtist.bio || pickLang(language, { vi: 'Chưa có tiểu sử.', en: 'No bio yet.', ja: '自己紹介は未設定です。', zh: '暂无简介。', ko: '소개가 없습니다.' })}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{myArtist.stage_name}</p>
-                  <p className={`text-[11px] truncate ${mutedCls}`}>{myArtist.bio || pickLang(language, { vi: 'Chưa có tiểu sử.', en: 'No bio yet.', ja: '自己紹介は未設定です。', zh: '暂无简介。', ko: '소개가 없습니다.' })}</p>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={openArtistForm}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer ${isLight ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'}`}
+                  >
+                    <Pencil className="w-3 h-3" />
+                    {pickLang(language, { vi: 'Chỉnh sửa', en: 'Edit', ja: '編集', zh: '编辑', ko: '수정' })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openReviewTicket}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer border ${isLight ? 'border-slate-200 bg-slate-50 hover:bg-slate-100' : 'border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.09]'}`}
+                    title={pickLang(language, {
+                      vi: 'Gửi ticket nhờ admin kiểm duyệt nhanh',
+                      en: 'Send a ticket to request a faster review',
+                      ja: '管理者に迅速な審査を依頼するチケットを送信',
+                      zh: '发送工单请求管理员快速审核',
+                      ko: '관리자에게 빠른 검토를 요청하는 티켓 보내기',
+                    })}
+                  >
+                    <Send className="w-3 h-3" />
+                    {pickLang(language, { vi: 'Gửi ticket', en: 'Send ticket', ja: 'チケット', zh: '工单', ko: '티켓' })}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
+                    <UserRound className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold">
+                      {pickLang(language, { vi: 'Đăng ký Artist', en: 'Become an artist', ja: 'アーティスト登録', zh: '申请成为艺术家', ko: '아티스트 등록' })}
+                    </h2>
+                    <p className={`text-[11px] truncate ${mutedCls}`}>
+                      {pickLang(language, {
+                        vi: 'Gửi hồ sơ để admin xét duyệt quyền đăng nhạc.',
+                        en: 'Submit your profile for admin review to upload music.',
+                        ja: '管理者の承認を得て音楽をアップロードします。',
+                        zh: '提交资料并通过管理员审核后即可上传音乐。',
+                        ko: '관리자 승인 후 음악을 업로드할 수 있습니다.',
+                      })}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={openArtistForm}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {pickLang(language, { vi: 'Đăng ký ngay', en: 'Register', ja: '登録する', zh: '立即申请', ko: '등록하기' })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openReviewTicket}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer border ${isLight ? 'border-slate-200 bg-slate-50 hover:bg-slate-100' : 'border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.09]'}`}
+                  >
+                    <Send className="w-3 h-3" />
+                    {pickLang(language, { vi: 'Gửi ticket', en: 'Send ticket', ja: 'チケット', zh: '工单', ko: '티켓' })}
+                  </button>
                 </div>
               </div>
             )}
 
-            {myArtist?.review_note && (
-              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+            {myArtist?.review_note && !artistFormOpen && (
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
                 <span className="font-semibold">
                   {pickLang(language, { vi: 'Ghi chú từ admin: ', en: 'Admin note: ', ja: '管理者からのメモ: ', zh: '管理员备注：', ko: '관리자 메모: ' })}
                 </span>
@@ -1344,37 +1715,12 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               </div>
             )}
 
-            {!myArtist && !artistFormOpen && (
-              <div className={`rounded-xl border px-3 py-3 text-xs ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/[0.07] bg-white/[0.03]'} ${mutedCls}`}>
-                {pickLang(language, {
-                  vi: 'Bạn chưa có hồ sơ artist. Gửi hồ sơ để admin xét duyệt quyền đăng nhạc.',
-                  en: 'You do not have an artist profile yet. Submit one for admin review.',
-                  ja: 'アーティスト情報が未登録です。管理者に申請してください。',
-                  zh: '你还没有艺术家资料，请提交申请。',
-                  ko: '아티스트 프로필이 없습니다. 관리자에게 신청하세요.',
-                })}
-              </div>
-            )}
-
             {myArtist && myArtist.status !== 'approved' && !artistFormOpen && (
-              <div className={`rounded-xl border px-3 py-3 text-xs ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/[0.07] bg-white/[0.03]'} ${mutedCls}`}>
+              <p className={`text-[11px] ${mutedCls}`}>
                 {myArtist.status === 'pending'
                   ? pickLang(language, { vi: 'Hồ sơ đang chờ admin duyệt.', en: 'Your profile is waiting for admin review.', ja: '管理者の承認待ちです。', zh: '资料正在等待管理员审核。', ko: '관리자 승인을 기다리는 중입니다.' })
                   : pickLang(language, { vi: 'Bạn có thể chỉnh sửa và gửi duyệt lại hồ sơ.', en: 'You can edit your profile and submit it again.', ja: '修正して再申請できます。', zh: '你可以修改并重新提交资料。', ko: '수정 후 다시 제출할 수 있습니다.' })}
-              </div>
-            )}
-
-            {myArtist?.status === 'approved' && (
-              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200 flex items-center gap-2">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                {pickLang(language, {
-                  vi: 'Bạn đã được duyệt. Bài mới sẽ chờ admin duyệt trước khi phát hành.',
-                  en: 'You are approved. New tracks wait for admin review before publishing.',
-                  ja: '承認済みです。新しい曲は管理者の承認後に公開されます。',
-                  zh: '你已通过审核。新歌曲需管理员审核后发布。',
-                  ko: '승인되었습니다. 새 곡은 관리자 검토 후 게시됩니다.',
-                })}
-              </div>
+              </p>
             )}
 
             {artistFormOpen && (
@@ -1426,27 +1772,20 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 </div>
               </form>
             )}
-
-            {myArtist && !artistFormOpen && (
-              <button type="button" onClick={openArtistForm} className={`px-3 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer ${isLight ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'}`}>
-                <Pencil className="w-3 h-3" />
-                {pickLang(language, { vi: 'Chỉnh sửa hồ sơ', en: 'Edit profile', ja: 'プロフィールを編集', zh: '编辑资料', ko: '프로필 수정' })}
-              </button>
-            )}
           </div>
         )}
 
-        {isAdmin && artistSubmissions.length > 0 && (
+        {isAdmin && pendingArtistSubmissions.length > 0 && (
           <div className={`${cardCls} border rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4" style={{ color: accentColor }} />
               <h2 className="text-sm font-semibold">
                 {pickLang(language, { vi: 'Kiểm duyệt hồ sơ Artist', en: 'Artist profile moderation', ja: 'アーティスト審査', zh: '艺术家资料审核', ko: '아티스트 프로필 심사' })}
               </h2>
-              <span className={`text-[10px] px-2 py-0.5 rounded-md ${isLight ? 'bg-slate-100' : 'bg-white/[0.06]'} ${mutedCls}`}>{artistSubmissions.length}</span>
+              <span className={`text-[10px] px-2 py-0.5 rounded-md ${isLight ? 'bg-slate-100' : 'bg-white/[0.06]'} ${mutedCls}`}>{pendingArtistSubmissions.length}</span>
             </div>
             <div className="space-y-2">
-              {artistSubmissions.map(artist => (
+              {pendingArtistSubmissions.map(artist => (
                 <div
                   key={artist.id}
                   onClick={() => {
@@ -1470,28 +1809,18 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0" onClick={e => e.stopPropagation()}>
-                      <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md border ${
-                        artist.status === 'approved'
-                          ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'
-                          : artist.status === 'rejected'
-                          ? 'text-red-300 border-red-500/30 bg-red-500/10'
-                          : artist.status === 'changes_requested'
-                          ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
-                          : 'text-sky-300 border-sky-500/30 bg-sky-500/10'
-                      }`}>{artistStatusLabel(artist.status, language)}</span>
-                      {artist.status !== 'approved' && (
-                        <>
-                          <button type="button" onClick={() => void handleReviewArtist(artist, 'approved')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-emerald-400 hover:bg-emerald-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Duyệt', en: 'Approve', ja: '承認', zh: '通过', ko: '승인' })}>
-                            {reviewBusyId === artist.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                          </button>
-                          <button type="button" onClick={() => void handleReviewArtist(artist, 'changes_requested')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-amber-400 hover:bg-amber-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Yêu cầu sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}>
-                            <MessageSquare className="w-3.5 h-3.5" />
-                          </button>
-                          <button type="button" onClick={() => void handleReviewArtist(artist, 'rejected')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}>
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      )}
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-md border text-sky-300 border-sky-500/30 bg-sky-500/10">
+                        {artistStatusLabel(artist.status, language)}
+                      </span>
+                      <button type="button" onClick={() => void handleReviewArtist(artist, 'approved')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-emerald-400 hover:bg-emerald-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Duyệt', en: 'Approve', ja: '承認', zh: '通过', ko: '승인' })}>
+                        {reviewBusyId === artist.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      </button>
+                      <button type="button" onClick={() => void handleReviewArtist(artist, 'changes_requested')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-amber-400 hover:bg-amber-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Yêu cầu sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}>
+                        <MessageSquare className="w-3.5 h-3.5" />
+                      </button>
+                      <button type="button" onClick={() => void handleReviewArtist(artist, 'rejected')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}>
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1512,17 +1841,20 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           </div>
         )}
 
-        {artists.length > 0 && (
+        {filteredArtists.length > 0 && (
           <div className={`${cardCls} border rounded-2xl p-4`}>
             <div className="flex items-center justify-between gap-2 mb-3">
               <h2 className="text-sm font-semibold flex items-center gap-2">
                 <UserRound className="w-4 h-4" style={{ color: accentColor }} />
                 {pickLang(language, { vi: 'Nghệ sĩ Spytify', en: 'Spytify Artists', ja: 'Spytify アーティスト', zh: 'Spytify 艺术家', ko: 'Spytify 아티스트' })}
               </h2>
-              {artistFilter && (
+              {activeBrowseArtist && (
                 <button
                   type="button"
-                  onClick={() => setArtistFilter(null)}
+                  onClick={() => {
+                    setArtistFilter(null);
+                    setSelectedAlbumId(null);
+                  }}
                   className={`text-[10px] px-2 py-1 rounded-lg flex items-center gap-1 cursor-pointer ${isLight ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'}`}
                 >
                   <X className="w-3 h-3" />
@@ -1531,22 +1863,18 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               )}
             </div>
             <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-              {artists.map(artist => {
-                const active = artistFilter?.toLowerCase() === artist.stage_name.toLowerCase();
+              {filteredArtists.map(artist => {
+                const active = activeBrowseArtist?.id === artist.id;
+                const albumCount = albums.filter(album => albumBelongsToArtist(album, artist)).length;
                 const count = tracks.filter(track => trackBelongsToArtist(track, artist)).length;
                 return (
-                  <button
+                  <div
                     key={artist.id}
-                    type="button"
                     onClick={() => {
-                      if (isAdmin) {
-                        setSelectedArtist(artist);
-                        setExpandedArtistAlbumId(null);
-                      } else {
-                        setArtistFilter(prev => prev?.toLowerCase() === artist.stage_name.toLowerCase() ? null : artist.stage_name);
-                      }
+                      setArtistFilter(prev => (prev === artist.id ? null : artist.id));
+                      setSelectedAlbumId(null);
                     }}
-                    className={`w-28 shrink-0 text-left rounded-xl border p-2 transition-colors cursor-pointer ${
+                    className={`w-28 shrink-0 text-left rounded-xl border p-2 transition-colors cursor-pointer relative group ${
                       active
                         ? 'border-[var(--catalog-accent)] bg-white/[0.07]'
                         : isLight
@@ -1555,18 +1883,37 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                     }`}
                     style={active ? { borderColor: accentColor, backgroundColor: `${accentColor}18` } : undefined}
                   >
-                    <div className={`w-full aspect-square rounded-lg overflow-hidden mb-1.5 border ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#09090c] border-white/[0.08]'}`}>
+                    <div className={`w-full aspect-square rounded-lg overflow-hidden mb-1.5 border relative ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#09090c] border-white/[0.08]'}`}>
                       {artist.avatar_url ? (
                         <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover" onError={e => handleImageError(e, artist.stage_name)} />
                       ) : (
                         <span className={`w-full h-full flex items-center justify-center ${mutedCls}`}><UserRound className="w-5 h-5" /></span>
                       )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            setSelectedArtist(artist);
+                            setExpandedArtistAlbumId(null);
+                          }}
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md bg-black/65 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center cursor-pointer transition-opacity"
+                          title={pickLang(language, { vi: 'Quản lý hồ sơ artist', en: 'Manage artist profile', ja: 'アーティスト管理', zh: '管理艺术家', ko: '아티스트 관리' })}
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
-                    <p className="text-[11px] font-semibold truncate">{artist.stage_name}</p>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <p className="text-[11px] font-semibold truncate">{artist.stage_name}</p>
+                      {artist.status === 'approved' && (
+                        <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      )}
+                    </div>
                     <p className={`text-[9px] truncate ${mutedCls}`}>
-                      {count} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                      {albumCount} album · {count} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
                     </p>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -1578,7 +1925,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             <Loader2 className="w-4 h-4 animate-spin" />
             {pickLang(language, { vi: 'Đang tải kho nhạc...', en: 'Loading library...', ja: '読み込み中...', zh: '加载中...', ko: '불러오는 중...' })}
           </div>
-        ) : filteredTracks.length === 0 ? (
+        ) : catalogAuthError || (albums.length === 0 && tracks.length === 0) ? (
           <div className={`${cardCls} border rounded-2xl p-10 text-center`}>
             <Disc3 className={`w-8 h-8 mx-auto mb-3 ${mutedCls}`} />
             <p className="text-sm font-semibold">
@@ -1604,173 +1951,214 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             )}
           </div>
         ) : (
-          <div className={`${cardCls} border rounded-2xl overflow-hidden`}>
-            <div className={`grid grid-cols-[40px_1fr_120px_90px_80px] gap-3 px-4 py-2.5 text-[10px] uppercase tracking-wider font-semibold ${mutedCls} border-b ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
-              <span>#</span>
-              <span>{pickLang(language, { vi: 'Bài hát', en: 'Track', ja: '曲', zh: '歌曲', ko: '곡' })}</span>
-              <span>{pickLang(language, { vi: 'Album', en: 'Album', ja: 'アルバム', zh: '专辑', ko: '앨범' })}</span>
-              <span>{pickLang(language, { vi: 'Thời lượng', en: 'Duration', ja: '時間', zh: '时长', ko: '길이' })}</span>
-              <span />
-            </div>
-            {filteredTracks.map((track, index) => {
-              const album = track.album_id ? albumById.get(track.album_id) : undefined;
-              const cover = track.cover_url || album?.cover_url || null;
-              return (
-                <div
-                  key={track.id}
-                  className={`grid grid-cols-[40px_1fr_120px_90px_80px] gap-3 px-4 py-2.5 items-center text-xs border-b last:border-b-0 ${isLight ? 'border-slate-100 hover:bg-slate-50' : 'border-white/[0.05] hover:bg-white/[0.03]'}`}
-                >
-                  <span className={`font-mono text-[11px] ${mutedCls}`}>{index + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() => void handlePlay(track)}
-                    className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-                  >
-                    <span className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-black/30">
-                      {cover ? (
-                        <img
-                          src={optimizeThumbnailUrl(cover, track.id, 'thumb')}
-                          alt={track.title}
-                          className="w-full h-full object-cover"
-                          onError={e => handleImageError(e, track.id)}
-                        />
-                      ) : (
-                        <span className="w-full h-full flex items-center justify-center"><Disc3 className={`w-4 h-4 ${mutedCls}`} /></span>
-                      )}
-                      <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                        {busyTrackId === track.id ? <Loader2 className="w-3.5 h-3.5 text-white animate-spin" /> : <Play className="w-3.5 h-3.5 text-white fill-white" />}
-                      </span>
-                    </span>
-                    <span className="min-w-0">
-                      <span className="font-semibold truncate block">{track.title}</span>
-                      <span className={`text-[11px] truncate block ${mutedCls}`}>{track.artist}</span>
-                      {track.status !== 'published' && (
-                        <span className={`inline-flex mt-1 text-[9px] font-semibold px-1.5 py-0.5 rounded border ${
-                          track.status === 'rejected'
-                            ? 'text-red-300 border-red-500/30 bg-red-500/10'
-                            : track.status === 'changes_requested'
-                            ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
-                            : track.status === 'uploading'
-                            ? 'text-zinc-300 border-zinc-500/30 bg-zinc-500/10'
-                            : 'text-sky-300 border-sky-500/30 bg-sky-500/10'
-                        }`}>
-                          {artistStatusLabel(track.status, language)}
-                        </span>
-                      )}
-                      {track.review_note && (
-                        <span className="block text-[10px] text-amber-300 truncate mt-0.5">
-                          {pickLang(language, { vi: 'Admin: ', en: 'Admin: ', ja: '管理者: ', zh: '管理员：', ko: '관리자: ' })}{track.review_note}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                  <span className={`truncate ${mutedCls}`}>{track.album || '—'}</span>
-                  <span className={`font-mono text-[11px] ${mutedCls}`}>
-                    {Math.floor(track.duration_secs / 60)}:{String(track.duration_secs % 60).padStart(2, '0')}
-                  </span>
-                  <span className="flex items-center justify-end gap-1">
+          <div className="space-y-4">
+            {query.trim().length > 0 && filteredTracks.length > 0 && (
+              <div className={`${cardCls} border rounded-2xl overflow-hidden`}>
+                <div className={`px-4 py-2.5 border-b text-xs font-semibold flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+                  <span>{pickLang(language, { vi: 'Kết quả bài hát', en: 'Matching tracks', ja: '一致する曲', zh: '匹配歌曲', ko: '검색된 곡' })} ({filteredTracks.length})</span>
+                </div>
+                {renderTrackTable(filteredTracks, true)}
+              </div>
+            )}
+
+            <div className={`${cardCls} border rounded-2xl p-4 space-y-4`}>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider truncate">
+                    {activeBrowseArtist
+                      ? `${pickLang(language, { vi: 'Album của', en: 'Albums by', ja: 'アルバム:', zh: '专辑：', ko: '앨범:' })} ${activeBrowseArtist.stage_name}`
+                      : pickLang(language, { vi: 'Album', en: 'Albums', ja: 'アルバム', zh: '专辑', ko: '앨범' })}{' '}
+                    ({filteredAlbums.length})
+                  </h2>
+                  {activeBrowseArtist && activeBrowseArtist.status === 'approved' && (
+                    <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {isAdmin && activeBrowseArtist && (
                     <button
                       type="button"
-                      onClick={() => void handlePlay(track)}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-white/10 cursor-pointer"
-                      title="Play"
+                      onClick={() => {
+                        setSelectedArtist(activeBrowseArtist);
+                        setExpandedArtistAlbumId(null);
+                      }}
+                      className={`text-[10px] px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer ${isLight ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'}`}
                     >
-                      <Play className="w-3.5 h-3.5" />
+                      <Pencil className="w-3 h-3" />
+                      {pickLang(language, { vi: 'Quản lý hồ sơ', en: 'Manage profile', ja: '管理', zh: '管理资料', ko: '프로필 관리' })}
                     </button>
-                    {isAdmin && ['pending', 'changes_requested', 'rejected'].includes(track.status) && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleReviewTrack(track, 'published')}
-                          disabled={reviewBusyId === track.id}
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-emerald-400 hover:bg-emerald-500/10 cursor-pointer disabled:opacity-50"
-                          title={pickLang(language, { vi: 'Duyệt phát hành', en: 'Approve & publish', ja: '承認して公開', zh: '通过并发布', ko: '승인 및 게시' })}
-                        >
-                          {reviewBusyId === track.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleReviewTrack(track, 'changes_requested')}
-                          disabled={reviewBusyId === track.id}
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-amber-400 hover:bg-amber-500/10 cursor-pointer disabled:opacity-50"
-                          title={pickLang(language, { vi: 'Yêu cầu chỉnh sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleReviewTrack(track, 'rejected')}
-                          disabled={reviewBusyId === track.id}
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer disabled:opacity-50"
-                          title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    )}
-                    {(isAdmin || isTrackOwner(track)) && (
-                      <button
-                        type="button"
-                        onClick={() => openTrackEditor(track)}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-sky-400 hover:bg-sky-500/10 cursor-pointer"
-                        title={pickLang(language, { vi: 'Sửa bài', en: 'Edit track', ja: '曲を編集', zh: '编辑歌曲', ko: '곡 수정' })}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {(isAdmin || isTrackOwner(track)) && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteTrack(track)}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </span>
+                  )}
+                  {activeBrowseArtist && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArtistFilter(null);
+                        setSelectedAlbumId(null);
+                      }}
+                      className={`text-[10px] px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer ${isLight ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'}`}
+                    >
+                      <X className="w-3 h-3" />
+                      {pickLang(language, { vi: 'Tất cả album', en: 'All albums', ja: 'すべて表示', zh: '全部专辑', ko: '전체 앨범' })}
+                    </button>
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        )}
+              </div>
 
-        {albums.length > 0 && (
-          <div className={`${cardCls} border rounded-2xl p-4`}>
-            <h2 className="text-xs font-semibold uppercase tracking-wider mb-3">
-              {pickLang(language, { vi: 'Album', en: 'Albums', ja: 'アルバム', zh: '专辑', ko: '앨범' })} ({albums.length})
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-              {albums.map(album => (
-                <div key={album.id} className={`rounded-xl border overflow-hidden group ${cardCls}`}>
-                  <div className="aspect-square bg-black/30 relative">
-                    {album.cover_url ? (
-                      <img
-                        src={optimizeThumbnailUrl(album.cover_url, album.id, 'card')}
-                        alt={album.title}
-                        className="w-full h-full object-cover"
-                        onError={e => handleImageError(e, album.id)}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center"><Disc3 className={`w-8 h-8 ${mutedCls}`} /></div>
-                    )}
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteAlbum(album)}
-                        className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/60 text-red-300 opacity-0 group-hover:opacity-100 flex items-center justify-center cursor-pointer"
-                        title="Delete album"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  <div className="p-2.5">
-                    <p className="text-xs font-semibold truncate">{album.title}</p>
-                    <p className={`text-[11px] truncate ${mutedCls}`}>{album.artist}</p>
-                  </div>
+              {filteredAlbums.length === 0 && orphanArtistTracks.length === 0 ? (
+                <div className={`rounded-xl border px-4 py-6 text-center text-xs ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/[0.06] bg-white/[0.02]'} ${mutedCls}`}>
+                  {pickLang(language, {
+                    vi: 'Chưa có album phù hợp.',
+                    en: 'No matching albums.',
+                    ja: '一致するアルバムがありません。',
+                    zh: '没有匹配的专辑。',
+                    ko: '일치하는 앨범이 없습니다.',
+                  })}
                 </div>
-              ))}
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  {filteredAlbums.map(album => {
+                    const albumTracks = tracks.filter(track => trackBelongsToAlbum(track, album));
+                    const pendingCount = albumTracks.filter(track => track.status !== 'published').length;
+                    const isSelected = selectedAlbum?.id === album.id;
+                    return (
+                      <div
+                        key={album.id}
+                        onClick={() => setSelectedAlbumId(prev => (prev === album.id ? null : album.id))}
+                        className={`rounded-xl border overflow-hidden group cursor-pointer transition-colors ${cardCls} ${
+                          isSelected ? 'ring-1' : 'hover:border-white/20'
+                        }`}
+                        style={isSelected ? { borderColor: accentColor, boxShadow: `0 0 0 1px ${accentColor}` } : undefined}
+                      >
+                        <div className="aspect-square bg-black/30 relative">
+                          {album.cover_url ? (
+                            <img
+                              src={optimizeThumbnailUrl(album.cover_url, album.id, 'card')}
+                              alt={album.title}
+                              className="w-full h-full object-cover"
+                              onError={e => handleImageError(e, album.id)}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center"><Disc3 className={`w-8 h-8 ${mutedCls}`} /></div>
+                          )}
+                          {pendingCount > 0 && (
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 border border-sky-400/40 text-[9px] font-semibold text-sky-300">
+                              {pendingCount} {pickLang(language, { vi: 'chờ duyệt', en: 'pending', ja: '保留', zh: '待审', ko: '대기' })}
+                            </span>
+                          )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                void handleDeleteAlbum(album);
+                              }}
+                              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/60 text-red-300 opacity-0 group-hover:opacity-100 flex items-center justify-center cursor-pointer"
+                              title="Delete album"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="p-2.5">
+                          <p className="text-xs font-semibold truncate">{album.title}</p>
+                          <p className={`text-[11px] truncate ${mutedCls}`}>{album.artist}</p>
+                          <p className={`text-[10px] mt-0.5 ${mutedCls}`}>
+                            {albumTracks.length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {orphanArtistTracks.length > 0 && (
+                    <div
+                      onClick={() => setSelectedAlbumId(prev => (prev === '__singles__' ? null : '__singles__'))}
+                      className={`rounded-xl border overflow-hidden group cursor-pointer transition-colors ${cardCls} ${
+                        selectedAlbumId === '__singles__' ? 'ring-1' : 'hover:border-white/20'
+                      }`}
+                      style={selectedAlbumId === '__singles__' ? { borderColor: accentColor, boxShadow: `0 0 0 1px ${accentColor}` } : undefined}
+                    >
+                      <div className="aspect-square bg-black/30 flex items-center justify-center">
+                        <Disc3 className={`w-8 h-8 ${mutedCls}`} />
+                      </div>
+                      <div className="p-2.5">
+                        <p className="text-xs font-semibold truncate">
+                          {pickLang(language, { vi: 'Singles / Bài lẻ', en: 'Singles', ja: 'シングル', zh: '单曲', ko: '싱글' })}
+                        </p>
+                        <p className={`text-[11px] truncate ${mutedCls}`}>{activeBrowseArtist?.stage_name}</p>
+                        <p className={`text-[10px] mt-0.5 ${mutedCls}`}>
+                          {orphanArtistTracks.length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {selectedAlbum && (
+                <div className={`rounded-2xl border overflow-hidden ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/[0.08] bg-white/[0.02]'}`}>
+                  <div className={`flex items-center justify-between gap-3 px-4 py-3 border-b ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl overflow-hidden bg-black/30 shrink-0">
+                        {selectedAlbum.cover_url ? (
+                          <img
+                            src={optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'thumb')}
+                            alt={selectedAlbum.title}
+                            className="w-full h-full object-cover"
+                            onError={e => handleImageError(e, selectedAlbum.id)}
+                          />
+                        ) : (
+                          <span className="w-full h-full flex items-center justify-center"><Disc3 className={`w-5 h-5 ${mutedCls}`} /></span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold truncate">{selectedAlbum.title}</p>
+                        <p className={`text-[11px] truncate ${mutedCls}`}>
+                          {selectedAlbum.artist} · {selectedAlbumTracks.length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAlbumId(null)}
+                      className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                      title={pickLang(language, { vi: 'Đóng', en: 'Close', ja: '閉じる', zh: '关闭', ko: '닫기' })}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {selectedAlbumTracks.length === 0 ? (
+                    <p className={`px-4 py-6 text-center text-xs ${mutedCls}`}>
+                      {pickLang(language, { vi: 'Album chưa có bài hát.', en: 'No tracks in this album.', ja: 'アルバムに曲がありません。', zh: '专辑暂无歌曲。', ko: '앨범에 곡이 없습니다.' })}
+                    </p>
+                  ) : (
+                    renderTrackTable(selectedAlbumTracks, true)
+                  )}
+                </div>
+              )}
+
+              {selectedAlbumId === '__singles__' && orphanArtistTracks.length > 0 && (
+                <div className={`rounded-2xl border overflow-hidden ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/[0.08] bg-white/[0.02]'}`}>
+                  <div className={`flex items-center justify-between gap-3 px-4 py-3 border-b ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">
+                        {pickLang(language, { vi: 'Singles / Bài lẻ', en: 'Singles', ja: 'シングル', zh: '单曲', ko: '싱글' })}
+                      </p>
+                      <p className={`text-[11px] truncate ${mutedCls}`}>
+                        {activeBrowseArtist?.stage_name} · {orphanArtistTracks.length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAlbumId(null)}
+                      className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {renderTrackTable(orphanArtistTracks, true)}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2047,10 +2435,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
-                  onClick={async () => {
-                    await handleReviewArtist(selectedArtist, 'changes_requested');
-                    setSelectedArtist(null);
-                  }}
+                  onClick={() => void handleReviewArtist(selectedArtist, 'changes_requested', { closeSelectedArtistAfter: true })}
                   className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-amber-300 border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 flex items-center gap-1.5 cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
@@ -2059,10 +2444,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 {selectedArtist.status !== 'approved' && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await handleReviewArtist(selectedArtist, 'rejected');
-                      setSelectedArtist(null);
-                    }}
+                    onClick={() => void handleReviewArtist(selectedArtist, 'rejected', { closeSelectedArtistAfter: true })}
                     className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-red-300 border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 flex items-center gap-1.5 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -2071,10 +2453,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={async () => {
-                    await handleDeleteArtist(selectedArtist);
-                    setSelectedArtist(null);
-                  }}
+                  onClick={() => handleDeleteArtist(selectedArtist, { closeSelectedArtistAfter: true })}
                   className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-red-300 border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -2358,6 +2737,222 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {reviewPrompt && (
+        <div
+          className="fixed inset-0 z-[160] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+          onClick={() => !reviewBusyId && setReviewPrompt(null)}
+        >
+          <form
+            onSubmit={e => void handleConfirmReviewPrompt(e)}
+            onClick={e => e.stopPropagation()}
+            className={`w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e14] border-white/[0.08] text-white'}`}
+          >
+            <div className={`flex items-center justify-between gap-3 px-5 py-4 border-b ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                  reviewPrompt.decision === 'changes_requested'
+                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+                    : 'bg-red-500/15 border-red-500/30 text-red-400'
+                }`}>
+                  {reviewPrompt.decision === 'changes_requested' ? <MessageSquare className="w-4 h-4" /> : <X className="w-4 h-4" />}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold truncate">
+                    {reviewPrompt.decision === 'changes_requested'
+                      ? pickLang(language, { vi: 'Yêu cầu chỉnh sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })
+                      : reviewPrompt.kind === 'artist'
+                      ? pickLang(language, { vi: 'Từ chối hồ sơ Artist', en: 'Reject artist profile', ja: 'プロフィールを却下', zh: '拒绝艺术家资料', ko: '아티스트 프로필 거절' })
+                      : pickLang(language, { vi: 'Từ chối bài hát', en: 'Reject track', ja: '曲を却下', zh: '拒绝歌曲', ko: '곡 거절' })}
+                  </h3>
+                  <p className={`text-[11px] truncate ${mutedCls}`}>
+                    {pickLang(language, {
+                      vi: 'Nội dung này sẽ hiển thị trực tiếp cho nghệ sĩ.',
+                      en: 'This note will be visible to the artist.',
+                      ja: 'このメモはアーティストに表示されます。',
+                      zh: '此备注将显示给艺术家。',
+                      ko: '이 메모는 아티스트에게 표시됩니다.',
+                    })}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewPrompt(null)}
+                disabled={Boolean(reviewBusyId)}
+                className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5">
+              <div className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border ${isLight ? 'border-slate-200 bg-slate-50' : 'border-white/[0.07] bg-white/[0.03]'}`}>
+                <div className={`w-8 h-8 rounded-lg overflow-hidden shrink-0 border ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#09090c] border-white/[0.08]'}`}>
+                  {reviewPrompt.kind === 'artist' ? (
+                    reviewPrompt.artist.avatar_url ? (
+                      <img src={reviewPrompt.artist.avatar_url} alt="" className="w-full h-full object-cover" onError={e => handleImageError(e, reviewPrompt.artist.stage_name)} />
+                    ) : (
+                      <span className={`w-full h-full flex items-center justify-center ${mutedCls}`}><UserRound className="w-4 h-4" /></span>
+                    )
+                  ) : reviewPrompt.track.cover_url ? (
+                    <img src={reviewPrompt.track.cover_url} alt="" className="w-full h-full object-cover" onError={e => handleImageError(e, reviewPrompt.track.id)} />
+                  ) : (
+                    <span className={`w-full h-full flex items-center justify-center ${mutedCls}`}><Disc3 className="w-4 h-4" /></span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold truncate">
+                    {reviewPrompt.kind === 'artist' ? reviewPrompt.artist.stage_name : reviewPrompt.track.title}
+                  </p>
+                  <p className={`text-[10px] truncate ${mutedCls}`}>
+                    {reviewPrompt.kind === 'artist'
+                      ? reviewPrompt.artist.user_id
+                      : `${reviewPrompt.track.artist} · ${reviewPrompt.track.album || 'Singles'}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(reviewPrompt.kind === 'artist'
+                  ? [
+                      pickLang(language, { vi: 'Cập nhật ảnh đại diện rõ hơn', en: 'Use a clearer avatar image', ja: 'より鮮明なアバターに変更してください', zh: '请更换更清晰的头像', ko: '더 선명한 아바타를 사용해 주세요' }),
+                      pickLang(language, { vi: 'Bổ sung phần giới thiệu', en: 'Add a short artist bio', ja: '自己紹介を追加してください', zh: '请补充艺术家简介', ko: '아티스트 소개를 추가해 주세요' }),
+                      pickLang(language, { vi: 'Tên nghệ sĩ chưa phù hợp', en: 'Stage name needs adjustment', ja: 'アーティスト名を調整してください', zh: '艺名需要调整', ko: '활동명을 수정해 주세요' }),
+                    ]
+                  : [
+                      pickLang(language, { vi: 'Chất lượng âm thanh chưa đạt', en: 'Audio quality needs improvement', ja: '音質の改善が必要です', zh: '音质未达要求', ko: '음질 개선이 필요합니다' }),
+                      pickLang(language, { vi: 'Cần cập nhật ảnh bìa', en: 'Please update the cover art', ja: 'カバー画像を更新してください', zh: '请更新专辑封面', ko: '커버 이미지를 업데이트해 주세요' }),
+                      pickLang(language, { vi: 'Thông tin bài hát chưa chính xác', en: 'Track metadata needs correction', ja: '曲情報を修正してください', zh: '歌曲信息不准确', ko: '곡 정보를 수정해 주세요' }),
+                    ]
+                ).map(chip => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setReviewNoteInput(chip)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-medium border transition-colors cursor-pointer ${isLight ? 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600' : 'border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300'}`}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+              <label className="block text-xs">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className={`font-medium ${mutedCls}`}>
+                    {pickLang(language, {
+                      vi: 'Lý do / nội dung cần chỉnh sửa *',
+                      en: 'Reason / requested changes *',
+                      ja: '理由・修正内容 *',
+                      zh: '原因 / 修改建议 *',
+                      ko: '사유 / 수정 요청 내용 *',
+                    })}
+                  </span>
+                  <span className={`text-[10px] font-mono ${mutedCls}`}>{reviewNoteInput.length}/500</span>
+                </div>
+                <textarea
+                  autoFocus
+                  value={reviewNoteInput}
+                  onChange={e => setReviewNoteInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape' && !reviewBusyId) {
+                      setReviewPrompt(null);
+                    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && reviewNoteInput.trim()) {
+                      e.preventDefault();
+                      void handleConfirmReviewPrompt();
+                    }
+                  }}
+                  rows={3}
+                  maxLength={500}
+                  required
+                  placeholder={pickLang(language, {
+                    vi: 'Nhập lý do hoặc hướng dẫn cụ thể để nghệ sĩ chỉnh sửa...',
+                    en: 'Enter a clear reason or instructions for the artist...',
+                    ja: '理由や修正内容を入力してください...',
+                    zh: '请输入原因或具体修改说明...',
+                    ko: '아티스트가 수정할 수 있도록 구체적인 사유를 입력하세요...',
+                  })}
+                  className={`w-full px-3 py-2.5 rounded-xl border outline-none resize-none text-xs leading-relaxed ${isLight ? 'bg-slate-50 border-slate-300 focus:border-slate-500' : 'bg-[#09090c] border-white/[0.08] focus:border-white/25'}`}
+                />
+              </label>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setReviewPrompt(null)}
+                  disabled={Boolean(reviewBusyId)}
+                  className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50 ${isLight ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'}`}
+                >
+                  {pickLang(language, { vi: 'Hủy', en: 'Cancel', ja: 'キャンセル', zh: '取消', ko: '취소' })}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!reviewNoteInput.trim() || Boolean(reviewBusyId)}
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    reviewPrompt.decision === 'changes_requested'
+                      ? 'bg-amber-500 hover:bg-amber-400 text-black'
+                      : 'bg-red-500 hover:bg-red-400 text-white'
+                  }`}
+                >
+                  {reviewBusyId ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : reviewPrompt.decision === 'changes_requested' ? <MessageSquare className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5" />}
+                  {reviewPrompt.decision === 'changes_requested'
+                    ? pickLang(language, { vi: 'Gửi yêu cầu sửa', en: 'Send request', ja: '修正を依頼', zh: '发送修改请求', ko: '수정 요청 보내기' })
+                    : pickLang(language, { vi: 'Xác nhận từ chối', en: 'Confirm reject', ja: '却下を確定', zh: '确认拒绝', ko: '거절 확인' })}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-[165] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+          onClick={() => !confirmBusy && setConfirmAction(null)}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e14] border-white/[0.08] text-white'}`}
+          >
+            <div className="flex items-start gap-3">
+              <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-red-500/15 border border-red-500/30 text-red-400">
+                <Trash2 className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold">{confirmAction.title}</h3>
+                <p className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>{confirmAction.message}</p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                disabled={confirmBusy}
+                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50 ${isLight ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'}`}
+              >
+                {pickLang(language, { vi: 'Hủy', en: 'Cancel', ja: 'キャンセル', zh: '取消', ko: '취소' })}
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await confirmAction.onConfirm();
+                    setConfirmAction(null);
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-500 hover:bg-red-400 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {confirmBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                {confirmAction.confirmLabel}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

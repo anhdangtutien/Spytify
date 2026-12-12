@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, GripVertical, AudioLines } from 'lucide-react';
+import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, GripVertical, AudioLines, Pencil } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpytifyBrandLogo } from './Icons';
 import { Track } from '../types';
 import { HoverMarquee } from './HoverMarquee';
@@ -19,6 +19,7 @@ interface TrackTableProps {
   onToggleFavorite: (trackId: string) => void;
   onAddToAlbum?: (track: Track) => void;
   onDownloadTrack?: (track: Track) => void;
+  onRenameTrack?: (track: Track) => void;
   downloadingTrackIds?: Set<string>;
   accentColor?: string;
   language?: LanguageCode;
@@ -48,6 +49,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
   onToggleFavorite,
   onAddToAlbum,
   onDownloadTrack,
+  onRenameTrack,
   downloadingTrackIds,
   accentColor = '#ff2a55',
   language = 'vi',
@@ -794,6 +796,19 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                     <Check className="w-3.5 h-3.5" />
                   </span>
                 ) : null}
+
+                {track.source === 'local' && onRenameTrack && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRenameTrack(track);
+                    }}
+                    title={language === 'vi' ? 'Đổi tên bài hát' : 'Rename track'}
+                    className="p-1 transition-colors cursor-pointer opacity-70 group-hover:opacity-100 text-[#888] hover:text-white"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
                 {onAddToAlbum && (
                   <button

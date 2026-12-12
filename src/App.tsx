@@ -14,6 +14,7 @@ import { StandaloneMiniPlayer } from './components/StandaloneMiniPlayer';
 import { DesktopMiniBar } from './components/DesktopMiniBar';
 import { CustomTitleBar } from './components/CustomTitleBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { VideoGestureOverlay } from './components/VideoGestureOverlay';
 import { startIncomingRingtone, stopIncomingRingtone } from './utils/ringtone';
 import { getPerformanceMode, setPerformanceMode } from './utils/performanceMode';
 import {
@@ -1373,6 +1374,33 @@ export default function App() {
         e.preventDefault();
         toggleSidebarCollapse();
         return;
+      }
+      const keyTarget = e.target as HTMLElement | null;
+      const isTypingTarget = Boolean(
+        keyTarget &&
+          (keyTarget.tagName === 'INPUT' ||
+            keyTarget.tagName === 'TEXTAREA' ||
+            keyTarget.tagName === 'SELECT' ||
+            keyTarget.isContentEditable)
+      );
+      if (!e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget) {
+        if (e.code === 'Space' || e.key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) handleTogglePlayRef.current();
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          const step = e.repeat ? 2 : 5;
+          const direction = e.key === 'ArrowRight' ? 1 : -1;
+          const maxDuration = durationRef.current > 0 ? durationRef.current : Number.MAX_SAFE_INTEGER;
+          const nextTime = Math.max(
+            0,
+            Math.min(maxDuration, (currentTimeRef.current || 0) + direction * step)
+          );
+          handleSeekRef.current(nextTime);
+          return;
+        }
       }
       if (!e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const target = e.target as HTMLElement | null;
@@ -4260,7 +4288,7 @@ export default function App() {
     <div
       onPointerDown={handleYtWindowDragStart}
       title={language === 'vi' ? 'Kéo để di chuyển sang 4 góc màn hình' : 'Drag to move to any corner'}
-      className="hidden md:flex absolute top-0 inset-x-0 px-2.5 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between gap-2 z-10 pointer-events-auto shadow-md cursor-grab active:cursor-grabbing select-none"
+      className="hidden md:flex absolute top-0 inset-x-0 px-2.5 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between gap-2 z-20 pointer-events-auto shadow-md cursor-grab active:cursor-grabbing select-none"
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         <GripHorizontal className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
@@ -10718,6 +10746,44 @@ export default function App() {
     setPendingDownloadTarget({ kind: 'track', track });
   };
 
+  const handleRenameLocalTrack = async (track: Track) => {
+    if (track.source !== 'local') return;
+    const input = window.prompt(
+      language === 'vi' ? 'Nhập tên mới cho bài hát:' : 'Enter a new track name:',
+      track.title
+    );
+    if (input === null) return;
+    const newTitle = input.trim();
+    if (!newTitle || newTitle === track.title) return;
+    try {
+      const savedTitle = await invoke<string>('rename_local_track', {
+        path: track.path_or_url,
+        newTitle,
+      });
+      setTracks(prev =>
+        prev.map(item => (item.id === track.id ? { ...item, title: savedTitle } : item))
+      );
+      setCurrentTrack(prev =>
+        prev && prev.id === track.id ? { ...prev, title: savedTitle } : prev
+      );
+      setAlbums(prev => {
+        const updated = prev.map(album => ({
+          ...album,
+          tracks: (album.tracks || []).map(item =>
+            item.id === track.id ? { ...item, title: savedTitle } : item
+          ),
+        }));
+        persistAlbumsForUser(currentUserRef.current?.id, updated);
+        return updated;
+      });
+      showNotification(language === 'vi' ? 'Đã đổi tên bài hát.' : 'Track renamed.');
+    } catch (err: any) {
+      showNotification(
+        `${language === 'vi' ? 'Đổi tên thất bại: ' : 'Rename failed: '}${String(err)}`
+      );
+    }
+  };
+
   const executeDownloadAlbum = async (
     album: UserAlbum,
     selectedTracks: Track[],
@@ -11959,6 +12025,22 @@ export default function App() {
             </div>
           )}
 
+          {!isYtMvBuffering && showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2) && !ytDragPos && (
+            <VideoGestureOverlay
+              isPlaying={isPlaying}
+              getCurrentTime={() => currentTimeRef.current || 0}
+              getDuration={() => Math.max(durationRef.current || 0, currentTrackRef.current?.duration_secs || 0)}
+              onTogglePlay={() => {
+                void handleTogglePlayRef.current();
+              }}
+              onSeek={(targetSecs) => {
+                void handleSeekRef.current(targetSecs);
+              }}
+              language={language}
+              disabled={Boolean(ytDragPos)}
+            />
+          )}
+
           <iframe
             key={ytIframeSrc1}
             ref={ytIframe1Ref}
@@ -12062,6 +12144,22 @@ export default function App() {
             </div>
           )}
 
+          {!isYtMvBuffering && showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1) && !ytDragPos && (
+            <VideoGestureOverlay
+              isPlaying={isPlaying}
+              getCurrentTime={() => currentTimeRef.current || 0}
+              getDuration={() => Math.max(durationRef.current || 0, currentTrackRef.current?.duration_secs || 0)}
+              onTogglePlay={() => {
+                void handleTogglePlayRef.current();
+              }}
+              onSeek={(targetSecs) => {
+                void handleSeekRef.current(targetSecs);
+              }}
+              language={language}
+              disabled={Boolean(ytDragPos)}
+            />
+          )}
+
           <iframe
             key={ytIframeSrc2}
             ref={ytIframe2Ref}
@@ -12116,6 +12214,21 @@ export default function App() {
         >
           {renderVideoAmbientLayer()}
           {!isMobilePlayerOpen && hasLocalMp4Video && showYoutubeVideo && renderDesktopYtHeader(currentTrack?.source === 'catalog' ? 'catalog-spytify' : 'local-lossless')}
+          {hasLocalMp4Video && showYoutubeVideo && !ytDragPos && (
+            <VideoGestureOverlay
+              isPlaying={isPlaying}
+              getCurrentTime={() => currentTimeRef.current || 0}
+              getDuration={() => Math.max(durationRef.current || 0, currentTrackRef.current?.duration_secs || 0)}
+              onTogglePlay={() => {
+                void handleTogglePlayRef.current();
+              }}
+              onSeek={(targetSecs) => {
+                void handleSeekRef.current(targetSecs);
+              }}
+              language={language}
+              disabled={Boolean(ytDragPos)}
+            />
+          )}
           <video
             key={localMp4VideoSrc}
             ref={localVideoRef}
@@ -12833,6 +12946,7 @@ export default function App() {
                         setIsAddToAlbumModalOpen(true);
                       }}
                       onDownloadTrack={handleDownloadTrack}
+                      onRenameTrack={handleRenameLocalTrack}
                       downloadingTrackIds={downloadingTrackIds}
                       onOpenMobilePlayer={() => setIsMobilePlayerOpen(true)}
                       onToggleMv={handleToggleYoutubeVideo}
