@@ -1084,6 +1084,49 @@ const PROFILE_BANNER_COLORS = [
   '#0f172a',
 ];
 
+const ServerIconImage: React.FC<{
+  src: string;
+  name?: string | null;
+}> = ({ src, name }) => {
+  const [attempt, setAttempt] = React.useState(0);
+  const [failed, setFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setAttempt(0);
+    setFailed(false);
+  }, [src]);
+
+  if (failed) {
+    return (
+      <span className="w-full h-full flex items-center justify-center font-bold">
+        {(name || 'S').charAt(0).toUpperCase()}
+      </span>
+    );
+  }
+
+  const canRetry = /^https?:\/\//i.test(src);
+  const resolvedSrc =
+    canRetry && attempt > 0
+      ? `${src}${src.includes('?') ? '&' : '?'}spytify_retry=${attempt}`
+      : src;
+
+  return (
+    <img
+      src={resolvedSrc}
+      alt={name || 'Server Logo'}
+      className="w-full h-full object-cover rounded-[inherit]"
+      draggable={false}
+      onError={() => {
+        if (canRetry && attempt < 1) {
+          setAttempt(1);
+        } else {
+          setFailed(true);
+        }
+      }}
+    />
+  );
+};
+
 export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   currentUser,
   albums = [],
@@ -4395,11 +4438,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
     if (isCustomServerImageLogo(icon)) {
       return (
-        <img
-          src={icon!}
-          alt={serverName || 'Server Logo'}
-          className="w-full h-full object-cover rounded-[inherit]"
-        />
+        <ServerIconImage src={icon!} name={serverName} />
       );
     }
     return <span>{icon || (serverName || 'S').charAt(0).toUpperCase()}</span>;
