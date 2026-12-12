@@ -527,7 +527,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     if (source === 'youtube') return <YoutubeIcon className={cls} />;
     if (source === 'soundcloud') return <SoundCloudIcon className={cls} />;
     if (source === 'audius') return <AudiusIcon className={cls} />;
-    if (source === 'catalog') return <SpytifyBrandLogo className={`${cls} rounded`} iconClassName="w-full h-full" accentColor={accentColor} />;
+    if (source === 'catalog') return <SpyJamIcon className={cls} style={{ backgroundColor: '#ffffff' }} />;
     return <Disc3 className={`${cls} text-white`} />;
   };
 
