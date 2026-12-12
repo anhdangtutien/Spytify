@@ -4274,7 +4274,9 @@ export default function App() {
     if (e.button !== 0) return;
     setShowYtHelp(false);
     if (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') return;
-    if ((e.target as HTMLElement).closest('button')) return;
+    // Let inputs/selects/links handle their own pointer interactions; the
+    // rest of the floating window (header AND video surface) is draggable.
+    if ((e.target as HTMLElement).closest('button, select, input, textarea, a, [data-no-drag]')) return;
     const container = e.currentTarget.closest('[data-yt-floating-window]') as HTMLElement | null;
     if (!container) return;
 
@@ -12327,6 +12329,7 @@ export default function App() {
       {ytIframeSrc1 && (
         <div
           data-yt-floating-window="true"
+      onPointerDown={handleYtWindowDragStart}
           data-keep-dark="true"
           className={
             effectiveIsMiniBar || (isTauriApp && !showYoutubeVideo)
@@ -12445,6 +12448,7 @@ export default function App() {
       {ytIframeSrc2 && (
         <div
           data-yt-floating-window="true"
+      onPointerDown={handleYtWindowDragStart}
           data-keep-dark="true"
           className={
             effectiveIsMiniBar || (isTauriApp && !showYoutubeVideo)
@@ -12563,6 +12567,7 @@ export default function App() {
       {localMp4VideoSrc && (currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && (
         <div
           data-yt-floating-window="true"
+      onPointerDown={handleYtWindowDragStart}
           data-keep-dark="true"
           className={
             effectiveIsMiniBar || !hasLocalMp4Video || (!showYoutubeVideo && !isMobilePlayerOpen)
