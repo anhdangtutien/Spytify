@@ -2282,7 +2282,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
                       )}
                     </button>
                   </div>
-                  <p className="mt-2 px-0.5 text-[11px] text-zinc-400 truncate">
+                  <p className="mt-2 px-0.5 text-[11px] text-zinc-400 truncate hidden">
                     {artistItem.count > 0
                       ? pickLang(language, {
                           vi: `Nghệ sĩ • ${artistItem.count} lượt nghe`,

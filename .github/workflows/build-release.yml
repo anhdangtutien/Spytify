@@ -88,8 +88,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Theater Video, MP4 Quality & Live Streams'
-          releaseBody: 'Spytify v__VERSION__: always-visible video header + mini player bar in theater mode with ambient letterbox glow, MP4 download resolution picker (2160p/1440p/1080p/720p/480p/360p) with re-download to switch quality, LIVE cards for YouTube channels (live first), size-aligned Home cards, and playback performance improvements.'
+          releaseName: 'Spytify v__VERSION__ — Spytify Artist polish, R2 Downloads & Fixes'
+          releaseBody: 'Spytify v__VERSION__: Spytify Artist redesign (Spotify-style artist/album cards, inline album detail with vinyl-folder cover effect, track/album editing and hover play), direct downloads for Spytify Catalog R2 tracks, live-free Daily/Weekly/Top mixes, MP4 resolution picker with re-download, always-visible theater video chrome, UTF-8 text fixes, neutral action icons and performance improvements.'
           releaseDraft: false
           prerelease: false
 
@@ -202,8 +202,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Theater Video, MP4 Quality & Live Streams'
-          releaseBody: 'Spytify v__VERSION__: always-visible video header + mini player bar in theater mode with ambient letterbox glow, MP4 download resolution picker (2160p/1440p/1080p/720p/480p/360p) with re-download to switch quality, LIVE cards for YouTube channels (live first), size-aligned Home cards, and playback performance improvements.'
+          releaseName: 'Spytify v__VERSION__ — Spytify Artist polish, R2 Downloads & Fixes'
+          releaseBody: 'Spytify v__VERSION__: Spytify Artist redesign (Spotify-style artist/album cards, inline album detail with vinyl-folder cover effect, track/album editing and hover play), direct downloads for Spytify Catalog R2 tracks, live-free Daily/Weekly/Top mixes, MP4 resolution picker with re-download, always-visible theater video chrome, UTF-8 text fixes, neutral action icons and performance improvements.'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
@@ -336,8 +336,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Theater Video, MP4 Quality & Live Streams'
-          releaseBody: 'Spytify v__VERSION__: always-visible video header + mini player bar in theater mode with ambient letterbox glow, MP4 download resolution picker (2160p/1440p/1080p/720p/480p/360p) with re-download to switch quality, LIVE cards for YouTube channels (live first), size-aligned Home cards, and playback performance improvements.'
+          releaseName: 'Spytify v__VERSION__ — Spytify Artist polish, R2 Downloads & Fixes'
+          releaseBody: 'Spytify v__VERSION__: Spytify Artist redesign (Spotify-style artist/album cards, inline album detail with vinyl-folder cover effect, track/album editing and hover play), direct downloads for Spytify Catalog R2 tracks, live-free Daily/Weekly/Top mixes, MP4 resolution picker with re-download, always-visible theater video chrome, UTF-8 text fixes, neutral action icons and performance improvements.'
           releaseDraft: false
           prerelease: false
           args: --bundles deb,appimage

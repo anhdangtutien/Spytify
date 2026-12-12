@@ -73,11 +73,13 @@ export const SpytifyBrandLogo: React.FC<{
   themeMode?: 'dark' | 'light';
   className?: string;
   iconClassName?: string;
+  transparent?: boolean;
 }> = ({
   accentColor = '#ff2a55',
   themeMode = 'dark',
   className = 'w-9 h-9 rounded-xl',
   iconClassName = 'w-[74%] h-[74%]',
+  transparent = false,
 }) => {
   const isLight = themeMode === 'light';
   // Dùng nền giấy kem dịu đồng bộ theme sáng, và nền xám than tối tinh tế cho theme tối
@@ -89,9 +91,9 @@ export const SpytifyBrandLogo: React.FC<{
     <div
       className={`overflow-hidden flex items-center justify-center flex-shrink-0 transition-all border ${className}`}
       style={{
-        backgroundColor: bgColor,
-        borderColor: isLight ? '#d8d3c8' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
-        boxShadow: isLight
+        backgroundColor: transparent ? 'transparent' : bgColor,
+        borderColor: transparent ? 'transparent' :  isLight ? '#d8d3c8' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
+        boxShadow: transparent ? 'none' :  isLight
           ? '0 2px 8px rgba(31, 36, 45, 0.10)'
           : `0 0 14px ${isWhiteAccent ? 'rgba(255, 255, 255, 0.25)' : `${accentColor}40`}`,
       }}
@@ -99,8 +101,8 @@ export const SpytifyBrandLogo: React.FC<{
       <SpyJamIcon
         className={iconClassName}
         style={{
-          color: iconColor,
-          backgroundColor: iconColor,
+          color: transparent ? 'currentColor' : iconColor,
+          backgroundColor: transparent ? 'transparent' : iconColor,
         }}
       />
     </div>

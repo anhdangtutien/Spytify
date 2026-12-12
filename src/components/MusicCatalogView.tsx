@@ -12,8 +12,11 @@ import {
   Image as ImageIcon,
   Loader2,
   MessageSquare,
+  ArrowLeft,
   Pencil,
   Play,
+  Shuffle,
+  FolderPlus,
   Plus,
   Search,
   Send,
@@ -50,7 +53,7 @@ import { LanguageCode, pickLang } from '../locales/i18n';
 import { Track, User } from '../types';
 import { submitSupportTicket } from '../services/supabase';
 import { CURRENT_VERSION } from '../services/updater';
-import { SpytifyArtistIcon } from './Icons';
+import { SpytifyArtistIcon, SpytifyBrandLogo, SpyJamIcon } from './Icons';
 import { uploadImageToR2 } from '../services/r2Storage';
 import { compressProfileImageDataUrl, normalizeProfileImage } from '../utils/profileImage';
 import { getContrastTextColor, handleImageError, optimizeThumbnailUrl } from '../utils/trackUtils';
@@ -71,6 +74,7 @@ interface UploadFormState {
   artist: string;
   album: string;
   coverUrl: string;
+  description: string;
   trackNo: string;
   file: File | null;
   durationSecs: number;
@@ -81,6 +85,7 @@ const EMPTY_FORM: UploadFormState = {
   artist: '',
   album: '',
   coverUrl: '',
+  description: '',
   trackNo: '1',
   file: null,
   durationSecs: 0,
@@ -243,7 +248,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               en: 'API session expired. Sign out and sign in again.',
               ja: 'APIセッションが切れました。ログアウトして再ログインしてください。',
               zh: 'API 会话已过期，请退出后重新登录。',
-              ko: 'API 세션이 만료되었습니다. 로그아웃 후 다시 로그인하세요.',
+              ko: 'API ì„¸ì…˜ì´ ë§Œë£Œë˜ì—ˆìŠµë‹ˆë‹¤. ë¡œê·¸ì•„ì›ƒ í›„ ë‹¤ì‹œ ë¡œê·¸ì¸í•˜ì„¸ìš”.',
             })
           : `HTTP ${result.status || 'network'}${result.error ? ` · ${result.error}` : ''}`;
         showNotification(
@@ -252,7 +257,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             en: 'Could not load the music library.',
             ja: '音楽ライブラリを読み込めません。',
             zh: '无法加载音乐库。',
-            ko: '음악 라이브러리를 불러올 수 없습니다.',
+            ko: 'ìŒì•… ë¼ì´ë¸ŒëŸ¬ë¦¬ë¥¼ ë¶ˆëŸ¬ì˜¬ ìˆ˜ ì—†ìŠµë‹ˆë‹¤.',
           })} ${detail}`
         );
         return;
@@ -351,6 +356,10 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   const filteredAlbums = useMemo(() => {
     const q = query.trim().toLowerCase();
     return albums.filter(album => {
+      // The catalog album shelf lists albums released by Spytify artists only.
+      if (!artists.some(artist => albumBelongsToArtist(album, artist))) {
+        return false;
+      }
       if (activeBrowseArtist && !albumBelongsToArtist(album, activeBrowseArtist)) {
         return false;
       }
@@ -439,6 +448,14 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     );
   }, [tracks, selectedArtist]);
 
+  const selectedAlbumTotalSecs = useMemo(
+    () => selectedAlbumTracks.reduce((sum, track) => sum + (Number(track.duration_secs) || 0), 0),
+    [selectedAlbumTracks]
+  );
+  const selectedAlbumPublishedCount = useMemo(
+    () => selectedAlbumTracks.filter(track => track.status === 'published').length,
+    [selectedAlbumTracks]
+  );
   const albumById = useMemo(() => {
     const map = new Map<string, CatalogAlbum>();
     albums.forEach(album => map.set(album.id, album));
@@ -457,7 +474,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             en: 'This track is not ready or a stream URL could not be created.',
             ja: 'この曲は再生準備ができていないか、URLを作成できません。',
             zh: '歌曲未就绪或无法创建播放链接。',
-            ko: '곡이 준비되지 않았거나 재생 URL을 만들 수 없습니다.',
+            ko: 'ê³¡ì´ ì¤€ë¹„ë˜ì§€ ì•Šì•˜ê±°ë‚˜ ìž¬ìƒ URLì„ ë§Œë“¤ ìˆ˜ ì—†ìŠµë‹ˆë‹¤.',
           })
         );
         return;
@@ -477,14 +494,14 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         en: 'Delete track',
         ja: '曲を削除',
         zh: '删除歌曲',
-        ko: '곡 삭제',
+        ko: 'ê³¡ ì‚­ì œ',
       }),
       message: pickLang(language, {
         vi: `Xóa "${track.title}" khỏi kho nhạc?`,
         en: `Delete "${track.title}" from the library?`,
         ja: `「${track.title}」をライブラリから削除しますか？`,
         zh: `从音乐库删除“${track.title}”？`,
-        ko: `"${track.title}"을(를) 라이브러리에서 삭제할까요?`,
+        ko: `"${track.title}"ì„(ë¥¼) ë¼ì´ë¸ŒëŸ¬ë¦¬ì—ì„œ ì‚­ì œí• ê¹Œìš”?`,
       }),
       confirmLabel: pickLang(language, { vi: 'Xóa bài', en: 'Delete', ja: '削除', zh: '删除', ko: '삭제' }),
       onConfirm: async () => {
@@ -511,14 +528,14 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         en: 'Delete album',
         ja: 'アルバムを削除',
         zh: '删除专辑',
-        ko: '앨범 삭제',
+        ko: 'ì•¨ë²” ì‚­ì œ',
       }),
       message: pickLang(language, {
         vi: `Xóa album "${album.title}" và toàn bộ bài hát?`,
         en: `Delete album "${album.title}" and all its tracks?`,
         ja: `アルバム「${album.title}」と全曲を削除しますか？`,
         zh: `删除专辑“${album.title}”及全部歌曲？`,
-        ko: `앨범 "${album.title}"과(와) 모든 곡을 삭제할까요?`,
+        ko: `ì•¨ë²” "${album.title}"ê³¼(ì™€) ëª¨ë“  ê³¡ì„ ì‚­ì œí• ê¹Œìš”?`,
       }),
       confirmLabel: pickLang(language, { vi: 'Xóa album', en: 'Delete', ja: '削除', zh: '删除', ko: '삭제' }),
       onConfirm: async () => {
@@ -571,7 +588,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not upload the avatar. Check R2 or choose a smaller image.',
           ja: 'アバターをアップロードできませんでした。R2または画像サイズを確認してください。',
           zh: '无法上传头像。请检查 R2 或选择更小的图片。',
-          ko: '아바타를 업로드할 수 없습니다. R2 또는 더 작은 이미지를 확인하세요.',
+          ko: 'ì•„ë°”íƒ€ë¥¼ ì—…ë¡œë“œí•  ìˆ˜ ì—†ìŠµë‹ˆë‹¤. R2 ë˜ëŠ” ë” ìž‘ì€ ì´ë¯¸ì§€ë¥¼ í™•ì¸í•˜ì„¸ìš”.',
         })
       );
     } finally {
@@ -599,7 +616,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Artist profile submitted. Please wait for admin review.',
           ja: 'アーティストプロフィールを送信しました。管理者の承認をお待ちください。',
           zh: '艺术家资料已提交，请等待管理员审核。',
-          ko: '아티스트 프로필을 제출했습니다. 관리자 승인을 기다려 주세요.',
+          ko: 'ì•„í‹°ìŠ¤íŠ¸ í”„ë¡œí•„ì„ ì œì¶œí–ˆìŠµë‹ˆë‹¤. ê´€ë¦¬ìž ìŠ¹ì¸ì„ ê¸°ë‹¤ë ¤ ì£¼ì„¸ìš”.',
         })
       );
     } catch {
@@ -609,7 +626,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not submit artist profile. Check login and run supabase_catalog.sql again.',
           ja: 'アーティストプロフィールを送信できませんでした。ログインとSQLを確認してください。',
           zh: '提交艺术家资料失败。请检查登录并重新运行 SQL。',
-          ko: '아티스트 프로필 제출에 실패했습니다. 로그인과 SQL을 확인하세요.',
+          ko: 'ì•„í‹°ìŠ¤íŠ¸ í”„ë¡œí•„ ì œì¶œì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤. ë¡œê·¸ì¸ê³¼ SQLì„ í™•ì¸í•˜ì„¸ìš”.',
         })
       );
     } finally {
@@ -636,7 +653,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             en: 'Artist profile updated.',
             ja: 'アーティストプロフィールを更新しました。',
             zh: '艺术家资料已更新。',
-            ko: '아티스트 프로필을 업데이트했습니다.',
+            ko: 'ì•„í‹°ìŠ¤íŠ¸ í”„ë¡œí•„ì„ ì—…ë°ì´íŠ¸í–ˆìŠµë‹ˆë‹¤.',
           })
         );
         return true;
@@ -677,14 +694,14 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         en: 'Delete artist profile',
         ja: 'アーティストを削除',
         zh: '删除艺术家资料',
-        ko: '아티스트 프로필 삭제',
+        ko: 'ì•„í‹°ìŠ¤íŠ¸ í”„ë¡œí•„ ì‚­ì œ',
       }),
       message: pickLang(language, {
         vi: `Xóa hồ sơ artist "${artist.stage_name}"? Artist này sẽ mất quyền đăng nhạc.`,
         en: `Delete artist profile "${artist.stage_name}"? This artist will lose upload access.`,
         ja: `アーティスト「${artist.stage_name}」を削除しますか？アップロード権限が失われます。`,
         zh: `删除艺术家“${artist.stage_name}”？该艺术家将失去上传权限。`,
-        ko: `"${artist.stage_name}" 아티스트 프로필을 삭제할까요? 업로드 권한이 사라집니다.`,
+        ko: `"${artist.stage_name}" ì•„í‹°ìŠ¤íŠ¸ í”„ë¡œí•„ì„ ì‚­ì œí• ê¹Œìš”? ì—…ë¡œë“œ ê¶Œí•œì´ ì‚¬ë¼ì§‘ë‹ˆë‹¤.`,
       }),
       confirmLabel: pickLang(language, { vi: 'Xóa hồ sơ', en: 'Delete', ja: '削除', zh: '删除', ko: '삭제' }),
       onConfirm: async () => {
@@ -701,7 +718,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 en: 'Artist profile deleted.',
                 ja: 'アーティストプロフィールを削除しました。',
                 zh: '艺术家资料已删除。',
-                ko: '아티스트 프로필을 삭제했습니다.',
+                ko: 'ì•„í‹°ìŠ¤íŠ¸ í”„ë¡œí•„ì„ ì‚­ì œí–ˆìŠµë‹ˆë‹¤.',
               })
             );
           }
@@ -727,7 +744,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             en: 'Track status updated.',
             ja: '曲のステータスを更新しました。',
             zh: '歌曲状态已更新。',
-            ko: '곡 상태를 업데이트했습니다.',
+            ko: 'ê³¡ ìƒíƒœë¥¼ ì—…ë°ì´íŠ¸í–ˆìŠµë‹ˆë‹¤.',
           })
         );
         return true;
@@ -798,7 +815,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Cover updated. Press Save to apply.',
           ja: 'カバーを更新しました。保存を押してください。',
           zh: '封面已更新，点击保存应用。',
-          ko: '커버를 업데이트했습니다. 저장을 누르세요.',
+          ko: 'ì»¤ë²„ë¥¼ ì—…ë°ì´íŠ¸í–ˆìŠµë‹ˆë‹¤. ì €ìž¥ì„ ëˆ„ë¥´ì„¸ìš”.',
         })
       );
     } catch {
@@ -808,7 +825,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not upload the cover image. Check R2 or choose a smaller image.',
           ja: 'カバー画像をアップロードできませんでした。R2または画像サイズを確認してください。',
           zh: '无法上传封面图片。请检查 R2 或选择更小的图片。',
-          ko: '커버 이미지를 업로드할 수 없습니다. R2 또는 더 작은 이미지를 확인하세요.',
+          ko: 'ì»¤ë²„ ì´ë¯¸ì§€ë¥¼ ì—…ë¡œë“œí•  ìˆ˜ ì—†ìŠµë‹ˆë‹¤. R2 ë˜ëŠ” ë” ìž‘ì€ ì´ë¯¸ì§€ë¥¼ í™•ì¸í•˜ì„¸ìš”.',
         })
       );
     } finally {
@@ -851,7 +868,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Your account has no email. Add an email in your profile before sending a ticket.',
           ja: 'アカウントにメールがありません。プロフィールで設定してください。',
           zh: '账号没有邮箱，请先在个人资料中填写邮箱。',
-          ko: '계정에 이메일이 없습니다. 프로필에서 이메일을 먼저 설정하세요.',
+          ko: 'ê³„ì •ì— ì´ë©”ì¼ì´ ì—†ìŠµë‹ˆë‹¤. í”„ë¡œí•„ì—ì„œ ì´ë©”ì¼ì„ ë¨¼ì € ì„¤ì •í•˜ì„¸ìš”.',
         })
       );
       return;
@@ -863,7 +880,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Title needs at least 4 characters and description at least 10.',
           ja: 'タイトルは4文字以上、内容は10文字以上必要です。',
           zh: '标题至少 4 个字符，内容至少 10 个字符。',
-          ko: '제목은 4자 이상, 내용은 10자 이상이어야 합니다.',
+          ko: 'ì œëª©ì€ 4ìž ì´ìƒ, ë‚´ìš©ì€ 10ìž ì´ìƒì´ì–´ì•¼ í•©ë‹ˆë‹¤.',
         })
       );
       return;
@@ -889,7 +906,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: `Moderation request sent. Ticket ID: ${result.ticketId}`,
           ja: `審査リクエストを送信しました。チケットID: ${result.ticketId}`,
           zh: `已发送审核请求。工单号：${result.ticketId}`,
-          ko: `검토 요청을 보냈습니다. 티켓 ID: ${result.ticketId}`,
+          ko: `ê²€í†  ìš”ì²­ì„ ë³´ëƒˆìŠµë‹ˆë‹¤. í‹°ì¼“ ID: ${result.ticketId}`,
         })
       );
     } catch (err: any) {
@@ -901,7 +918,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               en: 'Failed to send ticket. Try again later.',
               ja: 'チケット送信に失敗しました。後でもう一度お試しください。',
               zh: '工单发送失败，请稍后重试。',
-              ko: '티켓 전송에 실패했습니다. 나중에 다시 시도하세요.',
+              ko: 'í‹°ì¼“ ì „ì†¡ì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤. ë‚˜ì¤‘ì— ë‹¤ì‹œ ì‹œë„í•˜ì„¸ìš”.',
             })
       );
     } finally {
@@ -927,7 +944,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: isAdmin ? 'Track updated.' : 'Track resubmitted for admin review.',
           ja: isAdmin ? '曲を更新しました。' : '曲を再送信しました。',
           zh: isAdmin ? '歌曲已更新。' : '歌曲已重新提交审核。',
-          ko: isAdmin ? '곡을 업데이트했습니다.' : '곡을 다시 제출했습니다.',
+          ko: isAdmin ? 'ê³¡ì„ ì—…ë°ì´íŠ¸í–ˆìŠµë‹ˆë‹¤.' : 'ê³¡ì„ ë‹¤ì‹œ ì œì¶œí–ˆìŠµë‹ˆë‹¤.',
         })
       );
     }
@@ -962,7 +979,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             en: 'No matching cover art found.',
             ja: '一致するカバー画像が見つかりません。',
             zh: '未找到匹配的封面。',
-            ko: '일치하는 커버 이미지를 찾지 못했습니다.',
+            ko: 'ì¼ì¹˜í•˜ëŠ” ì»¤ë²„ ì´ë¯¸ì§€ë¥¼ ì°¾ì§€ ëª»í–ˆìŠµë‹ˆë‹¤.',
           })
         );
       }
@@ -988,7 +1005,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Cover image uploaded from your device.',
           ja: '端末からカバー画像をアップロードしました。',
           zh: '已从本地上传封面图片。',
-          ko: '기기에서 커버 이미지를 업로드했습니다.',
+          ko: 'ê¸°ê¸°ì—ì„œ ì»¤ë²„ ì´ë¯¸ì§€ë¥¼ ì—…ë¡œë“œí–ˆìŠµë‹ˆë‹¤.',
         })
       );
     } catch {
@@ -998,7 +1015,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not upload the cover image. Check R2 or choose a smaller image.',
           ja: 'カバー画像をアップロードできませんでした。R2または画像サイズを確認してください。',
           zh: '无法上传封面图片。请检查 R2 或选择更小的图片。',
-          ko: '커버 이미지를 업로드할 수 없습니다. R2 또는 더 작은 이미지를 확인하세요.',
+          ko: 'ì»¤ë²„ ì´ë¯¸ì§€ë¥¼ ì—…ë¡œë“œí•  ìˆ˜ ì—†ìŠµë‹ˆë‹¤. R2 ë˜ëŠ” ë” ìž‘ì€ ì´ë¯¸ì§€ë¥¼ í™•ì¸í•˜ì„¸ìš”.',
         })
       );
     } finally {
@@ -1136,7 +1153,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not upload the cover for this track.',
           ja: 'この曲のカバーをアップロードできませんでした。',
           zh: '无法为这首歌曲上传封面。',
-          ko: '이 곡의 커버를 업로드할 수 없습니다.',
+          ko: 'ì´ ê³¡ì˜ ì»¤ë²„ë¥¼ ì—…ë¡œë“œí•  ìˆ˜ ì—†ìŠµë‹ˆë‹¤.',
         })
       );
     } finally {
@@ -1204,7 +1221,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not read or transcode the file.',
           ja: 'ファイルを読み込めませんでした。',
           zh: '无法读取或转换文件。',
-          ko: '파일을 읽거나 변환할 수 없습니다.',
+          ko: 'íŒŒì¼ì„ ì½ê±°ë‚˜ ë³€í™˜í•  ìˆ˜ ì—†ìŠµë‹ˆë‹¤.',
         })
       );
     } finally {
@@ -1237,7 +1254,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not read the video file.',
           ja: '動画ファイルを読み込めませんでした。',
           zh: '无法读取视频文件。',
-          ko: '비디오 파일을 읽을 수 없습니다.',
+          ko: 'ë¹„ë””ì˜¤ íŒŒì¼ì„ ì½ì„ ìˆ˜ ì—†ìŠµë‹ˆë‹¤.',
         })
       );
     } finally {
@@ -1274,7 +1291,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not read or transcode the file.',
           ja: 'ファイルを読み込めませんでした。',
           zh: '无法读取或转换文件。',
-          ko: '파일을 읽거나 변환할 수 없습니다.',
+          ko: 'íŒŒì¼ì„ ì½ê±°ë‚˜ ë³€í™˜í•  ìˆ˜ ì—†ìŠµë‹ˆë‹¤.',
         })
       );
     } finally {
@@ -1310,7 +1327,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: 'Could not read or transcode the selected files.',
           ja: '選択したファイルを読み込めませんでした。',
           zh: '无法读取或转换所选文件。',
-          ko: '선택한 파일을 읽거나 변환할 수 없습니다.',
+          ko: 'ì„ íƒí•œ íŒŒì¼ì„ ì½ê±°ë‚˜ ë³€í™˜í•  ìˆ˜ ì—†ìŠµë‹ˆë‹¤.',
         })
       );
     } finally {
@@ -1339,7 +1356,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     trackNo: number,
     album: string,
     artist: string,
-    coverUrl: string | null
+    coverUrl: string | null,
+    description: string | null
   ) => {
     const durationSecs = await readAudioDuration(file);
     const created = await createCatalogTrack({
@@ -1349,6 +1367,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
       durationSecs,
       trackNo,
       coverUrl,
+      description,
     });
     if (!created) throw new Error('track');
     const ticket = await createCatalogUploadTicket(created.track.id, file);
@@ -1395,7 +1414,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             i + 1,
             album,
             track.artist.trim() || albumArtist,
-            track.coverUrl || albumCover
+            track.coverUrl || albumCover,
+            form.description.trim() || null
           );
           successCount += 1;
         } catch {}
@@ -1410,7 +1430,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           en: `Uploaded ${successCount}/${tracksToUpload.length} tracks to "${album}".`,
           ja: `「${album}」に ${successCount}/${tracksToUpload.length} 曲をアップロードしました。`,
           zh: `已上传 ${successCount}/${tracksToUpload.length} 首到专辑“${album}”。`,
-          ko: `"${album}"에 ${successCount}/${tracksToUpload.length}곡을 업로드했습니다.`,
+          ko: `"${album}"ì— ${successCount}/${tracksToUpload.length}ê³¡ì„ ì—…ë¡œë“œí–ˆìŠµë‹ˆë‹¤.`,
         })
       );
     } finally {
@@ -1478,7 +1498,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 )}
                 {track.review_note && (
                   <span className="block text-[10px] text-amber-300 truncate mt-0.5">
-                    {pickLang(language, { vi: 'Admin: ', en: 'Admin: ', ja: '管理者: ', zh: '管理员：', ko: '관리자: ' })}{track.review_note}
+                    {pickLang(language, { vi: 'Admin: ', en: 'Admin: ', ja: 'ç®¡ç†è€…: ', zh: 'ç®¡ç†å‘˜ï¼š', ko: 'ê´€ë¦¬ìž: ' })}{track.review_note}
                   </span>
                 )}
               </span>
@@ -1496,42 +1516,46 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               >
                 <Play className="w-3.5 h-3.5" />
               </button>
-              {isAdmin && ['pending', 'changes_requested', 'rejected'].includes(track.status) && (
+              {isAdmin && ['published', 'pending', 'changes_requested', 'rejected'].includes(track.status) && (
                 <>
+                  {track.status !== 'published' && (
                   <button
                     type="button"
                     onClick={() => void handleReviewTrack(track, 'published')}
                     disabled={reviewBusyId === track.id}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-emerald-400 hover:bg-emerald-500/10 cursor-pointer disabled:opacity-50"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 cursor-pointer disabled:opacity-50"
                     title={pickLang(language, { vi: 'Duyệt phát hành', en: 'Approve & publish', ja: '承認して公開', zh: '通过并发布', ko: '승인 및 게시' })}
                   >
                     {reviewBusyId === track.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                   </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleReviewTrack(track, 'changes_requested')}
                     disabled={reviewBusyId === track.id}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-amber-400 hover:bg-amber-500/10 cursor-pointer disabled:opacity-50"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 cursor-pointer disabled:opacity-50"
                     title={pickLang(language, { vi: 'Yêu cầu chỉnh sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                   </button>
+                  {track.status !== 'published' && (
                   <button
                     type="button"
                     onClick={() => void handleReviewTrack(track, 'rejected')}
                     disabled={reviewBusyId === track.id}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer disabled:opacity-50"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 cursor-pointer disabled:opacity-50"
                     title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
+                  )}
                 </>
               )}
               {(isAdmin || isTrackOwner(track)) && (
                 <button
                   type="button"
                   onClick={() => openTrackEditor(track)}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 cursor-pointer"
                   title={pickLang(language, { vi: 'Sửa bài', en: 'Edit track', ja: '曲を編集', zh: '编辑歌曲', ko: '곡 수정' })}
                 >
                   <Pencil className="w-3.5 h-3.5" />
@@ -1541,7 +1565,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleDeleteTrack(track)}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 cursor-pointer"
                   title="Delete"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1557,10 +1581,10 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   return (
     <div className={`h-full overflow-y-auto no-scrollbar ${shellCls}`}>
       <div className="max-w-6xl mx-auto px-5 py-6 space-y-5">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className={`flex items-center justify-between gap-3 flex-wrap ${selectedAlbum ? 'hidden' : ''}`}>
           <div>
             <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-              <SpytifyArtistIcon className="w-6 h-6" color={accentColor} />
+              <span className="relative inline-flex"><SpyJamIcon className="w-6 h-6" /><Disc3 className="absolute -bottom-1 -right-1 w-3 h-3" /></span>
               <span>Spytify Artist</span>
             </h1>
             <p className={`text-xs mt-1 ${mutedCls}`}>
@@ -1569,7 +1593,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 en: 'Spytify private catalog',
                 ja: 'Spytify 専用カタログ',
                 zh: 'Spytify 私有曲库',
-                ko: 'Spytify 전용 카탈로그',
+                ko: 'Spytify ì „ìš© ì¹´íƒˆë¡œê·¸',
               })}
             </p>
           </div>
@@ -1685,7 +1709,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       en: 'Send a ticket to request a faster review',
                       ja: '管理者に迅速な審査を依頼するチケットを送信',
                       zh: '发送工单请求管理员快速审核',
-                      ko: '관리자에게 빠른 검토를 요청하는 티켓 보내기',
+                      ko: 'ê´€ë¦¬ìžì—ê²Œ ë¹ ë¥¸ ê²€í† ë¥¼ ìš”ì²­í•˜ëŠ” í‹°ì¼“ ë³´ë‚´ê¸°',
                     })}
                   >
                     <Send className="w-3 h-3" />
@@ -1709,7 +1733,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                         en: 'Submit your profile for admin review to upload music.',
                         ja: '管理者の承認を得て音楽をアップロードします。',
                         zh: '提交资料并通过管理员审核后即可上传音乐。',
-                        ko: '관리자 승인 후 음악을 업로드할 수 있습니다.',
+                        ko: 'ê´€ë¦¬ìž ìŠ¹ì¸ í›„ ìŒì•…ì„ ì—…ë¡œë“œí•  ìˆ˜ ìžˆìŠµë‹ˆë‹¤.',
                       })}
                     </p>
                   </div>
@@ -1828,7 +1852,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className={`w-9 h-9 rounded-lg overflow-hidden shrink-0 border ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#09090c] border-white/[0.08]'}`}>
                         {artist.avatar_url ? (
-                          <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover" onError={e => handleImageError(e, artist.stage_name)} />
+                          <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" onError={e => handleImageError(e, artist.stage_name)} />
                         ) : (
                           <span className={`w-full h-full flex items-center justify-center ${mutedCls}`}><UserRound className="w-4 h-4" /></span>
                         )}
@@ -1842,13 +1866,13 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded-md border text-sky-300 border-sky-500/30 bg-sky-500/10">
                         {artistStatusLabel(artist.status, language)}
                       </span>
-                      <button type="button" onClick={() => void handleReviewArtist(artist, 'approved')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-emerald-400 hover:bg-emerald-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Duyệt', en: 'Approve', ja: '承認', zh: '通过', ko: '승인' })}>
+                      <button type="button" onClick={() => void handleReviewArtist(artist, 'approved')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Duyệt', en: 'Approve', ja: '承認', zh: '通过', ko: '승인' })}>
                         {reviewBusyId === artist.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                       </button>
-                      <button type="button" onClick={() => void handleReviewArtist(artist, 'changes_requested')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-amber-400 hover:bg-amber-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Yêu cầu sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}>
+                      <button type="button" onClick={() => void handleReviewArtist(artist, 'changes_requested')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Yêu cầu sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}>
                         <MessageSquare className="w-3.5 h-3.5" />
                       </button>
-                      <button type="button" onClick={() => void handleReviewArtist(artist, 'rejected')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}>
+                      <button type="button" onClick={() => void handleReviewArtist(artist, 'rejected')} disabled={reviewBusyId === artist.id} className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer disabled:opacity-50" title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}>
                         <X className="w-3.5 h-3.5" />
                       </button>
                       <button
@@ -1871,11 +1895,11 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
           </div>
         )}
 
-        {filteredArtists.length > 0 && (
-          <div className={`${cardCls} border rounded-2xl p-4`}>
+        {filteredArtists.length > 0 && !selectedAlbum && (
+          <div className="space-y-3">
             <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="text-sm font-semibold flex items-center gap-2">
-                <UserRound className="w-4 h-4" style={{ color: accentColor }} />
+              <h2 className="text-lg font-black flex items-center gap-2">
+                <SpyJamIcon className="w-5 h-5" />
                 {pickLang(language, { vi: 'Nghệ sĩ Spytify', en: 'Spytify Artists', ja: 'Spytify アーティスト', zh: 'Spytify 艺术家', ko: 'Spytify 아티스트' })}
               </h2>
               {activeBrowseArtist && (
@@ -1904,18 +1928,11 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       setArtistFilter(prev => (prev === artist.id ? null : artist.id));
                       setSelectedAlbumId(null);
                     }}
-                    className={`w-36 sm:w-40 shrink-0 text-left rounded-xl border p-2 transition-colors cursor-pointer relative group ${
-                      active
-                        ? 'border-[var(--catalog-accent)] bg-white/[0.07]'
-                        : isLight
-                        ? 'border-slate-200 bg-slate-50 hover:bg-slate-100'
-                        : 'border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.06]'
-                    }`}
-                    style={active ? { borderColor: accentColor, backgroundColor: `${accentColor}18` } : undefined}
+                    className="w-44 sm:w-48 shrink-0 p-2 text-left cursor-pointer relative group"
                   >
-                    <div className={`w-full aspect-square rounded-lg overflow-hidden mb-1.5 border relative ${isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#09090c] border-white/[0.08]'}`}>
+                    <div className={`w-full aspect-square rounded-full overflow-hidden mb-2.5 mx-auto shadow-lg shadow-black/40 relative transition-transform duration-300 group-hover:scale-[1.03] ${isLight ? 'bg-slate-100' : 'bg-[#09090c]'}`}>
                       {artist.avatar_url ? (
-                        <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover" onError={e => handleImageError(e, artist.stage_name)} />
+                        <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" onError={e => handleImageError(e, artist.stage_name)} />
                       ) : (
                         <span className={`w-full h-full flex items-center justify-center ${mutedCls}`}><UserRound className="w-5 h-5" /></span>
                       )}
@@ -1934,13 +1951,13 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                         </button>
                       )}
                     </div>
-                    <div className="flex items-center gap-1 min-w-0">
+                    <div className="flex items-center justify-center gap-1 min-w-0 text-center">
                       <p className="text-[11px] font-semibold truncate">{artist.stage_name}</p>
                       {artist.status === 'approved' && (
                         <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       )}
                     </div>
-                    <p className={`text-[9px] truncate ${mutedCls}`}>
+                    <p className={`text-[10px] truncate text-center ${mutedCls}`}>
                       {albumCount} album · {count} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
                     </p>
                   </div>
@@ -1991,13 +2008,14 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               </div>
             )}
 
-            <div className={`${cardCls} border rounded-2xl p-4 space-y-4`}>
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="space-y-3">
+              <div className={`flex items-center justify-between gap-2 flex-wrap ${selectedAlbum ? 'hidden' : ''}`}>
                 <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider truncate">
+                  <h2 className="inline-flex items-center gap-2 text-base sm:text-lg font-black tracking-tight truncate">
+                    <span className="relative inline-flex"><SpyJamIcon className="w-5 h-5" /><Disc3 className="absolute -bottom-1 -right-1 w-3 h-3" /></span>
                     {activeBrowseArtist
                       ? `${pickLang(language, { vi: 'Album của', en: 'Albums by', ja: 'アルバム:', zh: '专辑：', ko: '앨범:' })} ${activeBrowseArtist.stage_name}`
-                      : pickLang(language, { vi: 'Album', en: 'Albums', ja: 'アルバム', zh: '专辑', ko: '앨범' })}{' '}
+                      : pickLang(language, { vi: 'Spytify Album', en: 'Spytify Album', ja: 'Spytify アルバム', zh: 'Spytify 专辑', ko: 'Spytify 앨범' })}{' '}
                     ({filteredAlbums.length})
                   </h2>
                   {activeBrowseArtist && activeBrowseArtist.status === 'approved' && (
@@ -2041,12 +2059,12 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                     en: 'No matching albums.',
                     ja: '一致するアルバムがありません。',
                     zh: '没有匹配的专辑。',
-                    ko: '일치하는 앨범이 없습니다.',
+                    ko: 'ì¼ì¹˜í•˜ëŠ” ì•¨ë²”ì´ ì—†ìŠµë‹ˆë‹¤.',
                   })}
                 </div>
               ) : (
-                <div className="catalog-x-scroll flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                  {filteredAlbums.map(album => {
+                <div className={`catalog-x-scroll flex gap-3 overflow-x-auto no-scrollbar pb-1 ${selectedAlbum ? 'hidden' : ''}`}>
+                  {filteredAlbums.map((album, albumIndex) => {
                     const albumTracks = tracks.filter(track => trackBelongsToAlbum(track, album));
                     const pendingCount = albumTracks.filter(track => track.status !== 'published').length;
                     const isSelected = selectedAlbum?.id === album.id;
@@ -2054,17 +2072,17 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       <div
                         key={album.id}
                         onClick={() => setSelectedAlbumId(prev => (prev === album.id ? null : album.id))}
-                        className={`w-40 sm:w-44 shrink-0 rounded-xl border overflow-hidden group cursor-pointer transition-colors ${cardCls} ${
-                          isSelected ? 'ring-1' : 'hover:border-white/20'
-                        }`}
-                        style={isSelected ? { borderColor: accentColor, boxShadow: `0 0 0 1px ${accentColor}` } : undefined}
+                        className="group w-44 sm:w-48 shrink-0 cursor-pointer rounded-2xl p-2 hover:bg-white/[0.06] transition-colors"
                       >
-                        <div className="aspect-square bg-black/30 relative">
+                        <div className="relative aspect-square rounded-xl overflow-hidden bg-black/30">
+                          <span className="absolute top-2 left-2 z-10 w-5 h-5 rounded-full flex items-center justify-center shadow-md" style={{ backgroundColor: ['#ff6b9a','#ffd166','#8ce99a','#74c0fc','#b197fc','#ffa94d'][albumIndex % 6] }}>
+                            <SpyJamIcon className="w-3.5 h-3.5" style={{ backgroundColor: '#0b0b10' }} />
+                          </span>
                           {album.cover_url ? (
                             <img
                               src={optimizeThumbnailUrl(album.cover_url, album.id, 'card')}
                               alt={album.title}
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                               onError={e => handleImageError(e, album.id)}
                             />
                           ) : (
@@ -2075,22 +2093,28 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                               {pendingCount} {pickLang(language, { vi: 'chờ duyệt', en: 'pending', ja: '保留', zh: '待审', ko: '대기' })}
                             </span>
                           )}
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={e => {
-                                e.stopPropagation();
-                                void handleDeleteAlbum(album);
-                              }}
-                              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/60 text-red-300 opacity-0 group-hover:opacity-100 flex items-center justify-center cursor-pointer"
-                              title="Delete album"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={albumTracks.length === 0}
+                            onClick={e => {
+                              e.stopPropagation();
+                              const first = albumTracks[0];
+                              if (first) void handlePlay(first);
+                            }}
+                            className="absolute right-2.5 bottom-12 z-20 w-10 h-10 rounded-full flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer disabled:opacity-40"
+                            style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                            title={pickLang(language, { vi: 'Phát album', en: 'Play album', ja: 'アルバムを再生', zh: '播放专辑', ko: '앨범 재생' })}
+                          >
+                            <Play className="w-4 h-4 fill-current ml-0.5" />
+                          </button>
+                          <div className="absolute inset-x-0 bottom-0 z-10 flex items-stretch">
+                            <span className="w-1.5 shrink-0" style={{ backgroundColor: ['#ff6b9a','#ffd166','#8ce99a','#74c0fc','#b197fc','#ffa94d'][albumIndex % 6] }} />
+                            <div className="flex-1 min-w-0 px-2 py-1 shadow-md" style={{ backgroundColor: ['#ff6b9a','#ffd166','#8ce99a','#74c0fc','#b197fc','#ffa94d'][albumIndex % 6], color: getContrastTextColor(['#ff6b9a','#ffd166','#8ce99a','#74c0fc','#b197fc','#ffa94d'][albumIndex % 6]) }}>
+                              <p className="text-xs font-black tracking-tight leading-tight truncate">{album.title}</p>
+                            </div>
+                          </div>
                         </div>
-                        <div className="p-2.5">
-                          <p className="text-xs font-semibold truncate">{album.title}</p>
+                        <div className="pt-2 px-0.5">
                           <p className={`text-[11px] truncate ${mutedCls}`}>{album.artist}</p>
                           <p className={`text-[10px] mt-0.5 ${mutedCls}`}>
                             {albumTracks.length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
@@ -2126,36 +2150,124 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               )}
 
               {selectedAlbum && (
-                <div className={`rounded-2xl border overflow-hidden ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/[0.08] bg-white/[0.02]'}`}>
-                  <div className={`flex items-center justify-between gap-3 px-4 py-3 border-b ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-xl overflow-hidden bg-black/30 shrink-0">
-                        {selectedAlbum.cover_url ? (
-                          <img
-                            src={optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'thumb')}
-                            alt={selectedAlbum.title}
-                            className="w-full h-full object-cover"
-                            onError={e => handleImageError(e, selectedAlbum.id)}
-                          />
-                        ) : (
-                          <span className="w-full h-full flex items-center justify-center"><Disc3 className={`w-5 h-5 ${mutedCls}`} /></span>
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold truncate">{selectedAlbum.title}</p>
-                        <p className={`text-[11px] truncate ${mutedCls}`}>
-                          {selectedAlbum.artist} · {selectedAlbumTracks.length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
-                        </p>
+                <div className={`w-full rounded-2xl border overflow-hidden shadow-2xl backdrop-blur-xl ${isLight ? 'border-white/60 bg-white/55' : 'border-white/10 bg-white/[0.04]'}`}>
+                  <div className="px-4 pt-4">
+                    <button type="button" onClick={() => setSelectedAlbumId(null)} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold border border-white/15 hover:bg-white/10 cursor-pointer">
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      {pickLang(language, { vi: 'Quay lại tất cả Album', en: 'Back to all albums', ja: 'アルバム一覧に戻る', zh: '返回全部专辑', ko: '앨범 목록으로 돌아가기' })}
+                    </button>
+                  </div>
+                  <div className="flex flex-col items-center gap-5 p-5 sm:flex-row sm:items-end sm:p-6">
+                  <div
+                    data-keep-dark="true"
+                    onClick={() => {
+                      setUploadOpen(true);
+                      setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist, coverUrl: selectedAlbum.cover_url || '', description: selectedAlbum.description || '' }));
+                    }}
+                    title={pickLang(language, { vi: 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album', en: 'Click to edit cover or album details', ja: 'カバーまたはアルバムを編集', zh: '点击编辑封面或专辑', ko: '커버 또는 앨범 편집' })}
+                    className="relative h-48 w-48 shrink-0 cursor-pointer group/cover sm:h-56 sm:w-56"
+                  >
+                    <div className="pointer-events-none absolute inset-0 z-[1] rounded-2xl border border-white/[0.14] bg-[#181820] opacity-0 transition-all duration-300 ease-out group-hover/cover:-translate-y-3 group-hover/cover:translate-x-4 group-hover/cover:rotate-[4.5deg] group-hover/cover:opacity-100" />
+                    <div className="pointer-events-none absolute inset-0 z-[2] rounded-2xl border border-white/[0.16] bg-[#121219] opacity-0 transition-all duration-300 ease-out group-hover/cover:-translate-y-1.5 group-hover/cover:translate-x-2 group-hover/cover:rotate-[2.2deg] group-hover/cover:opacity-100" />
+                    <div className="pointer-events-none absolute left-1/2 top-0 z-[5] aspect-square w-[88%] -translate-x-1/2 translate-y-2 scale-90 rounded-full opacity-0 shadow-[0_12px_32px_rgba(0,0,0,0.92)] transition-all duration-500 ease-out group-hover/cover:-translate-y-[36%] group-hover/cover:scale-100 group-hover/cover:opacity-100">
+                      <div className="spytify-vinyl-disc relative flex h-full w-full items-center justify-center overflow-hidden rounded-full" style={{ backgroundColor: '#08080c' }}>
+                        {selectedAlbum.cover_url && (<img src={selectedAlbum.cover_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-105 object-cover opacity-20 saturate-125" />)}
+                        <div className="pointer-events-none absolute inset-0 rounded-full" style={{ background: 'repeating-radial-gradient(circle at center, rgba(6,6,10,0.92) 0px, rgba(6,6,10,0.92) 1.5px, rgba(34,34,46,0.72) 2.5px, rgba(8,8,12,0.94) 4px)' }} />
+                        <div className="pointer-events-none absolute inset-[14%] rounded-full border border-white/[0.12]" />
+                        <div className="relative flex h-[54%] w-[54%] items-center justify-center overflow-hidden rounded-full shadow-[0_0_0_2px_rgba(0,0,0,0.88),0_0_0_3px_rgba(255,255,255,0.22)]" style={{ background: `radial-gradient(circle at 35% 30%, ${accentColor}, #14141c 88%)` }}>
+                          {selectedAlbum.cover_url && (<img src={selectedAlbum.cover_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />)}
+                          <span className="pointer-events-none absolute inset-[7%] rounded-full border border-white/25" />
+                          <span className="z-10 h-[16%] w-[16%] rounded-full ring-1 ring-white/35" style={{ backgroundColor: '#09090c' }} />
+                        </div>
                       </div>
                     </div>
+                    <div className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0e0e14] shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:scale-[1.01] group-hover/cover:translate-y-0.5">
+                      {selectedAlbum.cover_url ? (<img src={optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'hero')} alt={selectedAlbum.title} className="h-full w-full object-cover" onError={e => handleImageError(e, selectedAlbum.id)} />) : (<Disc3 className="h-16 w-16" style={{ color: accentColor }} />)}
+                      <span className="absolute top-2 left-2 z-10 flex h-5 w-5 items-center justify-center rounded-full shadow-md" style={{ backgroundColor: accentColor }}><SpyJamIcon className="h-3.5 w-3.5" style={{ backgroundColor: '#0b0b10' }} /></span>
+                      <div className="absolute inset-x-0 bottom-0 z-10 flex items-stretch"><span className="w-1.5 shrink-0" style={{ backgroundColor: accentColor }} /><div className="min-w-0 flex-1 px-2 py-1 shadow-md" style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}><p className="truncate text-xs font-black leading-tight tracking-tight">{selectedAlbum.title}</p></div></div>
+                      <div className="absolute inset-0 flex translate-y-1 flex-col items-center justify-center gap-1.5 bg-black/55 text-white opacity-0 backdrop-blur-[2px] transition-all duration-300 group-hover/cover:translate-y-0 group-hover/cover:opacity-100"><Pencil className="h-5 w-5" /><span className="text-xs font-medium">{pickLang(language, { vi: 'Đổi ảnh bìa', en: 'Edit cover', ja: 'カバーを変更', zh: '更换封面', ko: '커버 변경' })}</span></div>
+                    </div>
+                  </div>
+                    <div className="min-w-0 flex-1 text-center sm:text-left">
+                      <p className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${mutedCls}`}>
+                        {pickLang(language, { vi: 'Album Nghệ sĩ Spytify', en: 'Spytify Artist Album', ja: 'Spytify アーティスト・アルバム', zh: 'Spytify 艺术家专辑', ko: 'Spytify 아티스트 앨범' })}
+                      </p>
+                      <h1 className="mt-1.5 break-words text-2xl font-black leading-tight tracking-tight sm:text-4xl lg:text-5xl">
+                        {selectedAlbum.title}
+                      </h1>
+                                            <p className="mt-2 line-clamp-2 text-xs text-zinc-400 sm:text-sm">
+                        {pickLang(language, {
+                          vi: selectedAlbum.description || `Tuyển tập những bài hát của ${selectedAlbum.artist}`,
+                          en: `All tracks by ${selectedAlbum.artist}`,
+                          ja: `${selectedAlbum.artist} の楽曲をまとめました`,
+                          zh: `${selectedAlbum.artist} 的全部歌曲`,
+                          ko: `${selectedAlbum.artist}의 모든 곡`,
+                        })}
+                      </p><div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-zinc-400 sm:justify-start">
+                        <span className="font-semibold text-white">{selectedAlbum.artist}</span>
+                        <span>·</span>
+                        <span>
+                          {selectedAlbumTracks.length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                        </span>
+                        <span>·</span>
+                        <span>{Math.round(selectedAlbumTotalSecs / 60)} phút</span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1 text-emerald-400"><Check className="w-3.5 h-3.5" /> {selectedAlbumPublishedCount}/{selectedAlbumTracks.length}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2 mb-4 flex items-center justify-start gap-2 px-5 sm:px-6">
                     <button
                       type="button"
-                      onClick={() => setSelectedAlbumId(null)}
-                      className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
-                      title={pickLang(language, { vi: 'Đóng', en: 'Close', ja: '閉じる', zh: '关闭', ko: '닫기' })}
+                      disabled={selectedAlbumTracks.length === 0}
+                      onClick={() => { const first = selectedAlbumTracks[0]; if (first) void handlePlay(first); }}
+                      className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50"
+                      style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                      title={pickLang(language, { vi: 'Phát album', en: 'Play album', ja: 'アルバムを再生', zh: '播放专辑', ko: '앨범 재생' })}
                     >
-                      <X className="w-4 h-4" />
+                      <Play className="ml-0.5 h-6 w-6 fill-current" />
                     </button>
+                    <button
+                      type="button"
+                      disabled={selectedAlbumTracks.length === 0}
+                      onClick={() => { const pool = selectedAlbumTracks; if (pool.length === 0) return; const pick = pool[Math.floor(Math.random() * pool.length)]; void handlePlay(pick); }}
+                      className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-40"
+                      title={pickLang(language, { vi: 'Phát ngẫu nhiên', en: 'Shuffle play', ja: 'シャッフル再生', zh: '随机播放', ko: '랜덤 재생' })}
+                    >
+                      <Shuffle className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUploadOpen(true);
+                        setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist }));
+                      }}
+                      className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border hover:bg-white/10 ${isLight ? 'border-slate-300 text-slate-600' : 'border-white/15 text-zinc-300'}`}
+                      title={pickLang(language, { vi: 'Thêm bài hát', en: 'Add track', ja: '曲を追加', zh: '添加歌曲', ko: '곡 추가' })}
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUploadOpen(true);
+                        setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist, coverUrl: selectedAlbum.cover_url || '' , description: selectedAlbum.description || '' }));
+                      }}
+                      className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border hover:bg-white/10 ${isLight ? 'border-slate-300 text-slate-600' : 'border-white/15 text-zinc-300'}`}
+                      title={pickLang(language, { vi: 'Sửa album', en: 'Edit album', ja: 'アルバムを編集', zh: '编辑专辑', ko: '앨범 편집' })}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteAlbum(selectedAlbum)}
+                        className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border hover:bg-red-500/10 hover:text-red-300 ${isLight ? 'border-slate-300 text-slate-600' : 'border-white/15 text-zinc-300'}`}
+                        title={pickLang(language, { vi: 'Xoá album', en: 'Delete album', ja: 'アルバムを削除', zh: '删除专辑', ko: '앨범 삭제' })}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                   {selectedAlbumTracks.length === 0 ? (
                     <p className={`px-4 py-6 text-center text-xs ${mutedCls}`}>
@@ -2204,10 +2316,10 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             <div className="flex items-center justify-between gap-3 mb-4 shrink-0">
               <div className="flex items-center gap-2">
                 <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
-                  <Upload className="w-4 h-4" />
+                  <svg className="w-5 h-5 text-[#1DB954]" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.172-.871-.48-.122-.421.18-.78.48-.871 4.56-1.021 8.52-.6 11.64 1.32.42.18.481.66.241 1.021zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
                 </span>
                 <h3 className="text-sm font-semibold">
-                  {pickLang(language, { vi: 'Thêm album', en: 'Add album', ja: 'アルバムを追加', zh: '添加专辑', ko: '앨범 추가' })}
+                                      {pickLang(language, { vi: 'Tạo Album trên nền tảng Spytify', en: 'Create Album on Spytify', ja: 'Spytify でアルバムを作成', zh: '在 Spytify 上创建专辑', ko: 'Spytify에서 앨범 만들기' })}
                 </h3>
               </div>
               <button type="button" onClick={() => setUploadOpen(false)} disabled={uploading} className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer">
@@ -2276,7 +2388,17 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2.5 pr-1">
+                          <label className="block text-xs">
+                <span className={`block mb-1 font-medium ${mutedCls}`}>{pickLang(language, { vi: 'Giới thiệu album', en: 'Album description', ja: 'アルバム紹介', zh: '专辑介绍', ko: '앨범 소개' })}</span>
+                <textarea
+                  value={form.description}
+                  onChange={e => setForm(prev => ({ ...prev, description: e.target.value }))}
+                  rows={2}
+                  placeholder={pickLang(language, { vi: 'Mô tả ngắn về album (hiển thị trong trang album)', en: 'Short album intro (shown on the album page)', ja: 'アルバムの短い紹介文', zh: '专辑简短介绍', ko: '앨범 소개 문구' })}
+                  className={`w-full px-3 py-2 rounded-xl border outline-none text-xs resize-none ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-[#0b0b10] border-white/10'}`}
+                />
+              </label>
+<div className="mt-4 flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2.5 pr-1">
               {pendingTracks.map((track, index) => (
                 <div key={track.id} className={`rounded-xl border p-3 ${isLight ? 'border-slate-200 bg-slate-50/60' : 'border-white/[0.07] bg-white/[0.025]'}`}>
                   <div className="flex items-center justify-between mb-2">
@@ -2287,7 +2409,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       <button
                         type="button"
                         onClick={() => removeTrackDraft(track.id)}
-                        className="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                        className="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -2396,7 +2518,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                         <button
                           type="button"
                           onClick={() => updatePendingTrack(track.id, { videoFile: null })}
-                          className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer shrink-0"
+                          className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer shrink-0"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -2536,7 +2658,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                             <button
                               type="button"
                               onClick={() => void handleDeleteAlbum(album)}
-                              className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer shrink-0"
+                              className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer shrink-0"
                               title={pickLang(language, { vi: 'Xóa album', en: 'Delete album', ja: 'アルバム削除', zh: '删除专辑', ko: '앨범 삭제' })}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2559,7 +2681,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => void handleReviewTrack(track, 'published')}
-                                        className="w-7 h-7 rounded-lg text-emerald-400 hover:bg-emerald-500/10 flex items-center justify-center cursor-pointer"
+                                        className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer"
                                         title={pickLang(language, { vi: 'Duyệt phát hành', en: 'Approve & publish', ja: '承認して公開', zh: '通过并发布', ko: '승인 및 게시' })}
                                       >
                                         <Check className="w-3.5 h-3.5" />
@@ -2567,7 +2689,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => void handleReviewTrack(track, 'changes_requested')}
-                                        className="w-7 h-7 rounded-lg text-amber-400 hover:bg-amber-500/10 flex items-center justify-center cursor-pointer"
+                                        className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer"
                                         title={pickLang(language, { vi: 'Yêu cầu chỉnh sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}
                                       >
                                         <MessageSquare className="w-3.5 h-3.5" />
@@ -2575,7 +2697,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => void handleReviewTrack(track, 'rejected')}
-                                        className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                                        className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer"
                                         title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}
                                       >
                                         <X className="w-3.5 h-3.5" />
@@ -2588,7 +2710,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                                       setSelectedArtist(null);
                                       openTrackEditor(track);
                                     }}
-                                    className="w-7 h-7 rounded-lg text-sky-400 hover:bg-sky-500/10 flex items-center justify-center cursor-pointer"
+                                    className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer"
                                     title={pickLang(language, { vi: 'Sửa bài', en: 'Edit track', ja: '曲を編集', zh: '编辑歌曲', ko: '곡 수정' })}
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
@@ -2596,7 +2718,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteTrack(track)}
-                                    className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                                    className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer"
                                     title={pickLang(language, { vi: 'Xóa bài', en: 'Delete track', ja: '曲を削除', zh: '删除歌曲', ko: '곡 삭제' })}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2628,14 +2750,14 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                             setSelectedArtist(null);
                             openTrackEditor(track);
                           }}
-                          className="w-7 h-7 rounded-lg text-sky-400 hover:bg-sky-500/10 flex items-center justify-center cursor-pointer"
+                          className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDeleteTrack(track)}
-                          className="w-7 h-7 rounded-lg text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                          className="w-7 h-7 rounded-lg text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/5 flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -2803,7 +2925,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       en: 'This note will be visible to the artist.',
                       ja: 'このメモはアーティストに表示されます。',
                       zh: '此备注将显示给艺术家。',
-                      ko: '이 메모는 아티스트에게 표시됩니다.',
+                      ko: 'ì´ ë©”ëª¨ëŠ” ì•„í‹°ìŠ¤íŠ¸ì—ê²Œ í‘œì‹œë©ë‹ˆë‹¤.',
                     })}
                   </p>
                 </div>
@@ -2853,7 +2975,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       pickLang(language, { vi: 'Tên nghệ sĩ chưa phù hợp', en: 'Stage name needs adjustment', ja: 'アーティスト名を調整してください', zh: '艺名需要调整', ko: '활동명을 수정해 주세요' }),
                     ]
                   : [
-                      pickLang(language, { vi: 'Chất lượng âm thanh chưa đạt', en: 'Audio quality needs improvement', ja: '音質の改善が必要です', zh: '音质未达要求', ko: '음질 개선이 필요합니다' }),
+                      pickLang(language, { vi: 'Cháº¥t lÆ°á»£ng Ã¢m thanh chÆ°a Ä‘áº¡t', en: 'Audio quality needs improvement', ja: 'éŸ³è³ªã®æ”¹å–„ãŒå¿…è¦ã§ã™', zh: 'éŸ³è´¨æœªè¾¾è¦æ±‚', ko: 'ìŒì§ˆ ê°œì„ ì´ í•„ìš”í•©ë‹ˆë‹¤' }),
                       pickLang(language, { vi: 'Cần cập nhật ảnh bìa', en: 'Please update the cover art', ja: 'カバー画像を更新してください', zh: '请更新专辑封面', ko: '커버 이미지를 업데이트해 주세요' }),
                       pickLang(language, { vi: 'Thông tin bài hát chưa chính xác', en: 'Track metadata needs correction', ja: '曲情報を修正してください', zh: '歌曲信息不准确', ko: '곡 정보를 수정해 주세요' }),
                     ]
@@ -2877,7 +2999,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       en: 'Reason / requested changes *',
                       ja: '理由・修正内容 *',
                       zh: '原因 / 修改建议 *',
-                      ko: '사유 / 수정 요청 내용 *',
+                      ko: 'ì‚¬ìœ  / ìˆ˜ì • ìš”ì²­ ë‚´ìš© *',
                     })}
                   </span>
                   <span className={`text-[10px] font-mono ${mutedCls}`}>{reviewNoteInput.length}/500</span>
@@ -2902,7 +3024,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                     en: 'Enter a clear reason or instructions for the artist...',
                     ja: '理由や修正内容を入力してください...',
                     zh: '请输入原因或具体修改说明...',
-                    ko: '아티스트가 수정할 수 있도록 구체적인 사유를 입력하세요...',
+                    ko: 'ì•„í‹°ìŠ¤íŠ¸ê°€ ìˆ˜ì •í•  ìˆ˜ ìžˆë„ë¡ êµ¬ì²´ì ì¸ ì‚¬ìœ ë¥¼ ìž…ë ¥í•˜ì„¸ìš”...',
                   })}
                   className={`w-full px-3 py-2.5 rounded-xl border outline-none resize-none text-xs leading-relaxed ${isLight ? 'bg-slate-50 border-slate-300 focus:border-slate-500' : 'bg-[#09090c] border-white/[0.08] focus:border-white/25'}`}
                 />

@@ -1,7 +1,7 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { 
   Search, FolderPlus, HardDrive, Heart, Sparkles, User as UserIcon, LogIn, Home, Layers,
-  PanelLeftClose, PanelLeftOpen, Wand2, Zap, AudioLines
+  PanelLeftClose, PanelLeftOpen, Wand2, Zap, AudioLines, UsersRound, Disc3
 } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, SpytifyArtistIcon, ModernHomeIcon } from './Icons';
 import { ViewType, User } from '../types';
@@ -151,7 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             </div>
             <PanelLeftOpen
               className="w-4 h-4 absolute opacity-0 group-hover:opacity-100 transition-opacity"
-              style={{ color: accentColor }}
+              
             />
           </button>
         </div>
@@ -178,7 +178,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               </h1>
               <p 
                 className="text-[10px] font-mono tracking-wider font-bold mt-0.5"
-                style={{ color: accentColor }}
+                
               >
                 SPY MUSIC
               </p>
@@ -206,7 +206,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {navItem(
           'community',
           getTranslation(language, 'nav.community'),
-          <SpyJamIcon className="w-4 h-4" />,
+          <span className="relative inline-flex">
+            <SpyJamIcon className="w-4 h-4" />
+            <UsersRound className="absolute -bottom-1 -right-1 w-2.5 h-2.5" />
+          </span>,
+
+
+
           communityUnreadCount > 0 ? (
             <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
               {communityUnreadCount > 99 ? '99+' : communityUnreadCount}
@@ -217,7 +223,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {currentUser && navItem(
           'music_catalog',
           'Spytify Artist',
-          <SpytifyArtistIcon className="w-4 h-4" />
+          <span className="relative inline-flex">
+            <SpyJamIcon className="w-4 h-4" />
+            <Disc3 className="absolute -bottom-1.5 -right-1.5 w-3 h-3"  />
+          </span>
         )}
       </div>
 
@@ -248,7 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {navItem('youtube', 'YouTube', <YoutubeIcon className="w-4 h-4" />)}
         {navItem('soundcloud', 'SoundCloud', <SoundCloudIcon className="w-4 h-4" />)}
         {navItem('audius', 'Audius', <AudiusIcon className="w-4 h-4 text-white" />)}
-        {navItem('favorites', getTranslation(language, 'nav.favorites'), <Heart className="w-4 h-4" style={{ color: accentColor }} />,
+        {navItem('favorites', getTranslation(language, 'nav.favorites'), <Heart className="w-4 h-4"  />,
           <span className="text-[10px] text-[#666] font-mono">{favoritesCount}</span>
         )}
       </div>
@@ -319,14 +328,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               title={getTranslation(language, 'profile.loginBtn')}
               className="w-10 h-10 rounded-xl bg-[#101014] hover:bg-[#181820] border border-[#22222a] hover:border-white/40 flex items-center justify-center transition-all cursor-pointer"
             >
-              <LogIn className="w-4 h-4 transition-colors" style={{ color: accentColor }} />
+              <LogIn className="w-4 h-4 transition-colors"  />
             </button>
           ) : (
             <button
               onClick={onOpenAuth}
               className="w-full py-2 px-3 rounded-lg bg-[#101014] hover:bg-[#181820] border border-[#22222a] hover:border-white/40 text-xs font-semibold text-white transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm group"
             >
-              <LogIn className="w-3.5 h-3.5 transition-colors" style={{ color: accentColor }} />
+              <LogIn className="w-3.5 h-3.5 transition-colors"  />
               <span className="transition-all">{getTranslation(language, 'profile.loginBtn')}</span>
             </button>
           )

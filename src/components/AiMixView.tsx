@@ -307,13 +307,32 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
 
       for (const h of historyList) {
         if (h.artist && h.artist.trim().length > 1 && !h.artist.toLowerCase().includes('unknown')) {
-          const clean = h.artist.split(',')[0].split('&')[0].split(/ x | ft\.?| feat\.?/i)[0].trim();
-          let cover: string | undefined;
+          let parsed: any = null;
           if (h.track_json) {
             try {
-              const parsed = typeof h.track_json === 'string' ? JSON.parse(h.track_json) : h.track_json;
-              cover = parsed.thumbnail || parsed.album_art_url;
+              parsed = typeof h.track_json === 'string' ? JSON.parse(h.track_json) : h.track_json;
             } catch {}
+          }
+          // Artist recommendations must be real artists/songs — skip live
+          // streams, series clips and other non-music history entries.
+          const nonMusicText = `${h.track_title || ''} ${parsed?.title || ''} ${parsed?.album || ''}`.toLowerCase();
+          if (
+            parsed?.is_live === true ||
+            /(livestream|live stream|trực tiếp|full episode|best of|clips|compilation|24\/7)/.test(nonMusicText) ||
+            isTrackLiveBroadcast({
+              title: String(parsed?.title || h.track_title || ''),
+              artist: String(parsed?.artist || h.artist || ''),
+              album: String(parsed?.album || ''),
+              duration_secs: Number(parsed?.duration_secs ?? h.duration_secs ?? 0),
+              source: parsed?.source || h.source || 'youtube',
+            } as Track)
+          ) {
+            continue;
+          }
+          const clean = h.artist.split(',')[0].split('&')[0].split(/ x | ft\.?| feat\.?/i)[0].trim();
+          let cover: string | undefined;
+          if (parsed) {
+            cover = parsed.thumbnail || parsed.album_art_url;
           }
           if (!counts[clean]) counts[clean] = { count: 0, sampleCover: cover };
           counts[clean].count += 1;

@@ -207,6 +207,7 @@ export async function createCatalogTrack(input: {
   durationSecs?: number;
   trackNo?: number;
   coverUrl?: string | null;
+  description?: string | null;
 }): Promise<{ track: CatalogTrack; album: CatalogAlbum } | null> {
   const res = await callCatalogApi('create_track', input);
   if (res.status !== 200 || !res.data?.ok || !res.data.track) return null;

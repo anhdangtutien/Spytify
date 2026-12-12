@@ -818,7 +818,13 @@ impl Downloader {
                     Err("Không thể xác định luồng âm thanh SoundCloud để tải.".to_string())
                 }
             }
-            TrackSource::Catalog => Err("Catalog tracks are streamed privately and cannot be downloaded.".to_string()),
+            TrackSource::Catalog => {
+                // Spytify Catalog audio lives on Cloudflare R2 and is served
+                // through a signed stream URL: save it directly like Audius.
+                let dest_file = target_dir.join(format!("{}.m4a", base_filename));
+                Self::download_http_stream(&track.path_or_url, &dest_file).await?;
+                Self::make_local_track(&dest_file, track, cover_ref)
+            }
             TrackSource::Local => {
                 // Already a local track on disk
                 Ok(track.clone())

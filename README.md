@@ -1,4 +1,4 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.4.8 Update · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.4.9 Update · Christmas Edition)
 
 <div align="center">
 
@@ -9,17 +9,23 @@
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.8 Update (Christmas Edition).**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.9 Update (Christmas Edition).**
 
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
 
+## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
+
+- **Spytify Artist redesign theo phong cách Spotify:** card nghệ sĩ/album không khung nền, avatar tròn + hover zoom, album card có badge Spytify + ribbon tên trên bìa (màu luân phiên), nút Play hiện khi hover.
+- **Album detail inline:** tiêu đề "Album Nghệ sĩ Spytify", mô tả, số bài, tổng thời lượng, số bài published; nút **Play · Xáo · Thêm bài hát (folder) · Sửa · Xoá** dạng icon không màu (hover theo accent theme); bìa album có hiệu ứng **mở folder + đĩa than xoay** như album người dùng.
+- **Tải nhạc từ R2:** track Spytify Catalog giờ **tải được** (lưu `.m4a` kèm cover) thay vì bị chặn.
+- **Fix:** lỗi encoding tiếng Việt (mojibake) trong notification/catalog, thẻ card Home đồng kích thước, mix Daily/Weekly/Top **không chứa live/stream**, MP4 chọn độ phân giải + tải lại, thanh tiêu đề + mini bar luôn hiện khi xem MV.
 ## ⬇️ Tải xuống / Downloads
 
 | Nền tảng | Bản mới nhất (v1.4.8) | Bản ổn định trước (v1.4.7) |
 | :--- | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.8/Spytify_1.4.8_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.8/Spytify_1.4.8_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.8/Spytify_1.4.8_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.4.8) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.9/Spytify_1.4.8_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.9/Spytify_1.4.8_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.9/Spytify_1.4.8_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.4.9) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
 
 > Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
 
