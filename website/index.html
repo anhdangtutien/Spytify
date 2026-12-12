@@ -406,15 +406,21 @@
           </p>
 
           <div id="download" class="mt-7 flex flex-wrap items-center gap-3">
-            <a id="btn-download-primary" href="https://github.com/anhdangtutien/Spytify/releases" class="btn-dl px-5 py-3 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-semibold inline-flex items-center gap-2.5 transition-colors">
+            <a id="btn-download-primary" href="https://github.com/anhdangtutien/Spytify/releases/latest" class="btn-dl px-5 py-3 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-semibold inline-flex items-center gap-2.5 transition-colors">
               <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.901-1.799"/></svg>
               <span data-i18n="hero.downloadWin">Tải cho Windows</span>
               <span id="file-size-badge" class="text-xs font-mono text-rose-100/90">~15 MB</span>
             </a>
 
-            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg" download="Spytify_1.4.7_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
+            <a id="btn-download-mac" href="https://github.com/anhdangtutien/Spytify/releases/download/v1.4.8/Spytify_1.4.8_universal.dmg" download="Spytify_1.4.8_universal.dmg" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
               <svg class="w-4 h-4 text-zinc-300 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.61-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.96 2.76.99.08 2.06-.51 2.69-1.26z"/></svg>
               <span>macOS (.dmg)</span>
+            </a>
+
+            <a id="btn-download-linux" href="https://github.com/anhdangtutien/Spytify/releases/tag/v1.4.8" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
+              <svg class="w-4 h-4 text-zinc-300 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12.5 1.5c-1.2 0-2.1 1-2.1 2.2 0 .8.4 1.5.9 1.9-.7.3-1.4.9-1.8 1.7-.6 1.2-.9 2.4-1.2 3.6-.2.8-.5 1.5-1 2.1-.8 1-1.3 2.1-1.3 3.2-1 .3-1.7.9-1.7 1.7 0 .5.3.9.7 1.2-.3.5-.5 1-.5 1.5 0 1.5 1.3 2.7 2.9 2.7.4.6 1.2 1 2.1 1 .8 0 1.5-.3 1.9-.8.4.5 1.1.8 1.9.8.8 0 1.5-.3 1.9-.8.4.5 1.1.8 1.9.8.9 0 1.7-.4 2.1-1 1.6 0 2.9-1.2 2.9-2.7 0-.5-.2-1-.5-1.5.4-.3.7-.7.7-1.2 0-.8-.7-1.4-1.7-1.7 0-1.1-.5-2.2-1.3-3.2-.5-.6-.8-1.3-1-2.1-.3-1.2-.6-2.4-1.2-3.6-.4-.8-1.1-1.4-1.8-1.7.5-.4.9-1.1.9-1.9 0-1.2-.9-2.2-2.1-2.2z"/></svg>
+              <span data-i18n="hero.downloadLinux">Tải cho Linux</span>
+              <span class="text-[10px] font-mono text-zinc-400">AppImage · .deb</span>
             </a>
 
             <a href="app/" class="px-5 py-3 rounded-xl bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors">
@@ -423,11 +429,24 @@
             </a>
           </div>
 
+          <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-white/10 bg-white/[0.03]">
+              <span data-i18n="hero.prevStable">Bản ổn định trước</span>
+              <span class="font-mono text-zinc-300">v1.4.7</span>
+            </span>
+            <a href="https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe" class="underline decoration-white/20 hover:text-white transition-colors">Windows .exe</a>
+            <span class="text-zinc-700">·</span>
+            <a href="https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi" class="underline decoration-white/20 hover:text-white transition-colors">Windows .msi</a>
+            <span class="text-zinc-700">·</span>
+            <a href="https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg" class="underline decoration-white/20 hover:text-white transition-colors">macOS .dmg</a>
+            <span class="text-zinc-500/70" data-i18n="hero.keepPrev">(giữ lại bản build ổn định trên GitHub)</span>
+          </div>
+
           <p class="mt-4 text-xs text-zinc-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.4.7</span>
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-400/25 bg-emerald-500/10 text-emerald-400" data-i18n="hero.seasonTag">v1.4.7 Update · Phiên bản Giáng sinh</span>
+            <span id="hero-tag-text" class="font-mono text-zinc-300">v1.4.8</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-400/25 bg-emerald-500/10 text-emerald-400" data-i18n="hero.seasonTag">v1.4.8 Update · Phiên bản Giáng sinh</span>
             <span>·</span>
-            <span data-i18n="hero.meta">Miễn phí, mã nguồn mở · Windows, macOS &amp; Web (iOS / Android)</span>
+            <span data-i18n="hero.meta">Miễn phí, mã nguồn mở · Windows, macOS, Linux &amp; Web (iOS / Android)</span>
           </p>
         </div>
 
@@ -454,7 +473,7 @@
                 data-light-src="assets/preview-home-smartdj-light.png"
                 data-dark-h="1312"
                 data-light-h="1312"
-                alt="Spytify v1.4.7 — Trang chủ & Smart DJ (Christmas Edition)"
+                alt="Spytify v1.4.8 — Trang chủ & Smart DJ (Christmas Edition)"
                 width="2048"
                 height="1312"
                 loading="eager"
@@ -477,7 +496,7 @@
                 data-light-src="assets/preview-spy-jam-community-light.png"
                 data-dark-h="1312"
                 data-light-h="1312"
-                alt="Spytify v1.4.7 — Cộng đồng Spy Jam (Christmas Edition)"
+                alt="Spytify v1.4.8 — Cộng đồng Spy Jam (Christmas Edition)"
                 width="2048"
                 height="1312"
                 loading="lazy"
@@ -807,7 +826,7 @@
           <div>
             <h2 data-i18n="security.title" class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Chính sách &amp; Bảo mật</h2>
             <p data-i18n="security.desc" class="text-sm text-zinc-400 mt-1.5 max-w-2xl">
-              Minh bạch dữ liệu, lưu trữ cục bộ ưu tiên quyền riêng tư và kiến trúc bảo mật Phase 6 trên phiên bản v1.4.7.
+              Minh bạch dữ liệu, lưu trữ cục bộ ưu tiên quyền riêng tư và kiến trúc bảo mật Phase 6 trên phiên bản v1.4.8.
             </p>
           </div>
           <a href="terms.html" data-i18n="security.cta" class="px-3.5 py-2 rounded-lg bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-xs font-semibold text-white shrink-0 whitespace-nowrap transition-colors">
@@ -825,8 +844,8 @@
           </div>
 
           <div class="bg-[#111114] border border-white/[0.08] rounded-xl p-5 space-y-2">
-            <span class="text-xs font-semibold text-rose-300" data-i18n="security.c2Tag">Phase 6 · v1.4.7</span>
-            <h3 class="text-base font-bold text-white" data-i18n="security.c2Title">Bảo mật Phase 6 (v1.4.7)</h3>
+            <span class="text-xs font-semibold text-rose-300" data-i18n="security.c2Tag">Phase 6 · v1.4.8</span>
+            <h3 class="text-base font-bold text-white" data-i18n="security.c2Title">Bảo mật Phase 6 (v1.4.8)</h3>
             <p class="text-xs text-zinc-400 leading-relaxed" data-i18n-html="security.c2Desc">
               Bật Tauri CSP chặt chẽ, khóa <code class="text-zinc-300 font-mono text-[11px]">assetProtocol</code> theo đúng định dạng nhạc/video, xác thực <b>SHA-256 bắt buộc (Fail-Closed)</b> cho OTA Updater / yt-dlp / ffmpeg, phiên HMAC + 2FA TOTP và chống spam phân tán bằng <b>Upstash Redis</b>.
             </p>
@@ -942,7 +961,7 @@
             </p>
           </div>
           <a href="#download" data-i18n="christmas.cta" class="btn-dl px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs font-semibold shrink-0 transition-colors">
-            Trải nghiệm v1.4.7
+            Trải nghiệm v1.4.8
           </a>
         </div>
       </div>
@@ -969,7 +988,7 @@
   </footer>
 
   <script>
-  var latestReleaseLabel = 'v1.4.7';
+  var latestReleaseLabel = 'v1.4.8';
   var currentLandingLang = 'vi';
   var currentLandingTheme = 'christmas';
 
@@ -991,12 +1010,15 @@
       'hero.title': 'Nghe nhạc, gọi thoại và xem chung — gọn trong một app nhẹ.',
       'hero.desc': 'Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình 1080p 60fps miễn phí hoặc điều khiển nhạc từ điện thoại.',
       'hero.downloadWin': 'Tải cho Windows',
+      'hero.downloadLinux': 'Tải cho Linux',
+      'hero.prevStable': 'Bản ổn định trước',
+      'hero.keepPrev': '(giữ lại bản build ổn định trên GitHub)',
       'hero.openWeb': 'Mở Spy Jam Web',
-      'hero.seasonTag': 'v1.4.7 Update · Phiên bản Giáng sinh',
-      'hero.meta': 'Miễn phí, mã nguồn mở · Windows, macOS & Web (iOS / Android)',
+      'hero.seasonTag': 'v1.4.8 Update · Phiên bản Giáng sinh',
+      'hero.meta': 'Miễn phí, mã nguồn mở · Windows, macOS, Linux & Web (iOS / Android)',
       'preview.tabPlayer': 'Trình phát nhạc',
       'preview.tabJam': 'Spy Jam',
-      'features.title': 'Đủ dùng mỗi ngày, gọn và mượt hơn ở v1.4.7.',
+      'features.title': 'Đủ dùng mỗi ngày, gọn và mượt hơn ở v1.4.8.',
       'features.f1Title': 'Gom nhạc & tải MP4 về máy',
       'features.f1Desc': 'Nghe file máy (.mp3, .flac, .m4a, .mp4), YouTube, SoundCloud và Audius liền mạch; tải nhạc hoặc Video MP4 kèm checklist album và phát khung nổi LOSSLESS.',
       'features.f2Title': 'Smart DJ, Daily/Weekly Mix & Crossfade',
@@ -1061,13 +1083,13 @@
       'footer.terms': 'Chính sách & Bảo mật',
       'footer.issues': 'Báo lỗi',
       'security.title': 'Chính sách & Bảo mật',
-      'security.desc': 'Minh bạch dữ liệu, lưu trữ cục bộ ưu tiên quyền riêng tư và kiến trúc bảo mật Phase 6 trên phiên bản v1.4.7.',
+      'security.desc': 'Minh bạch dữ liệu, lưu trữ cục bộ ưu tiên quyền riêng tư và kiến trúc bảo mật Phase 6 trên phiên bản v1.4.8.',
       'security.cta': 'Xem đầy đủ Điều khoản & Chính sách bảo mật',
       'security.c1Tag': 'Quyền riêng tư',
       'security.c1Title': 'Local-First & Không quảng cáo',
       'security.c1Desc': 'Kho nhạc và album lưu cục bộ SQLite (<code class="text-zinc-300 font-mono text-[11px]">spytify.db</code>) trên máy bạn; không bán dữ liệu cá nhân, không quảng cáo, không theo dõi bên thứ ba.',
-      'security.c2Tag': 'Phase 6 · v1.4.7',
-      'security.c2Title': 'Bảo mật Phase 6 (v1.4.7)',
+      'security.c2Tag': 'Phase 6 · v1.4.8',
+      'security.c2Title': 'Bảo mật Phase 6 (v1.4.8)',
       'security.c2Desc': 'Bật Tauri CSP chặt chẽ, khóa <code class="text-zinc-300 font-mono text-[11px]">assetProtocol</code> theo đúng định dạng nhạc/video, xác thực <b>SHA-256 bắt buộc (Fail-Closed)</b> cho OTA Updater / yt-dlp / ffmpeg, phiên HMAC + 2FA TOTP và chống spam phân tán bằng <b>Upstash Redis</b>.',
       'security.c3Tag': 'Quyền tài khoản',
       'security.c3Title': 'Toàn quyền kiểm soát tài khoản',
@@ -1085,11 +1107,11 @@
       'contact.appLabel': 'Spy Jam Web & Chính sách',
       'contact.appHint': 'Nghe nhạc và gọi thoại ngay trên trình duyệt, hoặc xem điều khoản & quyền riêng tư của ứng dụng.',
       'contact.termsBtn': 'Chính sách & Bảo mật',
-      'christmas.badge': 'v1.4.7 Update · Giáng sinh An lành',
+      'christmas.badge': 'v1.4.8 Update · Giáng sinh An lành',
       'christmas.wishTitle': 'Chúc bạn một mùa Giáng sinh an lành, ấm áp bên những giai điệu yêu thích.',
       'christmas.wishBody': 'Cảm ơn bạn đã tin tưởng, lắng nghe nhạc và cùng bạn bè trò chuyện trên Spy Jam suốt thời gian qua. Chúc bạn một mùa lễ hội tràn ngập niềm vui, bình an và thật nhiều năng lượng cho năm mới sắp tới!',
       'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
-      'christmas.cta': 'Trải nghiệm v1.4.7'
+      'christmas.cta': 'Trải nghiệm v1.4.8'
     },
     en: {
       metaTitle: 'Spytify — Multi-source music player & Spy Jam rooms',
@@ -1108,12 +1130,15 @@
       'hero.title': 'Music, voice chat, and watch parties in one light app.',
       'hero.desc': 'Play local files, YouTube, SoundCloud, and Audius without ads. Use Spy Jam for voice chat, free 1080p 60fps screen sharing, or remote control from your phone.',
       'hero.downloadWin': 'Download for Windows',
+      'hero.downloadLinux': 'Download for Linux',
+      'hero.prevStable': 'Previous stable',
+      'hero.keepPrev': '(kept on GitHub as a stable build)',
       'hero.openWeb': 'Open Spy Jam Web',
-      'hero.seasonTag': 'v1.4.7 Update · Christmas Edition',
-      'hero.meta': 'Free & open-source · Windows, macOS & Web (iOS / Android)',
+      'hero.seasonTag': 'v1.4.8 Update · Christmas Edition',
+      'hero.meta': 'Free & open-source · Windows, macOS, Linux & Web (iOS / Android)',
       'preview.tabPlayer': 'Music Player',
       'preview.tabJam': 'Spy Jam',
-      'features.title': 'Faster, cleaner, and packed with v1.4.7 upgrades.',
+      'features.title': 'Faster, cleaner, and packed with v1.4.8 upgrades.',
       'features.f1Title': 'All your music & offline MP4 video',
       'features.f1Desc': 'Play local files (.mp3, .flac, .m4a, .mp4), YouTube, SoundCloud, and Audius ad-free; download audio or MP4 video with an album checklist and watch in the LOSSLESS floating player.',
       'features.f2Title': 'Smart DJ, Daily/Weekly Mix & Crossfade',
@@ -1178,12 +1203,12 @@
       'footer.terms': 'Privacy & Terms',
       'footer.issues': 'Report bug',
       'security.title': 'Privacy & Security',
-      'security.desc': 'Transparent data handling, privacy-first local storage, and Phase 6 security hardening in v1.4.7.',
+      'security.desc': 'Transparent data handling, privacy-first local storage, and Phase 6 security hardening in v1.4.8.',
       'security.cta': 'Read full Terms & Privacy Policy',
       'security.c1Tag': 'Privacy First',
       'security.c1Title': 'Local-First & Zero Ads',
       'security.c1Desc': 'Your library and albums live locally in SQLite (<code class="text-zinc-300 font-mono text-[11px]">spytify.db</code>); no personal data sales, no ads, and no third-party ad trackers.',
-      'security.c2Tag': 'Phase 6 · v1.4.7',
+      'security.c2Tag': 'Phase 6 · v1.4.8',
       'security.c2Title': 'Phase 6 Security Hardening',
       'security.c2Desc': 'Strict Tauri CSP, media-extension-scoped <code class="text-zinc-300 font-mono text-[11px]">assetProtocol</code>, <b>fail-closed SHA-256</b> verification for OTA updates / yt-dlp / ffmpeg, HMAC sessions + 2FA TOTP, and <b>Upstash Redis</b> distributed rate limiting.',
       'security.c3Tag': 'Account Control',
@@ -1202,11 +1227,11 @@
       'contact.appLabel': 'Spy Jam Web & Terms',
       'contact.appHint': 'Stream music and join voice rooms in the browser, or review our terms and privacy policy.',
       'contact.termsBtn': 'Privacy & Terms',
-      'christmas.badge': 'v1.4.7 Update · Christmas Edition',
+      'christmas.badge': 'v1.4.8 Update · Christmas Edition',
       'christmas.wishTitle': 'Wishing you a peaceful, warm Christmas filled with your favorite music.',
       'christmas.wishBody': 'Thank you for listening, sharing songs, and hanging out in Spy Jam rooms with us. May your holidays bring calm moments, great tunes, and an inspiring start to the New Year!',
       'christmas.wishSign': 'Merry Christmas & Happy New Year — anhdangtutien & Spytify Team',
-      'christmas.cta': 'Try v1.4.7'
+      'christmas.cta': 'Try v1.4.8'
     }
   };
 
@@ -1374,6 +1399,7 @@
       var releases = await res.json();
       var foundExe = false;
       var foundDmg = false;
+      var foundLinux = false;
       var updatedTag = false;
       for (var i = 0; i < releases.length; i++) {
         var rel = releases[i];
@@ -1382,11 +1408,15 @@
           latestReleaseLabel = rel.tag_name || rel.name;
           var hv = document.getElementById('hero-tag-text');
           if (hv) hv.textContent = latestReleaseLabel;
+          var lb = document.getElementById('btn-download-linux');
+          if (lb && rel.html_url) lb.href = rel.html_url;
           updatedTag = true;
         }
         var assets = rel.assets || [];
         var exe = assets.find(function (a) { return a.name && a.name.endsWith('.exe'); });
         var dmg = assets.find(function (a) { return a.name && a.name.endsWith('.dmg'); });
+        var appImage = assets.find(function (a) { return a.name && a.name.endsWith('.AppImage'); });
+        var deb = assets.find(function (a) { return a.name && a.name.endsWith('.deb'); });
         if (!foundExe && exe) {
           document.querySelectorAll('.btn-dl').forEach(function (b) { b.href = exe.browser_download_url; });
           var sb = document.getElementById('file-size-badge');
@@ -1401,7 +1431,15 @@
           }
           foundDmg = true;
         }
-        if (foundExe && foundDmg) break;
+        if (!foundLinux && (appImage || deb)) {
+          var lb2 = document.getElementById('btn-download-linux');
+          if (lb2) {
+            lb2.href = (appImage || deb).browser_download_url;
+            lb2.setAttribute('download', (appImage || deb).name || '');
+          }
+          foundLinux = true;
+        }
+        if (foundExe && foundDmg && foundLinux) break;
       }
     } catch (e) { console.warn('GitHub API:', e); }
   })();

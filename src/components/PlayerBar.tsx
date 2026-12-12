@@ -7,6 +7,7 @@ import {
   Laptop, Smartphone, AudioLines, Mic2, ListMusic, Maximize2
 } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpytifyBrandLogo } from './Icons';
+import { SourceBadge } from './SourceBadge';
 import { Track } from '../types';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, adjustVolumeByKey } from '../utils/trackUtils';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
@@ -151,6 +152,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [customMinutesInput, setCustomMinutesInput] = useState('');
   const [isPrevHovered, setIsPrevHovered] = useState(false);
   const [isNextHovered, setIsNextHovered] = useState(false);
+  const [timelineHover, setTimelineHover] = useState<{ percent: number; time: number; x: number; y: number } | null>(null);
   const [internalIsMobileSheetOpen, setInternalIsMobileSheetOpen] = useState(false);
   const isMobileSheetOpen = externalIsMobilePlayerOpen !== undefined ? externalIsMobilePlayerOpen : internalIsMobileSheetOpen;
   const setIsMobileSheetOpen = (val: boolean | ((prev: boolean) => boolean)) => {
@@ -384,27 +386,51 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
   };
 
+  const updateTimelineHover = (e: React.MouseEvent<HTMLElement>) => {
+    if (safeDuration <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setTimelineHover({
+      percent: ratio * 100,
+      time: ratio * effectiveDuration,
+      x: e.clientX,
+      y: e.clientY,
+    });
+  };
+
   const getSourceBadge = (source: string) => {
     if (isLive) {
       return (
-        <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[var(--accent-color, #ff2a55)]/15 text-[var(--accent-color, #ff2a55)] border border-[var(--accent-color, #ff2a55)]/40 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
-          <span className="relative flex h-1.5 w-1.5 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--accent-color, #ff2a55)] opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[var(--accent-color, #ff2a55)]"></span>
-          </span>
-          <span className="whitespace-nowrap">LIVE</span>
-        </span>
+        <SourceBadge
+          kind="live"
+          label="LIVE"
+          pressed={source === 'youtube' ? showMv : undefined}
+          onClick={onToggleMv && source === 'youtube' ? onToggleMv : undefined}
+          title={
+            onToggleMv && source === 'youtube'
+              ? showMv
+                ? language === 'vi'
+                  ? 'Đang xem live stream • Nhấn để thu nhỏ'
+                  : 'Watching live stream • Click to minimize'
+                : language === 'vi'
+                ? 'Nhấn để xem live stream'
+                : 'Click to watch live stream'
+              : undefined
+          }
+        />
       );
     }
 
     switch (source) {
-      case 'youtube': {
-        const isClickable = Boolean(onToggleMv);
+      case 'youtube':
         return (
-          <button
-            type="button"
-            disabled={!isClickable}
+          <SourceBadge
+            kind="youtube"
+            label={showMv ? 'YT • MV' : 'YT STREAM'}
+            icon={showMv ? <Tv className="w-2.5 h-2.5" /> : <YoutubeIcon className="w-2.5 h-2.5" />}
             onClick={onToggleMv}
+            pressed={showMv}
             title={
               language === 'vi'
                 ? showMv
@@ -414,69 +440,49 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 ? 'Playing Music Video • Click to minimize'
                 : 'YouTube Stream • Click to watch Music Video'
             }
-            className={`text-[9px] font-bold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 font-mono whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-              showMv
-                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30'
-                : 'bg-[#14141a] hover:bg-[#1f1f28] text-[#ff4e6b] hover:text-white border border-[#ff4e6b]/40 hover:border-[#ff4e6b]'
-            }`}
-          >
-            {showMv ? (
-              <Tv className="w-2.5 h-2.5 text-rose-400 shrink-0 animate-pulse" />
-            ) : (
-              <YoutubeIcon className="w-2.5 h-2.5 shrink-0" />
-            )}
-            <span className="whitespace-nowrap">YT STREAM</span>
-            {showMv && <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse shrink-0" />}
-          </button>
+          />
         );
-      }
       case 'soundcloud':
         return (
-          <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#16161c] text-orange-400 border border-orange-500/30 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
-            <SoundCloudIcon className="w-2.5 h-2.5 shrink-0" />
-            <span className="whitespace-nowrap">SOUNDCLOUD</span>
-          </span>
+          <SourceBadge
+            kind="soundcloud"
+            label="SOUNDCLOUD"
+            icon={<SoundCloudIcon className="w-2.5 h-2.5" />}
+          />
         );
       case 'audius':
         return (
-          <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#16161c] text-white border border-white/20 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
-            <AudiusIcon className="w-2.5 h-2.5 text-[var(--accent-color, #ff2a55)] shrink-0" />
-            <span className="whitespace-nowrap">AUDIUS</span>
-          </span>
+          <SourceBadge kind="audius" label="AUDIUS" icon={<AudiusIcon className="w-2.5 h-2.5" />} />
         );
       case 'catalog':
-        if (hasLocalVideo && onToggleMv) {
-          return (
-            <button
-              type="button"
-              onClick={onToggleMv}
-              title={showMv ? 'Đang phát video Spytify • Nhấn để thu nhỏ' : 'Video Spytify • Nhấn để mở'}
-              className={`text-[9px] font-bold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 font-mono whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                showMv
-                  ? 'bg-[#ff7a95]/20 text-[#ffc2d0] border border-[#ff7a95]/50'
-                  : 'bg-[#141418] text-[#ff9caf] border border-[#ff7a95]/35 hover:text-white'
-              }`}
-            >
-              <SpytifyBrandLogo className="w-3 h-3 rounded-[3px]" iconClassName="w-full h-full" accentColor="#ff7a95" />
-              <span className="whitespace-nowrap">SPYTIFY</span>
-              <Tv className="w-2.5 h-2.5 shrink-0" />
-            </button>
-          );
-        }
         return (
-          <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#141418] text-white border border-[#ff2a55]/35 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
-            <SpytifyBrandLogo className="w-3 h-3 rounded-[3px]" iconClassName="w-full h-full" accentColor="#ff2a55" />
-            <span className="whitespace-nowrap">SPYTIFY</span>
-          </span>
+          <SourceBadge
+            kind="spytify"
+            label="SPYTIFY"
+            icon={
+              <SpytifyBrandLogo
+                className="w-3 h-3 rounded-[3px]"
+                iconClassName="w-full h-full"
+                accentColor={accentColor}
+                themeMode={themeMode}
+              />
+            }
+            onClick={hasLocalVideo && onToggleMv ? onToggleMv : undefined}
+            pressed={showMv}
+            title={showMv ? 'Đang phát video Spytify • Nhấn để thu nhỏ' : 'Video Spytify • Nhấn để mở'}
+          />
         );
       default:
-        if (hasLocalVideo && onToggleMv) {
-          return (
-            <button
-              type="button"
-              onClick={onToggleMv}
-              title={
-                showMv
+        return (
+          <SourceBadge
+            kind="lossless"
+            label="LOSSLESS"
+            icon={hasLocalVideo ? <Tv className="w-2.5 h-2.5" /> : undefined}
+            onClick={hasLocalVideo && onToggleMv ? onToggleMv : undefined}
+            pressed={showMv}
+            title={
+              hasLocalVideo && onToggleMv
+                ? showMv
                   ? pickLang(language, {
                       vi: 'Đang phát Video Lossless • Nhấn để thu nhỏ',
                       en: 'Playing Lossless Video • Click to minimize',
@@ -491,23 +497,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                       zh: 'Lossless 视频 • 点击查看视频画面',
                       ko: 'Lossless 비디오 • 클릭하여 영상 보기',
                     })
-              }
-              className={`text-[9px] font-bold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 font-mono whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                showMv
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30'
-                  : 'bg-[#14141a] hover:bg-[#1f1f28] text-emerald-400 hover:text-white border border-emerald-500/40 hover:border-emerald-400'
-              }`}
-            >
-              <Tv className={`w-2.5 h-2.5 shrink-0 ${showMv ? 'text-emerald-400 animate-pulse' : ''}`} />
-              <span className="whitespace-nowrap">LOSSLESS</span>
-              {showMv && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />}
-            </button>
-          );
-        }
-        return (
-          <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#16161c] text-white border border-white/20 font-mono whitespace-nowrap shrink-0">
-            LOSSLESS
-          </span>
+                : undefined
+            }
+          />
         );
     }
   };
@@ -520,6 +512,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         height: isMinimized ? '32px' : isCompact ? '52px' : '88px',
         transition: 'height 420ms cubic-bezier(0.22, 1, 0.36, 1)',
         willChange: 'height',
+        // Force the bar into its own compositing layer so embedded video/iframe
+        // surfaces can never paint above it (WebKit/WebView video overlay quirk).
+        transform: 'translateZ(0)',
+        isolation: 'isolate',
       }}
       className={`bg-[#060608] border-t border-[#14141a] select-none z-[110] relative flex-shrink-0 ${
         isMinimized || isTransitioningBar ? 'overflow-hidden' : 'overflow-visible'
@@ -581,8 +577,23 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       {isCompact && (
         <div
           onClick={(e) => handleSeekFromEvent(e, true)}
+          onMouseMove={updateTimelineHover}
+          onMouseLeave={() => setTimelineHover(null)}
           className="absolute top-0 left-0 right-0 h-[3px] hover:h-[6px] transition-[height] duration-150 bg-[#181822] overflow-hidden cursor-pointer group/compact-seek z-20"
         >
+          {timelineHover && (
+            <div
+              className="fixed -translate-x-1/2 -translate-y-full px-1.5 py-0.5 rounded-md text-[10px] font-mono pointer-events-none z-[999] whitespace-nowrap shadow-lg"
+              style={{
+                left: timelineHover.x,
+                top: timelineHover.y - 8,
+                backgroundColor: themeMode === 'light' ? '#0f172a' : '#ffffff',
+                color: themeMode === 'light' ? '#ffffff' : '#0f172a',
+              }}
+            >
+              {formatTime(timelineHover.time)}
+            </div>
+          )}
           <div 
             className="h-full pointer-events-none"
             style={{ 
@@ -959,20 +970,23 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   style={{ background: `linear-gradient(to right, ${accentColor}, #ffffff, ${accentColor})` }}
                 />
               </div>
-              <div 
-                className="flex items-center gap-1.5 px-2 py-0.5 rounded font-bold text-[9px] uppercase tracking-wider flex-shrink-0 border"
-                style={{ 
-                  backgroundColor: `${accentColor}20`, 
-                  borderColor: `${accentColor}50`, 
-                  color: accentColor 
-                }}
-              >
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style={{ backgroundColor: accentColor }}></span>
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5" style={{ backgroundColor: accentColor }}></span>
-                </span>
-                <span>LIVE</span>
-              </div>
+              <SourceBadge
+                kind="live"
+                label="LIVE"
+                onClick={onToggleMv && currentTrack?.source === 'youtube' ? onToggleMv : undefined}
+                pressed={currentTrack?.source === 'youtube' ? showMv : undefined}
+                title={
+                  currentTrack?.source === 'youtube'
+                    ? showMv
+                      ? language === 'vi'
+                        ? 'Đang xem live stream • Nhấn để thu nhỏ'
+                        : 'Watching live stream • Click to minimize'
+                      : language === 'vi'
+                      ? 'Nhấn để xem live stream'
+                      : 'Click to watch live stream'
+                    : undefined
+                }
+              />
             </div>
           ) : isBuffering ? (
             <div className="w-full flex items-center gap-3 text-[11px] font-mono">
@@ -998,7 +1012,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <div
                 className="relative flex-1 flex items-center group h-4 cursor-pointer"
                 onClick={(e) => handleSeekFromEvent(e, true)}
+                onMouseMove={updateTimelineHover}
+                onMouseLeave={() => setTimelineHover(null)}
               >
+                {timelineHover && (
+                  <div
+                    className="fixed -translate-x-1/2 -translate-y-full px-1.5 py-0.5 rounded-md text-[10px] font-mono pointer-events-none z-[999] whitespace-nowrap shadow-lg"
+                    style={{
+                      left: timelineHover.x,
+                      top: timelineHover.y - 8,
+                      backgroundColor: themeMode === 'light' ? '#0f172a' : '#ffffff',
+                      color: themeMode === 'light' ? '#ffffff' : '#0f172a',
+                    }}
+                  >
+                    {formatTime(timelineHover.time)}
+                  </div>
+                )}
                 {/* Background track */}
                 <div 
                   className="absolute w-full h-[4px] rounded-full group-hover:h-[6px] transition-all overflow-hidden border border-black/5"
@@ -1451,10 +1480,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     handleSeekFromEvent(e, false);
                   }}
                   onPointerMove={(e) => {
+                    updateTimelineHover(e);
                     if (isDragging || e.buttons === 1) {
                       handleSeekFromEvent(e, false);
                     }
                   }}
+                  onPointerLeave={() => setTimelineHover(null)}
                   onPointerUp={(e) => {
                     handleSeekFromEvent(e, true);
                   }}
@@ -1468,6 +1499,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     }
                   }}
                 >
+                  {timelineHover && (
+                    <div
+                      className="fixed -translate-x-1/2 -translate-y-full px-2 py-1 rounded-md text-[10px] font-mono pointer-events-none z-[999] whitespace-nowrap shadow-lg"
+                      style={{
+                        left: timelineHover.x,
+                        top: timelineHover.y - 10,
+                        backgroundColor: themeMode === 'light' ? '#0f172a' : '#ffffff',
+                        color: themeMode === 'light' ? '#ffffff' : '#0f172a',
+                      }}
+                    >
+                      {formatTime(timelineHover.time)}
+                    </div>
+                  )}
                   <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden pointer-events-none relative">
                     <div
                       className="h-full rounded-full"

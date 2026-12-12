@@ -766,23 +766,47 @@ const INITIAL_USERS: CommunityUserProfile[] = [
 function playAudioChime(type: 'join' | 'leave') {
   try {
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (ctx.state === 'suspended') void ctx.resume();
+    const master = ctx.createGain();
+    master.gain.value = type === 'join' ? 0.28 : 0.22;
+    master.connect(ctx.destination);
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
+    osc.type = 'triangle';
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(master);
+
+    const harmonic = ctx.createOscillator();
+    const harmonicGain = ctx.createGain();
+    harmonic.type = 'sine';
+    harmonic.connect(harmonicGain);
+    harmonicGain.connect(master);
+
     if (type === 'join') {
       osc.frequency.setValueAtTime(440, ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
-      gain.gain.setValueAtTime(0.06, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+      harmonic.frequency.setValueAtTime(880, ctx.currentTime);
+      harmonic.frequency.exponentialRampToValueAtTime(1760, ctx.currentTime + 0.14);
+      harmonicGain.gain.setValueAtTime(0.35, ctx.currentTime);
+      harmonicGain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+      gain.gain.setValueAtTime(0.8, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
     } else {
       osc.frequency.setValueAtTime(660, ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(330, ctx.currentTime + 0.14);
-      gain.gain.setValueAtTime(0.06, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+      harmonic.frequency.setValueAtTime(1320, ctx.currentTime);
+      harmonic.frequency.exponentialRampToValueAtTime(660, ctx.currentTime + 0.14);
+      harmonicGain.gain.setValueAtTime(0.3, ctx.currentTime);
+      harmonicGain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+      gain.gain.setValueAtTime(0.75, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
     }
     osc.start();
-    osc.stop(ctx.currentTime + 0.22);
+    harmonic.start();
+    osc.stop(ctx.currentTime + 0.3);
+    harmonic.stop(ctx.currentTime + 0.3);
+    window.setTimeout(() => ctx.close().catch(() => {}), 500);
   } catch {}
 }
 
@@ -12614,7 +12638,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     syncIncomingCloudDms(true);
     const dmPollTimer = setInterval(() => {
       syncIncomingCloudDms(false);
-    }, 60_000);
+    }, 10_000);
+    const resyncMessagesOnFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void syncIncomingCloudDms(false);
+    };
+    window.addEventListener('focus', resyncMessagesOnFocus);
+    window.addEventListener('online', resyncMessagesOnFocus);
+    document.addEventListener('visibilitychange', resyncMessagesOnFocus);
     const cloudSyncTimer = setInterval(() => {
       syncCloudProfilesAndFollows(true);
     }, 10 * 60_000);
@@ -13220,6 +13251,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       isMounted = false;
       clearInterval(dmPollTimer);
       clearInterval(cloudSyncTimer);
+      window.removeEventListener('focus', resyncMessagesOnFocus);
+      window.removeEventListener('online', resyncMessagesOnFocus);
+      document.removeEventListener('visibilitychange', resyncMessagesOnFocus);
       client.removeChannel(socialCh).catch(() => {
         try { socialCh.unsubscribe(); } catch {}
       });

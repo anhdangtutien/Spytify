@@ -1,4 +1,4 @@
-name: Build & Release Spytify (Windows, macOS DMG)
+name: Build & Release Spytify (Windows, macOS, Linux)
 
 on:
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
@@ -88,8 +88,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Catalog, Ambient Video & Security Update'
-          releaseBody: 'Spytify v__VERSION__: introduces Spytify Catalog (audio + MV video upload/playback, artist profiles & moderation), full-layout & enlarged floating video playback with ambient cover-glow letterbox bars, compressed R2 avatars, plus Phase 6 security hardening, always-on Loudness Normalization, and 12/18/24 FPS timeline per performance mode.'
+          releaseName: 'Spytify v__VERSION__ — Theater Video, MP4 Quality & Live Streams'
+          releaseBody: 'Spytify v__VERSION__: always-visible video header + mini player bar in theater mode with ambient letterbox glow, MP4 download resolution picker (2160p/1440p/1080p/720p/480p/360p) with re-download to switch quality, LIVE cards for YouTube channels (live first), size-aligned Home cards, and playback performance improvements.'
           releaseDraft: false
           prerelease: false
 
@@ -202,8 +202,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Catalog, Ambient Video & Security Update'
-          releaseBody: 'Spytify v__VERSION__ (Optional Update): introduces Spytify Catalog (audio + MV video upload/playback, artist profiles & moderation), full-layout & enlarged floating video playback with ambient cover-glow letterbox bars, compressed R2 avatars, plus Phase 6 security hardening, always-on Loudness Normalization, and 12/18/24 FPS timeline per performance mode.'
+          releaseName: 'Spytify v__VERSION__ — Theater Video, MP4 Quality & Live Streams'
+          releaseBody: 'Spytify v__VERSION__: always-visible video header + mini player bar in theater mode with ambient letterbox glow, MP4 download resolution picker (2160p/1440p/1080p/720p/480p/360p) with re-download to switch quality, LIVE cards for YouTube channels (live first), size-aligned Home cards, and playback performance improvements.'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
@@ -266,7 +266,139 @@ jobs:
             src-tauri/target/release/bundle/macos/*.app
 
   # ─────────────────────────────────────────────────────────────
-  # 3. BUILD ANDROID (.apk - Optional)
+  # 3. BUILD LINUX (.AppImage & .deb)
+  # ─────────────────────────────────────────────────────────────
+  build-linux:
+    name: Build Linux (AppImage & DEB)
+    needs: [verify]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2 
+            libasound2-dev 
+            libpulse-dev
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create .env file for Vite build
+        shell: bash
+        run: |
+          echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
+          echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
+          if [ -n "${{ secrets.VITE_API_ORIGIN }}" ]; then
+            echo "VITE_API_ORIGIN=${{ secrets.VITE_API_ORIGIN }}" >> .env
+          fi
+          cp .env .env.production
+
+      - name: Build Linux bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
+          VITE_API_ORIGIN: ${{ secrets.VITE_API_ORIGIN }}
+          SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Spytify v__VERSION__ — Theater Video, MP4 Quality & Live Streams'
+          releaseBody: 'Spytify v__VERSION__: always-visible video header + mini player bar in theater mode with ambient letterbox glow, MP4 download resolution picker (2160p/1440p/1080p/720p/480p/360p) with re-download to switch quality, LIVE cards for YouTube channels (live first), size-aligned Home cards, and playback performance improvements.'
+          releaseDraft: false
+          prerelease: false
+          args: --bundles deb,appimage
+
+      - name: Generate & Upload Linux SHA256SUMS
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const crypto = require('crypto');
+
+            const dirs = [
+              'src-tauri/target/release/bundle/appimage',
+              'src-tauri/target/release/bundle/deb',
+            ];
+            const lines = [];
+            for (const dir of dirs) {
+              if (!fs.existsSync(dir)) continue;
+              for (const name of fs.readdirSync(dir)) {
+                if (!/\.(AppImage|deb)$/i.test(name)) continue;
+                const full = path.join(dir, name);
+                const hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+                lines.push(`${hash}  ${name}`);
+              }
+            }
+            if (lines.length === 0) return;
+
+            const tag = context.ref.replace('refs/tags/', '');
+            const rel = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag,
+            });
+            const existing = (rel.data.assets || []).find((a) => a.name === 'SHA256SUMS-linux.txt');
+            if (existing) {
+              await github.rest.repos.deleteReleaseAsset({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                asset_id: existing.id,
+              });
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: rel.data.id,
+              name: 'SHA256SUMS-linux.txt',
+              data: lines.join('\n') + '\n',
+            });
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Linux-Package
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+
+  # ─────────────────────────────────────────────────────────────
+  # 4. BUILD ANDROID (.apk - Optional)
   # ─────────────────────────────────────────────────────────────
   build-android:
     name: Build Android APK
@@ -331,12 +463,12 @@ jobs:
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
 
   # ─────────────────────────────────────────────────────────────
-  # 4. CLEANUP OLD RELEASES (Keep only current tag release)
+  # 5. CLEANUP OLD RELEASES (Keep only current tag release)
   # ─────────────────────────────────────────────────────────────
   cleanup-old-releases:
     name: Delete Old Releases (Keep Current Only)
-    needs: [build-windows, build-macos]
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success') }}
+    needs: [build-windows, build-macos, build-linux]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success' || needs.build-linux.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -367,8 +499,16 @@ jobs:
             });
 
             const cutoffMs = Date.now() - 30 * 60 * 1000;
+
+            // Keep the previous stable 1.4.7 build on GitHub on purpose.
+
+            const PROTECTED_TAGS = new Set(['v1.4.7']);
+
             const toDelete = releases.filter((r) => {
+
               if (r.id === currentRelease.id) return false;
+
+              if (PROTECTED_TAGS.has(String(r.tag_name || '').trim())) return false;
               if (r.draft) {
                 const createdMs = Date.parse(r.created_at || '');
                 if (Number.isFinite(createdMs) && createdMs >= cutoffMs) {

@@ -344,17 +344,25 @@ impl Downloader {
         Ok(dest)
     }
 
-    pub fn build_youtube_ytdlp_format(mode: DownloadMode, has_ffmpeg: bool) -> (&'static str, bool) {
+    pub fn build_youtube_ytdlp_format(
+        mode: DownloadMode,
+        has_ffmpeg: bool,
+        max_height: Option<u32>,
+    ) -> (String, bool) {
         match mode {
-            DownloadMode::AudioOnly => ("ba[ext=m4a]/ba[ext=mp3]/ba", false),
+            DownloadMode::AudioOnly => ("ba[ext=m4a]/ba[ext=mp3]/ba".to_string(), false),
             DownloadMode::VideoMp4 => {
                 if has_ffmpeg {
+                    let height = max_height.unwrap_or(2160).clamp(144, 4320);
                     (
-                        "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/bv*[ext=mp4][height<=1080]+ba[ext=m4a]/bv*[height<=1080]+ba/b[ext=mp4]/b",
+                        format!(
+                            "bv*[vcodec^=avc1][height<={h}]+ba[ext=m4a]/bv*[ext=mp4][height<={h}]+ba[ext=m4a]/bv*[height<={h}]+ba/b[ext=mp4]/b",
+                            h = height
+                        ),
                         true,
                     )
                 } else {
-                    ("b[ext=mp4]/b", false)
+                    ("b[ext=mp4]/b".to_string(), false)
                 }
             }
         }
@@ -588,6 +596,7 @@ impl Downloader {
         track: &Track,
         custom_target_dir: Option<String>,
         mode: DownloadMode,
+        max_height: Option<u32>,
     ) -> Result<Track, String> {
         let target_dir = match custom_target_dir {
             Some(dir) if !dir.trim().is_empty() => {
@@ -663,9 +672,18 @@ impl Downloader {
                 } else {
                     None
                 };
-                let (format_spec, merge_mp4) = Self::build_youtube_ytdlp_format(mode, ffmpeg_bin.is_some());
-                let max_filesize = if mode == DownloadMode::VideoMp4 { "250M" } else { "60M" };
-                let timeout_secs = if mode == DownloadMode::VideoMp4 { 180 } else { 45 };
+                let (format_spec, merge_mp4) =
+                    Self::build_youtube_ytdlp_format(mode, ffmpeg_bin.is_some(), max_height);
+                let (max_filesize, timeout_secs) = if mode == DownloadMode::VideoMp4 {
+                    match max_height.unwrap_or(2160) {
+                        h if h >= 2160 => ("3000M", 900u64),
+                        h if h >= 1440 => ("1200M", 600),
+                        h if h >= 1080 => ("600M", 300),
+                        _ => ("250M", 180),
+                    }
+                } else {
+                    ("60M", 45)
+                };
 
                 let yt_url = format!("https://www.youtube.com/watch?v={}", video_id);
                 let out_template = target_dir.join(format!("{}.%(ext)s", base_filename));
@@ -681,6 +699,11 @@ impl Downloader {
                     "--no-cache-dir".to_string(),
                     "-o".to_string(), out_template_str.clone(),
                 ];
+                if mode == DownloadMode::VideoMp4 {
+                    // Explicit re-download: let yt-dlp replace an existing MP4
+                    // so the user can pick another resolution for the same URL.
+                    args.push("--force-overwrites".to_string());
+                }
 
                 if merge_mp4 {
                     args.push("--merge-output-format".to_string());
@@ -1000,15 +1023,23 @@ mod tests {
         assert_eq!(DownloadMode::from_opt(Some(" VIDEO_MP4 ")), DownloadMode::VideoMp4);
         assert_eq!(DownloadMode::from_opt(Some("mp4")), DownloadMode::VideoMp4);
 
-        let (audio_fmt, audio_merge) = Downloader::build_youtube_ytdlp_format(DownloadMode::AudioOnly, true);
+        let (audio_fmt, audio_merge) = Downloader::build_youtube_ytdlp_format(DownloadMode::AudioOnly, true, None);
         assert_eq!(audio_fmt, "ba[ext=m4a]/ba[ext=mp3]/ba");
         assert!(!audio_merge);
 
-        let (vid_ff_fmt, vid_ff_merge) = Downloader::build_youtube_ytdlp_format(DownloadMode::VideoMp4, true);
+        let (vid_ff_fmt, vid_ff_merge) = Downloader::build_youtube_ytdlp_format(DownloadMode::VideoMp4, true, None);
         assert!(vid_ff_fmt.contains("vcodec^=avc1"));
         assert!(vid_ff_merge);
+        // "auto" keeps the best stream up to 4K.
+        assert!(vid_ff_fmt.contains("height<=2160"));
 
-        let (vid_noff_fmt, vid_noff_merge) = Downloader::build_youtube_ytdlp_format(DownloadMode::VideoMp4, false);
+        // Explicit resolutions are threaded into the yt-dlp format selector.
+        let (vid_720_fmt, _) = Downloader::build_youtube_ytdlp_format(DownloadMode::VideoMp4, true, Some(720));
+        assert!(vid_720_fmt.contains("height<=720"));
+        let (vid_1440_fmt, _) = Downloader::build_youtube_ytdlp_format(DownloadMode::VideoMp4, true, Some(1440));
+        assert!(vid_1440_fmt.contains("height<=1440"));
+
+        let (vid_noff_fmt, vid_noff_merge) = Downloader::build_youtube_ytdlp_format(DownloadMode::VideoMp4, false, None);
         assert!(vid_noff_fmt.contains("b[ext=mp4]"));
         assert!(!vid_noff_merge);
     }

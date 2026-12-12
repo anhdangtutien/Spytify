@@ -196,12 +196,16 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
     let frameFps = getPerformanceProfile().visualizerFps;
     let frameInterval = frameFps > 0 ? 1000 / frameFps : Number.POSITIVE_INFINITY;
     let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
+    // The low tier keeps drawing at its own FPS floor (45fps); only stop when
+    // the window is hidden/minimized or the profile disables the visualizer.
     const isPaused = () =>
       frameFps <= 0 ||
       document.hidden ||
       isWindowBlurred ||
       document.documentElement.classList.contains('app-minimized') ||
-      document.documentElement.classList.contains('low-power-mode');
+      // The MV covers the whole layout (theater/fullscreen): the canvas is
+      // invisible behind the video, so stop burning GPU frames on it.
+      document.documentElement.classList.contains('video-covers-layout');
 
     const renderLoop = (now: number) => {
       animationId = 0;

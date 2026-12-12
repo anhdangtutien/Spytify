@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy, startTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -17,6 +17,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { VideoGestureOverlay } from './components/VideoGestureOverlay';
 import { startIncomingRingtone, stopIncomingRingtone } from './utils/ringtone';
 import { getPerformanceMode, setPerformanceMode } from './utils/performanceMode';
+import { isTrackLiveBroadcast } from './utils/liveTrack';
 import {
   MAX_CUSTOM_SLEEP_MINUTES,
   SLEEP_TIMER_END_OF_ALBUM,
@@ -100,7 +101,9 @@ const DownloadOptionsModal = lazy(() => import('./components/DownloadOptionsModa
 import type { PendingDownloadTarget } from './components/DownloadOptionsModal';
 import {
   DownloadFormatMode,
+  DownloadVideoQuality,
   canTrackDownloadVideo,
+  getDownloadVideoMaxHeight,
   getTrackLocalDownloadState,
 } from './utils/downloadOptions';
 const EqualizerModal = lazy(() => import('./components/EqualizerModal').then(m => ({ default: m.EqualizerModal })));
@@ -189,7 +192,7 @@ import {
 } from './utils/playedOnlineLibrary';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix, SharedAlbumEmbed } from './types';
-import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal, Loader2, Maximize2, Minimize2 } from 'lucide-react';
+import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal, Loader2, Maximize, Maximize2, Minimize2, Pencil, HelpCircle } from 'lucide-react';
 import { SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './components/Icons';
 import { VoiceInviteDeck } from './components/VoiceInviteDeck';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode, pickLang } from './locales/i18n';
@@ -369,20 +372,22 @@ export default function App() {
     const safeSecs = Number.isFinite(nextSecs) && nextSecs >= 0 ? nextSecs : 0;
     if (force) {
       lastCommittedTimeRef.current = safeSecs;
-      setCurrentTime(safeSecs);
+      startTransition(() => setCurrentTime(safeSecs));
       return;
     }
     const prev = lastCommittedTimeRef.current;
     if (isKaraokeModalOpenRef.current) {
       if (prev < 0 || Math.abs(safeSecs - prev) >= 0.25) {
         lastCommittedTimeRef.current = safeSecs;
-        setCurrentTime(safeSecs);
+        startTransition(() => setCurrentTime(safeSecs));
       }
       return;
     }
     if (prev < 0 || Math.floor(safeSecs) !== Math.floor(prev)) {
       lastCommittedTimeRef.current = safeSecs;
-      setCurrentTime(safeSecs);
+      // Low-priority update: scrolling/typing stays responsive while the
+      // clock re-render happens in the background.
+      startTransition(() => setCurrentTime(safeSecs));
     }
   }, []);
   const [duration, setDuration] = useState(0);
@@ -1853,6 +1858,10 @@ export default function App() {
   }, [currentUser?.id]);
   const [trackToAddToAlbum, setTrackToAddToAlbum] = useState<Track | null>(null);
   const [isAddToAlbumModalOpen, setIsAddToAlbumModalOpen] = useState(false);
+  const [renameTrackTarget, setRenameTrackTarget] = useState<Track | null>(null);
+  const [renameTrackTitle, setRenameTrackTitle] = useState('');
+  const [renameTrackArtist, setRenameTrackArtist] = useState('');
+  const [renameTrackSaving, setRenameTrackSaving] = useState(false);
   const [isCreateAlbumFromSelectionOpen, setIsCreateAlbumFromSelectionOpen] = useState(false);
   const [createAlbumSelectionTracks, setCreateAlbumSelectionTracks] = useState<Track[] | null>(null);
   const [createAlbumInitialTitle, setCreateAlbumInitialTitle] = useState<string>('');
@@ -2284,10 +2293,12 @@ export default function App() {
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const [hasLocalMp4Video, setHasLocalMp4Video] = useState(false);
   const [localMp4VideoSrc, setLocalMp4VideoSrc] = useState<string | null>(null);
+  const [localVideoAspect, setLocalVideoAspect] = useState(16 / 9);
 
   useEffect(() => {
     let cancelled = false;
     setHasLocalMp4Video(false);
+    setLocalVideoAspect(16 / 9);
 
     if (currentTrack?.source === 'catalog') {
       const videoUrl = currentTrack.video_url || null;
@@ -2380,7 +2391,7 @@ export default function App() {
   }, [isPlaying, showYoutubeVideo, hasLocalMp4Video, localMp4VideoSrc, currentTime]);
   const [mobileMvRect, setMobileMvRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   type YtWindowCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
-  type YtVideoSizeMode = 'normal' | 'expanded' | 'full';
+  type YtVideoSizeMode = 'normal' | 'expanded' | 'full' | 'fullscreen';
   const [ytWindowCorner, setYtWindowCorner] = useState<YtWindowCorner>(() => {
     try {
       const saved = localStorage.getItem('spytify_yt_window_corner');
@@ -2393,13 +2404,23 @@ export default function App() {
   const [ytVideoSizeMode, setYtVideoSizeMode] = useState<YtVideoSizeMode>(() => {
     try {
       const saved = localStorage.getItem('spytify_yt_video_size_mode');
-      if (saved === 'normal' || saved === 'expanded' || saved === 'full') return saved;
+      if (saved === 'normal' || saved === 'expanded' || saved === 'full' || saved === 'fullscreen') return saved;
       return localStorage.getItem('spytify_yt_video_expanded') === 'true' ? 'expanded' : 'normal';
     } catch {
       return 'normal';
     }
   });
   const [ytDragPos, setYtDragPos] = useState<{ x: number; y: number } | null>(null);
+  const [showYtHelp, setShowYtHelp] = useState(false);
+  const [ytQuality, setYtQuality] = useState(() => {
+    try {
+      return localStorage.getItem('spytify_yt_quality') || 'default';
+    } catch {
+      return 'default';
+    }
+  });
+  const ytQualityRef = useRef(ytQuality);
+  ytQualityRef.current = ytQuality;
   const [ytDragHoverCorner, setYtDragHoverCorner] = useState<YtWindowCorner | null>(null);
   const ytDragRef = useRef<{
     startMouseX: number;
@@ -2832,35 +2853,7 @@ export default function App() {
   const playbackHistoryStackRef = useRef<Track[]>([]);
   const playbackForwardStackRef = useRef<Track[]>([]);
 
-  const checkIsLiveTrack = (t: Track | null): boolean => {
-    if (!t || t.source !== 'youtube') return false;
-    if (t.album === 'On-Demand Music Queue') return false;
-    const title = t.title.toLowerCase();
-    const isRecordedLive =
-      title.includes('live lounge') ||
-      title.includes('live session') ||
-      title.includes('live at') ||
-      title.includes('live in') ||
-      title.includes('live acoustic') ||
-      title.includes('live version') ||
-      title.includes('live performance') ||
-      title.includes('live cover');
-    if (isRecordedLive) return false;
-    return (
-      !t.duration_secs ||
-      t.duration_secs <= 0 ||
-      title.includes('24/7') ||
-      title.includes('trực tiếp') ||
-      title.includes('livestream') ||
-      title.includes('live stream') ||
-      title.includes('live radio') ||
-      title.includes('hip hop radio') ||
-      title.includes('lofi radio') ||
-      title.includes('chill radio') ||
-      (title.includes('radio') && (t.duration_secs <= 0 || t.duration_secs > 7200)) ||
-      (title.includes('live') && (t.duration_secs <= 0 || t.duration_secs > 7200))
-    );
-  };
+  const checkIsLiveTrack = (t: Track | null): boolean => isTrackLiveBroadcast(t);
 
   const buildImmediatePopupData = (): NextTrackPopupData | null => {
     const allList = getEffectiveQueue();
@@ -3942,7 +3935,7 @@ export default function App() {
           preloadedNextTrackRef.current = null;
           mixNextIsNewRef.current = false;
           playTrackInternal(next, false, isCrossfade);
-          const srcLabel = next.source === 'soundcloud' ? 'SoundCloud' : next.source === 'audius' ? 'Audius 320K' : 'YouTube';
+          const srcLabel = next.source === 'soundcloud' ? 'SoundCloud' : next.source === 'audius' ? 'Audius 320K' : next.source === 'catalog' ? 'Spytify Catalog' : 'YouTube';
           showNotification(`🌟 ${mode === 'fresh' ? getTranslation(language, 'toast.newDiscovery') : `Mix [${getTranslation(language, 'mode.newTrackTag')}]`} [${srcLabel}]: ${next.title} - ${next.artist}`);
           return;
         }
@@ -3995,7 +3988,7 @@ export default function App() {
 
                 mixNextIsNewRef.current = false;
                 playTrackInternal(newTrack, false, isCrossfade);
-                const srcLabel = newTrack.source === 'soundcloud' ? 'SoundCloud' : newTrack.source === 'audius' ? 'Audius 320K' : 'YouTube';
+                const srcLabel = newTrack.source === 'soundcloud' ? 'SoundCloud' : newTrack.source === 'audius' ? 'Audius 320K' : newTrack.source === 'catalog' ? 'Spytify Catalog' : 'YouTube';
                 showNotification(`🌟 ${mode === 'fresh' ? getTranslation(language, 'toast.newDiscovery') : `Mix [${getTranslation(language, 'mode.newTrackTag')}]`} [${srcLabel}]: ${newTrack.title} - ${newTrack.artist}`);
                 return;
               }
@@ -4134,7 +4127,9 @@ export default function App() {
 
   const ytFloatingPositionClass = 'md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)]';
   const ytVideoWindowSizeClass = (mode: YtVideoSizeMode) => {
-    if (mode === 'full') {
+    if (mode === 'full' || mode === 'fullscreen') {
+      // Windowed cinema stage: the video fills the whole app window while the
+      // video header (title) and the compact player bar stay visible above it.
       return 'md:inset-0 md:w-auto md:h-auto md:min-h-0 md:rounded-none md:border-0 md:ring-0 md:z-[80]';
     }
     if (mode === 'expanded') {
@@ -4144,12 +4139,15 @@ export default function App() {
   };
 
   const getDesktopYtWindowStyle = (mode: YtVideoSizeMode): React.CSSProperties => {
-    if (mode === 'full') {
+    if (mode === 'full' || mode === 'fullscreen') {
+      // Keep the video strictly between the always-visible header bar (40px)
+      // and the compact player bar (52px) so overlays can never be covered by
+      // the composited video surface (macOS/WebKit video overlay quirk).
       return {
-        top: 0,
+        top: 40,
         left: 0,
         right: 0,
-        bottom: 0,
+        bottom: 'var(--spytify-player-bar-h, 52px)',
         width: 'auto',
         height: 'auto',
         zIndex: 80,
@@ -4163,7 +4161,14 @@ export default function App() {
 
   const toggleYtVideoSizeMode = () => {
     setYtVideoSizeMode(prev => {
-      const next: YtVideoSizeMode = prev === 'normal' ? 'expanded' : prev === 'expanded' ? 'full' : 'normal';
+      const next: YtVideoSizeMode =
+        prev === 'normal'
+          ? 'expanded'
+          : prev === 'expanded'
+          ? 'full'
+          : prev === 'full'
+          ? 'fullscreen'
+          : 'normal';
       try {
         localStorage.setItem('spytify_yt_video_size_mode', next);
         localStorage.setItem('spytify_yt_video_expanded', String(next !== 'normal'));
@@ -4172,9 +4177,103 @@ export default function App() {
     });
   };
 
+  useEffect(() => {
+    if (ytVideoSizeMode === 'normal') return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setYtVideoSizeMode('normal');
+      setYtDragPos(null);
+      try {
+        localStorage.setItem('spytify_yt_video_size_mode', 'normal');
+        localStorage.setItem('spytify_yt_video_expanded', 'false');
+      } catch {}
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [ytVideoSizeMode]);
+
+
+  const wasFullscreenRef = useRef(false);
+  useEffect(() => {
+    const shouldFullscreen = ytVideoSizeMode === 'fullscreen' && showYoutubeVideo;
+    if (shouldFullscreen === wasFullscreenRef.current) return;
+    wasFullscreenRef.current = shouldFullscreen;
+
+    (async () => {
+      if (isTauriApp) {
+        try {
+          const { getCurrentWindow } = await import('@tauri-apps/api/window');
+          await getCurrentWindow().setFullscreen(shouldFullscreen);
+          // In case a previous attempt used the web Fullscreen API, make sure
+          // the document is not left fullscreen when we shrink back.
+          if (!shouldFullscreen && document.fullscreenElement) {
+            await document.exitFullscreen?.();
+          }
+          return;
+        } catch {}
+      }
+      try {
+        if (shouldFullscreen) {
+          await document.documentElement.requestFullscreen?.();
+        } else if (document.fullscreenElement) {
+          await document.exitFullscreen?.();
+        }
+      } catch {}
+    })();
+  }, [ytVideoSizeMode, showYoutubeVideo, isTauriApp]);
+
+  // macOS Tauri runs on WKWebView, where backdrop-filter is expensive during
+  // scrolling/playback. Flag the engine so CSS can swap blurs for flat tints.
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    const ua = navigator.userAgent || '';
+    const isAppleWebKit = /AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg\//i.test(ua);
+    document.documentElement.classList.toggle('legacy-webkit', isAppleWebKit);
+  }, []);
+
+  // The embedded YouTube player must never hijack the app layout with its own
+  // element-fullscreen (that is what hides the video header + player bar). Our
+  // fullscreen stage is driven by the Tauri window instead.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onFullscreenChange = () => {
+      const el = document.fullscreenElement;
+      if (el && el !== document.documentElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  // Expose the real player-bar height to CSS so the theater video area always
+  // sits flush against it (no page peeking through when the bar is minimized).
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.setProperty(
+      '--spytify-player-bar-h',
+      isPlayerBarMinimized ? '32px' : '52px'
+    );
+  }, [isPlayerBarMinimized]);
+
+  // When the MV covers the whole layout, the audio visualizer is invisible
+  // behind it. Flag it so the canvas stops drawing frames (saves GPU/CPU).
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const covers =
+      Boolean(showYoutubeVideo) &&
+      (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen');
+    document.documentElement.classList.toggle('video-covers-layout', covers);
+    return () => {
+      document.documentElement.classList.remove('video-covers-layout');
+    };
+  }, [showYoutubeVideo, ytVideoSizeMode]);
+
   const handleYtWindowDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    if (ytVideoSizeMode === 'full') return;
+    setShowYtHelp(false);
+    if (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') return;
     if ((e.target as HTMLElement).closest('button')) return;
     const container = e.currentTarget.closest('[data-yt-floating-window]') as HTMLElement | null;
     if (!container) return;
@@ -4262,6 +4361,16 @@ export default function App() {
 
   const renderVideoAmbientLayer = () => {
     if (getPerformanceMode() === 'low') return null;
+    if (ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen') return null;
+    const videoAspect =
+      currentTrack?.source === 'local' || currentTrack?.source === 'catalog'
+        ? localVideoAspect
+        : 16 / 9;
+    const containerAspect =
+      typeof window !== 'undefined' && window.innerHeight > 0
+        ? window.innerWidth / window.innerHeight
+        : 16 / 9;
+    if (Math.abs(videoAspect - containerAspect) < 0.08) return null;
     return (
       <div aria-hidden="true" className="absolute inset-0 z-0 overflow-hidden pointer-events-none rounded-[inherit]">
         {currentTrack?.cover_art ? (
@@ -4287,8 +4396,22 @@ export default function App() {
   const renderDesktopYtHeader = (variant: 'youtube' | 'local-lossless' | 'catalog-spytify' = 'youtube') => (
     <div
       onPointerDown={handleYtWindowDragStart}
-      title={language === 'vi' ? 'Kéo để di chuyển sang 4 góc màn hình' : 'Drag to move to any corner'}
-      className="hidden md:flex absolute top-0 inset-x-0 px-2.5 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between gap-2 z-20 pointer-events-auto shadow-md cursor-grab active:cursor-grabbing select-none"
+      data-tauri-drag-region={ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen' ? true : undefined}
+      style={{ transform: 'translateZ(0)', willChange: 'transform', isolation: 'isolate' }}
+      title={
+        ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen'
+          ? language === 'vi'
+            ? 'Kéo để di chuyển cửa sổ'
+            : 'Drag to move the window'
+          : language === 'vi'
+          ? 'Kéo để di chuyển sang 4 góc màn hình'
+          : 'Drag to move to any corner'
+      }
+      className={`hidden md:flex absolute top-0 inset-x-0 px-2.5 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between gap-2 z-20 pointer-events-auto shadow-md ${
+        ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen'
+          ? 'cursor-default'
+          : 'cursor-grab active:cursor-grabbing'
+      } select-none`}
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         <GripHorizontal className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
@@ -4316,35 +4439,69 @@ export default function App() {
         </span>
       </div>
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        <div
-          className="grid grid-cols-2 gap-[3px] p-1 rounded-md bg-white/[0.08] border border-white/10"
-          role="group"
-          aria-label={language === 'vi' ? 'Chọn góc hiển thị video' : 'Select video corner'}
+        <button
+          type="button"
+          onMouseEnter={() => setShowYtHelp(true)}
+          onMouseLeave={() => setShowYtHelp(false)}
+          onFocus={() => setShowYtHelp(true)}
+          onBlur={() => setShowYtHelp(false)}
+          onClick={() => setShowYtHelp(prev => !prev)}
+          className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
+          title={language === 'vi' ? 'Hướng dẫn điều khiển video' : 'Video controls help'}
         >
-          {YT_CORNER_OPTIONS.map((opt) => {
-            const isCornerActive = ytWindowCorner === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => selectYtWindowCorner(opt.id)}
-                title={language === 'vi' ? opt.labelVi : opt.labelEn}
-                className={`w-2 h-2 rounded-[2px] transition-colors cursor-pointer ${
-                  isCornerActive ? 'bg-white' : 'bg-white/30 hover:bg-white/75'
-                }`}
-              />
-            );
-          })}
-        </div>
+          <HelpCircle className="w-3.5 h-3.5" />
+        </button>
+        {variant === 'youtube' && (
+          <select
+            value={ytQuality}
+            onChange={e => handleYtQualityChange(e.target.value)}
+            title={language === 'vi' ? 'Chọn độ phân giải' : 'Video quality'}
+            className="h-6 rounded-md border border-white/10 bg-white/10 px-1 text-[10px] text-white/90 outline-none cursor-pointer hover:bg-white/20"
+          >
+            <option value="default" className="bg-[#111116]">Auto</option>
+            <option value="hd2160" className="bg-[#111116]">2160p</option>
+            <option value="hd1440" className="bg-[#111116]">1440p</option>
+            <option value="hd1080" className="bg-[#111116]">1080p</option>
+            <option value="hd720" className="bg-[#111116]">720p</option>
+            <option value="large" className="bg-[#111116]">480p</option>
+            <option value="medium" className="bg-[#111116]">360p</option>
+          </select>
+        )}
+        {ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && (
+          <div
+            className="grid grid-cols-2 gap-[3px] p-1 rounded-md bg-white/[0.08] border border-white/10"
+            role="group"
+            aria-label={language === 'vi' ? 'Chọn góc hiển thị video' : 'Select video corner'}
+          >
+            {YT_CORNER_OPTIONS.map((opt) => {
+              const isCornerActive = ytWindowCorner === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => selectYtWindowCorner(opt.id)}
+                  title={language === 'vi' ? opt.labelVi : opt.labelEn}
+                  className={`w-2 h-2 rounded-[2px] transition-colors cursor-pointer ${
+                    isCornerActive ? 'bg-white' : 'bg-white/30 hover:bg-white/75'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        )}
         <button
           type="button"
           onClick={toggleYtVideoSizeMode}
           className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
           title={
-            ytVideoSizeMode === 'full'
+            ytVideoSizeMode === 'fullscreen'
               ? language === 'vi'
                 ? 'Thu nhỏ video'
                 : 'Shrink video'
+              : ytVideoSizeMode === 'full'
+              ? language === 'vi'
+                ? 'Phóng to toàn màn hình'
+                : 'Fullscreen'
               : ytVideoSizeMode === 'expanded'
               ? language === 'vi'
                 ? 'Phóng to toàn bộ layout'
@@ -4354,7 +4511,13 @@ export default function App() {
               : 'Enlarge video'
           }
         >
-          {ytVideoSizeMode === 'full' ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          {ytVideoSizeMode === 'fullscreen' ? (
+            <Minimize2 className="w-3.5 h-3.5" />
+          ) : ytVideoSizeMode === 'full' ? (
+            <Maximize className="w-3.5 h-3.5" />
+          ) : (
+            <Maximize2 className="w-3.5 h-3.5" />
+          )}
         </button>
         <button
           type="button"
@@ -4373,6 +4536,22 @@ export default function App() {
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
+      {showYtHelp && (
+        <div className="fixed top-14 right-3 z-[300] w-72 rounded-2xl border border-white/15 bg-[#0b0b10]/95 p-3.5 text-white shadow-2xl backdrop-blur-xl pointer-events-none">
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
+            <HelpCircle className="w-4 h-4" />
+            {language === 'vi' ? 'Điều khiển video' : 'Video controls'}
+          </div>
+          <div className="space-y-1.5 text-[11px] leading-relaxed text-zinc-300">
+            <p>{language === 'vi' ? 'Nút lưới: mở rộng layout' : 'Grid button: expand layout'}</p>
+            <p>{language === 'vi' ? 'Nút mũi tên: phóng to toàn màn hình' : 'Arrow button: fullscreen'}</p>
+            <p>{language === 'vi' ? 'Escape: thu nhỏ về ban đầu' : 'Escape: reset to original layout'}</p>
+            <p>{language === 'vi' ? 'Space: dừng / phát' : 'Space: pause / play'}</p>
+            <p>{language === 'vi' ? '← / →: tua 5 giây, giữ để tua nhanh' : '← / →: seek 5s, hold to seek fast'}</p>
+            <p>{language === 'vi' ? 'Kéo thanh tiêu đề video để di chuyển cửa sổ' : 'Drag the video title bar to move the window'}</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -5740,6 +5919,16 @@ export default function App() {
     }
   };
 
+  const handleYtQualityChange = (quality: string) => {
+    setYtQuality(quality);
+    ytQualityRef.current = quality;
+    try {
+      localStorage.setItem('spytify_yt_quality', quality);
+    } catch {}
+    sendYtCmd('setPlaybackQuality', [quality], 1);
+    sendYtCmd('setPlaybackQuality', [quality], 2);
+  };
+
   const handleUpdatePlaybackRate = useCallback((rate: number) => {
     setPlaybackRate(rate);
     playbackRateRef.current = rate;
@@ -6696,6 +6885,7 @@ export default function App() {
         sendYtCmd('playVideo', [], channel);
       }
       sendYtCmd('setPlaybackRate', [playbackRateRef.current], channel);
+      sendYtCmd('setPlaybackQuality', [ytQualityRef.current], channel);
       if (ytMvHandoffActiveRef.current) {
         sendYtCmd('mute', [], channel);
         sendYtCmd('setVolume', [0], channel);
@@ -8638,7 +8828,11 @@ export default function App() {
               playStartTimestampRef.current = Date.now();
               isPlayingRef.current = true;
               setIsPlaying(true);
-              showNotification(`▶ Audius Hi-Fi 320K: ${track.title}`);
+              showNotification(
+                track.source === 'catalog'
+                  ? `▶ Spytify Catalog (R2): ${track.title}`
+                  : `▶ Audius Hi-Fi 320K: ${track.title}`
+              );
             }
           }
 
@@ -10555,7 +10749,11 @@ export default function App() {
     }
   };
 
-  const executeDownloadTrack = async (track: Track, mode: DownloadFormatMode = 'audio') => {
+  const executeDownloadTrack = async (
+    track: Track,
+    mode: DownloadFormatMode = 'audio',
+    quality: DownloadVideoQuality = 'auto'
+  ) => {
     const isWeb = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
     const effectiveMode: DownloadFormatMode = canTrackDownloadVideo(track) ? mode : 'audio';
     const localState = getTrackLocalDownloadState(track, tracksRef.current);
@@ -10565,20 +10763,7 @@ export default function App() {
       return;
     }
 
-    if (effectiveMode === 'video') {
-      if (localState.hasLocalVideo) {
-        showNotification(
-          pickLang(language, {
-            vi: 'Video MP4 của bài hát này đã có sẵn trên máy!',
-            en: 'The MP4 video for this track is already saved on your device!',
-            ja: 'この曲のMP4動画はすでに保存されています！',
-            zh: '该曲目的 MP4 视频已保存在设备中！',
-            ko: '이 트랙의 MP4 비디오가 이미 기기에 저장되어 있습니다!',
-          })
-        );
-        return;
-      }
-    } else {
+    if (effectiveMode !== 'video') {
       const alreadyInWebOffline =
         isWeb &&
         tracksRef.current.some(
@@ -10602,11 +10787,11 @@ export default function App() {
     showNotification(
       effectiveMode === 'video'
         ? `⏳ ${pickLang(language, {
-            vi: `Đang tải Video MP4: ${track.title}`,
-            en: `Downloading MP4 Video: ${track.title}`,
-            ja: `MP4動画をダウンロード中: ${track.title}`,
-            zh: `正在下载 MP4 视频: ${track.title}`,
-            ko: `MP4 비디오 다운로드 중: ${track.title}`,
+            vi: `Đang tải Video MP4${quality === 'auto' ? '' : ` ${quality}p`}: ${track.title}`,
+            en: `Downloading MP4 Video${quality === 'auto' ? '' : ` ${quality}p`}: ${track.title}`,
+            ja: `MP4動画をダウンロード中${quality === 'auto' ? '' : `（${quality}p）`}: ${track.title}`,
+            zh: `正在下载 MP4 视频${quality === 'auto' ? '' : ` ${quality}p`}: ${track.title}`,
+            ko: `MP4 비디오 다운로드 중${quality === 'auto' ? '' : ` ${quality}p`}: ${track.title}`,
           })}`
         : `⏳ ${getTranslation(language, 'download.downloading')}: ${track.title}`
     );
@@ -10630,6 +10815,7 @@ export default function App() {
         track: trackToDownload,
         targetDir: downloadFolder || null,
         mode: effectiveMode,
+        maxHeight: effectiveMode === 'video' ? getDownloadVideoMaxHeight(quality) : null,
       });
       const savedTrack = {
         ...rawSavedTrack,
@@ -10746,56 +10932,77 @@ export default function App() {
     setPendingDownloadTarget({ kind: 'track', track });
   };
 
-  const handleRenameLocalTrack = async (track: Track) => {
+  const handleRenameLocalTrack = (track: Track) => {
     if (track.source !== 'local') return;
-    const input = window.prompt(
-      language === 'vi' ? 'Nhập tên mới cho bài hát:' : 'Enter a new track name:',
-      track.title
-    );
-    if (input === null) return;
-    const newTitle = input.trim();
-    if (!newTitle || newTitle === track.title) return;
+    setRenameTrackTarget(track);
+    setRenameTrackTitle(track.title);
+    setRenameTrackArtist(track.artist || '');
+  };
+
+  const handleSubmitRenameLocalTrack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const track = renameTrackTarget;
+    const newTitle = renameTrackTitle.trim();
+    const newArtist = renameTrackArtist.trim();
+    if (!track || !newTitle || renameTrackSaving) return;
+    const unchanged = newTitle === track.title && newArtist === (track.artist || '').trim();
+    setRenameTrackTarget(null);
+    setRenameTrackTitle('');
+    setRenameTrackArtist('');
+    if (unchanged) return;
+    setRenameTrackSaving(true);
     try {
-      const savedTitle = await invoke<string>('rename_local_track', {
+      const saved = await invoke<{ title: string; artist: string }>('rename_local_track', {
         path: track.path_or_url,
         newTitle,
+        newArtist: newArtist || null,
       });
       setTracks(prev =>
-        prev.map(item => (item.id === track.id ? { ...item, title: savedTitle } : item))
+        prev.map(item =>
+          item.id === track.id ? { ...item, title: saved.title, artist: saved.artist } : item
+        )
       );
       setCurrentTrack(prev =>
-        prev && prev.id === track.id ? { ...prev, title: savedTitle } : prev
+        prev && prev.id === track.id
+          ? { ...prev, title: saved.title, artist: saved.artist }
+          : prev
       );
       setAlbums(prev => {
         const updated = prev.map(album => ({
           ...album,
           tracks: (album.tracks || []).map(item =>
-            item.id === track.id ? { ...item, title: savedTitle } : item
+            item.id === track.id
+              ? { ...item, title: saved.title, artist: saved.artist }
+              : item
           ),
         }));
         persistAlbumsForUser(currentUserRef.current?.id, updated);
         return updated;
       });
-      showNotification(language === 'vi' ? 'Đã đổi tên bài hát.' : 'Track renamed.');
+      showNotification(language === 'vi' ? 'Đã cập nhật thông tin bài hát.' : 'Track updated.');
     } catch (err: any) {
       showNotification(
-        `${language === 'vi' ? 'Đổi tên thất bại: ' : 'Rename failed: '}${String(err)}`
+        `${language === 'vi' ? 'Cập nhật thất bại: ' : 'Update failed: '}${String(err)}`
       );
+    } finally {
+      setRenameTrackSaving(false);
     }
   };
 
   const executeDownloadAlbum = async (
     album: UserAlbum,
     selectedTracks: Track[],
-    mode: DownloadFormatMode = 'audio'
+    mode: DownloadFormatMode = 'audio',
+    quality: DownloadVideoQuality = 'auto'
   ) => {
     const cleanSelected = deduplicateTracks(selectedTracks || []);
     const isWeb = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
     const tracksToDownload = cleanSelected.filter((t) => {
       if (!isWeb && t.source === 'local') return false;
       const trackMode = canTrackDownloadVideo(t) ? mode : 'audio';
+      // Video mode re-downloads selected MP4s so the user can switch resolution.
+      if (trackMode === 'video') return true;
       const state = getTrackLocalDownloadState(t, tracksRef.current);
-      if (trackMode === 'video') return !state.hasLocalVideo;
       return !state.hasLocalAudio;
     });
 
@@ -10831,7 +11038,7 @@ export default function App() {
           break;
         }
         const trackMode = canTrackDownloadVideo(track) ? mode : 'audio';
-        await executeDownloadTrack(track, trackMode);
+        await executeDownloadTrack(track, trackMode, quality);
         downloadedCount++;
         if (cancelledAlbumIdsRef.current.has(album.id)) {
           wasCancelled = true;
@@ -10932,6 +11139,7 @@ export default function App() {
       path_or_url: result.url_or_id,
       cover_art: result.thumbnail,
       source: result.source,
+      is_live: result.is_live ?? null,
     };
   };
 
@@ -11062,6 +11270,61 @@ export default function App() {
   };
 
   const localCount = tracks.filter(t => t.source === 'local').length;
+
+  // Heavy memoized views (HomeTrendingView & co.) must not re-render on every
+  // playback-clock tick. Pass stable wrappers that always call the latest
+  // handler implementations through refs.
+  const latestViewHandlersRef = useRef({
+    toggleFavorite: handleToggleFavorite,
+    playSearchResult: handlePlaySearchResult,
+    playArtistMix: handlePlayArtistMix,
+    saveArtistMixAsAlbum: handleSaveArtistMixAsAlbum,
+    displayedTracks,
+  });
+  latestViewHandlersRef.current = {
+    toggleFavorite: handleToggleFavorite,
+    playSearchResult: handlePlaySearchResult,
+    playArtistMix: handlePlayArtistMix,
+    saveArtistMixAsAlbum: handleSaveArtistMixAsAlbum,
+    displayedTracks,
+  };
+  // Album/library views need the merged catalogue list; dedupe is expensive, so
+  // only recompute it when one of the sources actually changes.
+  const combinedAvailableTracks = useMemo(
+    () => deduplicateTracks([...tracks, ...playedOnlineTracks, ...displayedTracks]),
+    [tracks, playedOnlineTracks, displayedTracks]
+  );
+
+  const stableHomeHandlers = useMemo(
+    () => ({
+      onPlaySearchResult: (result: SearchResult, allResults?: SearchResult[]) =>
+        latestViewHandlersRef.current.playSearchResult(result, allResults),
+      onToggleFavorite: (id: string) => {
+        const snapshot = latestViewHandlersRef.current;
+        const track =
+          snapshot.displayedTracks.find(x => x.id === id) || {
+            id,
+            title: 'Bài hát',
+            artist: 'Nghệ sĩ',
+            album: 'Spytify',
+            duration_secs: 180,
+            path_or_url: '',
+            source: 'youtube' as const,
+          };
+        void snapshot.toggleFavorite(track);
+      },
+      onPlayArtistMix: (mix: ArtistMix, start: SearchResult | number = 0) =>
+        latestViewHandlersRef.current.playArtistMix(mix, start),
+      onSaveArtistMixAsAlbum: (mix: ArtistMix) =>
+        latestViewHandlersRef.current.saveArtistMixAsAlbum(mix),
+      onNavigateToAlbums: () => setCurrentView('albums'),
+      onAddToAlbum: (track: Track) => {
+        setTrackToAddToAlbum(track);
+        setIsAddToAlbumModalOpen(true);
+      },
+    }),
+    []
+  );
 
   return (
     <div className="flex flex-col h-full w-full bg-[#060608] text-[#a0a0a0] overflow-hidden select-none font-sans pt-[env(safe-area-inset-top,0px)]">
@@ -11521,6 +11784,111 @@ export default function App() {
             </Suspense>
           )}
 
+          {renameTrackTarget && (
+            <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
+              <form
+                onSubmit={handleSubmitRenameLocalTrack}
+                onClick={e => e.stopPropagation()}
+                onKeyDown={e => {
+                  if (e.key === 'Escape' && !renameTrackSaving) {
+                    e.stopPropagation();
+                    setRenameTrackTarget(null);
+                  }
+                }}
+                className={`w-full max-w-md rounded-2xl border p-5 shadow-2xl ${
+                  themeMode === 'light'
+                    ? 'bg-[#faf9f5] border-slate-200 text-slate-900'
+                    : 'bg-[#0e0e12] border-white/[0.08] text-white'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${activeAccentColor}20`, color: activeAccentColor }}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold">
+                        {pickLang(language, { vi: 'Đổi tên bài hát', en: 'Rename track', ja: '曲名を変更', zh: '重命名歌曲', ko: '곡 이름 변경' })}
+                      </h3>
+                      <p className={`text-[11px] truncate ${themeMode === 'light' ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        {renameTrackTarget.path_or_url}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRenameTrackTarget(null)}
+                    disabled={renameTrackSaving}
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                      themeMode === 'light' ? 'hover:bg-slate-200' : 'hover:bg-white/10'
+                    }`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <label className="block text-xs">
+                  <span className={`block mb-1.5 font-medium ${themeMode === 'light' ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {pickLang(language, { vi: 'Tên mới', en: 'New name', ja: '新しい名前', zh: '新名称', ko: '새 이름' })}
+                  </span>
+                  <input
+                    autoFocus
+                    value={renameTrackTitle}
+                    onChange={e => setRenameTrackTitle(e.target.value)}
+                    onFocus={e => e.currentTarget.select()}
+                    maxLength={200}
+                    className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm ${
+                      themeMode === 'light'
+                        ? 'bg-white border-slate-300 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.08] focus:border-white/25'
+                    }`}
+                  />
+                </label>
+
+                <label className="block text-xs mt-3">
+                  <span className={`block mb-1.5 font-medium ${themeMode === 'light' ? 'text-slate-500' : 'text-zinc-400'}`}>
+                    {pickLang(language, { vi: 'Tác giả', en: 'Artist', ja: 'アーティスト', zh: '艺术家', ko: '아티스트' })}
+                  </span>
+                  <input
+                    value={renameTrackArtist}
+                    onChange={e => setRenameTrackArtist(e.target.value)}
+                    maxLength={200}
+                    className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm ${
+                      themeMode === 'light'
+                        ? 'bg-white border-slate-300 focus:border-slate-500'
+                        : 'bg-[#09090c] border-white/[0.08] focus:border-white/25'
+                    }`}
+                  />
+                </label>
+
+                <div className="mt-5 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRenameTrackTarget(null)}
+                    disabled={renameTrackSaving}
+                    className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer ${
+                      themeMode === 'light' ? 'bg-slate-100 hover:bg-slate-200' : 'bg-white/[0.06] hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    {pickLang(language, { vi: 'Hủy', en: 'Cancel', ja: 'キャンセル', zh: '取消', ko: '취소' })}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={renameTrackSaving || !renameTrackTitle.trim()}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    style={{ backgroundColor: activeAccentColor, color: getContrastTextColor(activeAccentColor) }}
+                  >
+                    {renameTrackSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Pencil className="w-3.5 h-3.5" />}
+                    {pickLang(language, { vi: 'Lưu', en: 'Save', ja: '保存', zh: '保存', ko: '저장' })}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
           {!isWebSpyJamOnly && (
             <>
               {/* Create Custom Album from Selected Downloaded Tracks Modal */}
@@ -11551,13 +11919,13 @@ export default function App() {
                     target={pendingDownloadTarget}
                     localTracks={tracks}
                     onClose={() => setPendingDownloadTarget(null)}
-                    onConfirmTrack={(track, mode) => {
+                    onConfirmTrack={(track, mode, quality) => {
                       setPendingDownloadTarget(null);
-                      executeDownloadTrack(track, mode);
+                      executeDownloadTrack(track, mode, quality);
                     }}
-                    onConfirmAlbum={(album, selectedTracks, mode) => {
+                    onConfirmAlbum={(album, selectedTracks, mode, quality) => {
                       setPendingDownloadTarget(null);
-                      executeDownloadAlbum(album, selectedTracks, mode);
+                      executeDownloadAlbum(album, selectedTracks, mode, quality);
                     }}
                     language={language}
                     accentColor={activeAccentColor}
@@ -11917,7 +12285,7 @@ export default function App() {
 
       {/* YouTube iframe Channel 1 — mounts over mobile cover art slot or desktop cinema theater */}
       {/* Ambient cover glow behind the floating video window */}
-      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && ytVideoSizeMode !== 'full' && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)) && (
+      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)) && (
         <div
           aria-hidden="true"
           className={`hidden md:block fixed pointer-events-none z-[55] rounded-[32px] ${ytFloatingPositionClass} ${ytVideoWindowSizeClass(ytVideoSizeMode)}`}
@@ -11934,6 +12302,26 @@ export default function App() {
             boxShadow: `0 0 80px ${activeAccentColor}55`,
           }}
         />
+      )}
+
+      {/* Opaque theater backdrop: the app page must never peek through the
+          video area (e.g. when the mini player bar shifts height). */}
+      {showYoutubeVideo && (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') && (
+        <div aria-hidden="true" className="hidden md:block fixed inset-0 z-[79] bg-[#050507]" />
+      )}
+
+      {/* Full-layout header bar: rendered outside the video rectangle so the
+          title/quality/close controls always stay visible while the MV plays. */}
+      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') && (currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)) && (
+        <div className="hidden md:block fixed top-0 inset-x-0 z-[85] h-10 overflow-hidden bg-[#07070a] border-b border-white/10">
+          {renderDesktopYtHeader(
+            currentTrack?.source === 'catalog'
+              ? 'catalog-spytify'
+              : currentTrack?.source === 'local'
+              ? 'local-lossless'
+              : 'youtube'
+          )}
+        </div>
       )}
 
       {ytIframeSrc1 && (
@@ -11996,7 +12384,7 @@ export default function App() {
 
           {renderVideoAmbientLayer()}
           {/* Desktop Floating Header Bar (Overlay) */}
-          {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2)) && renderDesktopYtHeader()}
+          {!isMobilePlayerOpen && ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2)) && renderDesktopYtHeader()}
 
           {/* Smooth Cover-Art Poster Overlay while MV iframe buffers */}
           {isYtMvBuffering && showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2) && (
@@ -12044,12 +12432,11 @@ export default function App() {
           <iframe
             key={ytIframeSrc1}
             ref={ytIframe1Ref}
-            src={`https://www.youtube.com/embed/${ytIframeSrc1}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`}
+            src={`https://www.youtube.com/embed/${ytIframeSrc1}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(1)}
             title="YouTube Player 1"
             className={`relative z-[1] w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
           />
         </div>
       )}
@@ -12115,7 +12502,7 @@ export default function App() {
 
           {renderVideoAmbientLayer()}
           {/* Desktop Floating Header Bar (Overlay) */}
-          {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1)) && renderDesktopYtHeader()}
+          {!isMobilePlayerOpen && ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1)) && renderDesktopYtHeader()}
 
           {/* Smooth Cover-Art Poster Overlay while MV iframe buffers */}
           {isYtMvBuffering && showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1) && (
@@ -12163,12 +12550,11 @@ export default function App() {
           <iframe
             key={ytIframeSrc2}
             ref={ytIframe2Ref}
-            src={`https://www.youtube.com/embed/${ytIframeSrc2}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`}
+            src={`https://www.youtube.com/embed/${ytIframeSrc2}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(2)}
             title="YouTube Player 2"
             className={`relative z-[1] w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
           />
         </div>
       )}
@@ -12213,7 +12599,7 @@ export default function App() {
           }
         >
           {renderVideoAmbientLayer()}
-          {!isMobilePlayerOpen && hasLocalMp4Video && showYoutubeVideo && renderDesktopYtHeader(currentTrack?.source === 'catalog' ? 'catalog-spytify' : 'local-lossless')}
+          {!isMobilePlayerOpen && ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && hasLocalMp4Video && showYoutubeVideo && renderDesktopYtHeader(currentTrack?.source === 'catalog' ? 'catalog-spytify' : 'local-lossless')}
           {hasLocalMp4Video && showYoutubeVideo && !ytDragPos && (
             <VideoGestureOverlay
               isPlaying={isPlaying}
@@ -12243,6 +12629,7 @@ export default function App() {
               el.volume = 0;
               const hasVideo = el.videoWidth > 0 && el.videoHeight > 0;
               setHasLocalMp4Video(hasVideo);
+              if (hasVideo) setLocalVideoAspect(el.videoWidth / el.videoHeight);
               if (!hasVideo) return;
 
               const activeAudio = onlineAudioRef.current;
@@ -12263,7 +12650,7 @@ export default function App() {
             onError={() => {
               setHasLocalMp4Video(false);
             }}
-            className="relative z-[1] max-w-full max-h-full w-auto h-auto object-contain bg-transparent"
+            className="relative z-[1] w-full h-full object-contain bg-transparent"
           />
         </div>
       )}
@@ -12646,18 +13033,13 @@ export default function App() {
                   currentTrack={currentTrack}
                   isPlaying={isPlaying}
                   favorites={favorites}
-                  onToggleFavorite={(id) => {
-                    const t = displayedTracks.find(x => x.id === id) || {
-                      id, title: 'Bài hát', artist: 'Nghệ sĩ', album: 'Spytify', duration_secs: 180, path_or_url: '', source: 'youtube'
-                    };
-                    handleToggleFavorite(t);
-                  }}
+                  onToggleFavorite={stableHomeHandlers.onToggleFavorite}
                   onTogglePlay={handleTogglePlay}
                   accentColor={activeAccentColor}
                   themeMode={themeMode}
                   seasonalTheme={seasonalTheme}
                   language={language}
-                  availableTracks={deduplicateTracks([...tracks, ...playedOnlineTracks, ...displayedTracks])}
+                  availableTracks={combinedAvailableTracks}
                   onDownloadAlbum={handleDownloadAlbum}
                   onCancelDownloadAlbum={handleCancelDownloadAlbum}
                   downloadingAlbumId={downloadingAlbumId}
@@ -12673,24 +13055,11 @@ export default function App() {
                 currentUser={currentUser}
                 accentColor={activeAccentColor}
                 language={language}
-                onPlaySearchResult={handlePlaySearchResult}
+                {...stableHomeHandlers}
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 favorites={favorites}
-                onToggleFavorite={(id) => {
-                  const t = displayedTracks.find(x => x.id === id) || {
-                    id, title: 'Bài hát', artist: 'Nghệ sĩ', album: 'Spytify', duration_secs: 180, path_or_url: '', source: 'youtube'
-                  };
-                  handleToggleFavorite(t);
-                }}
                 albums={albums}
-                onSaveArtistMixAsAlbum={handleSaveArtistMixAsAlbum}
-                onNavigateToAlbums={() => setCurrentView('albums')}
-                onPlayArtistMix={handlePlayArtistMix}
-                onAddToAlbum={(track) => {
-                  setTrackToAddToAlbum(track);
-                  setIsAddToAlbumModalOpen(true);
-                }}
               />
             ) : currentView === 'ai_mix' ? (
               <Suspense fallback={null}>

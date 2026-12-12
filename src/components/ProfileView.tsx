@@ -1,4 +1,4 @@
-﻿import React, { Suspense, lazy, useEffect, useState, useRef } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { User, UserStats, HistoryItem, Track, UserAlbum } from '../types';
@@ -153,6 +153,7 @@ import {
 import { clearAppCache } from '../services/cacheCleanup';
 import {
   PerformanceMode,
+  PERFORMANCE_TIER_FPS,
   getPerformanceMode,
   setPerformanceMode,
 } from '../utils/performanceMode';
@@ -4717,11 +4718,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               ko: '높음',
                             }),
                             desc: pickLang(language, {
-                              vi: 'FPS mượt tối đa (60fps), giữ đầy đủ hiệu ứng & kính mờ.',
-                              en: 'Max smooth 60fps UI, full glass blur and animations.',
-                              ja: '最大60fpsの滑らかな描画、すりガラス・効果すべて有効。',
-                              zh: '最高 60fps 流畅界面，保留完整毛玻璃与动画。',
-                              ko: '최대 60fps 부드러운 화면과 모든 블러 효과 유지.',
+                              vi: `Mượt tối đa ${PERFORMANCE_TIER_FPS.high}fps, giữ đầy đủ hiệu ứng & kính mờ.`,
+                              en: `Max smoothness ${PERFORMANCE_TIER_FPS.high}fps, full animations and glass blur kept.`,
+                              ja: `最大${PERFORMANCE_TIER_FPS.high}fpsの滑らかさ、すりガラス・効果すべて有効。`,
+                              zh: `最高 ${PERFORMANCE_TIER_FPS.high}fps 流畅度，保留完整毛玻璃与动画。`,
+                              ko: `최대 ${PERFORMANCE_TIER_FPS.high}fps 부드러움과 모든 블러 효과 유지.`,
                             }),
                           },
                           {
@@ -4729,16 +4730,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             title: pickLang(language, {
                               vi: 'Trung bình',
                               en: 'Medium',
-                              ja: '標準 (Eco)',
-                              zh: '中 (均衡)',
-                              ko: '중간 (Eco)',
+                              ja: '標準',
+                              zh: '中',
+                              ko: '중간',
                             }),
                             desc: pickLang(language, {
-                              vi: 'Eco nhẹ (24fps), tiết kiệm RAM khi nghe nhạc.',
-                              en: 'Light Eco (24fps), reduced RAM usage while listening.',
-                              ja: 'ライトエコ（24fps）、メモリ消費を抑制。',
-                              zh: '轻量节能（24fps），听歌时更省内存。',
-                              ko: '라이트 에코 (24fps), 음악 감상 중 RAM 절약.',
+                              vi: `Cân bằng ${PERFORMANCE_TIER_FPS.medium}fps, mượt mà và tiết kiệm tài nguyên.`,
+                              en: `Balanced ${PERFORMANCE_TIER_FPS.medium}fps, smooth with lower resource usage.`,
+                              ja: `バランス${PERFORMANCE_TIER_FPS.medium}fps、滑らかさと省リソースを両立。`,
+                              zh: `均衡 ${PERFORMANCE_TIER_FPS.medium}fps，兼顾流畅与资源占用。`,
+                              ko: `균형 ${PERFORMANCE_TIER_FPS.medium}fps, 부드러움과 자원 절약.`,
                             }),
                           },
                           {
@@ -4751,11 +4752,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               ko: '낮음 (슈퍼 에코)',
                             }),
                             desc: pickLang(language, {
-                              vi: 'Siêu Eco: tắt kính mờ, dừng hiệu ứng nền & bật Windows EcoQoS.',
-                              en: 'Super Eco: disable glass blur, pause ambient effects & Windows EcoQoS.',
-                              ja: 'スーパーエコ：ぼかし無効、背景停止・Windows EcoQoS有効。',
-                              zh: '超级节能：关闭毛玻璃、停止背景动效并启用 Windows EcoQoS。',
-                              ko: '슈퍼 에코: 블러 끄기, 배경 효과 중지 및 Windows EcoQoS.',
+                              vi: `Tiết kiệm ${PERFORMANCE_TIER_FPS.low}fps, giảm hiệu ứng nền, tắt kính mờ & bật Windows EcoQoS.`,
+                              en: `Eco ${PERFORMANCE_TIER_FPS.low}fps, reduced ambient effects, no glass blur & Windows EcoQoS.`,
+                              ja: `エコ${PERFORMANCE_TIER_FPS.low}fps、背景エフェクト軽減・ぼかし無効・Windows EcoQoS有効。`,
+                              zh: `节能 ${PERFORMANCE_TIER_FPS.low}fps，减少背景动效、关闭毛玻璃并启用 Windows EcoQoS。`,
+                              ko: `절약 ${PERFORMANCE_TIER_FPS.low}fps, 배경 효과 최소화, 블러 끄기 및 Windows EcoQoS.`,
                             }),
                           },
                         ]

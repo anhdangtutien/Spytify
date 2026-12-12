@@ -26,6 +26,30 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
     {
       icon: <Sparkles className="w-5 h-5 text-rose-400" />,
       tag: pickLang(language, {
+        vi: 'Video toàn layout & Tải MP4 • v1.4.8',
+        en: 'Theater Video & MP4 Quality • v1.4.8',
+        ja: '全画面ビデオ & MP4画質 • v1.4.8',
+        zh: '全屏视频与 MP4 画质 • v1.4.8',
+        ko: '전체 화면 비디오 & MP4 화질 • v1.4.8',
+      }),
+      title: pickLang(language, {
+        vi: 'Thanh tiêu đề & mini player bar luôn hiện, chọn độ phân giải MP4, thẻ LIVE cho kênh YouTube',
+        en: 'Always-visible video chrome, pickable MP4 resolution and LIVE cards for YouTube channels',
+        ja: 'ビデオヘッダーとミニバーを常時表示、MP4解像度の選択、YouTubeチャンネルのLIVEカード',
+        zh: '视频标题栏与迷你播放条常驻、可选 MP4 分辨率、YouTube 频道 LIVE 卡片',
+        ko: '비디오 헤더·미니 플레이어바 상시 표시, MP4 해상도 선택, YouTube 채널 LIVE 카드',
+      }),
+      desc: pickLang(language, {
+        vi: 'Chế độ toàn layout giữ cố định thanh tiêu đề video và mini player bar (không tự ẩn), bổ sung ambient cho phần letterbox; tải MP4 chọn 2160p/1440p/1080p/720p/480p/360p và tải lại cùng URL khi muốn đổi độ phân giải; modal kênh YouTube hiện thẻ LIVE khi kênh đang phát trực tuyến, ưu tiên live trước; ô card Trang chủ đồng kích thước và nhiều tối ưu hiệu năng phát nhạc.',
+        en: 'Theater mode now keeps the video header and mini player bar permanently visible (no auto-hide) with ambient letterbox glow; MP4 downloads let you pick 2160p/1440p/1080p/720p/480p/360p and re-download the same URL to change resolution; YouTube channel modals surface a LIVE card first when the channel is streaming; Home cards are size-aligned and playback got several performance fixes.',
+        ja: 'シアターモードではビデオヘッダーとミニバーを常時表示（自動非表示なし）、レターボックスのアンビエント表示を追加。MP4は2160p/1440p/1080p/720p/480p/360pから選択可能で、同じURLを再ダウンロードして解像度を変更できます。YouTubeチャンネルのモーダルは配信中にLIVEカードを先頭表示し、ホームのカードはサイズを統一、再生パフォーマンスも改善しました。',
+        zh: '影院模式固定显示视频标题栏与迷你播放条（不再自动隐藏），并为黑边加入环境光；MP4 下载可选 2160p/1440p/1080p/720p/480p/360p，并可重新下载同一 URL 更换分辨率；YouTube 频道弹窗在直播时优先显示 LIVE 卡片；首页卡片尺寸统一并带来多项播放性能优化。',
+        ko: '시어터 모드에서 비디오 헤더와 미니 플레이어바를 항상 표시(자동 숨김 없음)하고 레터박스에 앰비언트를 추가했습니다. MP4 다운로드는 2160p/1440p/1080p/720p/480p/360p 선택과 동일 URL 재다운로드로 해상도 변경이 가능합니다. YouTube 채널 모달은 방송 중일 때 LIVE 카드를 먼저 보여주며, 홈 카드 크기를 통일하고 재생 성능도 개선했습니다.',
+      }),
+    },
+    {
+      icon: <Sparkles className="w-5 h-5 text-rose-400" />,
+      tag: pickLang(language, {
         vi: 'Kho nhạc & Video • v1.4.7',
         en: 'Catalog & Video • v1.4.7',
         ja: 'カタログ & 動画 • v1.4.7',

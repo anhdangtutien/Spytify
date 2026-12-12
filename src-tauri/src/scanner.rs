@@ -690,7 +690,7 @@ pub fn write_metadata(
         }
     }
 
-    let _ = tag.save_to_path(file_path, WriteOptions::default());
+    tag.save_to_path(file_path, WriteOptions::default())?;
     Ok(())
 }
 

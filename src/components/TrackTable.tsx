@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, GripVertical, AudioLines, Pencil } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpytifyBrandLogo } from './Icons';
+import { SourceBadge } from './SourceBadge';
+import { isTrackLiveBroadcast } from '../utils/liveTrack';
 import { Track } from '../types';
 import { HoverMarquee } from './HoverMarquee';
 import { optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
@@ -367,43 +369,27 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
   const getSourceBadge = (source: string) => {
     switch (source) {
       case 'youtube':
-        return (
-          <div 
-            className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141414] border whitespace-nowrap shrink-0"
-            style={{ color: accentColor, borderColor: `${accentColor}40` }}
-          >
-            <YoutubeIcon className="w-3 h-3 shrink-0" />
-            <span className="whitespace-nowrap">YT</span>
-          </div>
-        );
+        return <SourceBadge kind="youtube" label="YT" icon={<YoutubeIcon className="w-3 h-3" />} />;
       case 'soundcloud':
-        return (
-          <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141414] text-orange-400 border border-orange-500/20 whitespace-nowrap shrink-0">
-            <SoundCloudIcon className="w-3 h-3 text-orange-400 shrink-0" />
-            <span className="whitespace-nowrap">SC</span>
-          </div>
-        );
+        return <SourceBadge kind="soundcloud" label="SC" icon={<SoundCloudIcon className="w-3 h-3" />} />;
       case 'audius':
-        return (
-          <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141416] text-white border border-white/20 whitespace-nowrap shrink-0">
-            <AudiusIcon className="w-3 h-3 shrink-0" style={{ color: accentColor }} />
-            <span className="whitespace-nowrap">AUDIUS</span>
-          </div>
-        );
+        return <SourceBadge kind="audius" label="AUDIUS" icon={<AudiusIcon className="w-3 h-3" />} />;
       case 'catalog':
         return (
-          <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141418] text-white border border-[#ff2a55]/35 whitespace-nowrap shrink-0">
-            <SpytifyBrandLogo className="w-3 h-3 rounded-[3px]" iconClassName="w-full h-full" accentColor="#ff2a55" />
-            <span className="whitespace-nowrap">SPYTIFY</span>
-          </div>
+          <SourceBadge
+            kind="spytify"
+            label="SPYTIFY"
+            icon={
+              <SpytifyBrandLogo
+                className="w-3 h-3 rounded-[3px]"
+                iconClassName="w-full h-full"
+                accentColor={accentColor}
+              />
+            }
+          />
         );
       default:
-        return (
-          <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141418] text-white border border-white/20 whitespace-nowrap shrink-0">
-            <HardDrive className="w-3 h-3 text-white shrink-0" />
-            <span className="whitespace-nowrap">LOSSLESS</span>
-          </div>
-        );
+        return <SourceBadge kind="lossless" label="LOSSLESS" icon={<HardDrive className="w-3 h-3" />} />;
     }
   };
 
@@ -789,11 +775,40 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                     )}
                   </button>
                 ) : isDownloaded ? (
-                  <span
-                    title={getTranslation(language, 'download.downloaded')}
-                    className="p-1 text-emerald-400 flex items-center justify-center"
-                  >
-                    <Check className="w-3.5 h-3.5" />
+                  <span className="flex items-center gap-0.5">
+                    <span
+                      title={getTranslation(language, 'download.downloaded')}
+                      className="p-1 text-emerald-400 flex items-center justify-center"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </span>
+                    {track.source === 'youtube' && downloadState.hasLocalVideo && onDownloadTrack && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDownloadTrack(track);
+                        }}
+                        disabled={downloadingTrackIds?.has(track.id)}
+                        title={pickLang(language, {
+                          vi: 'Tải lại video để chọn độ phân giải khác',
+                          en: 'Re-download video with another resolution',
+                          ja: '別の解像度で動画を再ダウンロード',
+                          zh: '重新下载视频并选择其他分辨率',
+                          ko: '다른 해상도로 비디오 다시 다운로드',
+                        })}
+                        className={`p-1 transition-colors cursor-pointer ${
+                          downloadingTrackIds?.has(track.id)
+                            ? 'text-[var(--accent-color, #ff2a55)] animate-pulse'
+                            : 'text-zinc-500 hover:text-white'
+                        }`}
+                      >
+                        {downloadingTrackIds?.has(track.id) ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
                   </span>
                 ) : null}
 
@@ -803,7 +818,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                       e.stopPropagation();
                       onRenameTrack(track);
                     }}
-                    title={language === 'vi' ? 'Đổi tên bài hát' : 'Rename track'}
+                    title={language === 'vi' ? 'Chỉnh sửa tên và tác giả' : 'Edit title and artist'}
                     className="p-1 transition-colors cursor-pointer opacity-70 group-hover:opacity-100 text-[#888] hover:text-white"
                   >
                     <Pencil className="w-3.5 h-3.5" />
@@ -840,7 +855,11 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                     style={isFav ? { fill: accentColor, color: accentColor } : undefined} 
                   />
                 </button>
-                <span>{formatTime(track.duration_secs)}</span>
+                {isTrackLiveBroadcast(track) ? (
+                  <SourceBadge kind="live" label="LIVE" size="sm" />
+                ) : (
+                  <span>{formatTime(track.duration_secs)}</span>
+                )}
               </div>
             </div>
           );

@@ -11,7 +11,7 @@ on:
   release:
     types: [published]
   workflow_run:
-    workflows: ['Build & Release Spytify (Windows, macOS DMG)']
+    workflows: ['Build & Release Spytify (Windows, macOS, Linux)']
     types: [completed]
   push:
     branches: [main]
@@ -88,8 +88,12 @@ jobs:
               return;
             }
 
+            // Keep the previous stable 1.4.7 build on GitHub on purpose.
+            const PROTECTED_TAGS = new Set(['v1.4.7']);
             const kept = published.slice(0, keepCount);
-            const oldPublished = published.slice(keepCount);
+            const oldPublished = published.slice(keepCount).filter(
+              (r) => !PROTECTED_TAGS.has(String(r.tag_name || '').trim())
+            );
             const cutoffMs = Date.now() - 30 * 60 * 1000;
             const staleDrafts = drafts.filter((r) => {
               const t = Date.parse(r.created_at || '');

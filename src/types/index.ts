@@ -13,6 +13,12 @@ export interface Track {
   is_downloaded?: boolean;
   source_url?: string | null;
   video_url?: string | null;
+  /**
+   * Explicit live-broadcast flag. `false` marks a regular (on-demand) video
+   * whose duration is not known yet, so the player keeps its seekable timeline
+   * instead of falling back to live-stream handling.
+   */
+  is_live?: boolean | null;
 }
 
 export interface PlaybackStatus {
@@ -31,6 +37,7 @@ export interface SearchResult {
   source: TrackSource;
   url_or_id: string;
   thumbnail?: string | null;
+  is_live?: boolean | null;
 }
 
 export interface ArtistMix {

@@ -55,6 +55,80 @@ interface CategoryFilter {
   group?: string;
 }
 
+type CreatorCategory = 'gaming' | 'entertainment' | 'vlog' | 'gym' | 'tech' | 'science' | 'lofi';
+
+interface CreatorSuggestion {
+  name: string;
+  handle: string;
+  tag: string;
+  color: string;
+  category: CreatorCategory;
+}
+
+interface CreatorVideo {
+  video_id: string;
+  title: string;
+  author: string;
+  thumbnail: string;
+  published: string;
+  url: string;
+}
+
+interface CreatorLiveVideo {
+  video_id: string;
+  title: string;
+  thumbnail: string;
+}
+
+const CREATOR_POOL: CreatorSuggestion[] = [
+  // One representative per topic first (these seed the default shelf).
+  { name: 'MixiGaming', handle: 'UCA_23dkEYToAc37hjSsCnXA', tag: 'Gaming • Việt Nam', color: '#ff4d5e', category: 'gaming' },
+  { name: 'MrBeast', handle: '@MrBeast', tag: 'Entertainment', color: '#2f9e44', category: 'entertainment' },
+  { name: 'Casey Neistat', handle: 'UCtinbF-Q-fVthA0qrFQTgXQ', tag: 'Vlog', color: '#f59f00', category: 'vlog' },
+  { name: 'Jeff Nippard', handle: '@JeffNippard', tag: 'Gym & Fitness', color: '#37b24d', category: 'gym' },
+  { name: 'MKBHD', handle: '@mkbhd', tag: 'Công nghệ', color: '#1971c2', category: 'tech' },
+  { name: 'Mark Rober', handle: '@MarkRober', tag: 'Khoa học', color: '#f08c00', category: 'science' },
+  { name: 'Lofi Girl', handle: '@LofiGirl', tag: 'Lo-fi • Chill', color: '#4c6ef5', category: 'lofi' },
+  // Lofi / chill music channels surface right after the topic picks.
+  { name: 'Chillhop Music', handle: '@ChillhopMusic', tag: 'Lo-fi • Jazz hop', color: '#f59f00', category: 'lofi' },
+  { name: 'College Music', handle: '@CollegeMusic', tag: 'Lo-fi • Study', color: '#12b886', category: 'lofi' },
+  { name: 'The Jazz Hop Café', handle: '@TheJazzHopCafe', tag: 'Lo-fi • Jazz', color: '#e8590c', category: 'lofi' },
+  { name: 'Dreamhop Music', handle: '@DreamhopMusic', tag: 'Lo-fi • Ngủ ngon', color: '#7950f2', category: 'lofi' },
+  { name: 'Nightride FM', handle: '@NightrideFM', tag: 'Synthwave • Chill', color: '#0b7285', category: 'lofi' },
+  // Extra well-known creators fill the rest of the shelf.
+  { name: 'PewDiePie', handle: '@PewDiePie', tag: 'Gaming', color: '#e03131', category: 'gaming' },
+  { name: 'xQc', handle: '@xQc', tag: 'Streamer', color: '#868e96', category: 'gaming' },
+  { name: 'IShowSpeed', handle: '@IShowSpeed', tag: 'Streamer', color: '#7048e8', category: 'entertainment' },
+  { name: 'Kai Cenat', handle: '@KaiCenat', tag: 'Streamer', color: '#0c8599', category: 'entertainment' },
+];
+
+// First-time users get exactly one representative channel per topic.
+const DEFAULT_CREATOR_SUGGESTIONS: CreatorSuggestion[] = (
+  ['gaming', 'entertainment', 'vlog', 'gym', 'tech', 'science', 'lofi'] as CreatorCategory[]
+)
+  .map(category => CREATOR_POOL.find(creator => creator.category === category))
+  .filter((creator): creator is CreatorSuggestion => Boolean(creator));
+
+function optimizeCreatorAvatar(url: string): string {
+  if (!url) return url;
+  return url.replace(/=s\d+[^/]*$/, '=s176-c-k-c0x00ffffff-no-rj');
+}
+
+function formatCreatorPublished(value: string): string {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return '';
+  const diff = Math.max(0, Date.now() - time);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 60) return `${Math.max(1, mins)} phút trước`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ngày trước`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months} tháng trước`;
+  return `${Math.floor(months / 12)} năm trước`;
+}
+
 const CATEGORIES: CategoryFilter[] = [
   { id: 'all', label: 'Tất cả Top Hits', icon: '' },
   { id: 'cortisol', label: 'Low Cortisol & Chill', icon: '' },
@@ -914,6 +988,148 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   const [activeCategory, setActiveCategory] = useState<string>('usuk');
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const categoryDropdownRef = useRef<HTMLDivElement>(null);
+  const [activeCreator, setActiveCreator] = useState<CreatorSuggestion | null>(null);
+  const [creatorVideos, setCreatorVideos] = useState<CreatorVideo[]>([]);
+  const [creatorLoading, setCreatorLoading] = useState(false);
+  const [creatorError, setCreatorError] = useState('');
+  const [creatorLive, setCreatorLive] = useState<CreatorLiveVideo | null>(null);
+  const [creatorLiveLoading, setCreatorLiveLoading] = useState(false);
+  const [creatorAvatars, setCreatorAvatars] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('spytify_creator_avatars_v1') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [recentCreatorHandles, setRecentCreatorHandles] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('spytify_recent_creator_handles_v1') || '[]');
+      return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const creatorSuggestionList = useMemo(() => {
+    const byHandle = new Map(CREATOR_POOL.map(creator => [creator.handle, creator]));
+    const recent = recentCreatorHandles
+      .map(handle => byHandle.get(handle))
+      .filter((creator): creator is CreatorSuggestion => Boolean(creator));
+    const seen = new Set(recent.map(creator => creator.handle));
+    const defaults = DEFAULT_CREATOR_SUGGESTIONS.filter(creator => !seen.has(creator.handle));
+    const extras = CREATOR_POOL.filter(
+      creator => !seen.has(creator.handle) && !DEFAULT_CREATOR_SUGGESTIONS.some(item => item.handle === creator.handle)
+    );
+    return [...recent, ...defaults, ...extras].slice(0, 10);
+  }, [recentCreatorHandles]);
+
+  const creatorHandlesKey = creatorSuggestionList.map(creator => creator.handle).join('|');
+
+  const recordCreatorView = (handle: string) => {
+    setRecentCreatorHandles(prev => {
+      const next = [handle, ...prev.filter(item => item !== handle)].slice(0, 8);
+      try {
+        localStorage.setItem('spytify_recent_creator_handles_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const missing = creatorSuggestionList.filter(creator => !creatorAvatars[creator.handle]);
+    if (missing.length === 0) return;
+    Promise.all(
+      missing.map(async creator => {
+        try {
+          const avatar = await invoke<string>('fetch_youtube_channel_avatar', { channel: creator.handle });
+          return [creator.handle, avatar] as const;
+        } catch {
+          return null;
+        }
+      })
+    ).then(entries => {
+      if (cancelled) return;
+      setCreatorAvatars(prev => {
+        const next = { ...prev };
+        for (const entry of entries) {
+          if (entry?.[1]) next[entry[0]] = entry[1];
+        }
+        try {
+          localStorage.setItem('spytify_creator_avatars_v1', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creatorHandlesKey]);
+
+  useEffect(() => {
+    if (!activeCreator) return;
+    let cancelled = false;
+    setCreatorLoading(true);
+    setCreatorError('');
+    setCreatorVideos([]);
+    invoke<CreatorVideo[]>('fetch_youtube_channel_videos', { channel: activeCreator.handle })
+      .then(videos => {
+        if (!cancelled) setCreatorVideos(Array.isArray(videos) ? videos : []);
+      })
+      .catch(error => {
+        if (!cancelled) setCreatorError(String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setCreatorLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCreator]);
+
+  // If the channel is broadcasting right now, surface its live stream on top of
+  // the video grid (channels like Lofi Girl are mostly known for the 24/7 live).
+  useEffect(() => {
+    if (!activeCreator) {
+      setCreatorLive(null);
+      setCreatorLiveLoading(false);
+      return;
+    }
+    const isTauriRuntime =
+      typeof window !== 'undefined' &&
+      Boolean((window as any).__TAURI_INTERNALS__) &&
+      !(window as any).__TAURI_WEB_SHIM__;
+    setCreatorLive(null);
+    if (!isTauriRuntime) {
+      setCreatorLiveLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setCreatorLiveLoading(true);
+    invoke<CreatorLiveVideo | null>('fetch_youtube_channel_live', { channel: activeCreator.handle })
+      .then(live => {
+        if (!cancelled) setCreatorLive(live ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setCreatorLive(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCreatorLiveLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCreator]);
+
+  useEffect(() => {
+    if (!activeCreator) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveCreator(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeCreator]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -959,6 +1175,8 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   const soloArtistsScrollRef = useRef<HTMLDivElement | null>(null);
   const recentArtistsScrollRef = useRef<HTMLDivElement | null>(null);
   const top10ScrollRef = useRef<HTMLDivElement | null>(null);
+
+
 
   const scrollMixTracklist = (direction: 'left' | 'right') => {
     if (mixTracklistRef.current) {
@@ -1503,14 +1721,14 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+        <div className="spytify-cv-section flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1">
           {mixes.map((mix) => {
             const posterSrc = mix.heroCover || mix.cover_art || mix.mosaicCovers[0] || '';
             return (
               <div
                 key={mix.id}
                 onClick={() => setActiveArtistMix(mix)}
-                className="group p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] transition-all flex flex-col cursor-pointer"
+                className="group w-[164px] sm:w-[178px] md:w-[190px] flex-shrink-0 p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] transition-all flex flex-col cursor-pointer"
               >
                 {/* Editorial Poster Artwork Canvas */}
                 <div
@@ -1717,8 +1935,6 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
           </h1>
         </div>
       </div>
-
-
 
       {/* ─── HERO SHOWCASE BILLBOARD: ĐỒNG BỘ DESIGN ARTIST MIX POSTER ──── */}
       {heroArtists.length > 0 && (
@@ -1974,7 +2190,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
                     setHeroIndex(idx);
                     handleOpenArtistMix(artistItem, cardAccentHex);
                   }}
-                  className={`group w-[152px] sm:w-[168px] md:w-[180px] flex-shrink-0 p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] border transition-all flex flex-col cursor-pointer ${
+                  className={`group w-[164px] sm:w-[178px] md:w-[190px] flex-shrink-0 p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] border transition-all flex flex-col cursor-pointer ${
                     isSelected ? 'bg-white/[0.04]' : 'border-transparent'
                   }`}
                   style={isSelected ? { borderColor: `${accentColor}55` } : undefined}
@@ -2498,6 +2714,93 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
       {renderEditorialMixShelf(dailyMixAlbums, 'Daily Mix')}
       {renderEditorialMixShelf(weeklyMixAlbums, 'Weekly Mix')}
 
+      {/* ─── FAMOUS YOUTUBERS & STREAMERS (Spotify podcast shelf style) ────── */}
+      <div className="space-y-3.5">
+        <div className="flex items-center gap-3 border-b border-[#161620] pb-3">
+          <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md bg-[#202020]">
+            {currentUser?.avatar ? (
+              <img
+                src={currentUser.avatar}
+                alt={currentUser.display_name || currentUser.username}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span
+                className="flex h-full w-full items-center justify-center text-base font-black text-white"
+                style={{ background: `linear-gradient(135deg, ${accentColor}, #202020)` }}
+              >
+                {(currentUser?.display_name || currentUser?.username || 'S').slice(0, 1).toUpperCase()}
+              </span>
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] leading-tight text-zinc-400">
+              {pickLang(language, {
+                vi: 'Phổ biến với người xem',
+                en: 'Popular with viewers of',
+                ja: '視聴者に人気',
+                zh: '观众热门',
+                ko: '시청자 인기',
+              })}
+            </p>
+            <h2 className="truncate text-lg font-bold leading-tight text-white sm:text-xl">
+              {(currentUser?.display_name || currentUser?.username || '').trim() ||
+                pickLang(language, {
+                  vi: 'YouTuber & Streamer',
+                  en: 'YouTubers & Streamers',
+                  ja: 'YouTuber・ストリーマー',
+                  zh: 'YouTuber 与主播',
+                  ko: '유튜버 & 스트리머',
+                })}
+            </h2>
+          </div>
+        </div>
+        <div className="spytify-cv-section flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1">
+          {creatorSuggestionList.map(creator => {
+            const avatar = creatorAvatars[creator.handle];
+            return (
+              <button
+                key={creator.handle}
+                type="button"
+                onClick={() => {
+                  recordCreatorView(creator.handle);
+                  setActiveCreator(creator);
+                }}
+                className="group w-[164px] sm:w-[178px] md:w-[190px] shrink-0 p-2 rounded-2xl bg-transparent hover:bg-white/[0.06] transition-all flex flex-col text-left cursor-pointer"
+              >
+                <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#202020] shadow-md" data-keep-dark="true">
+                  <span
+                    className="absolute inset-0 flex items-center justify-center text-3xl font-black text-white"
+                    style={{ background: `linear-gradient(135deg, ${creator.color}, #202020)` }}
+                  >
+                    {creator.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  {avatar && (
+                    <img
+                      src={optimizeCreatorAvatar(avatar)}
+                      alt={creator.name}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
+                      className="relative z-[1] h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      onError={e => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  )}
+                  <span className="absolute bottom-2 right-2 z-[2] flex h-10 w-10 translate-y-1 items-center justify-center rounded-full bg-[#ff0033] text-white opacity-0 shadow-xl transition-all group-hover:translate-y-0 group-hover:opacity-100">
+                    <Play className="h-4 w-4 fill-current" />
+                  </span>
+                </div>
+                <p className="mt-2 px-0.5 truncate text-xs font-semibold text-zinc-200">{creator.name}</p>
+                <p className="px-0.5 mt-0.5 truncate text-[11px] text-zinc-500 font-mono">{creator.tag}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* ─── ARTIST ALBUM MIX MODAL (POWERED BY RUST BACKEND) ──────────────── */}
       {activeArtistMix && (
         <ArtistMixModal
@@ -2516,6 +2819,213 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
           onAddToAlbum={onAddToAlbum}
           onToggleFavorite={onToggleFavorite}
         />
+      )}
+
+      {/* ─── CREATOR VIDEO GRID (YOUTUBE STYLE) ───────────────────────────── */}
+      {activeCreator && (
+        <div
+          data-keep-dark="true"
+          className="fixed inset-0 z-[170] flex items-start justify-center overflow-y-auto bg-black/80 p-3 backdrop-blur-md sm:p-6"
+        >
+          <div className="my-4 w-full max-w-6xl overflow-hidden rounded-3xl border border-white/10 bg-[#0b0b10] shadow-2xl">
+            <div
+              className="relative px-4 py-5 sm:px-6"
+              style={{
+                background: `linear-gradient(120deg, ${activeCreator.color}30, rgba(11,11,16,0.97) 58%)`,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveCreator(null)}
+                className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/40 text-white/70 transition-colors hover:bg-black/70 hover:text-white cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <div className="flex items-center gap-4">
+                <span
+                  className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-black text-white shadow-xl ring-2 ring-white/15"
+                  style={{ background: `linear-gradient(135deg, ${activeCreator.color}, #17171f)` }}
+                >
+                  <span className="absolute inset-0 flex items-center justify-center">
+                    {activeCreator.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  {creatorAvatars[activeCreator.handle] && (
+                    <img
+                      src={optimizeCreatorAvatar(creatorAvatars[activeCreator.handle])}
+                      alt={activeCreator.name}
+                      referrerPolicy="no-referrer"
+                      className="relative z-[1] h-full w-full object-cover"
+                      onError={e => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate text-xl font-bold text-white">{activeCreator.name}</h2>
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-zinc-400">
+                    <YoutubeIcon className="h-3.5 w-3.5 shrink-0 text-[#ff4d5e]" />
+                    <span className="truncate">{activeCreator.tag}</span>
+                    <span className="text-zinc-600">•</span>
+                    <span className="truncate font-mono text-[11px] text-zinc-500">
+                      {activeCreator.handle.startsWith('@') ? activeCreator.handle : `@${activeCreator.handle}`}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="max-h-[72vh] overflow-y-auto px-4 py-5 sm:px-6">
+            {creatorLive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const liveItem: SearchResult = {
+                        title: creatorLive.title || activeCreator.name,
+                        artist: activeCreator.name,
+                        album: 'YouTube',
+                        duration_secs: 0,
+                        source: 'youtube',
+                        url_or_id: creatorLive.video_id,
+                        thumbnail: creatorLive.thumbnail,
+                        is_live: true,
+                      };
+                      const results: SearchResult[] = [
+                        liveItem,
+                        ...creatorVideos.map((item): SearchResult => ({
+                          title: item.title,
+                          artist: activeCreator.name,
+                          album: 'YouTube',
+                          duration_secs: 0,
+                          source: 'youtube',
+                          url_or_id: item.video_id,
+                          thumbnail: item.thumbnail,
+                          is_live: false,
+                        })),
+                      ];
+                      onPlaySearchResult(liveItem, results);
+                      setActiveCreator(null);
+                    }}
+                    className="group flex w-full items-center gap-3 rounded-2xl border border-[#ff0033]/35 bg-[#ff0033]/[0.07] p-3 text-left transition-colors hover:bg-[#ff0033]/[0.12] cursor-pointer"
+                  >
+                    <div className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-xl bg-black sm:w-56">
+                      <img
+                        src={creatorLive.thumbnail}
+                        alt={creatorLive.title}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute left-2 top-2 flex items-center gap-1 rounded bg-[#ff0033] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white shadow">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                        LIVE
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 text-[11px] font-semibold text-[#ff4d5e]">
+                        <Radio className="h-3 w-3" />
+                        {pickLang(language, {
+                          vi: 'Đang phát trực tiếp',
+                          en: 'Live now',
+                          ja: 'ライブ配信中',
+                          zh: '正在直播',
+                          ko: '라이브 방송 중',
+                        })}
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold text-white">
+                        {creatorLive.title || activeCreator.name}
+                      </p>
+                      <p className="mt-1 truncate text-[11px] text-zinc-400">{activeCreator.name}</p>
+                    </div>
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ff0033] text-white shadow-lg transition-transform group-hover:scale-105">
+                      <Play className="ml-0.5 h-4 w-4 fill-current" />
+                    </span>
+                  </button>
+                )}
+
+              {creatorLoading ? (
+                <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-zinc-400">
+                  <Loader2 className="h-7 w-7 animate-spin" style={{ color: accentColor }} />
+                  <p className="text-xs">{pickLang(language, { vi: 'Đang tải video...', en: 'Loading videos...', ja: '動画を読み込み中...', zh: '正在加载视频...', ko: '영상을 불러오는 중...' })}</p>
+                </div>
+              ) : creatorError ? (
+                <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 px-4 text-center">
+                  <YoutubeIcon className="h-8 w-8 text-zinc-600" />
+                  <p className="text-sm font-medium text-zinc-300">{pickLang(language, { vi: 'Không tải được video của kênh này.', en: 'Could not load this channel.', ja: 'このチャンネルを読み込めません。', zh: '无法加载此频道。', ko: '이 채널을 불러올 수 없습니다.' })}</p>
+                  <p className="max-w-md text-[11px] text-zinc-500">{creatorError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveCreator({ ...activeCreator })}
+                    className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/10 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {pickLang(language, { vi: 'Thử lại', en: 'Retry', ja: '再試行', zh: '重试', ko: '다시 시도' })}
+                  </button>
+                </div>
+              ) : creatorVideos.length === 0 ? (
+                <div className="flex min-h-[180px] items-center justify-center text-sm text-zinc-500">
+                  {pickLang(language, { vi: 'Chưa có video công khai.', en: 'No public videos yet.', ja: '公開動画がありません。', zh: '暂无公开视频。', ko: '공개 영상이 없습니다.' })}
+                </div>
+              ) : (
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {creatorVideos.map((video, index) => (
+                    <button
+                      key={video.video_id}
+                      type="button"
+                      onClick={() => {
+                        const results: SearchResult[] = creatorVideos.map(item => ({
+                          title: item.title,
+                          artist: activeCreator.name,
+                          album: 'YouTube',
+                          duration_secs: 0,
+                          source: 'youtube',
+                          url_or_id: item.video_id,
+                          thumbnail: item.thumbnail,
+                          // Channel RSS videos are regular uploads: explicit
+                          // false keeps the seek timeline until the MV iframe
+                          // reports the real duration.
+                          is_live: false,
+                        }));
+                        onPlaySearchResult(results[index], results);
+                        setActiveCreator(null);
+                      }}
+                      className="group flex flex-col text-left cursor-pointer"
+                    >
+                      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#15151c] ring-1 ring-white/[0.07] transition-all duration-300 group-hover:ring-[var(--accent-color)]/45">
+                        <img
+                          src={video.thumbnail}
+                          alt={video.title}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/0 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+                          <span className="flex h-11 w-11 scale-90 items-center justify-center rounded-full bg-[#ff0033] text-white shadow-xl transition-transform duration-300 group-hover:scale-100">
+                            <Play className="ml-0.5 h-4 w-4 fill-current" />
+                          </span>
+                        </span>
+                        {formatCreatorPublished(video.published) && (
+                          <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white/90 backdrop-blur-sm">
+                            {formatCreatorPublished(video.published)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2.5 line-clamp-2 text-[13px] font-semibold leading-snug text-white transition-colors group-hover:text-white/80">
+                        {video.title}
+                      </p>
+                      <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-500">
+                        <YoutubeIcon className="h-3 w-3 shrink-0 text-[#ff4d5e]" />
+                        <span className="truncate">{video.author || activeCreator.name}</span>
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

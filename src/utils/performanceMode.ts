@@ -14,28 +14,38 @@ export const PERFORMANCE_MODE_STORAGE_KEY = 'spytify_performance_mode';
 export const LEGACY_LOW_POWER_STORAGE_KEY = 'spytify_low_power_mode';
 export const PERFORMANCE_MODE_EVENT = 'spytify:performance-mode-changed';
 
+// Every tier keeps a high refresh floor: 120 / 90 / 60 FPS. Even the lowest
+// tier must never feel choppy, so it still renders the visualizer and progress
+// bar at (at least) 60fps.
 const PERFORMANCE_PROFILES: Record<PerformanceMode, PerformanceProfile> = {
   high: {
     mode: 'high',
-    visualizerFps: 60,
-    timelineFps: 24,
-    christmasFps: 30,
+    visualizerFps: 120,
+    timelineFps: 60,
+    christmasFps: 60,
     lowPowerCss: false,
   },
   medium: {
     mode: 'medium',
-    visualizerFps: 24,
-    timelineFps: 18,
-    christmasFps: 18,
+    visualizerFps: 90,
+    timelineFps: 60,
+    christmasFps: 60,
     lowPowerCss: false,
   },
   low: {
     mode: 'low',
-    visualizerFps: 0,
-    timelineFps: 12,
-    christmasFps: 0,
+    visualizerFps: 60,
+    timelineFps: 45,
+    christmasFps: 45,
     lowPowerCss: true,
   },
+};
+
+/** FPS advertised in the settings UI for each tier. */
+export const PERFORMANCE_TIER_FPS: Record<PerformanceMode, number> = {
+  high: 120,
+  medium: 90,
+  low: 60,
 };
 
 function isDesktopTauriRuntime(): boolean {

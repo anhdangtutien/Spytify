@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { 
   Cpu, Sparkles, Play, Music, RefreshCw, Loader2, CheckCircle2, Sliders, Zap, Compass, AudioLines,
@@ -7,6 +7,8 @@ import {
 import { Track, User, RecommendationResult, TrainingReport, SearchResult, ArtistMix } from '../types';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { ArtistMixModal } from './ArtistMixModal';
+import { SourceBadge } from './SourceBadge';
+import { isTrackLiveBroadcast } from '../utils/liveTrack';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
 import { 
   DEFAULT_FEATURED_ARTISTS, 
@@ -879,7 +881,7 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3 w-full">
             {genreTracks.map((track) => {
-              const isLiveItem = track.source === 'youtube' && (!track.duration_secs || track.duration_secs <= 0);
+              const isLiveItem = isTrackLiveBroadcast(track);
               const mins = Math.floor(track.duration_secs / 60);
               const secs = (track.duration_secs % 60).toString().padStart(2, '0');
               const durStr = track.duration_secs > 0 ? `${mins}:${secs}` : '';
@@ -922,14 +924,29 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
 
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     {isLiveItem ? (
-                      <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/30 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
-                        LIVE
-                      </span>
+                      <SourceBadge kind="live" label="LIVE" size="sm" />
                     ) : (
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#181822] text-[#888] border border-[#22222e]">
-                        {track.source === 'youtube' ? 'YT' : track.source === 'soundcloud' ? 'SC' : track.source === 'audius' ? 'Audius' : 'Local'}
-                      </span>
+                      <SourceBadge
+                        kind={
+                          track.source === 'youtube'
+                            ? 'youtube'
+                            : track.source === 'soundcloud'
+                            ? 'soundcloud'
+                            : track.source === 'audius'
+                            ? 'audius'
+                            : 'lossless'
+                        }
+                        label={
+                          track.source === 'youtube'
+                            ? 'YT'
+                            : track.source === 'soundcloud'
+                            ? 'SC'
+                            : track.source === 'audius'
+                            ? 'Audius'
+                            : 'Local'
+                        }
+                        size="sm"
+                      />
                     )}
                   </div>
                 </div>

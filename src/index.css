@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 @theme {
   --font-sans: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -1232,9 +1232,115 @@ html.low-power-mode .spytify-fairy-bulb {
   animation: none !important;
 }
 
+/* ─── Unified source / live playback badges ────────────────────────────────
+   One pill style for LIVE, LOSSLESS, YouTube, SoundCloud, Audius & Spytify.
+   The dot, border, icon and text all derive from the app accent color, and
+   the light theme gets a softer tint so the badge never looks washed out. */
+.spy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(var(--accent-color-rgb, 255, 42, 85), 0.45);
+  background: rgba(var(--accent-color-rgb, 255, 42, 85), 0.16);
+  color: var(--accent-color, #ff2a55);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+
+.spy-badge svg {
+  flex-shrink: 0;
+}
+
+.spy-badge--sm {
+  gap: 4px;
+  padding: 1px 6px;
+  font-size: 8px;
+  letter-spacing: 0.05em;
+}
+
+html.light-mode .spy-badge {
+  background: rgba(var(--accent-color-rgb, 255, 42, 85), 0.12);
+  border-color: rgba(var(--accent-color-rgb, 255, 42, 85), 0.38);
+}
+
+button.spy-badge {
+  cursor: pointer;
+}
+
+button.spy-badge:hover {
+  background: rgba(var(--accent-color-rgb, 255, 42, 85), 0.26);
+  border-color: rgba(var(--accent-color-rgb, 255, 42, 85), 0.7);
+}
+
+button.spy-badge[aria-pressed="true"] {
+  background: rgba(var(--accent-color-rgb, 255, 42, 85), 0.3);
+  border-color: rgba(var(--accent-color-rgb, 255, 42, 85), 0.8);
+}
+
+.spy-badge-dot {
+  position: relative;
+  display: inline-flex;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+}
+
+.spy-badge-dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.5;
+  animation: spy-badge-ping 1.7s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.spy-badge-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+@keyframes spy-badge-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  70%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spy-badge-dot::before {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+
 .spytify-cv-section {
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
 }
 
-
+/* macOS Tauri runs on WKWebView, where backdrop-filter re-blurs everything
+   underneath on every scroll/paint frame. Replace it with flat tints there so
+   long lists and the theater video stay smooth. */
+.legacy-webkit [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}

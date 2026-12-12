@@ -1,17 +1,35 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.4.7 Big Update · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.4.8 Update · Christmas Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.7_BIG_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.8_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_&_CHRISTMAS-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-AUDIO_&_MP4_VIDEO-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
-![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20PWA-00E5FF?style=for-the-badge)
+![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.7 Big Update (Christmas Edition).**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.8 Update (Christmas Edition).**
 
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
+
+## ⬇️ Tải xuống / Downloads
+
+| Nền tảng | Bản mới nhất (v1.4.8) | Bản ổn định trước (v1.4.7) |
+| :--- | :--- | :--- |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.8/Spytify_1.4.8_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.8/Spytify_1.4.8_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.8/Spytify_1.4.8_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.4.8) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
+
+> Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
+
+## 🚀 v1.4.8 — Theater Video, MP4 Quality & Live Streams
+
+- **Video toàn layout không còn tự ẩn:** thanh tiêu đề video và mini player bar luôn hiển thị (kể cả khi đang phát), thêm nền ambient cho phần letterbox.
+- **Chọn độ phân giải MP4 khi tải:** 2160p / 1440p / 1080p / 720p / 480p / 360p, có thể **tải lại cùng URL để đổi độ phân giải** (file cũ được thay thế).
+- **Thẻ LIVE cho kênh YouTube:** modal kênh hiện stream đang phát trực tiếp trước (Lofi Girl, Chillhop…), thêm các kênh lofi/radio gợi ý.
+- **Giao diện:** ô card Trang chủ đồng kích thước, không còn grid phóng to bất thường; nhãn nguồn catalog hiển thị đúng "Spytify Catalog (R2)".
+- **Hiệu năng & bảo mật:** giảm re-render khi phát nhạc, tắt backdrop-blur trên WKWebView, visualizer dừng khi MV phủ layout, nâng JS heap 512MB; giữ nguyên các lớp bảo mật Phase 6 (RLS, CORS, rate limit, HMAC session, SHA-256 cho binary/update).
 
 </div>
 

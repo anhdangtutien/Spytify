@@ -3,7 +3,9 @@ import { Track } from '../types';
 import {
   canTrackDownloadVideo,
   getDefaultAlbumChecklistIds,
+  getDownloadVideoMaxHeight,
   getTrackLocalDownloadState,
+  normalizeDownloadVideoQuality,
 } from './downloadOptions';
 
 const makeTrack = (overrides: Partial<Track>): Track => ({
@@ -18,6 +20,21 @@ const makeTrack = (overrides: Partial<Track>): Track => ({
 });
 
 describe('downloadOptions helpers', () => {
+  it('normalizes and maps MP4 resolution choices', () => {
+    expect(normalizeDownloadVideoQuality('720')).toBe('720');
+    expect(normalizeDownloadVideoQuality('auto')).toBe('auto');
+    expect(normalizeDownloadVideoQuality('9999')).toBe('auto');
+    expect(normalizeDownloadVideoQuality(null)).toBe('auto');
+
+    expect(getDownloadVideoMaxHeight('auto')).toBeNull();
+    expect(getDownloadVideoMaxHeight('2160')).toBe(2160);
+    expect(getDownloadVideoMaxHeight('1440')).toBe(1440);
+    expect(getDownloadVideoMaxHeight('1080')).toBe(1080);
+    expect(getDownloadVideoMaxHeight('720')).toBe(720);
+    expect(getDownloadVideoMaxHeight('480')).toBe(480);
+    expect(getDownloadVideoMaxHeight('360')).toBe(360);
+  });
+
   it('allows video download only for youtube tracks', () => {
     expect(canTrackDownloadVideo({ source: 'youtube' })).toBe(true);
     expect(canTrackDownloadVideo({ source: 'soundcloud' })).toBe(false);

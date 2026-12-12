@@ -30,9 +30,9 @@ use std::sync::Mutex;
 static RELATED_CACHE: Mutex<Option<HashMap<String, Vec<SearchResult>>>> = Mutex::new(None);
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static IS_EXITING: AtomicBool = AtomicBool::new(false);
-// 0 = low (super eco), 1 = medium (eco light / default), 2 = high (smooth FPS)
+// Performance tier: 0 = low, 1 = medium (default), 2 = high.
+// Only the low tier enables Windows EcoQoS / WebView low-memory mode.
 static PERFORMANCE_MODE_LEVEL: AtomicU8 = AtomicU8::new(1);
-static WINDOW_BACKGROUND_EFFICIENCY: AtomicBool = AtomicBool::new(false);
 
 struct PendingDeepLinkState(Mutex<Option<String>>);
 
@@ -510,14 +510,15 @@ pub fn set_webview_memory_usage_low(app: &tauri::AppHandle, low: bool) {
 pub fn set_webview_memory_usage_low(_app: &tauri::AppHandle, _low: bool) {}
 
 pub fn refresh_efficiency_mode(app: &tauri::AppHandle) {
-    let background_only = WINDOW_BACKGROUND_EFFICIENCY.load(Ordering::SeqCst);
     let level = PERFORMANCE_MODE_LEVEL.load(Ordering::SeqCst);
-    let eco_cpu = background_only || level == 0;
-    let low_mem = background_only || level <= 1;
+    // Windows EcoQoS + WebView low-memory mode belong to the low tier only.
+    // Medium and high must never be throttled by the system, even while the
+    // window is minimized or in the background.
+    let eco_enabled = level == 0;
     std::thread::spawn(move || {
-        set_process_tree_efficiency_mode(eco_cpu);
+        set_process_tree_efficiency_mode(eco_enabled);
     });
-    set_webview_memory_usage_low(app, low_mem);
+    set_webview_memory_usage_low(app, eco_enabled);
 }
 
 #[tauri::command]
@@ -817,6 +818,327 @@ async fn resolve_youtube_music_stream(
     artist: String,
 ) -> Result<sources::youtube::YoutubeAudioStream, String> {
     sources::youtube::resolve_youtube_music_stream(&video_id, &title, &artist).await
+}
+
+#[derive(serde::Serialize)]
+struct YoutubeChannelVideo {
+    video_id: String,
+    title: String,
+    author: String,
+    thumbnail: String,
+    published: String,
+    url: String,
+}
+
+fn decode_xml_entities(value: &str) -> String {
+    value
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+fn xml_tag_text(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{}>", tag);
+    let close = format!("</{}>", tag);
+    let start = block.find(&open)? + open.len();
+    let end = block[start..].find(&close)? + start;
+    Some(decode_xml_entities(block[start..end].trim()))
+}
+
+#[tauri::command]
+async fn fetch_youtube_channel_avatar(channel: String) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let raw = channel.trim().trim_end_matches('/');
+    if raw.is_empty() {
+        return Err("Thiếu kênh YouTube.".to_string());
+    }
+    let url = if raw.starts_with("UC") && raw.len() == 24 {
+        format!("https://www.youtube.com/channel/{}", raw)
+    } else if raw.starts_with('@') {
+        format!("https://www.youtube.com/{}", raw)
+    } else {
+        format!("https://www.youtube.com/@{}", raw)
+    };
+    let html = client
+        .get(url)
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .send()
+        .await
+        .map_err(|e| format!("Không mở được kênh YouTube: {}", e))?
+        .text()
+        .await
+        .map_err(|e| format!("Không đọc được trang kênh: {}", e))?;
+
+    let avatar = html
+        .split("og:image\" content=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .or_else(|| {
+            html.split("\"avatar\":{\"thumbnails\":[{\"url\":\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+        })
+        .map(decode_xml_entities)
+        .filter(|url| url.starts_with("https://"));
+    avatar.ok_or_else(|| "Không tìm thấy ảnh đại diện kênh.".to_string())
+}
+
+#[tauri::command]
+async fn fetch_youtube_channel_videos(channel: String) -> Result<Vec<YoutubeChannelVideo>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let raw = channel.trim().trim_end_matches('/').to_string();
+    if raw.is_empty() {
+        return Err("Thiếu kênh YouTube.".to_string());
+    }
+
+    let mut channel_id = raw.clone();
+    if !(channel_id.starts_with("UC") && channel_id.len() == 24) {
+        let handle = if channel_id.starts_with('@') {
+            channel_id.clone()
+        } else {
+            format!("@{}", channel_id)
+        };
+        let page = client
+            .get(format!("https://www.youtube.com/{}", handle))
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+            .await
+            .map_err(|e| format!("Không mở được kênh YouTube: {}", e))?
+            .text()
+            .await
+            .map_err(|e| format!("Không đọc được trang kênh: {}", e))?;
+        channel_id = page
+            .split("\"externalId\":\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .or_else(|| {
+                page.split("\"channelId\":\"")
+                    .nth(1)
+                    .and_then(|rest| rest.split('"').next())
+            })
+            .filter(|id| id.starts_with("UC"))
+            .map(|id| id.to_string())
+            .ok_or_else(|| "Không tìm thấy ID kênh YouTube.".to_string())?;
+    }
+
+    let feed = client
+        .get("https://www.youtube.com/feeds/videos.xml")
+        .query(&[("channel_id", channel_id.as_str())])
+        .send()
+        .await
+        .map_err(|e| format!("Không tải được RSS kênh: {}", e))?;
+    if !feed.status().is_success() {
+        return Err(format!("YouTube RSS trả về HTTP {}.", feed.status()));
+    }
+    let xml = feed
+        .text()
+        .await
+        .map_err(|e| format!("Không đọc được RSS kênh: {}", e))?;
+
+    let mut videos = Vec::new();
+    for block in xml.split("<entry>").skip(1) {
+        let entry = block.split("</entry>").next().unwrap_or(block);
+        let video_id = xml_tag_text(entry, "yt:videoId").unwrap_or_default();
+        if video_id.len() != 11 {
+            continue;
+        }
+        let title = xml_tag_text(entry, "title").unwrap_or_else(|| "YouTube video".to_string());
+        let published = xml_tag_text(entry, "published").unwrap_or_default();
+        let author = xml_tag_text(entry, "name").unwrap_or_else(|| raw.trim_start_matches('@').to_string());
+        let thumbnail = entry
+            .split("<media:thumbnail")
+            .nth(1)
+            .and_then(|rest| rest.split("url=\"").nth(1))
+            .and_then(|rest| rest.split('"').next())
+            .map(decode_xml_entities)
+            .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id));
+        videos.push(YoutubeChannelVideo {
+            url: format!("https://www.youtube.com/watch?v={}", video_id),
+            video_id,
+            title,
+            author,
+            thumbnail,
+            published,
+        });
+        if videos.len() >= 15 {
+            break;
+        }
+    }
+
+    if videos.is_empty() {
+        return Err("Kênh chưa có video công khai hoặc RSS đang bị chặn.".to_string());
+    }
+    Ok(videos)
+}
+
+#[derive(serde::Serialize)]
+struct YoutubeChannelLive {
+    video_id: String,
+    title: String,
+    thumbnail: String,
+}
+
+#[tauri::command]
+async fn fetch_youtube_channel_live(channel: String) -> Result<Option<YoutubeChannelLive>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let raw = channel.trim().trim_end_matches('/');
+    if raw.is_empty() {
+        return Ok(None);
+    }
+
+    let (live_url, channel_url) = if raw.starts_with("UC") && raw.len() == 24 {
+        (
+            format!("https://www.youtube.com/channel/{}/live", raw),
+            format!("https://www.youtube.com/channel/{}", raw),
+        )
+    } else {
+        let handle = if raw.starts_with('@') {
+            raw.to_string()
+        } else {
+            format!("@{}", raw)
+        };
+        (
+            format!("https://www.youtube.com{}/live", handle),
+            format!("https://www.youtube.com/{}", handle),
+        )
+    };
+
+    // 1) /live: a channel that is broadcasting right now serves its watch page,
+    //    whose canonical URL points at the live video.
+    let live_html = fetch_youtube_page(&client, &live_url).await.unwrap_or_default();
+    let mut video_id = extract_canonical_watch_id(&live_html);
+    let mut title = extract_og_title(&live_html);
+
+    // 2) Fallback: the channel home page embeds a "LIVE now" video renderer.
+    if video_id.is_none() {
+        let channel_html = fetch_youtube_page(&client, &channel_url).await.unwrap_or_default();
+        video_id = find_live_marked_video_id(&channel_html);
+        if title.is_none() {
+            title = extract_og_title(&channel_html);
+        }
+    }
+
+    let Some(video_id) = video_id else {
+        return Ok(None);
+    };
+
+    // 3) oEmbed is the most reliable source for the live stream title.
+    let title = match title.filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("YouTube")) {
+        Some(t) => t,
+        None => fetch_youtube_oembed_title(&client, &video_id)
+            .await
+            .unwrap_or_else(|| "Livestream".to_string()),
+    };
+
+    Ok(Some(YoutubeChannelLive {
+        thumbnail: format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id),
+        video_id,
+        title,
+    }))
+}
+
+async fn fetch_youtube_page(client: &reqwest::Client, url: &str) -> Option<String> {
+    let response = client
+        .get(url)
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    response.text().await.ok()
+}
+
+fn extract_canonical_watch_id(html: &str) -> Option<String> {
+    const MARKERS: [&str; 4] = [
+        "rel=\"canonical\" href=\"https://www.youtube.com/watch?v=",
+        "rel=\"canonical\" href=\"https://m.youtube.com/watch?v=",
+        "itemprop=\"url\" href=\"https://www.youtube.com/watch?v=",
+        "\"canonicalBaseUrl\":\"/watch?v=",
+    ];
+    for marker in MARKERS {
+        if let Some(rest) = html.split(marker).nth(1) {
+            let id: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if id.len() == 11 {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+fn extract_og_title(html: &str) -> Option<String> {
+    html.split("<meta property=\"og:title\" content=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .map(decode_xml_entities)
+}
+
+fn find_live_marked_video_id(html: &str) -> Option<String> {
+    let mut search_from = 0usize;
+    while let Some(pos) = html[search_from..].find("\"videoId\":\"") {
+        let id_start = search_from + pos + "\"videoId\":\"".len();
+        let rest = &html[id_start..];
+        let id: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        if id.len() == 11 {
+            // The LIVE badge lives inside the same renderer object, shortly
+            // after the videoId in the page JSON.
+            let ctx_end = (id_start + 2400).min(html.len());
+            let ctx = &html[id_start..ctx_end];
+            let looks_live = ctx.contains("\"style\":\"LIVE\"")
+                || ctx.contains("\"isLive\":true")
+                || ctx.contains("\"overlayStyle\":\"LIVE\"")
+                || ctx.contains("LIVE NOW");
+            if looks_live {
+                return Some(id);
+            }
+        }
+        search_from = id_start;
+        if search_from >= html.len() {
+            break;
+        }
+    }
+    None
+}
+
+async fn fetch_youtube_oembed_title(client: &reqwest::Client, video_id: &str) -> Option<String> {
+    let url = format!(
+        "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={}&format=json",
+        video_id
+    );
+    let response = client.get(url).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let value: serde_json::Value = response.json().await.ok()?;
+    value
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(decode_xml_entities)
 }
 
 #[tauri::command]
@@ -2058,9 +2380,11 @@ async fn download_track(
     track: Track,
     target_dir: Option<String>,
     mode: Option<String>,
+    max_height: Option<u32>,
 ) -> Result<Track, String> {
     let download_mode = downloader::DownloadMode::from_opt(mode.as_deref());
-    let downloaded = downloader::Downloader::download(&track, target_dir, download_mode).await?;
+    let downloaded =
+        downloader::Downloader::download(&track, target_dir, download_mode, max_height).await?;
     proxy::register_allowed_audio_file(&downloaded.path_or_url);
     Ok(downloaded)
 }
@@ -2074,8 +2398,18 @@ struct CatalogTranscodeResult {
     size_bytes: u64,
 }
 
+#[derive(serde::Serialize)]
+struct RenamedTrackInfo {
+    title: String,
+    artist: String,
+}
+
 #[tauri::command]
-fn rename_local_track(path: String, new_title: String) -> Result<String, String> {
+fn rename_local_track(
+    path: String,
+    new_title: String,
+    new_artist: Option<String>,
+) -> Result<RenamedTrackInfo, String> {
     let file_path = std::path::PathBuf::from(path.trim());
     if !file_path.is_file() {
         return Err("File không tồn tại.".to_string());
@@ -2085,8 +2419,10 @@ fn rename_local_track(path: String, new_title: String) -> Result<String, String>
         .and_then(|value| value.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !["mp3", "m4a", "flac", "wav", "ogg", "opus", "aac"].contains(&ext.as_str()) {
-        return Err("Chỉ hỗ trợ đổi tên file audio.".to_string());
+    if !["mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "mp4", "m4v", "mov", "webm", "mkv"]
+        .contains(&ext.as_str())
+    {
+        return Err("Chỉ hỗ trợ đổi tên file audio/video.".to_string());
     }
 
     let title = new_title
@@ -2101,9 +2437,21 @@ fn rename_local_track(path: String, new_title: String) -> Result<String, String>
 
     let info = scanner::extract_track_info(&file_path)
         .ok_or_else(|| "Không đọc được metadata bài hát.".to_string())?;
-    scanner::write_metadata(&file_path, &title, &info.artist, &info.album, None)
-        .map_err(|e| format!("Không ghi được tên bài: {}", e))?;
-    Ok(title)
+    let artist = new_artist
+        .unwrap_or_else(|| info.artist.clone())
+        .trim()
+        .replace(['\r', '\n'], " ")
+        .chars()
+        .take(200)
+        .collect::<String>();
+    let artist = if artist.is_empty() {
+        info.artist.clone()
+    } else {
+        artist
+    };
+    scanner::write_metadata(&file_path, &title, &artist, &info.album, None)
+        .map_err(|e| format!("Không ghi được thông tin bài hát: {}", e))?;
+    Ok(RenamedTrackInfo { title, artist })
 }
 
 #[tauri::command]
@@ -3217,7 +3565,6 @@ pub fn run() {
                 }
             }
             if let Some(window) = app.get_webview_window("main") {
-                WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
                 refresh_efficiency_mode(app);
                 let _ = window.show();
                 let _ = window.unminimize();
@@ -3262,7 +3609,6 @@ pub fn run() {
                     match event.id.as_ref() {
                         "show" => {
                             if let Some(window) = app.get_webview_window("main") {
-                                WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
                                 refresh_efficiency_mode(app);
                                 let _ = window.show();
                                 let _ = window.unminimize();
@@ -3301,7 +3647,6 @@ pub fn run() {
                     {
                         let app = tray.app_handle();
                         if let Some(window) = app.get_webview_window("main") {
-                            WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
                             refresh_efficiency_mode(app);
                             let _ = window.show();
                             let _ = window.unminimize();
@@ -3327,7 +3672,6 @@ pub fn run() {
                         let _ = window.hide();
                         let _ = window.emit("app-window-state", "hidden");
                         trim_process_memory();
-                        WINDOW_BACKGROUND_EFFICIENCY.store(true, Ordering::SeqCst);
                         refresh_efficiency_mode(window.app_handle());
                     } else {
                         let _ = window.emit("app-close-requested", ());
@@ -3344,16 +3688,13 @@ pub fn run() {
                     if let Ok(true) = window.is_minimized() {
                         let _ = window.emit("app-window-state", "minimized");
                         trim_process_memory();
-                        WINDOW_BACKGROUND_EFFICIENCY.store(true, Ordering::SeqCst);
                         refresh_efficiency_mode(window.app_handle());
                     } else {
-                        WINDOW_BACKGROUND_EFFICIENCY.store(false, Ordering::SeqCst);
                         refresh_efficiency_mode(window.app_handle());
                         let _ = window.emit("app-window-state", "normal");
                     }
                 }
-                WindowEvent::Focused(focused) => {
-                    WINDOW_BACKGROUND_EFFICIENCY.store(!focused, Ordering::SeqCst);
+                WindowEvent::Focused(_focused) => {
                     refresh_efficiency_mode(window.app_handle());
                 }
                 _ => {}
@@ -3433,6 +3774,9 @@ pub fn run() {
             resolve_track_artwork,
             get_lan_stream_info,
             resolve_youtube_music_stream,
+            fetch_youtube_channel_videos,
+            fetch_youtube_channel_live,
+            fetch_youtube_channel_avatar,
             check_youtube_embeddable,
             import_external_playlist,
             resolve_audius_stream,

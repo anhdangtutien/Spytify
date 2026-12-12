@@ -19,12 +19,16 @@ import {
   sanitizeTrackTitle,
 } from '../utils/trackUtils';
 import {
+  DOWNLOAD_VIDEO_QUALITY_OPTIONS,
   DownloadFormatMode,
+  DownloadVideoQuality,
   canTrackDownloadVideo,
   getDefaultAlbumChecklistIds,
   getTrackLocalDownloadState,
   loadSavedDownloadFormatMode,
+  loadSavedDownloadVideoQuality,
   saveDownloadFormatMode,
+  saveDownloadVideoQuality,
 } from '../utils/downloadOptions';
 
 export type PendingDownloadTarget =
@@ -35,8 +39,13 @@ interface DownloadOptionsModalProps {
   target: PendingDownloadTarget | null;
   localTracks: Track[];
   onClose: () => void;
-  onConfirmTrack: (track: Track, mode: DownloadFormatMode) => void;
-  onConfirmAlbum: (album: UserAlbum, selectedTracks: Track[], mode: DownloadFormatMode) => void;
+  onConfirmTrack: (track: Track, mode: DownloadFormatMode, quality: DownloadVideoQuality) => void;
+  onConfirmAlbum: (
+    album: UserAlbum,
+    selectedTracks: Track[],
+    mode: DownloadFormatMode,
+    quality: DownloadVideoQuality
+  ) => void;
   language?: LanguageCode;
   accentColor?: string;
 }
@@ -58,6 +67,7 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
   accentColor = '#ff2a55',
 }) => {
   const [mode, setMode] = useState<DownloadFormatMode>('audio');
+  const [quality, setQuality] = useState<DownloadVideoQuality>(() => loadSavedDownloadVideoQuality());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const hasManualSelectionRef = useRef(false);
@@ -94,6 +104,7 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
         : 'audio';
 
     setMode(initialMode);
+    setQuality(loadSavedDownloadVideoQuality());
 
     if (target.kind === 'album') {
       setSelectedIds(new Set(getDefaultAlbumChecklistIds(albumTracks, localTracks, initialMode)));
@@ -184,18 +195,22 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
 
   const handleConfirm = () => {
     const effectiveMode: DownloadFormatMode = supportsVideoForTarget ? mode : 'audio';
+    const effectiveQuality: DownloadVideoQuality = effectiveMode === 'video' ? quality : 'auto';
     if (supportsVideoForTarget) {
       saveDownloadFormatMode(effectiveMode);
     }
+    if (effectiveMode === 'video') {
+      saveDownloadVideoQuality(effectiveQuality);
+    }
 
     if (target.kind === 'track') {
-      onConfirmTrack(target.track, effectiveMode);
+      onConfirmTrack(target.track, effectiveMode, effectiveQuality);
       return;
     }
 
     const chosen = albumTracks.filter((t) => t.source !== 'local' && selectedIds.has(t.id));
     if (chosen.length === 0) return;
-    onConfirmAlbum(target.album, chosen, effectiveMode);
+    onConfirmAlbum(target.album, chosen, effectiveMode, effectiveQuality);
   };
 
   const confirmDisabled = isAlbum && selectedIds.size === 0;
@@ -296,8 +311,7 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Audio Only Option */}
-              <button
+              {/* Audio Only Option */}              <button
                 type="button"
                 onClick={() => handleSelectMode('audio')}
                 className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer relative ${
@@ -422,6 +436,83 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
                 </p>
               </button>
             </div>
+
+            {/* MP4 resolution picker */}
+            {mode === 'video' && supportsVideoForTarget && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-200">
+                    {pickLang(language, {
+                      vi: 'Độ phân giải MP4',
+                      en: 'MP4 Resolution',
+                      ja: 'MP4 解像度',
+                      zh: 'MP4 分辨率',
+                      ko: 'MP4 해상도',
+                    })}
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-500">
+                    {isAlbum
+                      ? pickLang(language, {
+                          vi: 'Áp dụng cho mọi video YouTube',
+                          en: 'Applies to every YouTube video',
+                          ja: 'すべてのYouTube動画に適用',
+                          zh: '应用于所有 YouTube 视频',
+                          ko: '모든 YouTube 비디오에 적용',
+                        })
+                      : quality === 'auto'
+                      ? pickLang(language, {
+                          vi: 'Tự động (cao nhất ≤ 2160p)',
+                          en: 'Auto (best ≤ 2160p)',
+                          ja: '自動（最高 ≤ 2160p）',
+                          zh: '自动（最高 ≤ 2160p）',
+                          ko: '자동 (최고 ≤ 2160p)',
+                        })
+                      : `${quality}p`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {DOWNLOAD_VIDEO_QUALITY_OPTIONS.map(option => {
+                    const active = quality === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setQuality(option.value)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                            : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
+                        }`}
+                      >
+                        {option.value === 'auto'
+                          ? pickLang(language, {
+                              vi: 'Tự động',
+                              en: 'Auto',
+                              ja: '自動',
+                              zh: '自动',
+                              ko: '자동',
+                            })
+                          : `${option.value}p`}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!isAlbum && trackState?.hasLocalVideo && (
+                  <p className="flex items-start gap-1.5 text-[11px] text-amber-300/90 leading-relaxed">
+                    <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      {pickLang(language, {
+                        vi: 'Video MP4 đã có sẵn — tải lại để chọn độ phân giải khác (file cũ sẽ được thay thế).',
+                        en: 'MP4 already saved — download again to switch resolution (the old file will be replaced).',
+                        ja: 'MP4は保存済みです。再度ダウンロードして解像度を変更できます（旧ファイルは置き換わります）。',
+                        zh: '已保存 MP4 — 可重新下载以更换分辨率（旧文件将被替换）。',
+                        ko: 'MP4가 이미 저장되어 있습니다. 다시 다운로드해 해상도를 변경할 수 있습니다 (이전 파일은 대체됩니다).',
+                      })}
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
 
             {isAlbum && mode === 'video' && hasNonYoutubeInAlbum && (
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.07] text-[11px] text-zinc-300">

@@ -524,18 +524,18 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   const sourceIcon = (source: string, sm = false) => {
     const cls = sm ? 'w-3 h-3' : 'w-3.5 h-3.5';
-    if (source === 'youtube') return <YoutubeIcon className={`${cls} text-[#ff4e6b]`} />;
-    if (source === 'soundcloud') return <SoundCloudIcon className={`${cls} text-orange-400`} />;
-    if (source === 'audius') return <AudiusIcon className={`${cls}`} style={{ color: accentColor }} />;
+    if (source === 'youtube') return <YoutubeIcon className={cls} />;
+    if (source === 'soundcloud') return <SoundCloudIcon className={cls} />;
+    if (source === 'audius') return <AudiusIcon className={cls} />;
     if (source === 'catalog') return <SpytifyBrandLogo className={`${cls} rounded`} iconClassName="w-full h-full" accentColor={accentColor} />;
     return <Disc3 className={`${cls} text-white`} />;
   };
 
   const filters: { id: Filter; label: string; icon?: React.ReactNode }[] = [
     { id: 'all', label: getTranslation(language, 'search.filterAll') },
-    { id: 'youtube', label: getTranslation(language, 'search.filterYoutube'), icon: <YoutubeIcon className="w-3 h-3 text-[#ff4e6b]" /> },
-    { id: 'soundcloud', label: getTranslation(language, 'search.filterSoundcloud'), icon: <SoundCloudIcon className="w-3 h-3 text-orange-400" /> },
-    { id: 'audius', label: getTranslation(language, 'search.filterAudius'), icon: <AudiusIcon className="w-3 h-3 text-white" /> },
+    { id: 'youtube', label: getTranslation(language, 'search.filterYoutube'), icon: <YoutubeIcon className="w-3 h-3" /> },
+    { id: 'soundcloud', label: getTranslation(language, 'search.filterSoundcloud'), icon: <SoundCloudIcon className="w-3 h-3" /> },
+    { id: 'audius', label: getTranslation(language, 'search.filterAudius'), icon: <AudiusIcon className="w-3 h-3" /> },
     { id: 'local', label: getTranslation(language, 'search.filterLocal') },
   ];
 

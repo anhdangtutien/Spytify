@@ -20,6 +20,8 @@ import {
 import { Track } from '../types';
 import { LanguageCode, pickLang } from '../locales/i18n';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
+import { SourceBadge } from './SourceBadge';
+import { isTrackLiveBroadcast } from '../utils/liveTrack';
 
 type QueueOnlineSource = 'youtube' | 'soundcloud' | 'audius';
 const ALL_QUEUE_ONLINE_SOURCES: QueueOnlineSource[] = ['youtube', 'soundcloud', 'audius'];
@@ -463,7 +465,9 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                   </p>
                 </div>
 
-                {currentTrack.duration_secs ? (
+                {isTrackLiveBroadcast(currentTrack) ? (
+                  <SourceBadge kind="live" label="LIVE" size="sm" />
+                ) : currentTrack.duration_secs ? (
                   <span className="text-[11px] font-mono text-zinc-400 shrink-0">
                     {formatTime(currentTrack.duration_secs)}
                   </span>
@@ -502,9 +506,9 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                 aria-label={language === 'vi' ? 'Lọc nguồn trong hàng đợi' : 'Filter queue by source'}
               >
                 {hasOnlineTracksInQueue && ([
-                  { id: 'youtube' as QueueOnlineSource, label: 'YouTube', icon: <YoutubeIcon className="w-3 h-3 text-[#ff4e6b]" /> },
-                  { id: 'soundcloud' as QueueOnlineSource, label: 'SoundCloud', icon: <SoundCloudIcon className="w-3 h-3 text-orange-400" /> },
-                  { id: 'audius' as QueueOnlineSource, label: 'Audius', icon: <AudiusIcon className="w-3 h-3 text-zinc-200" /> },
+                  { id: 'youtube' as QueueOnlineSource, label: 'YouTube', icon: <YoutubeIcon className="w-3 h-3" /> },
+                  { id: 'soundcloud' as QueueOnlineSource, label: 'SoundCloud', icon: <SoundCloudIcon className="w-3 h-3" /> },
+                  { id: 'audius' as QueueOnlineSource, label: 'Audius', icon: <AudiusIcon className="w-3 h-3" /> },
                 ]).map(opt => {
                   const checked = queueSourceFilters.includes(opt.id);
                   return (
@@ -665,8 +669,10 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                         </p>
                       </div>
 
-                      {/* Duration */}
-                      {track.duration_secs ? (
+                      {/* Duration / LIVE */}
+                      {isTrackLiveBroadcast(track) ? (
+                        <SourceBadge kind="live" label="LIVE" size="sm" />
+                      ) : track.duration_secs ? (
                         <span className="text-[10px] font-mono text-zinc-400 shrink-0">
                           {formatTime(track.duration_secs)}
                         </span>
@@ -853,7 +859,9 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                           </p>
                         </div>
 
-                        {recTrack.duration_secs ? (
+                        {isTrackLiveBroadcast(recTrack) ? (
+                          <SourceBadge kind="live" label="LIVE" size="sm" />
+                        ) : recTrack.duration_secs ? (
                           <span className="text-[10px] font-mono text-zinc-400 shrink-0">
                             {formatTime(recTrack.duration_secs)}
                           </span>
