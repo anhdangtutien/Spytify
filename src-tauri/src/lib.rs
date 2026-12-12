@@ -617,7 +617,7 @@ async fn resolve_track_artwork(
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(7))
-        .user_agent("Spytify/1.4.6 (https://spytify.stream)")
+        .user_agent("Spytify/1.4.7 (https://spytify.stream)")
         .build()
         .map_err(|e| e.to_string())?;
 

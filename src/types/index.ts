@@ -12,6 +12,7 @@ export interface Track {
   file_size_bytes?: number | null;
   is_downloaded?: boolean;
   source_url?: string | null;
+  video_url?: string | null;
 }
 
 export interface PlaybackStatus {

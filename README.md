@@ -1,34 +1,33 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.4.6 Big Update · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.4.7 Big Update · Christmas Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.6_BIG_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.7_BIG_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_&_CHRISTMAS-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-AUDIO_&_MP4_VIDEO-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.6 Big Update (Christmas Edition).**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.7 Big Update (Christmas Edition).**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v146-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v146-big-update)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
 
 </div>
 
 ---
 
-## 🚀 v1.4.6 — Bảo mật & Hiệu năng / Security & Performance
+## 🚀 v1.4.7 — Kho nhạc Catalog, Video Full-Layout & Bảo mật / Catalog, Ambient Video & Security
 
+- **Kho nhạc & MV (`Spytify Catalog`):** Bổ sung **Spytify Catalog** hỗ trợ nghe nhạc, phát & upload Video MV, trang **Hồ sơ nghệ sĩ**, bộ lọc kiểm duyệt và chế độ video phóng to / toàn khung có viền **Ambient Cover Glow**.
 - **Bảo mật:** chặn pre-hijack Google/email, PBKDF2 local auth, OAuth `state` + PKCE, rate limit theo tài khoản, R2 upload allowlist, siết Supabase Storage, member-list authorization và session secret riêng.
-- **Hiệu năng:** cache metadata thư viện local theo `path + mtime + size`, giảm rescan khi focus, lazy-load Search/Library views, timeline 12/18/24 FPS theo chế độ hiệu năng.
-- **Âm thanh:** Loudness Normalization luôn bật, Nightcore/Slowed giữ tốc độ xuyên suốt bài đã tải và nguồn online, Spatial Audio hoạt động với local/Audius/YouTube audio.
-- **Security:** Google/email pre-hijack protection, local PBKDF2 hashing, OAuth state + PKCE, per-account rate limits, R2 upload allowlist, hardened Supabase Storage, member-list authorization and a dedicated session secret.
-- **Performance:** local library metadata cache by `path + mtime + size`, reduced focus rescans, lazy-loaded Search/Library views, and a 12/18/24 FPS timeline per performance mode.
-- **Audio:** always-on Loudness Normalization, consistent Nightcore/Slowed for downloaded and online sources, and Spatial Audio for local/Audius/YouTube audio.
+- **Hiệu năng:** cache metadata thư viện local theo `path + mtime + size`, giảm rescan khi focus, lazy-load Search/Library views, timeline 12/18/24 FPS theo chế độ hiệu năng và nén avatar lên Cloudflare R2.
+- **Catalog & Ambient Video:** Adds **Spytify Catalog** (audio + MV video upload/playback, artist profiles & moderation), plus full-layout/enlarged video mode with ambient cover letterbox bars.
+- **Security & Performance:** Google/email pre-hijack protection, PBKDF2 local auth, OAuth state + PKCE, per-account rate limits, R2 upload allowlist, hardened Supabase Storage, cached local scans, always-on Loudness Normalization, and R2 avatar compression.
 
 ---
 
-## 📸 Giao diện Spytify v1.4.6 — 3 Chế độ hiển thị (Themes)
+## 📸 Giao diện Spytify v1.4.7 — 3 Chế độ hiển thị (Themes)
 
 ### 🎄 Christmas Edition (Giáng Sinh)
 | Trang chủ & Smart DJ | Cộng đồng Spy Jam |
@@ -47,9 +46,9 @@
 
 ---
 
-## 🇻🇳 Tiếng Việt — Điểm mới trong v1.4.6 Big Update
+## 🇻🇳 Tiếng Việt — Điểm mới trong v1.4.7 Big Update
 
-**v1.4.6 Big Update** là bản nâng cấp lớn về trải nghiệm nghe nhạc, xem video `.mp4` ngoại tuyến, giao diện Trang chủ mới, cộng đồng Spy Jam và bảo mật toàn diện (Phase 6):
+**v1.4.7 Big Update** bổ sung kho nhạc **Spytify Catalog** (nhạc & MV Video, hồ sơ nghệ sĩ, kiểm duyệt), trình phát video phóng to / toàn khung có viền màu bìa đĩa **Ambient**, cùng nâng cấp trải nghiệm nghe nhạc, xem video `.mp4` ngoại tuyến, giao diện Trang chủ mới, cộng đồng Spy Jam và bảo mật Phase 6:
 
 - **🎨 Thiết kế lại Trang chủ & Smart DJ (`HomeTrendingView`, `SearchView`, `LibraryAlbumView`)**:
   - Giao diện **Obsidian đen mờ** kết hợp **Christmas Edition** đồng bộ banner Nghệ sĩ hay nghe (`Solo Artist Mix` & `Your top mix`), kệ **Top 10 Thịnh hành** đặt tên bài trực tiếp trên banner thẻ, **Daily Mix** (cập nhật mỗi ngày) và **Weekly Mix** bắt đầu từ `Tuần 1` cho từng tài khoản.
@@ -73,9 +72,9 @@
 
 ---
 
-## 🇬🇧 English — What's New in v1.4.6 Big Update
+## 🇬🇧 English — What's New in v1.4.7 Big Update
 
-**v1.4.6 Big Update** delivers a major redesign of Home & Smart DJ, local `.mp4` floating video playback, selective Audio/MP4 Album downloads, Spy Jam pin & edit history, screenshot-enabled Support Desk, and **Phase 6 Security Hardening**:
+**v1.4.7 Big Update** introduces **Spytify Catalog** (tracks & MV video uploads/playback, artist profiles & moderation), full-layout & ambient-glow enlarged video playback, redesigned Home & Smart DJ, local `.mp4` floating video playback, selective Audio/MP4 Album downloads, Spy Jam pin & edit history, screenshot-enabled Support Desk, and **Phase 6 Security Hardening**:
 
 - **🎨 Redesigned Home, Smart DJ & Album Library Views**:
   - New **Smoky Obsidian** + **Christmas Edition** layout featuring curated **Artist Mix** shelves, **Top 10** cards with integrated title banners, real-time **Daily Mix**, per-user **Weekly Mix**, unified Album Detail headers across Local/YouTube/SoundCloud/Audius/Favorites, and Browse Categories in Search across all 5 languages.
@@ -120,8 +119,8 @@
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.4.6)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.4.6)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.4.7)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.4.7)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)

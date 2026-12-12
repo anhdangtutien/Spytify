@@ -16,7 +16,9 @@ const MAX_BODY_BYTES = 96 * 1024;
 const AUDIO_BUCKET = 'spytify-catalog-audio';
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{3,96}$/;
 const AUDIO_MIME_RE = /^audio\/[a-zA-Z0-9.+-]+$/;
+const VIDEO_MIME_RE = /^video\/(mp4|webm)$/;
 const ALLOWED_AUDIO_EXT = new Set(['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'webm', 'mp4']);
+const ALLOWED_VIDEO_EXT = new Set(['mp4', 'webm']);
 
 function sanitizeText(value, maxLen = 256) {
   if (typeof value !== 'string') return '';
@@ -54,6 +56,17 @@ function sanitizeUrl(value) {
 function sanitizeAudioMime(value) {
   const clean = sanitizeText(value, 64).toLowerCase();
   return AUDIO_MIME_RE.test(clean) ? clean : 'audio/mpeg';
+}
+
+function sanitizeVideoMime(value) {
+  const clean = sanitizeText(value, 64).toLowerCase();
+  return VIDEO_MIME_RE.test(clean) ? clean : 'video/mp4';
+}
+
+function videoExtensionFor(fileName, mimeType) {
+  const fromName = sanitizeText(fileName, 200).split('.').pop()?.toLowerCase() || '';
+  if (ALLOWED_VIDEO_EXT.has(fromName)) return fromName;
+  return mimeType.includes('webm') ? 'webm' : 'mp4';
 }
 
 function extensionForAudio(fileName, mimeType) {
@@ -169,6 +182,8 @@ function mapTrack(row) {
     artist_id: row.artist_id ? String(row.artist_id) : null,
     created_by: row.created_by ? String(row.created_by) : null,
     review_note: row.review_note || null,
+    has_video: Boolean(row.video_storage_path),
+    video_mime_type: row.video_mime_type || null,
     created_at: row.created_at || null,
     updated_at: row.updated_at || null,
   };
@@ -563,7 +578,7 @@ export default async function handler(req, res) {
       });
     }
 
-    if (action === 'create_upload_url') {
+    if (action === 'create_upload_url' || action === 'create_video_upload_url') {
       const trackId = sanitizeText(body?.trackId, 96);
       if (!VALID_ID_RE.test(trackId)) {
         return sendJson(res, 400, { ok: false, error: 'Invalid track id' });
@@ -575,10 +590,17 @@ export default async function handler(req, res) {
       if (!uploadTrack || !canManageTrack(uploadTrack, verifiedUserId, isAdmin)) {
         return sendJson(res, 404, { ok: false, error: 'Track not found' });
       }
-      const mimeType = sanitizeAudioMime(body?.mimeType);
+      const isVideo = action === 'create_video_upload_url' || body?.kind === 'video';
       const fileName = sanitizeText(body?.fileName, 200);
-      const ext = extensionForAudio(fileName, mimeType);
-      const path = `catalog/${trackId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const mimeType = isVideo
+        ? sanitizeVideoMime(body?.mimeType)
+        : sanitizeAudioMime(body?.mimeType);
+      const ext = isVideo
+        ? videoExtensionFor(fileName, mimeType)
+        : extensionForAudio(fileName, mimeType);
+      const path = isVideo
+        ? `catalog/video/${trackId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+        : `catalog/${trackId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
       const storage = getStorageClient();
       if (!storage) return sendJson(res, 503, { ok: false, error: 'Storage not configured' });
       const { data, error } = await storage.storage
@@ -590,23 +612,85 @@ export default async function handler(req, res) {
           error: 'Could not create upload URL. Run supabase_catalog.sql first.',
         });
       }
+      const patchBody = isVideo
+        ? {
+            video_storage_path: path,
+            video_mime_type: mimeType,
+            video_size_bytes: Math.max(0, Number(body?.sizeBytes) || 0),
+            updated_at: new Date().toISOString(),
+          }
+        : {
+            storage_path: path,
+            mime_type: mimeType,
+            size_bytes: Math.max(0, Number(body?.sizeBytes) || 0),
+            status: 'uploading',
+            updated_at: new Date().toISOString(),
+          };
       await supabaseServiceFetch(`catalog_tracks?id=eq.${encodeURIComponent(trackId)}`, {
         method: 'PATCH',
-        body: {
-          storage_path: path,
-          mime_type: mimeType,
-          size_bytes: Math.max(0, Number(body?.sizeBytes) || 0),
-          status: 'uploading',
-          updated_at: new Date().toISOString(),
-        },
+        body: patchBody,
       }).catch(() => {});
       return sendJson(res, 200, {
         ok: true,
         bucket: AUDIO_BUCKET,
+        kind: isVideo ? 'video' : 'audio',
         path: data.path || path,
         token: data.token,
         signedUrl: data.signedUrl || null,
       });
+    }
+
+    if (action === 'complete_video') {
+      const trackId = sanitizeText(body?.trackId, 96);
+      if (!VALID_ID_RE.test(trackId)) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid track id' });
+      }
+      const trackRes = await supabaseServiceFetch(
+        `catalog_tracks?select=id,video_storage_path,created_by&id=eq.${encodeURIComponent(trackId)}&limit=1`
+      );
+      const track = trackRes.ok && Array.isArray(trackRes.data) ? trackRes.data[0] : null;
+      if (!track || !canManageTrack(track, verifiedUserId, isAdmin)) {
+        return sendJson(res, 404, { ok: false, error: 'Track not found' });
+      }
+      if (!track.video_storage_path) {
+        return sendJson(res, 409, { ok: false, error: 'Video upload has not started' });
+      }
+      const storage = getStorageClient();
+      if (!storage) return sendJson(res, 503, { ok: false, error: 'Storage not configured' });
+      const signed = await storage.storage
+        .from(AUDIO_BUCKET)
+        .createSignedUrl(String(track.video_storage_path), 60);
+      if (signed.error) {
+        return sendJson(res, 409, { ok: false, error: 'Uploaded video not found' });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (action === 'get_video_url') {
+      const trackId = sanitizeText(body?.trackId, 96);
+      if (!VALID_ID_RE.test(trackId)) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid track id' });
+      }
+      const trackRes = await supabaseServiceFetch(
+        `catalog_tracks?select=id,video_storage_path,status,created_by&id=eq.${encodeURIComponent(trackId)}&limit=1`
+      );
+      const track = trackRes.ok && Array.isArray(trackRes.data) ? trackRes.data[0] : null;
+      if (!track?.video_storage_path) {
+        return sendJson(res, 404, { ok: false, error: 'Video not available' });
+      }
+      const published = ['ready', 'published'].includes(String(track.status));
+      if (!published && !canManageTrack(track, verifiedUserId, isAdmin)) {
+        return sendJson(res, 404, { ok: false, error: 'Video not available' });
+      }
+      const storage = getStorageClient();
+      if (!storage) return sendJson(res, 503, { ok: false, error: 'Storage not configured' });
+      const { data, error } = await storage.storage
+        .from(AUDIO_BUCKET)
+        .createSignedUrl(String(track.video_storage_path), 6 * 3600);
+      if (error || !data?.signedUrl) {
+        return sendJson(res, 502, { ok: false, error: 'Could not sign video URL' });
+      }
+      return sendJson(res, 200, { ok: true, url: data.signedUrl, expiresIn: 6 * 3600 });
     }
 
     if (action === 'complete_track') {
@@ -698,15 +782,17 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Invalid track id' });
       }
       const trackRes = await supabaseServiceFetch(
-        `catalog_tracks?select=id,storage_path,created_by&id=eq.${encodeURIComponent(trackId)}&limit=1`
+        `catalog_tracks?select=id,storage_path,video_storage_path,created_by&id=eq.${encodeURIComponent(trackId)}&limit=1`
       );
       const track = trackRes.ok && Array.isArray(trackRes.data) ? trackRes.data[0] : null;
       if (!track || !canManageTrack(track, verifiedUserId, isAdmin)) {
         return sendJson(res, 404, { ok: false, error: 'Track not found' });
       }
       const storage = getStorageClient();
-      if (track?.storage_path && storage) {
-        await storage.storage.from(AUDIO_BUCKET).remove([String(track.storage_path)]).catch(() => {});
+      const removePaths = [track?.storage_path, track?.video_storage_path]
+        .filter((path) => typeof path === 'string' && path);
+      if (removePaths.length > 0 && storage) {
+        await storage.storage.from(AUDIO_BUCKET).remove(removePaths).catch(() => {});
       }
       const deleted = await supabaseServiceFetch(
         `catalog_tracks?id=eq.${encodeURIComponent(trackId)}`,
@@ -722,10 +808,10 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Invalid album id' });
       }
       const tracksRes = await supabaseServiceFetch(
-        `catalog_tracks?select=storage_path&album_id=eq.${encodeURIComponent(albumId)}`
+        `catalog_tracks?select=storage_path,video_storage_path&album_id=eq.${encodeURIComponent(albumId)}`
       );
       const paths = (tracksRes.ok && Array.isArray(tracksRes.data) ? tracksRes.data : [])
-        .map((row) => row?.storage_path)
+        .flatMap((row) => [row?.storage_path, row?.video_storage_path])
         .filter((path) => typeof path === 'string' && path);
       const storage = getStorageClient();
       if (paths.length > 0 && storage) {

@@ -582,6 +582,9 @@ ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS artist_id TEXT;
 ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS review_note TEXT;
 ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
 ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS video_storage_path TEXT;
+ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS video_mime_type TEXT;
+ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS video_size_bytes BIGINT;
 CREATE INDEX IF NOT EXISTS idx_catalog_tracks_album ON public.catalog_tracks(album_id, track_no);
 CREATE INDEX IF NOT EXISTS idx_catalog_tracks_status ON public.catalog_tracks(status);
 CREATE INDEX IF NOT EXISTS idx_catalog_tracks_artist ON public.catalog_tracks(artist_id);
@@ -595,9 +598,12 @@ REVOKE ALL ON public.catalog_tracks FROM anon, authenticated;
 GRANT ALL ON public.catalog_artists TO service_role;
 GRANT ALL ON public.catalog_albums TO service_role;
 GRANT ALL ON public.catalog_tracks TO service_role;
-INSERT INTO storage.buckets (id, name, public, file_size_limit)
-VALUES ('spytify-catalog-audio', 'spytify-catalog-audio', false, 104857600)
-ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 104857600;
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'spytify-catalog-audio', 'spytify-catalog-audio', false, 104857600,
+  ARRAY['audio/mpeg','audio/mp3','audio/mp4','audio/x-m4a','audio/aac','audio/flac','audio/x-flac','audio/wav','audio/x-wav','audio/ogg','audio/opus','audio/webm','video/mp4','video/webm']
+)
+ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 104857600, allowed_mime_types = EXCLUDED.allowed_mime_types;
 `;
 
 export const MAX_CHAT_FILE_SIZE = 1024 * 1024;

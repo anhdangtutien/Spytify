@@ -24,6 +24,30 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
   const features = [
     {
+      icon: <Sparkles className="w-5 h-5 text-rose-400" />,
+      tag: pickLang(language, {
+        vi: 'Kho nhạc & Video • v1.4.7',
+        en: 'Catalog & Video • v1.4.7',
+        ja: 'カタログ & 動画 • v1.4.7',
+        zh: '曲库与视频 • v1.4.7',
+        ko: '카탈로그 및 비디오 • v1.4.7',
+      }),
+      title: pickLang(language, {
+        vi: 'Spytify Catalog (Kho nhạc & MV), Hồ sơ nghệ sĩ & Trình phát toàn màn hình Ambient',
+        en: 'Spytify Catalog (Tracks & MV), Artist Profiles & Ambient Full-Layout Video',
+        ja: 'Spytify カタログ（楽曲＆MV）・アーティスト詳細・アンビエント全画面再生',
+        zh: 'Spytify 曲库（音频与 MV）、歌手主页与全屏氛围感视频播放',
+        ko: 'Spytify 카탈로그(음원 & MV), 아티스트 프로필 및 앰비언트 전체 화면 재생',
+      }),
+      desc: pickLang(language, {
+        vi: 'Bổ sung kho nhạc Spytify Catalog kèm tải & phát Video MV, trang nghệ sĩ riêng, bộ lọc kiểm duyệt và chế độ phóng to video toàn khung có dải viền màu bìa album dịu mắt.',
+        en: 'Adds the curated Spytify Catalog with audio & MV video streaming, artist profile views, moderation filters, and full-layout / enlarged video playback with ambient cover-glow letterbox bars.',
+        ja: 'オーディオとMV動画の配信・再生に対応したSpytifyカタログ、アーティストプロフィール、モデレーション機能、ジャケット色連動の拡大・全画面再生を追加しました。',
+        zh: '新增支持音频与 MV 视频播放的 Spytify 曲库、歌手个人主页、内容审核管理以及带专辑封面氛围光边的全屏/放大视频模式。',
+        ko: '오디오 및 MV 영상 스트리밍을 지원하는 Spytify 카탈로그, 아티스트 프로필, 관리 필터와 앨범 커버 색상의 앰비언트 확대/전체 화면 모드를 추가했습니다.',
+      }),
+    },
+    {
       icon: <Sparkles className="w-5 h-5 text-emerald-400" />,
       tag: pickLang(language, {
         vi: 'Trải nghiệm • v1.4.6',

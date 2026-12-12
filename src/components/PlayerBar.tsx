@@ -445,6 +445,24 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           </span>
         );
       case 'catalog':
+        if (hasLocalVideo && onToggleMv) {
+          return (
+            <button
+              type="button"
+              onClick={onToggleMv}
+              title={showMv ? 'Đang phát video Spytify • Nhấn để thu nhỏ' : 'Video Spytify • Nhấn để mở'}
+              className={`text-[9px] font-bold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 font-mono whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                showMv
+                  ? 'bg-[#ff7a95]/20 text-[#ffc2d0] border border-[#ff7a95]/50'
+                  : 'bg-[#141418] text-[#ff9caf] border border-[#ff7a95]/35 hover:text-white'
+              }`}
+            >
+              <SpytifyBrandLogo className="w-3 h-3 rounded-[3px]" iconClassName="w-full h-full" accentColor="#ff7a95" />
+              <span className="whitespace-nowrap">SPYTIFY</span>
+              <Tv className="w-2.5 h-2.5 shrink-0" />
+            </button>
+          );
+        }
         return (
           <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#141418] text-white border border-[#ff2a55]/35 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
             <SpytifyBrandLogo className="w-3 h-3 rounded-[3px]" iconClassName="w-full h-full" accentColor="#ff2a55" />
@@ -1324,7 +1342,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         {/* Cover Art & Mobile MV Slot */}
         <div className="my-auto py-2 flex flex-col items-center justify-center gap-3">
           {(() => {
-            const hasMobileVideo = currentTrack?.source === 'youtube' || (currentTrack?.source === 'local' && hasLocalVideo);
+            const hasMobileVideo = currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalVideo);
             return (
               <>
           <div

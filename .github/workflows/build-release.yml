@@ -88,8 +88,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Security & Performance Update'
-          releaseBody: 'Spytify v__VERSION__: security hardening (Google/email pre-hijack protection, PBKDF2 local auth, OAuth state + PKCE, per-account rate limits, R2 upload allowlist, hardened Supabase Storage, member-list authorization), always-on Loudness Normalization, consistent Nightcore/Slowed for downloaded and online tracks, 12/18/24 FPS timeline per performance mode, cached local library scans, lazy-loaded Search/Library views, and the new v1.4.6 listen-together logo.'
+          releaseName: 'Spytify v__VERSION__ — Catalog, Ambient Video & Security Update'
+          releaseBody: 'Spytify v__VERSION__: introduces Spytify Catalog (audio + MV video upload/playback, artist profiles & moderation), full-layout & enlarged floating video playback with ambient cover-glow letterbox bars, compressed R2 avatars, plus Phase 6 security hardening, always-on Loudness Normalization, and 12/18/24 FPS timeline per performance mode.'
           releaseDraft: false
           prerelease: false
 
@@ -202,8 +202,8 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Security & Performance Update'
-          releaseBody: 'Spytify v__VERSION__ (Optional Update): security hardening (Google/email pre-hijack protection, PBKDF2 local auth, OAuth state + PKCE, per-account rate limits, R2 upload allowlist, hardened Supabase Storage, member-list authorization), always-on Loudness Normalization, consistent Nightcore/Slowed for downloaded and online tracks, 12/18/24 FPS timeline per performance mode, cached local library scans, lazy-loaded Search/Library views, and the new v1.4.6 listen-together logo.'
+          releaseName: 'Spytify v__VERSION__ — Catalog, Ambient Video & Security Update'
+          releaseBody: 'Spytify v__VERSION__ (Optional Update): introduces Spytify Catalog (audio + MV video upload/playback, artist profiles & moderation), full-layout & enlarged floating video playback with ambient cover-glow letterbox bars, compressed R2 avatars, plus Phase 6 security hardening, always-on Loudness Normalization, and 12/18/24 FPS timeline per performance mode.'
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin

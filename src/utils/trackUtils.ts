@@ -124,7 +124,7 @@ function getRelativeLuminance(r: number, g: number, b: number): number {
   return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
 }
 
-function softenAccentColor(hexColor: string, ratio = 0.14): string {
+function softenAccentColor(hexColor: string, ratio = 0.3): string {
   let clean = hexColor.trim().toLowerCase();
   if (clean === 'white') clean = '#ffffff';
   if (clean.startsWith('#')) clean = clean.slice(1);
@@ -181,7 +181,7 @@ export function getReadableAccentColor(
   hexColor?: string,
   themeMode: 'dark' | 'light' = 'dark'
 ): string {
-  if (!hexColor) return '#ff4a6e';
+  if (!hexColor) return '#ff7a95';
   if (themeMode !== 'light') return softenAccentColor(hexColor);
 
   let clean = hexColor.trim();

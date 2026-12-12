@@ -51,6 +51,8 @@ export interface CatalogTrack {
   artist_id?: string | null;
   created_by?: string | null;
   review_note?: string | null;
+  has_video?: boolean;
+  video_mime_type?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -214,6 +216,39 @@ export async function createCatalogTrack(input: {
   };
 }
 
+export async function createCatalogVideoUploadTicket(
+  trackId: string,
+  file: File
+): Promise<CatalogUploadTicket | null> {
+  const res = await callCatalogApi('create_video_upload_url', {
+    trackId,
+    fileName: file.name,
+    mimeType: file.type || 'video/mp4',
+    sizeBytes: file.size,
+  });
+  if (res.status !== 200 || !res.data?.ok || !res.data.bucket || !res.data.path || !res.data.token) {
+    return null;
+  }
+  return {
+    bucket: String(res.data.bucket),
+    path: String(res.data.path),
+    token: String(res.data.token),
+    signedUrl: res.data.signedUrl || null,
+  };
+}
+
+export async function completeCatalogVideo(trackId: string): Promise<boolean> {
+  const res = await callCatalogApi('complete_video', { trackId });
+  return res.status === 200 && Boolean(res.data?.ok);
+}
+
+export async function getCatalogVideoUrl(trackId: string): Promise<string | null> {
+  const res = await callCatalogApi('get_video_url', { trackId });
+  return res.status === 200 && res.data?.ok && typeof res.data.url === 'string'
+    ? res.data.url
+    : null;
+}
+
 export async function createCatalogUploadTicket(
   trackId: string,
   file: File
@@ -298,7 +333,11 @@ export async function getCatalogStreamUrl(trackId: string): Promise<string | nul
     : null;
 }
 
-export function catalogTrackToTrack(track: CatalogTrack, streamUrl: string): {
+export function catalogTrackToTrack(
+  track: CatalogTrack,
+  streamUrl: string,
+  videoUrl?: string | null
+): {
   id: string;
   title: string;
   artist: string;
@@ -308,6 +347,7 @@ export function catalogTrackToTrack(track: CatalogTrack, streamUrl: string): {
   cover_art?: string | null;
   source: 'catalog';
   is_downloaded?: boolean;
+  video_url?: string | null;
 } {
   return {
     id: track.id,
@@ -319,6 +359,7 @@ export function catalogTrackToTrack(track: CatalogTrack, streamUrl: string): {
     cover_art: track.cover_url || null,
     source: 'catalog',
     is_downloaded: false,
+    video_url: videoUrl || null,
   };
 }
 

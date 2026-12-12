@@ -139,6 +139,7 @@ import {
   catalogTrackToTrack,
   fetchCatalogDetailed,
   getCatalogStreamUrl,
+  getCatalogVideoUrl,
 } from './services/catalog';
 import { isAdminUser } from './services/adminAuth';
 import { cloudGetAccountPauseStatus, cloudSetAccountPaused } from './services/accountLifecycle';
@@ -2260,6 +2261,13 @@ export default function App() {
     let cancelled = false;
     setHasLocalMp4Video(false);
 
+    if (currentTrack?.source === 'catalog') {
+      const videoUrl = currentTrack.video_url || null;
+      setHasLocalMp4Video(Boolean(videoUrl));
+      setLocalMp4VideoSrc(videoUrl);
+      return;
+    }
+
     if (!isLocalVideoCandidate(currentTrack)) {
       setLocalMp4VideoSrc(null);
       return;
@@ -2304,7 +2312,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentTrack?.id, currentTrack?.path_or_url, currentTrack?.source]);
+  }, [currentTrack?.id, currentTrack?.path_or_url, currentTrack?.source, currentTrack?.video_url]);
 
   useEffect(() => {
     const el = localVideoRef.current;
@@ -4248,7 +4256,7 @@ export default function App() {
     );
   };
 
-  const renderDesktopYtHeader = (variant: 'youtube' | 'local-lossless' = 'youtube') => (
+  const renderDesktopYtHeader = (variant: 'youtube' | 'local-lossless' | 'catalog-spytify' = 'youtube') => (
     <div
       onPointerDown={handleYtWindowDragStart}
       title={language === 'vi' ? 'Kéo để di chuyển sang 4 góc màn hình' : 'Drag to move to any corner'}
@@ -4258,12 +4266,21 @@ export default function App() {
         <GripHorizontal className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
         <span
           className={`w-2 h-2 rounded-full animate-pulse flex-shrink-0 ${
-            variant === 'local-lossless' ? 'bg-emerald-400' : 'bg-rose-500'
+            variant === 'catalog-spytify'
+              ? 'bg-[#ff7a95]'
+              : variant === 'local-lossless'
+              ? 'bg-emerald-400'
+              : 'bg-rose-500'
           }`}
         />
         {variant === 'local-lossless' && (
           <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[9px] font-bold font-mono tracking-wider flex-shrink-0">
             LOSSLESS
+          </span>
+        )}
+        {variant === 'catalog-spytify' && (
+          <span className="px-1.5 py-0.5 rounded bg-[#ff7a95]/20 text-[#ffc2d0] border border-[#ff7a95]/40 text-[9px] font-bold font-mono tracking-wider flex-shrink-0">
+            SPYTIFY
           </span>
         )}
         <span className="text-[11px] font-semibold text-white truncate drop-shadow">
@@ -5264,6 +5281,7 @@ export default function App() {
         if (audio.paused || !isPlayingRef.current) return;
         if (
           currentTrackRef.current?.source === 'audius' ||
+          currentTrackRef.current?.source === 'catalog' ||
           currentTrackRef.current?.source === 'local' ||
           (currentTrackRef.current?.source === 'youtube' && ytMusicFallbackActiveRef.current)
         ) {
@@ -5310,6 +5328,7 @@ export default function App() {
         const usesHtmlAudio =
           cur?.source === 'local' ||
           cur?.source === 'audius' ||
+          cur?.source === 'catalog' ||
           (cur?.source === 'youtube' && ytMusicFallbackActiveRef.current);
         if (!usesHtmlAudio) return;
 
@@ -5422,12 +5441,12 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isPlaying, currentTrack?.source, handleNext, commitDisplayTime]);
 
-  const showNotification = (msg: string) => {
+  const showNotification = useCallback((msg: string) => {
     const cleanMsg = formatCleanNotificationText(msg);
     if (!cleanMsg) return;
     setStatusMessage(cleanMsg);
     setTimeout(() => setStatusMessage(prev => (prev === cleanMsg ? null : prev)), 3500);
-  };
+  }, []);
 
   const clearYtLoadTimers = () => {
     if (ytLoadTimersRef.current.length > 0) {
@@ -7482,6 +7501,11 @@ export default function App() {
 
   const handleToggleYoutubeVideo = async () => {
     const isWebShim = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
+    const toggleTrack = currentTrackRef.current;
+    if (toggleTrack?.source === 'catalog' && toggleTrack.video_url) {
+      setShowYoutubeVideo(prev => !prev);
+      return;
+    }
     if (showYoutubeVideoRef.current) {
       if (ytMvHandoffActiveRef.current) {
         clearYtMvHandoff();
@@ -11817,7 +11841,7 @@ export default function App() {
       )}
 
       {/* Snap-zone corner preview while dragging desktop YouTube / local MP4 floating window */}
-      {!isMobilePlayerOpen && showYoutubeVideo && (currentTrack?.source === 'youtube' || (currentTrack?.source === 'local' && hasLocalMp4Video)) && ytDragPos && ytDragHoverCorner && (
+      {!isMobilePlayerOpen && showYoutubeVideo && (currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)) && ytDragPos && ytDragHoverCorner && (
         <div
           aria-hidden="true"
           style={getYtCornerStyle(ytDragHoverCorner)}
@@ -11827,7 +11851,7 @@ export default function App() {
 
       {/* YouTube iframe Channel 1 — mounts over mobile cover art slot or desktop cinema theater */}
       {/* Ambient cover glow behind the floating video window */}
-      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && ytVideoSizeMode !== 'full' && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || (currentTrack?.source === 'local' && hasLocalMp4Video)) && (
+      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && ytVideoSizeMode !== 'full' && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)) && (
         <div
           aria-hidden="true"
           className={`hidden md:block fixed pointer-events-none z-[55] rounded-[32px] ${ytFloatingPositionClass} ${ytVideoWindowSizeClass(ytVideoSizeMode)}`}
@@ -12052,7 +12076,7 @@ export default function App() {
       )}
 
       {/* Local MP4 Floating Video Window — shares YouTube Stream floating position & 4-corner drag */}
-      {localMp4VideoSrc && currentTrack?.source === 'local' && (
+      {localMp4VideoSrc && (currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && (
         <div
           data-yt-floating-window="true"
           data-keep-dark="true"
@@ -12091,7 +12115,7 @@ export default function App() {
           }
         >
           {renderVideoAmbientLayer()}
-          {!isMobilePlayerOpen && hasLocalMp4Video && showYoutubeVideo && renderDesktopYtHeader('local-lossless')}
+          {!isMobilePlayerOpen && hasLocalMp4Video && showYoutubeVideo && renderDesktopYtHeader(currentTrack?.source === 'catalog' ? 'catalog-spytify' : 'local-lossless')}
           <video
             key={localMp4VideoSrc}
             ref={localVideoRef}
@@ -12661,7 +12685,10 @@ export default function App() {
                       );
                       return;
                     }
-                    handlePlayTrack(catalogTrackToTrack(catalogTrack, streamUrl) as Track);
+                    const videoUrl = catalogTrack.has_video
+                      ? await getCatalogVideoUrl(catalogTrack.id)
+                      : null;
+                    handlePlayTrack(catalogTrackToTrack(catalogTrack, streamUrl, videoUrl) as Track);
                   }}
                 />
               </Suspense>
@@ -13033,7 +13060,7 @@ export default function App() {
           onToggleBackgroundPlay={handleToggleBackgroundPlay}
           onToggleMv={handleToggleYoutubeVideo}
           showMv={showYoutubeVideo}
-          hasLocalVideo={Boolean(currentTrack?.source === 'local' && hasLocalMp4Video)}
+          hasLocalVideo={Boolean((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)}
           hasDownloadedAudio={Boolean(currentTrackDownloadState?.hasLocalAudio)}
           hasDownloadedVideo={Boolean(currentTrackDownloadState?.hasLocalVideo)}
           isMobilePlayerOpen={isMobilePlayerOpen}
