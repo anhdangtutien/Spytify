@@ -309,8 +309,8 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf \
-            libfuse2 
-            libasound2-dev 
+            libfuse2 \
+            libasound2-dev \
             libpulse-dev
 
       - name: Install dependencies
