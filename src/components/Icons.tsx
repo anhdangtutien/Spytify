@@ -107,6 +107,24 @@ export const SpytifyBrandLogo: React.FC<{
   );
 };
 
+export const SpytifyArtistIcon: React.FC<{
+  className?: string;
+  color?: string;
+}> = ({
+  className = 'w-4 h-4',
+  color,
+}) => (
+  <span
+    className={`relative inline-flex items-center justify-center shrink-0 ${className}`}
+    style={color ? { color } : undefined}
+  >
+    <SpyJamIcon className="w-full h-full" />
+    <span className="absolute -right-1 -bottom-1 text-[9px] font-black leading-none">
+      ♪
+    </span>
+  </span>
+);
+
 export const SpyJamBrandLogo: React.FC<{
   className?: string;
   alt?: string;

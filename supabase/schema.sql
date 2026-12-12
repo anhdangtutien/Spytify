@@ -226,6 +226,21 @@ CREATE POLICY "Spytify chat files upload" ON storage.objects
     WITH CHECK (bucket_id = 'spytify-chat-files');
 
 -- Private music catalog (see supabase_catalog.sql for the standalone migration).
+CREATE TABLE IF NOT EXISTS public.catalog_artists (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    stage_name TEXT NOT NULL,
+    bio TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    review_note TEXT,
+    reviewed_by TEXT,
+    reviewed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_artists_user ON public.catalog_artists(user_id);
+CREATE INDEX IF NOT EXISTS idx_catalog_artists_status ON public.catalog_artists(status);
 CREATE TABLE IF NOT EXISTS public.catalog_albums (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -257,13 +272,23 @@ CREATE TABLE IF NOT EXISTS public.catalog_tracks (
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+ALTER TABLE public.catalog_albums ADD COLUMN IF NOT EXISTS artist_id TEXT;
+ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS artist_id TEXT;
+ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS review_note TEXT;
+ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE public.catalog_tracks ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_catalog_tracks_album ON public.catalog_tracks(album_id, track_no);
 CREATE INDEX IF NOT EXISTS idx_catalog_tracks_status ON public.catalog_tracks(status);
+CREATE INDEX IF NOT EXISTS idx_catalog_tracks_artist ON public.catalog_tracks(artist_id);
 CREATE INDEX IF NOT EXISTS idx_catalog_albums_artist ON public.catalog_albums(artist);
+CREATE INDEX IF NOT EXISTS idx_catalog_albums_artist_id ON public.catalog_albums(artist_id);
+ALTER TABLE public.catalog_artists ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.catalog_albums ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.catalog_tracks ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.catalog_artists FROM anon, authenticated;
 REVOKE ALL ON public.catalog_albums FROM anon, authenticated;
 REVOKE ALL ON public.catalog_tracks FROM anon, authenticated;
+GRANT ALL ON public.catalog_artists TO service_role;
 GRANT ALL ON public.catalog_albums TO service_role;
 GRANT ALL ON public.catalog_tracks TO service_role;
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

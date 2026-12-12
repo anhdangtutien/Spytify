@@ -105,6 +105,9 @@ export function saveSpytifyApiToken(token: string): void {
   try {
     localStorage.setItem(SPYTIFY_API_TOKEN_STORAGE_KEY, clean);
   } catch {}
+  try {
+    window.dispatchEvent(new Event('spytify:api-session-updated'));
+  } catch {}
 }
 
 export function clearSpytifyApiToken(): void {

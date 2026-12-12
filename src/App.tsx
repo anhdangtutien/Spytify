@@ -43,7 +43,10 @@ import {
   setAudioReverbMix,
 } from './services/equalizer';
 import { livekitVoice } from './services/livekit';
-import { clearSpytifyApiToken } from './services/apiAuth';
+import {
+  clearSpytifyApiToken,
+  mintSpytifyApiSession,
+} from './services/apiAuth';
 import {
   syncDiscordRpcPresence,
   clearDiscordRpcPresence,
@@ -130,6 +133,13 @@ import {
   isRealPasswordHash,
 } from './services/supabase';
 import { ensureOfficialCommunityServerForUser } from './services/officialCommunityServer';
+import {
+  CatalogArtist,
+  CatalogTrack,
+  catalogTrackToTrack,
+  fetchCatalogDetailed,
+  getCatalogStreamUrl,
+} from './services/catalog';
 import { isAdminUser } from './services/adminAuth';
 import { cloudGetAccountPauseStatus, cloudSetAccountPaused } from './services/accountLifecycle';
 import {
@@ -152,7 +162,7 @@ import {
   PASSWORD_RESET_OTP_ACTIVE_KEY,
 } from './utils/oauthRedirect';
 import { openWebsite } from './services/website';
-import { deduplicateTracks, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, getReadableAccentColor, formatCleanNotificationText, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName, adjustVolumeByKey, isLocalVideoCandidate } from './utils/trackUtils';
+import { deduplicateTracks, deduplicateTracksPreferLocal, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle, getContrastTextColor, getReadableAccentColor, formatCleanNotificationText, toPerceptualVolume, toPerceptualPlayerPercent, isLikelyMusicTrack, isLongFormMusicTrack, hasMusicSignal, isSameArtistName, adjustVolumeByKey, isLocalVideoCandidate } from './utils/trackUtils';
 import { computeEffectiveCrossfadeSecs, selectCrossfadeCandidate } from './utils/crossfade';
 import {
   shouldIgnoreYouTubePauseEvent,
@@ -573,6 +583,58 @@ export default function App() {
     }
   }, [currentView, handleNavigateView]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [spytifyCatalogTracks, setSpytifyCatalogTracks] = useState<CatalogTrack[]>([]);
+  const [spytifyCatalogArtists, setSpytifyCatalogArtists] = useState<CatalogArtist[]>([]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = localStorage.getItem('spytify_saved_account_profiles');
+        const saved = raw ? JSON.parse(raw) : [];
+        const match = Array.isArray(saved)
+          ? saved.find((account: any) =>
+              account?.id === currentUser.id ||
+              (currentUser.username &&
+                String(account?.username || '').toLowerCase() === currentUser.username.toLowerCase())
+            )
+          : null;
+        const password = typeof match?.savedPassword === 'string' ? match.savedPassword.trim() : '';
+        if (!password) return;
+        await mintSpytifyApiSession(
+          match.username || match.email || currentUser.username || currentUser.email || currentUser.id,
+          password
+        );
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setSpytifyCatalogTracks([]);
+      setSpytifyCatalogArtists([]);
+      return;
+    }
+    if (currentView !== 'search' && currentView !== 'music_catalog') return;
+    let cancelled = false;
+    fetchCatalogDetailed(false)
+      .then(result => {
+        if (cancelled || !result.data) return;
+        setSpytifyCatalogArtists(result.data.artists);
+        setSpytifyCatalogTracks(
+          result.data.tracks.filter(track => track.status === 'published')
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id, currentView]);
+
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [mustSetupCredentialsUser, setMustSetupCredentialsUser] = useState<User | null>(null);
   const [mustSetupRequirements, setMustSetupRequirements] = useState<{
@@ -3611,15 +3673,20 @@ export default function App() {
       case 'audius':
         return filterPlayedTracksByOnlineSource(playedOnlineTracks, 'audius');
       case 'favorites':
-        return deduplicateTracks(
+        return deduplicateTracksPreferLocal(
           [...tracks, ...playedOnlineTracks].filter(t => favorites.has(t.id))
         );
       default:
-        return deduplicateTracks([...tracks, ...playedOnlineTracks]);
+        return deduplicateTracksPreferLocal([...tracks, ...playedOnlineTracks]);
     }
   }, [tracks, playedOnlineTracks, currentView, favorites]);
 
   displayedTracksRef.current = displayedTracks;
+
+  const currentTrackDownloadState = useMemo(
+    () => (currentTrack ? getTrackLocalDownloadState(currentTrack, tracks) : null),
+    [currentTrack, tracks]
+  );
 
   const upcomingTrack = useMemo(() => {
     return getNextPlaylistTrack(currentTrack);
@@ -10512,10 +10579,14 @@ export default function App() {
         targetDir: downloadFolder || null,
         mode: effectiveMode,
       });
-      const savedTrack =
-        !rawSavedTrack.cover_art && trackToDownload.cover_art
-          ? { ...rawSavedTrack, cover_art: trackToDownload.cover_art }
-          : rawSavedTrack;
+      const savedTrack = {
+        ...rawSavedTrack,
+        ...(!rawSavedTrack.cover_art && trackToDownload.cover_art
+          ? { cover_art: trackToDownload.cover_art }
+          : {}),
+        source_url:
+          track.source !== 'local' ? track.path_or_url : track.source_url || null,
+      };
 
       // Crucial fix: Mark the online track as downloaded in-place so its row in the current table remains intact,
       // and prepend savedTrack so it's instantly visible under "Nhạc trên máy" without breaking track tables!
@@ -12414,8 +12485,10 @@ export default function App() {
                   accentColor={activeAccentColor}
                   themeMode={themeMode}
                   isAdmin={isAdminUser(currentUser)}
+                  currentUser={currentUser}
                   onPlayTrack={handlePlayTrack}
                   showNotification={showNotification}
+                  onApiAuthRequired={() => setIsAuthModalOpen(true)}
                 />
               </Suspense>
             ) : currentView === 'albums' ? (
@@ -12572,6 +12645,24 @@ export default function App() {
                     setTrackToAddToAlbum(track);
                     setIsAddToAlbumModalOpen(true);
                   }}
+                  catalogTracks={spytifyCatalogTracks}
+                  catalogArtists={spytifyCatalogArtists}
+                  onPlayCatalogTrack={async (catalogTrack) => {
+                    const streamUrl = await getCatalogStreamUrl(catalogTrack.id);
+                    if (!streamUrl) {
+                      showNotification(
+                        pickLang(language, {
+                          vi: 'Không tạo được link phát cho bài này.',
+                          en: 'Could not create a stream URL for this track.',
+                          ja: 'この曲の再生URLを作成できません。',
+                          zh: '无法为该歌曲创建播放链接。',
+                          ko: '이 곡의 재생 URL을 만들 수 없습니다.',
+                        })
+                      );
+                      return;
+                    }
+                    handlePlayTrack(catalogTrackToTrack(catalogTrack, streamUrl) as Track);
+                  }}
                 />
               </Suspense>
             ) : (currentView === 'youtube' || currentView === 'soundcloud' || currentView === 'audius' || currentView === 'local' || currentView === 'favorites') ? (
@@ -12696,6 +12787,7 @@ export default function App() {
                       folderPath={config.folderPath}
                       sourceTintColor={config.sourceTintColor}
                       tracks={displayedTracks}
+                      localTracks={tracks.filter(t => t.source === 'local')}
                       currentTrack={currentTrack}
                       isPlaying={isPlaying}
                       favorites={favorites}
@@ -12942,6 +13034,8 @@ export default function App() {
           onToggleMv={handleToggleYoutubeVideo}
           showMv={showYoutubeVideo}
           hasLocalVideo={Boolean(currentTrack?.source === 'local' && hasLocalMp4Video)}
+          hasDownloadedAudio={Boolean(currentTrackDownloadState?.hasLocalAudio)}
+          hasDownloadedVideo={Boolean(currentTrackDownloadState?.hasLocalVideo)}
           isMobilePlayerOpen={isMobilePlayerOpen}
           onToggleMobilePlayer={setIsMobilePlayerOpen}
           isConnectHostActive={isConnectHostActive}

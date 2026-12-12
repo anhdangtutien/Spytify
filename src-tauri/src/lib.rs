@@ -2065,6 +2065,179 @@ async fn download_track(
     Ok(downloaded)
 }
 
+#[derive(serde::Serialize)]
+struct CatalogTranscodeResult {
+    path: String,
+    file_name: String,
+    mime_type: String,
+    original_size_bytes: u64,
+    size_bytes: u64,
+}
+
+#[tauri::command]
+async fn extract_audio_cover_data_url(path: String) -> Result<Option<String>, String> {
+    use base64::Engine;
+    use lofty::file::TaggedFileExt;
+    use lofty::probe::Probe;
+
+    let file_path = std::path::PathBuf::from(path.trim());
+    if !file_path.is_file() {
+        return Ok(None);
+    }
+
+    if let Ok(tagged) = Probe::open(&file_path).and_then(|probe| probe.read()) {
+        let picture = tagged
+            .primary_tag()
+            .and_then(|tag| tag.pictures().first())
+            .or_else(|| {
+                tagged
+                    .first_tag()
+                    .and_then(|tag| tag.pictures().first())
+            });
+        if let Some(picture) = picture {
+            if !picture.data().is_empty() {
+                let mime = picture.mime_type().map(|m| m.as_str()).unwrap_or("image/jpeg");
+                let encoded = base64::engine::general_purpose::STANDARD.encode(picture.data());
+                return Ok(Some(format!("data:{};base64,{}", mime, encoded)));
+            }
+        }
+    }
+
+    let ffmpeg = downloader::Downloader::ensure_ffmpeg_available().await?;
+    let output_dir = std::env::temp_dir().join("spytify_cover_extract");
+    std::fs::create_dir_all(&output_dir)
+        .map_err(|e| format!("Không tạo được thư mục tạm: {}", e))?;
+    let output_path = output_dir.join(format!("cover-{}.jpg", uuid::Uuid::new_v4()));
+    let mut command = tokio::process::Command::new(&ffmpeg);
+    command
+        .arg("-y")
+        .arg("-i")
+        .arg(&file_path)
+        .args(["-map", "0:v:0", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2"])
+        .arg(&output_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    {
+        command.creation_flags(0x08000000);
+    }
+
+    let success = tokio::time::timeout(std::time::Duration::from_secs(20), command.status())
+        .await
+        .ok()
+        .and_then(|result| result.ok())
+        .map(|status| status.success())
+        .unwrap_or(false);
+
+    if !success {
+        let _ = std::fs::remove_file(&output_path);
+        return Ok(None);
+    }
+
+    let bytes = std::fs::read(&output_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&output_path);
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(Some(format!("data:image/jpeg;base64,{}", encoded)))
+}
+
+#[tauri::command]
+async fn transcode_catalog_upload(
+    input_path: String,
+    target: Option<String>,
+) -> Result<CatalogTranscodeResult, String> {
+    let source = std::path::PathBuf::from(input_path.trim());
+    if !source.is_file() {
+        return Err("File nguồn không tồn tại.".to_string());
+    }
+
+    let input_ext = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let target = target
+        .unwrap_or_else(|| match input_ext.as_str() {
+            "mp3" => "m4a".to_string(),
+            "mp4" => "webm".to_string(),
+            _ => String::new(),
+        })
+        .to_ascii_lowercase();
+
+    let (extension, mime_type, codec_args): (&str, &str, &[&str]) = match target.as_str() {
+        "m4a" => (
+            "m4a",
+            "audio/mp4",
+            &["-vn", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"],
+        ),
+        "webm" => (
+            "webm",
+            "audio/webm",
+            &["-vn", "-c:a", "libopus", "-b:a", "128k", "-f", "webm"],
+        ),
+        _ => return Err("Chỉ hỗ trợ chuyển MP3 → M4A hoặc MP4 → WebM.".to_string()),
+    };
+
+    let ffmpeg = downloader::Downloader::ensure_ffmpeg_available().await?;
+    let output_dir = std::env::temp_dir().join("spytify_catalog_uploads");
+    std::fs::create_dir_all(&output_dir)
+        .map_err(|e| format!("Không tạo được thư mục tạm: {}", e))?;
+    let file_name = format!("catalog-{}.{}", uuid::Uuid::new_v4(), extension);
+    let output_path = output_dir.join(&file_name);
+
+    let mut command = tokio::process::Command::new(&ffmpeg);
+    command
+        .arg("-y")
+        .arg("-i")
+        .arg(&source)
+        .args(codec_args)
+        .arg(&output_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+
+    #[cfg(target_os = "windows")]
+    {
+        command.creation_flags(0x08000000);
+    }
+
+    let output = tokio::time::timeout(std::time::Duration::from_secs(900), command.output())
+        .await
+        .map_err(|_| "Quá thời gian chuyển mã (900s).".to_string())?
+        .map_err(|e| format!("Không chạy được ffmpeg: {}", e))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = stderr
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("ffmpeg thất bại");
+        let _ = std::fs::remove_file(&output_path);
+        return Err(format!("Chuyển mã thất bại: {}", detail));
+    }
+
+    let size_bytes = std::fs::metadata(&output_path)
+        .map_err(|e| format!("Không đọc được file sau chuyển mã: {}", e))?
+        .len();
+    if size_bytes == 0 {
+        let _ = std::fs::remove_file(&output_path);
+        return Err("File chuyển mã rỗng.".to_string());
+    }
+
+    Ok(CatalogTranscodeResult {
+        path: output_path.to_string_lossy().to_string(),
+        file_name,
+        mime_type: mime_type.to_string(),
+        original_size_bytes: std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0),
+        size_bytes,
+    })
+}
+
 #[tauri::command]
 fn rust_ui_get_snapshot(
     user_id: Option<String>,
@@ -3218,6 +3391,8 @@ pub fn run() {
             ai_smart_dj_next,
             get_default_download_directory,
             download_track,
+            transcode_catalog_upload,
+            extract_audio_cover_data_url,
             trim_memory,
             set_efficiency_mode,
             set_performance_mode,

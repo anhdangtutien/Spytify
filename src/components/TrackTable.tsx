@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, GripVertical, AudioLines } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpytifyBrandLogo } from './Icons';
 import { Track } from '../types';
 import { HoverMarquee } from './HoverMarquee';
 import { optimizeThumbnailUrl, handleImageError } from '../utils/trackUtils';
+import { getTrackLocalDownloadState } from '../utils/downloadOptions';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 
 interface TrackTableProps {
   tracks: Track[];
+  localTracks?: Track[];
   currentTrack: Track | null;
   isPlaying: boolean;
   favorites: Set<string>;
@@ -37,6 +39,7 @@ const OVERSCAN = 6;
 
 export const TrackTable: React.FC<TrackTableProps> = React.memo(({
   tracks,
+  localTracks,
   currentTrack,
   isPlaying,
   favorites,
@@ -387,9 +390,9 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
         );
       case 'catalog':
         return (
-          <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141418] text-white border border-white/20 whitespace-nowrap shrink-0">
-            <HardDrive className="w-3 h-3 text-white shrink-0" />
-            <span className="whitespace-nowrap">LIBRARY</span>
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141418] text-white border border-[#ff2a55]/35 whitespace-nowrap shrink-0">
+            <SpytifyBrandLogo className="w-3 h-3 rounded-[3px]" iconClassName="w-full h-full" accentColor="#ff2a55" />
+            <span className="whitespace-nowrap">SPYTIFY</span>
           </div>
         );
       default:
@@ -496,7 +499,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
       )}
 
       {/* Header — Spy Minimalist with native sorting */}
-      <div className="grid grid-cols-[36px_minmax(0,1fr)_auto] sm:grid-cols-[36px_minmax(0,1fr)_76px_96px] md:grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_90px_110px] px-2 sm:px-3 py-2 border-b border-[#141418] text-[10px] font-bold text-[#666677] uppercase tracking-wider font-mono">
+      <div className="grid grid-cols-[36px_minmax(0,1fr)_auto] sm:grid-cols-[36px_minmax(0,1fr)_76px_126px] md:grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_90px_156px] px-2 sm:px-3 py-2 border-b border-[#141418] text-[10px] font-bold text-[#666677] uppercase tracking-wider font-mono">
         <span 
           onClick={() => { setSortBy('default'); setSortAsc(true); }}
           className="text-center cursor-pointer hover:text-white transition-colors"
@@ -554,6 +557,17 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
             )
           );
           const isFav = favorites.has(track.id);
+          const downloadState = getTrackLocalDownloadState(
+            track,
+            localTracks || tracks.filter((t) => t.source === 'local')
+          );
+          const isDownloaded =
+            track.source === 'local' ||
+            (track.source === 'youtube'
+              ? downloadState.hasLocalVideo
+              : downloadState.hasLocalAudio);
+          const hasAudioOnlyYoutube =
+            track.source === 'youtube' && downloadState.hasLocalAudio && !downloadState.hasLocalVideo;
 
           return (
             <div
@@ -586,7 +600,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                 borderLeftColor: isSelected ? accentColor : 'transparent',
                 backgroundColor: isSelected ? `${accentColor}18` : undefined,
               }}
-              className={`grid grid-cols-[36px_minmax(0,1fr)_auto] sm:grid-cols-[36px_minmax(0,1fr)_76px_96px] md:grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_90px_110px] items-center px-2 sm:px-3 rounded-md transition-all group select-none relative ${
+              className={`grid grid-cols-[36px_minmax(0,1fr)_auto] sm:grid-cols-[36px_minmax(0,1fr)_76px_126px] md:grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_90px_156px] items-center px-2 sm:px-3 rounded-md transition-all group select-none relative ${
                 canReorder ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
               } ${
                 draggedIdx === idx ? 'opacity-30 scale-[0.99] bg-white/5 pointer-events-none' : ''
@@ -738,7 +752,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
 
               {/* Col 5: Duration & Like & Add to Album */}
               <div className="flex items-center justify-end gap-0.5 sm:gap-2 text-[10px] sm:text-[11px] pr-0.5 sm:pr-1 font-mono text-[#666] flex-shrink-0">
-                {track.source !== 'local' && track.source !== 'catalog' && !track.is_downloaded && onDownloadTrack ? (
+                {track.source !== 'local' && track.source !== 'catalog' && !isDownloaded && onDownloadTrack ? (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -748,11 +762,21 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                     title={
                       downloadingTrackIds?.has(track.id)
                         ? getTranslation(language, 'download.downloading')
+                        : hasAudioOnlyYoutube
+                        ? pickLang(language, {
+                            vi: 'Đã có MP3 — tải thêm Video MP4',
+                            en: 'MP3 saved — download MP4 video',
+                            ja: 'MP3保存済み — MP4動画を追加',
+                            zh: '已保存 MP3 — 下载 MP4 视频',
+                            ko: 'MP3 저장됨 — MP4 비디오 추가',
+                          })
                         : getTranslation(language, 'download.downloadBtn')
                     }
                     className={`p-1 transition-colors cursor-pointer ${
                       downloadingTrackIds?.has(track.id)
                         ? 'text-[var(--accent-color, #ff2a55)] animate-pulse'
+                        : hasAudioOnlyYoutube
+                        ? 'text-cyan-400'
                         : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100 text-[#777] hover:text-white'
                     }`}
                   >
@@ -762,7 +786,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                       <Download className="w-3.5 h-3.5" />
                     )}
                   </button>
-                ) : (track.is_downloaded || track.source === 'local') ? (
+                ) : isDownloaded ? (
                   <span
                     title={getTranslation(language, 'download.downloaded')}
                     className="p-1 text-emerald-400 flex items-center justify-center"

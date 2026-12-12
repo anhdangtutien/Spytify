@@ -6,7 +6,7 @@ import {
   ChevronDown, ChevronUp, Disc, Activity, Sliders, SlidersHorizontal, Headphones, Tv, Pin,
   Laptop, Smartphone, AudioLines, Mic2, ListMusic, Maximize2
 } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpytifyBrandLogo } from './Icons';
 import { Track } from '../types';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, adjustVolumeByKey } from '../utils/trackUtils';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
@@ -65,6 +65,8 @@ interface PlayerBarProps {
   onToggleMv?: () => void;
   showMv?: boolean;
   hasLocalVideo?: boolean;
+  hasDownloadedAudio?: boolean;
+  hasDownloadedVideo?: boolean;
   isMobilePlayerOpen?: boolean;
   onToggleMobilePlayer?: (isOpen: boolean) => void;
   isConnectHostActive?: boolean;
@@ -111,6 +113,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleMv,
   showMv = false,
   hasLocalVideo = false,
+  hasDownloadedAudio = false,
+  hasDownloadedVideo = false,
   isMobilePlayerOpen: externalIsMobilePlayerOpen,
   onToggleMobilePlayer,
   isConnectHostActive = false,
@@ -307,6 +311,16 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     trackDurationSecs: currentTrack?.duration_secs,
   });
 
+  // A YouTube track only counts as fully downloaded once its MP4 exists.
+  // An audio-only download must still expose the download action for the video.
+  const isCurrentTrackDownloaded =
+    currentTrack?.source === 'local' ||
+    (currentTrack
+      ? currentTrack.source === 'youtube'
+        ? hasDownloadedVideo
+        : hasDownloadedAudio
+      : false);
+
   // Effective duration: if duration is 0 or unset, fallback immediately to track metadata duration_secs!
   const effectiveDuration = (duration > 0 && duration < 86400)
     ? duration
@@ -428,6 +442,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#16161c] text-white border border-white/20 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
             <AudiusIcon className="w-2.5 h-2.5 text-[var(--accent-color, #ff2a55)] shrink-0" />
             <span className="whitespace-nowrap">AUDIUS</span>
+          </span>
+        );
+      case 'catalog':
+        return (
+          <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded bg-[#141418] text-white border border-[#ff2a55]/35 inline-flex items-center gap-1.5 font-mono whitespace-nowrap shrink-0">
+            <SpytifyBrandLogo className="w-3 h-3 rounded-[3px]" iconClassName="w-full h-full" accentColor="#ff2a55" />
+            <span className="whitespace-nowrap">SPYTIFY</span>
           </span>
         );
       default:
@@ -641,16 +662,16 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               {onDownload && (
                 <button
                   onClick={() => onDownload(currentTrack)}
-                  disabled={isDownloading || currentTrack.source === 'local' || Boolean(currentTrack.is_downloaded)}
+                  disabled={isDownloading || isCurrentTrackDownloaded}
                   title={
-                    currentTrack.source === 'local' || currentTrack.is_downloaded
+                    isCurrentTrackDownloaded
                       ? getTranslation(language, 'download.downloaded')
                       : isDownloading
                       ? getTranslation(language, 'download.downloading')
                       : getTranslation(language, 'download.downloadBtn')
                   }
                   className={`hidden md:flex p-1.5 rounded-full transition-all cursor-pointer ${
-                    currentTrack.source === 'local' || currentTrack.is_downloaded
+                    isCurrentTrackDownloaded
                       ? 'text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20'
                       : isDownloading
                       ? 'text-[var(--accent-color, #ff2a55)] animate-pulse'
@@ -659,7 +680,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 >
                   {isDownloading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (currentTrack.source === 'local' || currentTrack.is_downloaded) ? (
+                  ) : (isCurrentTrackDownloaded) ? (
                     <Check className="w-4 h-4" />
                   ) : (
                     <Download className="w-4 h-4" />
@@ -1593,9 +1614,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <button
                 type="button"
                 onClick={() => onDownload(currentTrack)}
-                disabled={isDownloading || currentTrack.source === 'local' || Boolean(currentTrack.is_downloaded)}
+                disabled={isDownloading || isCurrentTrackDownloaded}
                 className={`flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer ${
-                  currentTrack.source === 'local' || currentTrack.is_downloaded
+                  isCurrentTrackDownloaded
                     ? 'text-emerald-400'
                     : isDownloading
                     ? 'text-white animate-pulse'
@@ -1604,19 +1625,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               >
                 {isDownloading ? (
                   <Loader2 className="w-4 h-4 animate-spin" style={{ color: accentColor }} />
-                ) : currentTrack.source === 'local' || currentTrack.is_downloaded ? (
+                ) : isCurrentTrackDownloaded ? (
                   <Check className="w-4 h-4" />
                 ) : (
                   <Download className="w-4 h-4" />
                 )}
                 <span className="text-[10px]">
                   {language === 'vi'
-                    ? currentTrack.source === 'local' || currentTrack.is_downloaded
+                    ? isCurrentTrackDownloaded
                       ? 'Đã tải'
                       : isDownloading
                       ? 'Đang tải...'
                       : 'Tải về'
-                    : currentTrack.source === 'local' || currentTrack.is_downloaded
+                    : isCurrentTrackDownloaded
                     ? 'Saved'
                     : isDownloading
                     ? 'Saving...'

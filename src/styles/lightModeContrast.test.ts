@@ -102,8 +102,10 @@ describe('Light mode CSS & contrast safeguards', () => {
       );
     };
 
-    expect(getReadableAccentColor('#FFFFFF', 'dark')).toBe('#FFFFFF');
-    expect(getReadableAccentColor('#FFE600', 'dark')).toBe('#FFE600');
+    expect(getReadableAccentColor('#FFFFFF', 'dark')).toBe('#ffffff');
+    const softenedGold = getReadableAccentColor('#FFE600', 'dark');
+    expect(softenedGold).toMatch(/^#[0-9a-f]{6}$/);
+    expect(luminance(softenedGold)).toBeGreaterThan(luminance('#FFE600'));
 
     expect(getReadableAccentColor('#FFFFFF', 'light')).toBe('#1f242d');
     expect(getReadableAccentColor('#fff', 'light')).toBe('#1f242d');

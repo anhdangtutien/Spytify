@@ -16,6 +16,21 @@ export interface CatalogAlbum {
   description?: string;
   visibility?: string;
   status?: string;
+  artist_id?: string | null;
+  created_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface CatalogArtist {
+  id: string;
+  user_id: string;
+  stage_name: string;
+  bio: string;
+  avatar_url?: string | null;
+  status: string;
+  review_note?: string | null;
+  reviewed_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -33,6 +48,9 @@ export interface CatalogTrack {
   mime_type?: string | null;
   size_bytes?: number | null;
   status: string;
+  artist_id?: string | null;
+  created_by?: string | null;
+  review_note?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -41,6 +59,9 @@ export interface CatalogData {
   albums: CatalogAlbum[];
   tracks: CatalogTrack[];
   isAdmin: boolean;
+  myArtist: CatalogArtist | null;
+  artistSubmissions: CatalogArtist[];
+  artists: CatalogArtist[];
 }
 
 export interface CatalogUploadTicket {
@@ -86,14 +107,86 @@ async function callCatalogApi(
   }
 }
 
-export async function fetchCatalog(includeDrafts = false): Promise<CatalogData | null> {
+export interface CatalogFetchResult {
+  data: CatalogData | null;
+  status: number;
+  error: string | null;
+}
+
+export async function fetchCatalogDetailed(includeDrafts = false): Promise<CatalogFetchResult> {
   const res = await callCatalogApi('list_catalog', { includeDrafts });
-  if (res.status !== 200 || !res.data?.ok) return null;
+  if (res.status !== 200 || !res.data?.ok) {
+    return {
+      data: null,
+      status: res.status,
+      error: typeof res.data?.error === 'string' ? res.data.error : null,
+    };
+  }
   return {
-    albums: Array.isArray(res.data.albums) ? res.data.albums : [],
-    tracks: Array.isArray(res.data.tracks) ? res.data.tracks : [],
-    isAdmin: Boolean(res.data.isAdmin),
+    data: {
+      albums: Array.isArray(res.data.albums) ? res.data.albums : [],
+      tracks: Array.isArray(res.data.tracks) ? res.data.tracks : [],
+      isAdmin: Boolean(res.data.isAdmin),
+      myArtist: res.data.myArtist || null,
+      artistSubmissions: Array.isArray(res.data.artistSubmissions) ? res.data.artistSubmissions : [],
+      artists: Array.isArray(res.data.artists) ? res.data.artists : [],
+    },
+    status: res.status,
+    error: null,
   };
+}
+
+export async function fetchCatalog(includeDrafts = false): Promise<CatalogData | null> {
+  const result = await fetchCatalogDetailed(includeDrafts);
+  return result.data;
+}
+
+export async function submitArtistProfile(input: {
+  stageName: string;
+  bio?: string;
+  avatarUrl?: string | null;
+}): Promise<CatalogArtist | null> {
+  const res = await callCatalogApi('submit_artist_profile', {
+    stageName: input.stageName,
+    bio: input.bio || '',
+    avatarUrl: input.avatarUrl || null,
+  });
+  return res.status === 200 && res.data?.ok && res.data.artist
+    ? (res.data.artist as CatalogArtist)
+    : null;
+}
+
+export async function deleteArtistProfile(artistId: string): Promise<boolean> {
+  const res = await callCatalogApi('delete_artist_profile', { artistId });
+  return res.status === 200 && Boolean(res.data?.ok);
+}
+
+export async function reviewArtistProfile(
+  artistId: string,
+  decision: 'approved' | 'rejected' | 'changes_requested',
+  note = ''
+): Promise<boolean> {
+  const res = await callCatalogApi('review_artist_profile', {
+    artistId,
+    decision,
+    note,
+  });
+  return res.status === 200 && Boolean(res.data?.ok);
+}
+
+export async function reviewCatalogTrack(
+  trackId: string,
+  decision: 'published' | 'rejected' | 'changes_requested',
+  note = ''
+): Promise<CatalogTrack | null> {
+  const res = await callCatalogApi('review_track', {
+    trackId,
+    decision,
+    note,
+  });
+  return res.status === 200 && res.data?.ok && res.data.track
+    ? (res.data.track as CatalogTrack)
+    : null;
 }
 
 export async function ensureCatalogAlbum(

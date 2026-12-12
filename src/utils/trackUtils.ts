@@ -56,6 +56,43 @@ export function deduplicateTracks(tracks: Track[]): Track[] {
 }
 
 /**
+ * Keeps the local downloaded copy of a track and hides the matching online row.
+ * The online row itself is not deleted, so another device without the local file
+ * can still fall back to its original YouTube/stream URL.
+ */
+export function deduplicateTracksPreferLocal(tracks: Track[]): Track[] {
+  const base = deduplicateTracks(tracks);
+  const localDurations = new Map<string, number[]>();
+  const localSourceUrls = new Set<string>();
+
+  for (const track of base) {
+    if (track.source !== 'local') continue;
+    const key = (track.title || '').trim().toLowerCase();
+    if (!key) continue;
+    const list = localDurations.get(key) || [];
+    list.push(Number(track.duration_secs) || 0);
+    localDurations.set(key, list);
+    if (track.source_url) localSourceUrls.add(track.source_url.trim().toLowerCase());
+  }
+
+  if (localDurations.size === 0) return base;
+
+  return base.filter(track => {
+    if (track.source === 'local') return true;
+    if (track.path_or_url && localSourceUrls.has(track.path_or_url.trim().toLowerCase())) {
+      return false;
+    }
+    const key = (track.title || '').trim().toLowerCase();
+    const durations = key ? localDurations.get(key) : undefined;
+    if (!durations) return true;
+    const onlineDuration = Number(track.duration_secs) || 0;
+    return !durations.some(localDuration =>
+      !localDuration || !onlineDuration || Math.abs(localDuration - onlineDuration) <= 3
+    );
+  });
+}
+
+/**
  * Returns either '#000000' or '#ffffff' depending on background brightness
  * to ensure maximum contrast and readability on any custom theme color.
  */
@@ -85,6 +122,24 @@ function srgbToLinear(c: number): number {
 
 function getRelativeLuminance(r: number, g: number, b: number): number {
   return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+
+function softenAccentColor(hexColor: string, ratio = 0.14): string {
+  let clean = hexColor.trim().toLowerCase();
+  if (clean === 'white') clean = '#ffffff';
+  if (clean.startsWith('#')) clean = clean.slice(1);
+  if (clean.length === 3 && /^[0-9a-f]{3}$/.test(clean)) {
+    clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+  }
+  if (!/^[0-9a-f]{6}$/.test(clean)) return hexColor;
+  const mix = (value: number) =>
+    Math.round(value + (255 - value) * ratio)
+      .toString(16)
+      .padStart(2, '0');
+  const r = parseInt(clean.substring(0, 2), 16);
+  const g = parseInt(clean.substring(2, 4), 16);
+  const b = parseInt(clean.substring(4, 6), 16);
+  return `#${mix(r)}${mix(g)}${mix(b)}`;
 }
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
@@ -126,8 +181,8 @@ export function getReadableAccentColor(
   hexColor?: string,
   themeMode: 'dark' | 'light' = 'dark'
 ): string {
-  if (!hexColor) return '#ff2a55';
-  if (themeMode !== 'light') return hexColor;
+  if (!hexColor) return '#ff4a6e';
+  if (themeMode !== 'light') return softenAccentColor(hexColor);
 
   let clean = hexColor.trim();
   if (clean.toLowerCase() === 'white') clean = '#ffffff';

@@ -1,9 +1,9 @@
 ﻿import React, { useState } from 'react';
 import { 
   Search, FolderPlus, HardDrive, Heart, Sparkles, User as UserIcon, LogIn, Home, Layers,
-  PanelLeftClose, PanelLeftOpen, Wand2, Zap, AudioLines, Library
+  PanelLeftClose, PanelLeftOpen, Wand2, Zap, AudioLines
 } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, SpytifyArtistIcon, ModernHomeIcon } from './Icons';
 import { ViewType, User } from '../types';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { CURRENT_VERSION } from '../services/updater';
@@ -214,13 +214,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           ) : undefined,
           communityUnreadCount
         )}
-        {navItem('albums', getTranslation(language, 'nav.myAlbums'), <Layers className="w-4 h-4" />,
-          <span className="text-[10px] text-zinc-500 font-mono">{albumCount}</span>
-        )}
         {currentUser && navItem(
           'music_catalog',
-          language === 'vi' ? 'Kho nhạc' : 'Music Library',
-          <Library className="w-4 h-4" />
+          'Spytify Artist',
+          <SpytifyArtistIcon className="w-4 h-4" />
         )}
       </div>
 
@@ -242,6 +239,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
       {/* Library Nav Items */}
       <div className={`flex-1 overflow-y-auto space-y-0.5 ${isCollapsed ? 'px-2' : 'mt-1 px-3'}`}>
+        {navItem('albums', getTranslation(language, 'nav.myAlbums'), <Layers className="w-4 h-4" />,
+          <span className="text-[10px] text-zinc-500 font-mono">{albumCount}</span>
+        )}
         {navItem('local', getTranslation(language, 'nav.localMusic'), <HardDrive className="w-4 h-4" />,
           <span className="text-[10px] text-[#666] font-mono">{localTrackCount}</span>
         )}

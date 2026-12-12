@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Search, Loader2, Play, Music, Disc3, Sparkles, ArrowUpRight, ArrowLeft, X, History, FolderPlus, Check, ListMusic, ListPlus, ListStart } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon } from './Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo } from './Icons';
 import { SearchResult, Track } from '../types';
+import { CatalogArtist, CatalogTrack } from '../services/catalog';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle } from '../utils/trackUtils';
 import { BROWSE_CATEGORIES, BrowseCategoryItem, getBrowseCategoryLabel } from '../utils/browseCategories';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
@@ -20,6 +21,9 @@ interface SearchViewProps {
   onAddToAlbum?: (track: Track) => void;
   onAddToQueue?: (track: Track) => void;
   onPlayNext?: (track: Track) => void;
+  catalogTracks?: CatalogTrack[];
+  catalogArtists?: CatalogArtist[];
+  onPlayCatalogTrack?: (track: CatalogTrack) => void;
 }
 
 const POPULAR = ['Die With A Smile', 'APT. ROSÉ', 'Sơn Tùng M-TP', 'Creepy Nuts', 'Alan Walker', 'V-Pop 2025', 'Lo-Fi Beats', 'Billie Eilish'];
@@ -123,6 +127,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onAddToAlbum,
   onAddToQueue,
   onPlayNext,
+  catalogTracks = [],
+  catalogArtists = [],
+  onPlayCatalogTrack,
 }) => {
   const [queuedBadgeKey, setQueuedBadgeKey] = useState<string | null>(null);
   const queuedBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -319,7 +326,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
           .filter(t => t.title.toLowerCase().includes(q.toLowerCase()) || t.artist.toLowerCase().includes(q.toLowerCase()))
           .map(t => t.title)
           .slice(0, 3);
-        const combined = Array.from(new Set([...localMatches, ...remoteSug])).slice(0, 7);
+        const spytifyArtistMatches = catalogArtists
+          .filter(a => a.stage_name.toLowerCase().includes(q.toLowerCase()))
+          .map(a => a.stage_name)
+          .slice(0, 3);
+        const combined = Array.from(new Set([...spytifyArtistMatches, ...localMatches, ...remoteSug])).slice(0, 7);
         setSuggestions(combined);
         if (combined.length > 0) {
           setShowSuggestions(true);
@@ -330,7 +341,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     }, 200);
 
     return () => clearTimeout(timer);
-  }, [query, isTyping, localTracks]);
+  }, [query, isTyping, localTracks, catalogArtists]);
 
   const doSearch = async (q: string, f: Filter) => {
     const trimmed = q.trim();
@@ -474,6 +485,21 @@ export const SearchView: React.FC<SearchViewProps> = ({
     t.artist.toLowerCase().includes(query.toLowerCase())
   );
 
+  const catalogQuery = query.trim().toLowerCase();
+  const matchedCatalogArtists = catalogArtists
+    .filter(artist =>
+      !catalogQuery ||
+      artist.stage_name.toLowerCase().includes(catalogQuery) ||
+      artist.bio.toLowerCase().includes(catalogQuery)
+    )
+    .slice(0, 10);
+  const matchedCatalogTracks = catalogTracks
+    .filter(track =>
+      catalogQuery &&
+      `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(catalogQuery)
+    )
+    .slice(0, 12);
+
   const onlineSourceCounts = React.useMemo(() => {
     const counts: Record<OnlineSource, number> = { youtube: 0, soundcloud: 0, audius: 0 };
     for (const r of results) {
@@ -501,6 +527,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     if (source === 'youtube') return <YoutubeIcon className={`${cls} text-[#ff4e6b]`} />;
     if (source === 'soundcloud') return <SoundCloudIcon className={`${cls} text-orange-400`} />;
     if (source === 'audius') return <AudiusIcon className={`${cls}`} style={{ color: accentColor }} />;
+    if (source === 'catalog') return <SpytifyBrandLogo className={`${cls} rounded`} iconClassName="w-full h-full" accentColor={accentColor} />;
     return <Disc3 className={`${cls} text-white`} />;
   };
 
@@ -812,6 +839,86 @@ export const SearchView: React.FC<SearchViewProps> = ({
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {(matchedCatalogArtists.length > 0 || matchedCatalogTracks.length > 0) && (
+        <div className="mb-7">
+          <div className="flex items-center justify-between gap-2 mb-3.5">
+            <h3 className="text-lg sm:text-xl font-black text-white tracking-tight flex items-center gap-2">
+              <SpytifyBrandLogo className="w-5 h-5 rounded-md" iconClassName="w-full h-full" accentColor={accentColor} />
+              {pickLang(language, { vi: 'Nghệ sĩ Spytify', en: 'Spytify Artists', ja: 'Spytify アーティスト', zh: 'Spytify 艺术家', ko: 'Spytify 아티스트' })}
+            </h3>
+            <span className="text-[10px] font-mono text-zinc-500 uppercase">
+              {pickLang(language, { vi: 'Kho nhạc riêng', en: 'Official catalog', ja: '公式カタログ', zh: '官方曲库', ko: '공식 카탈로그' })}
+            </span>
+          </div>
+
+          {matchedCatalogArtists.length > 0 && (
+            <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1 mb-3">
+              {matchedCatalogArtists.map(artist => (
+                <button
+                  key={artist.id}
+                  type="button"
+                  onClick={() => {
+                    setQuery(artist.stage_name);
+                    void doSearch(artist.stage_name, filter);
+                  }}
+                  className="w-28 shrink-0 text-left rounded-xl border border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.07] p-2 transition-colors cursor-pointer"
+                >
+                  <div className="w-full aspect-square rounded-lg overflow-hidden mb-1.5 bg-[#09090c] border border-white/[0.08]">
+                    {artist.avatar_url ? (
+                      <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover" onError={e => handleImageError(e, artist.stage_name)} />
+                    ) : (
+                      <span className="w-full h-full flex items-center justify-center text-zinc-500"><Music className="w-5 h-5" /></span>
+                    )}
+                  </div>
+                  <p className="text-[11px] font-semibold truncate">{artist.stage_name}</p>
+                  <p className="text-[9px] text-zinc-500 truncate">
+                    {catalogTracks.filter(t => t.artist.trim().toLowerCase() === artist.stage_name.trim().toLowerCase()).length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {matchedCatalogTracks.length > 0 && (
+            <div className="flex flex-col space-y-1">
+              {matchedCatalogTracks.map(track => (
+                <div
+                  key={track.id}
+                  onClick={() => onPlayCatalogTrack?.(track)}
+                  className="flex items-center gap-3 px-3 py-2 rounded-xl border bg-[#09090c] hover:bg-white/[0.05] border-white/[0.05] hover:border-white/[0.12] transition-colors cursor-pointer group"
+                >
+                  <div className="w-6 flex items-center justify-center flex-shrink-0 text-[11px] font-mono text-zinc-500">
+                    <Play className="w-3.5 h-3.5 fill-current text-white" />
+                  </div>
+                  <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e] border border-white/[0.06]">
+                    {track.cover_url ? (
+                      <img src={optimizeThumbnailUrl(track.cover_url, track.id)} alt={track.title} className="w-full h-full object-cover" onError={e => handleImageError(e, track.id)} loading="lazy" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[#555]"><Music className="w-4 h-4" /></div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs sm:text-[13px] font-semibold text-white truncate">{sanitizeTrackTitle(track.title)}</p>
+                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">{track.artist}</p>
+                  </div>
+                  <div className="flex items-center gap-2.5 flex-shrink-0">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[10px] font-mono uppercase text-zinc-400">
+                      {sourceIcon('catalog', true)}
+                      <span className="hidden xs:inline">SPYTIFY</span>
+                    </span>
+                    {track.duration_secs > 0 && (
+                      <span className="text-[11px] font-mono text-zinc-500 w-10 text-right hidden sm:block">
+                        {formatResultDuration(track.duration_secs)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

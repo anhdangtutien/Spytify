@@ -31,6 +31,7 @@ interface LibraryAlbumViewProps {
   folderPath?: string | null;
   sourceTintColor: string;
   tracks: Track[];
+  localTracks?: Track[];
   currentTrack: Track | null;
   isPlaying: boolean;
   favorites: Set<string>;
@@ -70,6 +71,7 @@ export const LibraryAlbumView: React.FC<LibraryAlbumViewProps> = ({
   folderPath,
   sourceTintColor,
   tracks,
+  localTracks,
   currentTrack,
   isPlaying,
   favorites,
@@ -731,6 +733,7 @@ export const LibraryAlbumView: React.FC<LibraryAlbumViewProps> = ({
       <div className="px-2 sm:px-5 pb-6">
         <TrackTable
           tracks={tracks}
+          localTracks={localTracks}
           currentTrack={currentTrack}
           isPlaying={isPlaying}
           favorites={favorites}
