@@ -2157,7 +2157,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       {pickLang(language, { vi: 'Quay lại tất cả Album', en: 'Back to all albums', ja: 'アルバム一覧に戻る', zh: '返回全部专辑', ko: '앨범 목록으로 돌아가기' })}
                     </button>
                   </div>
-                  <div className="flex flex-col items-center gap-5 p-5 sm:flex-row sm:items-end sm:p-6">
+                  <div className="-mt-1 flex flex-col items-center gap-5 p-4 sm:flex-row sm:items-end sm:p-5">
                   <div
                     data-keep-dark="true"
                     onClick={() => {
@@ -2165,7 +2165,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist, coverUrl: selectedAlbum.cover_url || '', description: selectedAlbum.description || '' }));
                     }}
                     title={pickLang(language, { vi: 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album', en: 'Click to edit cover or album details', ja: 'カバーまたはアルバムを編集', zh: '点击编辑封面或专辑', ko: '커버 또는 앨범 편집' })}
-                    className="relative h-48 w-48 shrink-0 cursor-pointer group/cover sm:h-56 sm:w-56"
+                    className="relative h-56 w-56 shrink-0 cursor-pointer group/cover sm:h-60 sm:w-60 lg:h-64 lg:w-64"
                   >
                     <div className="pointer-events-none absolute inset-0 z-[1] rounded-2xl border border-white/[0.14] bg-[#181820] opacity-0 transition-all duration-300 ease-out group-hover/cover:-translate-y-3 group-hover/cover:translate-x-4 group-hover/cover:rotate-[4.5deg] group-hover/cover:opacity-100" />
                     <div className="pointer-events-none absolute inset-0 z-[2] rounded-2xl border border-white/[0.16] bg-[#121219] opacity-0 transition-all duration-300 ease-out group-hover/cover:-translate-y-1.5 group-hover/cover:translate-x-2 group-hover/cover:rotate-[2.2deg] group-hover/cover:opacity-100" />
@@ -2192,7 +2192,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       <p className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${mutedCls}`}>
                         {pickLang(language, { vi: 'Album Nghệ sĩ Spytify', en: 'Spytify Artist Album', ja: 'Spytify アーティスト・アルバム', zh: 'Spytify 艺术家专辑', ko: 'Spytify 아티스트 앨범' })}
                       </p>
-                      <h1 className="mt-1.5 break-words text-2xl font-black leading-tight tracking-tight sm:text-4xl lg:text-5xl">
+                      <h1 className="mt-1.5 break-words text-3xl font-black leading-tight tracking-tight sm:text-5xl lg:text-6xl">
                         {selectedAlbum.title}
                       </h1>
                                             <p className="mt-2 line-clamp-2 text-xs text-zinc-400 sm:text-sm">
