@@ -69,7 +69,7 @@ impl AudioPlayerManager {
                     };
                     (url, dur)
                 }
-                TrackSource::Audius | TrackSource::SoundCloud => {
+                TrackSource::Audius | TrackSource::SoundCloud | TrackSource::Catalog => {
                     let url = if track.source == TrackSource::Audius && !track.path_or_url.starts_with("http") {
                         format!("https://api.audius.co/v1/tracks/{}/stream?app_name=Spytify", track.path_or_url)
                     } else {

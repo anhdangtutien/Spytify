@@ -1,7 +1,7 @@
 ﻿import React, { useState } from 'react';
 import { 
   Search, FolderPlus, HardDrive, Heart, Sparkles, User as UserIcon, LogIn, Home, Layers,
-  PanelLeftClose, PanelLeftOpen, Wand2, Zap, AudioLines
+  PanelLeftClose, PanelLeftOpen, Wand2, Zap, AudioLines, Library
 } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './Icons';
 import { ViewType, User } from '../types';
@@ -23,6 +23,7 @@ interface SidebarProps {
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   communityUnreadCount?: number;
+  isAdmin?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
@@ -40,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   isCollapsed: controlledCollapsed,
   onToggleCollapse,
   communityUnreadCount = 0,
+  isAdmin = false,
 }) => {
   const [internalCollapsed, setInternalCollapsed] = useState<boolean>(() => {
     try {
@@ -214,6 +216,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         )}
         {navItem('albums', getTranslation(language, 'nav.myAlbums'), <Layers className="w-4 h-4" />,
           <span className="text-[10px] text-zinc-500 font-mono">{albumCount}</span>
+        )}
+        {isAdmin && navItem(
+          'music_catalog',
+          language === 'vi' ? 'Kho nhạc' : 'Music Library',
+          <Library className="w-4 h-4" />
         )}
       </div>
 

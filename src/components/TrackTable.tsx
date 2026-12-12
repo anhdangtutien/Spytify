@@ -385,6 +385,13 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
             <span className="whitespace-nowrap">AUDIUS</span>
           </div>
         );
+      case 'catalog':
+        return (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141418] text-white border border-white/20 whitespace-nowrap shrink-0">
+            <HardDrive className="w-3 h-3 text-white shrink-0" />
+            <span className="whitespace-nowrap">LIBRARY</span>
+          </div>
+        );
       default:
         return (
           <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#141418] text-white border border-white/20 whitespace-nowrap shrink-0">
@@ -731,7 +738,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
 
               {/* Col 5: Duration & Like & Add to Album */}
               <div className="flex items-center justify-end gap-0.5 sm:gap-2 text-[10px] sm:text-[11px] pr-0.5 sm:pr-1 font-mono text-[#666] flex-shrink-0">
-                {track.source !== 'local' && !track.is_downloaded && onDownloadTrack ? (
+                {track.source !== 'local' && track.source !== 'catalog' && !track.is_downloaded && onDownloadTrack ? (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();

@@ -795,6 +795,7 @@ impl Downloader {
                     Err("Không thể xác định luồng âm thanh SoundCloud để tải.".to_string())
                 }
             }
+            TrackSource::Catalog => Err("Catalog tracks are streamed privately and cannot be downloaded.".to_string()),
             TrackSource::Local => {
                 // Already a local track on disk
                 Ok(track.clone())

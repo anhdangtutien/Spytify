@@ -541,6 +541,38 @@ DROP POLICY IF EXISTS "Spytify chat images upload" ON storage.objects;
 CREATE POLICY "Spytify chat images upload" ON storage.objects
 FOR INSERT TO authenticated
 WITH CHECK (bucket_id = 'spytify-chat-images');
+
+-- Private music catalog
+CREATE TABLE IF NOT EXISTS public.catalog_albums (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL DEFAULT 'Unknown Artist',
+    release_year INTEGER, cover_url TEXT, description TEXT,
+    visibility TEXT NOT NULL DEFAULT 'private', status TEXT NOT NULL DEFAULT 'published',
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+CREATE TABLE IF NOT EXISTS public.catalog_tracks (
+    id TEXT PRIMARY KEY,
+    album_id TEXT REFERENCES public.catalog_albums(id) ON DELETE CASCADE,
+    track_no INTEGER NOT NULL DEFAULT 1, title TEXT NOT NULL,
+    artist TEXT NOT NULL DEFAULT 'Unknown Artist', album TEXT NOT NULL DEFAULT '',
+    duration_secs INTEGER NOT NULL DEFAULT 0, cover_url TEXT, storage_path TEXT,
+    mime_type TEXT, size_bytes BIGINT, checksum_sha256 TEXT,
+    status TEXT NOT NULL DEFAULT 'pending', created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+CREATE INDEX IF NOT EXISTS idx_catalog_tracks_album ON public.catalog_tracks(album_id, track_no);
+CREATE INDEX IF NOT EXISTS idx_catalog_tracks_status ON public.catalog_tracks(status);
+ALTER TABLE public.catalog_albums ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.catalog_tracks ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.catalog_albums FROM anon, authenticated;
+REVOKE ALL ON public.catalog_tracks FROM anon, authenticated;
+GRANT ALL ON public.catalog_albums TO service_role;
+GRANT ALL ON public.catalog_tracks TO service_role;
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('spytify-catalog-audio', 'spytify-catalog-audio', false, 104857600)
+ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 104857600;
 `;
 
 export const MAX_CHAT_FILE_SIZE = 1024 * 1024;

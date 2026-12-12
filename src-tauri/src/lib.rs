@@ -603,6 +603,214 @@ async fn fetch_artist_portrait(artist_name: String) -> Result<Option<String>, St
 }
 
 #[tauri::command]
+async fn resolve_track_artwork(
+    title: String,
+    artist: String,
+    album: Option<String>,
+) -> Result<Option<String>, String> {
+    let clean_title = title.trim().to_string();
+    let clean_artist = artist.trim().to_string();
+    let clean_album = album.unwrap_or_default().trim().to_string();
+    if clean_title.is_empty() {
+        return Ok(None);
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(7))
+        .user_agent("Spytify/1.4.6 (https://spytify.stream)")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let normalized_title = clean_title.to_lowercase();
+    let normalized_artist = clean_artist.to_lowercase();
+    let title_matches = |candidate: &str| {
+        let value = candidate.to_lowercase();
+        !normalized_title.is_empty()
+            && (value == normalized_title
+                || value.contains(&normalized_title)
+                || normalized_title.contains(&value))
+    };
+    let artist_matches = |candidate: &str| {
+        normalized_artist.is_empty()
+            || candidate.to_lowercase().contains(&normalized_artist)
+            || normalized_artist.contains(&candidate.to_lowercase())
+    };
+
+    // 1. Deezer: track search exposes album.cover_xl / cover_big.
+    let deezer_query = format!(
+        "track:\"{}\" artist:\"{}\"",
+        clean_title.replace('"', " "),
+        clean_artist.replace('"', " ")
+    );
+    if let Ok(res) = client
+        .get("https://api.deezer.com/search")
+        .query(&[("q", deezer_query.as_str()), ("limit", "8")])
+        .send()
+        .await
+    {
+        if res.status().is_success() {
+            if let Ok(json) = res.json::<serde_json::Value>().await {
+                let items = json
+                    .get("data")
+                    .and_then(|value| value.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                let mut best: Option<(bool, bool, u64, String)> = None;
+                for item in items {
+                    let Some(candidate_title) = item.get("title").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    let candidate_artist = item
+                        .get("artist")
+                        .and_then(|v| v.get("name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let cover = item
+                        .get("album")
+                        .and_then(|v| v.get("cover_xl"))
+                        .or_else(|| item.get("album").and_then(|v| v.get("cover_big")))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    if !cover.starts_with("http") {
+                        continue;
+                    }
+                    let exact_title = candidate_title.to_lowercase() == normalized_title;
+                    let exact_artist = !normalized_artist.is_empty()
+                        && candidate_artist.to_lowercase() == normalized_artist;
+                    if !title_matches(candidate_title) || !artist_matches(candidate_artist) {
+                        continue;
+                    }
+                    let rank = item
+                        .get("rank")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let candidate = (exact_title, exact_artist, rank, cover.to_string());
+                    let is_better = match &best {
+                        None => true,
+                        Some(current) => {
+                            (candidate.0, candidate.1, candidate.2)
+                                > (current.0, current.1, current.2)
+                        }
+                    };
+                    if is_better {
+                        best = Some(candidate);
+                    }
+                }
+                if let Some((_, _, _, cover)) = best {
+                    return Ok(Some(cover));
+                }
+            }
+        }
+    }
+
+    // 2. iTunes Search API fallback.
+    let itunes_term = if clean_artist.is_empty() {
+        clean_title.clone()
+    } else {
+        format!("{} {}", clean_artist, clean_title)
+    };
+    if let Ok(res) = client
+        .get("https://itunes.apple.com/search")
+        .query(&[
+            ("term", itunes_term.as_str()),
+            ("entity", "song"),
+            ("limit", "8"),
+        ])
+        .send()
+        .await
+    {
+        if res.status().is_success() {
+            if let Ok(json) = res.json::<serde_json::Value>().await {
+                let items = json
+                    .get("results")
+                    .and_then(|value| value.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                for item in items {
+                    let candidate_title = item
+                        .get("trackName")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let candidate_artist = item
+                        .get("artistName")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    if !title_matches(candidate_title) || !artist_matches(candidate_artist) {
+                        continue;
+                    }
+                    let raw = item
+                        .get("artworkUrl100")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    if raw.starts_with("http") {
+                        return Ok(Some(raw.replace("100x100bb", "600x600bb")));
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. MusicBrainz + Cover Art Archive fallback.
+    let mb_query = if clean_artist.is_empty() {
+        format!("recording:\"{}\"", clean_title.replace('"', " "))
+    } else {
+        format!(
+            "recording:\"{}\" AND artist:\"{}\"",
+            clean_title.replace('"', " "),
+            clean_artist.replace('"', " ")
+        )
+    };
+    if let Ok(res) = client
+        .get("https://musicbrainz.org/ws/2/recording/")
+        .query(&[("query", mb_query.as_str()), ("fmt", "json"), ("limit", "8")])
+        .send()
+        .await
+    {
+        if res.status().is_success() {
+            if let Ok(json) = res.json::<serde_json::Value>().await {
+                let recordings = json
+                    .get("recordings")
+                    .and_then(|value| value.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                for recording in recordings {
+                    let candidate_title = recording
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    if !title_matches(candidate_title) {
+                        continue;
+                    }
+                    let releases = recording
+                        .get("releases")
+                        .and_then(|value| value.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    for release in releases {
+                        let Some(release_id) = release.get("id").and_then(|v| v.as_str()) else {
+                            continue;
+                        };
+                        if !release_id.is_empty() {
+                            return Ok(Some(format!(
+                                "https://coverartarchive.org/release/{}/front-500",
+                                release_id
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Album name can improve ambiguous artist-only lookups in future; keep it referenced
+    // so callers can pass it without triggering an unused warning.
+    let _ = clean_album;
+    Ok(None)
+}
+
+#[tauri::command]
 async fn resolve_youtube_music_stream(
     video_id: String,
     title: String,
@@ -3014,6 +3222,7 @@ pub fn run() {
             set_efficiency_mode,
             set_performance_mode,
             fetch_artist_portrait,
+            resolve_track_artwork,
             get_lan_stream_info,
             resolve_youtube_music_stream,
             check_youtube_embeddable,

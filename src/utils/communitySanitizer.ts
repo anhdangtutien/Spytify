@@ -17,6 +17,7 @@ const ALLOWED_TRACK_SOURCES = new Set<Track['source']>([
   'youtube',
   'soundcloud',
   'audius',
+  'catalog',
 ]);
 
 function coerceCleanString(raw: unknown, maxLen: number, fallback = ''): string {
@@ -51,7 +52,7 @@ export function sanitizeTrackPathOrUrl(raw: unknown, source: Track['source']): s
   if (!trimmed || trimmed.startsWith('-') || /[\u0000-\u001f\u007f]/.test(trimmed)) {
     return null;
   }
-  if (source === 'soundcloud' || source === 'audius') {
+  if (source === 'soundcloud' || source === 'audius' || source === 'catalog') {
     if (/\s/.test(trimmed) || !/^https:\/\//i.test(trimmed)) {
       return null;
     }

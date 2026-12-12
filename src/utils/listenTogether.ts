@@ -165,6 +165,8 @@ export function buildListenTogetherUrl(options: {
     options.track.source === 'audius' ||
     options.track.source === 'local'
       ? options.track.source
+      : options.track.source === 'catalog'
+      ? 'local'
       : 'youtube';
 
   const shortSource = SOURCE_TO_SHORT[source];

@@ -1,4 +1,4 @@
-export type TrackSource = 'local' | 'youtube' | 'soundcloud' | 'audius';
+export type TrackSource = 'local' | 'youtube' | 'soundcloud' | 'audius' | 'catalog';
 
 export interface Track {
   id: string;
@@ -111,6 +111,7 @@ export type ViewType =
   | 'favorites'
   | 'albums'
   | 'soundcloud'
+  | 'music_catalog'
   | 'profile'
   | 'ai_mix'
   | 'community';

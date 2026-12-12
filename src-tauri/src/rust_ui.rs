@@ -312,6 +312,7 @@ impl RustUiEngine {
                 TrackSource::YouTube => "YT MUSIC",
                 TrackSource::Audius => "AUDIUS 320K",
                 TrackSource::SoundCloud => "SOUNDCLOUD",
+                TrackSource::Catalog => "LIBRARY",
             };
             let fav_color = if is_fav { "#ff2a55" } else { "#555566" };
             let fav_icon = if is_fav { "♥" } else { "♡" };

@@ -20,6 +20,7 @@ pub enum TrackSource {
     YouTube,
     Audius,
     SoundCloud,
+    Catalog,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

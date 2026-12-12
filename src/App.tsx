@@ -89,6 +89,7 @@ const LibraryAlbumView = lazy(() => import('./components/LibraryAlbumView').then
 const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
 const AiMixView = lazy(() => import('./components/AiMixView').then(m => ({ default: m.AiMixView })));
 const AlbumsView = lazy(() => import('./components/AlbumsView').then(m => ({ default: m.AlbumsView })));
+const MusicCatalogView = lazy(() => import('./components/MusicCatalogView').then(m => ({ default: m.MusicCatalogView })));
 const AddToAlbumModal = lazy(() => import('./components/AddToAlbumModal').then(m => ({ default: m.AddToAlbumModal })));
 const CreateAlbumFromSelectionModal = lazy(() => import('./components/CreateAlbumFromSelectionModal').then(m => ({ default: m.CreateAlbumFromSelectionModal })));
 const DownloadOptionsModal = lazy(() => import('./components/DownloadOptionsModal').then(m => ({ default: m.DownloadOptionsModal })));
@@ -129,6 +130,7 @@ import {
   isRealPasswordHash,
 } from './services/supabase';
 import { ensureOfficialCommunityServerForUser } from './services/officialCommunityServer';
+import { isAdminUser } from './services/adminAuth';
 import { cloudGetAccountPauseStatus, cloudSetAccountPaused } from './services/accountLifecycle';
 import {
   cloudFetchReadState,
@@ -8375,7 +8377,7 @@ export default function App() {
           showNotification(getTranslation(language, 'toast.sourceNotFound'));
         }
 
-      } else if (track.source === 'audius') {
+      } else if (track.source === 'audius' || track.source === 'catalog') {
         if (ytUnavailableTimerRef.current) clearTimeout(ytUnavailableTimerRef.current);
         clearYtLoadTimers();
         try { invoke('stop_track').catch(() => {}); } catch {}
@@ -8393,7 +8395,7 @@ export default function App() {
         try {
           let streamUrl = track.path_or_url;
           try {
-            if (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co')) {
+            if (track.source === 'audius' && (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co'))) {
               const resolved = await invoke<string>('resolve_audius_stream', { urlOrId: streamUrl });
               if (resolved) streamUrl = resolved;
             }
@@ -8409,7 +8411,9 @@ export default function App() {
             playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, streamUrl, targetVol);
             if (!playedViaBrowser && playSessionIdRef.current === myPlaySession) {
               try {
-                const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
+                const fallback = track.source === 'catalog'
+                ? null
+                : await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
                 if (fallback) {
                   streamUrl = fallback;
                   playedViaBrowser = await playAudiusInAudioElement(onlineAudio1Ref.current, fallback, targetVol);
@@ -8448,7 +8452,7 @@ export default function App() {
           if (playSessionIdRef.current !== myPlaySession) return;
 
           if (!playedViaBrowser) {
-            const switched = await fallbackAudiusToYoutube(track, myPlaySession);
+            const switched = track.source === 'catalog' ? false : await fallbackAudiusToYoutube(track, myPlaySession);
             if (!switched && playSessionIdRef.current === myPlaySession) {
               isPlayingRef.current = false;
               setIsPlaying(false);
@@ -8666,7 +8670,7 @@ export default function App() {
         }, 3800);
       }
 
-    } else if (track.source === 'audius') {
+    } else if (track.source === 'audius' || track.source === 'catalog') {
       activeAudioChannelRef.current = inAudioChannel;
       onlineAudioRef.current = inAudio;
       audiusResolvingSessionRef.current = myPlaySession;
@@ -8674,7 +8678,7 @@ export default function App() {
       try {
         let streamUrl = track.path_or_url;
         try {
-          if (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co')) {
+          if (track.source === 'audius' && (!streamUrl.includes('/tracks/cidstream/') || streamUrl.includes('audius.co'))) {
             const resolved = await invoke<string>('resolve_audius_stream', { urlOrId: streamUrl });
             if (resolved) streamUrl = resolved;
           }
@@ -8686,7 +8690,9 @@ export default function App() {
           started = await playAudiusInAudioElement(inAudio, streamUrl, 0);
           if (!started && playSessionIdRef.current === myPlaySession) {
             try {
-              const fallback = await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
+              const fallback = track.source === 'catalog'
+                ? null
+                : await invoke<string>('resolve_audius_stream', { urlOrId: track.path_or_url });
               if (fallback) {
                 streamUrl = fallback;
                 started = await playAudiusInAudioElement(inAudio, fallback, 0);
@@ -8715,7 +8721,7 @@ export default function App() {
           isPlayingRef.current = true;
           setIsPlaying(true);
         } else {
-          const switched = await fallbackAudiusToYoutube(track, myPlaySession);
+          const switched = track.source === 'catalog' ? false : await fallbackAudiusToYoutube(track, myPlaySession);
           if (switched) return;
           if (playSessionIdRef.current === myPlaySession) {
             showNotification(getTranslation(language, 'toast.audiusError'));
@@ -8759,7 +8765,7 @@ export default function App() {
     setIsCrossfading(true);
     crossfadeActiveRef.current = true;
 
-    const outUsesAudio = outSource === 'local' || outSource === 'audius' || (outSource === 'youtube' && previousYtWasFallbackAudio);
+    const outUsesAudio = outSource === 'local' || outSource === 'audius' || outSource === 'catalog' || (outSource === 'youtube' && previousYtWasFallbackAudio);
 
     if (crossfadeTimerRef.current) clearInterval(crossfadeTimerRef.current);
     crossfadeTimerRef.current = setInterval(() => {
@@ -8789,6 +8795,7 @@ export default function App() {
       const inUsesAudio =
         track.source === 'local' ||
         track.source === 'audius' ||
+        track.source === 'catalog' ||
         (track.source === 'youtube' && (inYtUsesDirectStream || ytMusicFallbackActiveRef.current));
       const activeInAudio = track.source === 'youtube' ? (onlineAudioRef.current || inAudio) : inAudio;
 
@@ -12057,6 +12064,7 @@ export default function App() {
               isCollapsed={isSidebarCollapsed}
               onToggleCollapse={toggleSidebarCollapse}
               communityUnreadCount={communityUnreadCount}
+              isAdmin={isAdminUser(currentUser)}
             />
           </div>
         )}
@@ -12091,6 +12099,7 @@ export default function App() {
                 language={language}
                 isCollapsed={false}
                 communityUnreadCount={communityUnreadCount}
+                isAdmin={isAdminUser(currentUser)}
               />
             </div>
           </div>
@@ -12280,7 +12289,18 @@ export default function App() {
               />
             )}
 
-            {currentView === 'albums' ? (
+            {currentView === 'music_catalog' ? (
+              <Suspense fallback={null}>
+                <MusicCatalogView
+                  language={language}
+                  accentColor={activeAccentColor}
+                  themeMode={themeMode}
+                  isAdmin={isAdminUser(currentUser)}
+                  onPlayTrack={handlePlayTrack}
+                  showNotification={showNotification}
+                />
+              </Suspense>
+            ) : currentView === 'albums' ? (
               <Suspense fallback={null}>
                 <AlbumsView
                   albums={albums}
