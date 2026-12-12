@@ -922,9 +922,24 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     if (!form.album.trim() && !form.artist.trim()) return;
     setArtworkLoading(true);
     try {
-      const url = await resolveTrackArtwork(form.album || form.artist, form.artist, form.album);
+      const album = form.album.trim();
+      const artist = form.artist.trim();
+      const queries = [
+        { title: album || artist, artist, album },
+        { title: album, artist: '', album },
+        { title: artist, artist: '', album: '' },
+      ].filter(query => query.title.trim());
+      const seen = new Set<string>();
+      let url: string | null = null;
+      for (const query of queries) {
+        const key = `${query.title}|${query.artist}|${query.album}`.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        url = await resolveTrackArtwork(query.title, query.artist, query.album || undefined);
+        if (url) break;
+      }
       if (url) {
-        setForm(prev => ({ ...prev, coverUrl: url }));
+        setForm(prev => ({ ...prev, coverUrl: url as string }));
       } else {
         showNotification(
           pickLang(language, {

@@ -380,22 +380,47 @@ export async function resolveTrackArtwork(
     if (url) return url;
   } catch {}
   try {
-    const term = [cleanArtist, cleanTitle].filter(Boolean).join(' ');
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=5`
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    const items = Array.isArray(data?.results) ? data.results : [];
     const normalizedArtist = cleanArtist.toLowerCase();
     const normalizedTitle = cleanTitle.toLowerCase();
-    const best =
-      items.find((item: any) =>
-        String(item?.artistName || '').toLowerCase().includes(normalizedArtist) &&
-        String(item?.trackName || '').toLowerCase().includes(normalizedTitle)
-      ) || items[0];
-    const raw = typeof best?.artworkUrl100 === 'string' ? best.artworkUrl100 : '';
-    return raw ? raw.replace(/100x100bb/g, '600x600bb') : null;
+    const normalizedAlbum = (album || '').trim().toLowerCase();
+    const searchArtwork = async (term: string, entity: 'song' | 'album') => {
+      if (!term.trim()) return null;
+      const res = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=${entity}&limit=8`
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+      const items = Array.isArray(data?.results) ? data.results : [];
+      const best =
+        items.find((item: any) => {
+          const artist = String(item?.artistName || '').toLowerCase();
+          const name = String(
+            entity === 'album' ? item?.collectionName || '' : item?.trackName || ''
+          ).toLowerCase();
+          const artistOk = !normalizedArtist || artist.includes(normalizedArtist);
+          const nameOk =
+            entity === 'album'
+              ? !normalizedAlbum || name.includes(normalizedAlbum) || normalizedAlbum.includes(name)
+              : !normalizedTitle || name.includes(normalizedTitle) || normalizedTitle.includes(name);
+          return artistOk && nameOk;
+        }) || items[0];
+      const raw = typeof best?.artworkUrl100 === 'string' ? best.artworkUrl100 : '';
+      return raw ? raw.replace(/100x100bb/g, '600x600bb') : null;
+    };
+
+    const songUrl = await searchArtwork(
+      [cleanArtist, cleanTitle].filter(Boolean).join(' '),
+      'song'
+    );
+    if (songUrl) return songUrl;
+    if (album) {
+      const albumUrl = await searchArtwork(
+        [cleanArtist, album].filter(Boolean).join(' '),
+        'album'
+      );
+      if (albumUrl) return albumUrl;
+    }
+    return null;
   } catch {
     return null;
   }
