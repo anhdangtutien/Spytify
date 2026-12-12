@@ -403,6 +403,21 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     });
   }, [query, tracks, activeBrowseArtist, trackBelongsToArtist]);
 
+  // Mouse wheel scrolls the catalog carousels horizontally (artists & albums).
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      const target = event.target as HTMLElement | null;
+      const row = target?.closest?.('.catalog-x-scroll') as HTMLElement | null;
+      if (!row || row.scrollWidth <= row.clientWidth) return;
+      const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      if (!delta) return;
+      event.preventDefault();
+      row.scrollLeft += delta;
+    };
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, []);
   const selectedArtistAlbums = useMemo(() => {
     if (!selectedArtist) return [];
     const name = selectedArtist.stage_name.trim().toLowerCase();
@@ -1877,7 +1892,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 </button>
               )}
             </div>
-            <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            <div className="catalog-x-scroll flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
               {filteredArtists.map(artist => {
                 const active = activeBrowseArtist?.id === artist.id;
                 const albumCount = albums.filter(album => albumBelongsToArtist(album, artist)).length;
@@ -1889,7 +1904,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       setArtistFilter(prev => (prev === artist.id ? null : artist.id));
                       setSelectedAlbumId(null);
                     }}
-                    className={`w-28 shrink-0 text-left rounded-xl border p-2 transition-colors cursor-pointer relative group ${
+                    className={`w-36 sm:w-40 shrink-0 text-left rounded-xl border p-2 transition-colors cursor-pointer relative group ${
                       active
                         ? 'border-[var(--catalog-accent)] bg-white/[0.07]'
                         : isLight
@@ -2030,7 +2045,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                   })}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                <div className="catalog-x-scroll flex gap-3 overflow-x-auto no-scrollbar pb-1">
                   {filteredAlbums.map(album => {
                     const albumTracks = tracks.filter(track => trackBelongsToAlbum(track, album));
                     const pendingCount = albumTracks.filter(track => track.status !== 'published').length;
@@ -2039,7 +2054,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       <div
                         key={album.id}
                         onClick={() => setSelectedAlbumId(prev => (prev === album.id ? null : album.id))}
-                        className={`rounded-xl border overflow-hidden group cursor-pointer transition-colors ${cardCls} ${
+                        className={`w-40 sm:w-44 shrink-0 rounded-xl border overflow-hidden group cursor-pointer transition-colors ${cardCls} ${
                           isSelected ? 'ring-1' : 'hover:border-white/20'
                         }`}
                         style={isSelected ? { borderColor: accentColor, boxShadow: `0 0 0 1px ${accentColor}` } : undefined}

@@ -100,6 +100,17 @@ const CREATOR_POOL: CreatorSuggestion[] = [
   { name: 'xQc', handle: '@xQc', tag: 'Streamer', color: '#868e96', category: 'gaming' },
   { name: 'IShowSpeed', handle: '@IShowSpeed', tag: 'Streamer', color: '#7048e8', category: 'entertainment' },
   { name: 'Kai Cenat', handle: '@KaiCenat', tag: 'Streamer', color: '#0c8599', category: 'entertainment' },
+  // More streamers / creators so the shelf stays full and carousel-ready.
+  { name: 'Jynxzi', handle: '@Jynxzi', tag: 'Streamer', color: '#e8590c', category: 'gaming' },
+  { name: 'Ludwig', handle: '@Ludwig', tag: 'Streamer', color: '#7048e8', category: 'gaming' },
+  { name: 'Tyler1', handle: '@loltyler1', tag: 'Streamer', color: '#c92a2a', category: 'gaming' },
+  { name: 'Adin Ross', handle: '@AdinRoss', tag: 'Streamer', color: '#1971c2', category: 'entertainment' },
+  { name: 'Pokimane', handle: '@pokimane', tag: 'Streamer', color: '#d6336c', category: 'entertainment' },
+  { name: 'Valkyrae', handle: '@Valkyrae', tag: 'Streamer', color: '#f06595', category: 'entertainment' },
+  { name: 'Linus Tech Tips', handle: '@LinusTechTips', tag: 'Công nghệ', color: '#1c7ed6', category: 'tech' },
+  { name: 'Veritasium', handle: '@Veritasium', tag: 'Khoa học', color: '#0b7285', category: 'science' },
+  { name: 'Kurzgesagt', handle: '@Kurzgesagt', tag: 'Khoa học', color: '#2b8a3e', category: 'science' },
+  { name: 'Gordon Ramsay', handle: '@GordonRamsay', tag: 'Ẩm thực', color: '#e67700', category: 'entertainment' },
 ];
 
 // First-time users get exactly one representative channel per topic.
