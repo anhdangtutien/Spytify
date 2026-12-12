@@ -11989,10 +11989,10 @@ export default function App() {
             effectiveIsMiniBar || !hasLocalMp4Video || (!showYoutubeVideo && !isMobilePlayerOpen)
               ? 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
               : isMobilePlayerOpen
-              ? `fixed rounded-3xl overflow-hidden bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)] border border-white/20 transition-all duration-300 ${
+              ? `fixed rounded-3xl overflow-hidden bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)] border border-white/20 transition-all duration-300 flex items-center justify-center ${
                   showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
                 }`
-              : `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(ytVideoSizeMode)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${
+              : `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(ytVideoSizeMode)} md:flex md:items-center md:justify-center md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${
                   ytDragPos ? '' : 'md:transition-all md:duration-300'
                 }`
           }
@@ -12055,7 +12055,7 @@ export default function App() {
             onError={() => {
               setHasLocalMp4Video(false);
             }}
-            className="relative z-[1] w-full h-full object-contain bg-transparent"
+            className="relative z-[1] max-w-full max-h-full w-auto h-auto object-contain bg-transparent"
           />
         </div>
       )}
