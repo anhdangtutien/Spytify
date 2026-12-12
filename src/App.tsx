@@ -177,7 +177,7 @@ import {
 } from './utils/playedOnlineLibrary';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix, SharedAlbumEmbed } from './types';
-import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal, Loader2 } from 'lucide-react';
+import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './components/Icons';
 import { VoiceInviteDeck } from './components/VoiceInviteDeck';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode, pickLang } from './locales/i18n';
@@ -2291,6 +2291,13 @@ export default function App() {
     } catch {}
     return 'bottom-right';
   });
+  const [isYtVideoExpanded, setIsYtVideoExpanded] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('spytify_yt_video_expanded') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [ytDragPos, setYtDragPos] = useState<{ x: number; y: number } | null>(null);
   const [ytDragHoverCorner, setYtDragHoverCorner] = useState<YtWindowCorner | null>(null);
   const ytDragRef = useRef<{
@@ -4019,6 +4026,22 @@ export default function App() {
     } catch {}
   };
 
+  const ytFloatingPositionClass = 'md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)]';
+  const ytVideoWindowSizeClass = (expanded: boolean) =>
+    expanded
+      ? 'md:w-[720px] md:h-[405px]'
+      : 'md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video';
+
+  const toggleYtVideoExpanded = () => {
+    setIsYtVideoExpanded(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('spytify_yt_video_expanded', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const handleYtWindowDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button')) return;
@@ -4149,6 +4172,22 @@ export default function App() {
             );
           })}
         </div>
+        <button
+          type="button"
+          onClick={toggleYtVideoExpanded}
+          className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
+          title={
+            isYtVideoExpanded
+              ? language === 'vi'
+                ? 'Thu nhỏ video'
+                : 'Shrink video'
+              : language === 'vi'
+              ? 'Phóng to video'
+              : 'Enlarge video'
+          }
+        >
+          {isYtVideoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+        </button>
         <button
           type="button"
           onClick={handleToggleYoutubeVideo}
@@ -11655,11 +11694,31 @@ export default function App() {
         <div
           aria-hidden="true"
           style={getYtCornerStyle(ytDragHoverCorner)}
-          className="hidden md:block fixed z-[58] pointer-events-none rounded-2xl border-2 border-dashed border-white/40 bg-white/[0.06] backdrop-blur-xs transition-all duration-150 w-[300px] sm:w-[320px] lg:w-[360px] h-[169px] sm:h-[180px] lg:h-[202px]"
+          className={`hidden md:block fixed z-[58] pointer-events-none rounded-2xl border-2 border-dashed border-white/40 bg-white/[0.06] backdrop-blur-xs transition-all duration-150 ${ytVideoWindowSizeClass(isYtVideoExpanded)}`}
         />
       )}
 
       {/* YouTube iframe Channel 1 — mounts over mobile cover art slot or desktop cinema theater */}
+      {/* Ambient cover glow behind the floating video window */}
+      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || (currentTrack?.source === 'local' && hasLocalMp4Video)) && (
+        <div
+          aria-hidden="true"
+          className={`hidden md:block fixed pointer-events-none z-[55] rounded-[32px] ${ytFloatingPositionClass} ${ytVideoWindowSizeClass(isYtVideoExpanded)}`}
+          style={{
+            ...getDesktopYtCssVars(),
+            backgroundImage: currentTrack?.cover_art
+              ? `url("${currentTrack.cover_art}")`
+              : `radial-gradient(circle at 50% 40%, ${activeAccentColor}66, transparent 70%)`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            filter: 'blur(30px) saturate(1.35)',
+            opacity: 0.55,
+            transform: 'scale(1.06)',
+            boxShadow: `0 0 80px ${activeAccentColor}55`,
+          }}
+        />
+      )}
+
       {ytIframeSrc1 && (
         <div
           data-yt-floating-window="true"
@@ -11673,7 +11732,7 @@ export default function App() {
                       showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-100'
                     }`
                   : (showYoutubeVideo
-                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
+                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(isYtVideoExpanded)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
                       : 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-0 md:-left-[9999px] md:w-[320px] md:h-[180px] md:overflow-hidden md:opacity-0 md:pointer-events-none'
                     ))
               : 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -11775,7 +11834,7 @@ export default function App() {
                       showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-100'
                     }`
                   : (showYoutubeVideo
-                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
+                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(isYtVideoExpanded)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
                       : 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-0 md:-left-[9999px] md:w-[320px] md:h-[180px] md:overflow-hidden md:opacity-0 md:pointer-events-none'
                     ))
               : 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -11875,7 +11934,7 @@ export default function App() {
               ? `fixed rounded-3xl overflow-hidden bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)] border border-white/20 transition-all duration-300 ${
                   showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
                 }`
-              : `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${
+              : `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(isYtVideoExpanded)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${
                   ytDragPos ? '' : 'md:transition-all md:duration-300'
                 }`
           }
