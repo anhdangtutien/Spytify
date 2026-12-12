@@ -1176,7 +1176,23 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   const recentArtistsScrollRef = useRef<HTMLDivElement | null>(null);
   const top10ScrollRef = useRef<HTMLDivElement | null>(null);
 
-
+  // Vertical mouse-wheel drives horizontal carousels on the shelves marked
+  // with .spytify-wheel-x (Daily/Weekly Mix and the YouTube creator shelf).
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      const target = event.target as HTMLElement | null;
+      const row = target?.closest?.('.spytify-wheel-x') as HTMLElement | null;
+      if (!row || row.scrollWidth <= row.clientWidth) return;
+      const delta =
+        Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      if (!delta) return;
+      event.preventDefault();
+      row.scrollLeft += delta;
+    };
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const scrollMixTracklist = (direction: 'left' | 'right') => {
     if (mixTracklistRef.current) {
@@ -1721,7 +1737,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
           </span>
         </div>
 
-        <div className="spytify-cv-section flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1">
+        <div className="spytify-cv-section spytify-wheel-x flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1">
           {mixes.map((mix) => {
             const posterSrc = mix.heroCover || mix.cover_art || mix.mosaicCovers[0] || '';
             return (
@@ -2756,7 +2772,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
             </h2>
           </div>
         </div>
-        <div className="spytify-cv-section flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1">
+        <div className="spytify-cv-section spytify-wheel-x flex items-stretch gap-3.5 overflow-x-auto hover-scrollbar scroll-smooth py-1">
           {creatorSuggestionList.map(creator => {
             const avatar = creatorAvatars[creator.handle];
             return (
