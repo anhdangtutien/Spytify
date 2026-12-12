@@ -1598,7 +1598,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
 
   return (
     <div className={`h-full overflow-y-auto no-scrollbar ${shellCls}`}>
-      <div className={`${selectedAlbum ? 'max-w-none px-3 py-3' : 'max-w-6xl px-5 py-6'} mx-auto space-y-5`}>
+      <div className={`${selectedAlbum ? 'max-w-none px-0 py-0' : 'max-w-6xl px-5 py-6'} mx-auto space-y-5`}>
         <div className={`flex items-center justify-between gap-3 flex-wrap ${selectedAlbum ? 'hidden' : ''}`}>
           <div>
             <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
@@ -2177,13 +2177,13 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                     {selectedAlbum.cover_url && (<img src={optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'hero')} alt="" className="h-full w-full scale-110 object-cover opacity-25 blur-3xl" />)}
                     <div className="absolute inset-0 bg-black/40" />
                   </div>
-                  <div className="px-4 pt-4">
+                  <div className="px-4 pt-4 pb-2">
                     <button type="button" onClick={() => setSelectedAlbumId(null)} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold border border-white/15 hover:bg-white/10 cursor-pointer">
                       <ArrowLeft className="w-3.5 h-3.5" />
                       {pickLang(language, { vi: 'Quay lại tất cả Album', en: 'Back to all albums', ja: 'アルバム一覧に戻る', zh: '返回全部专辑', ko: '앨범 목록으로 돌아가기' })}
                     </button>
                   </div>
-                  <div className="-mt-1 flex flex-col items-center gap-6 p-4 sm:flex-row sm:items-end sm:gap-8 sm:p-5">
+                  <div className="-mt-2 flex flex-col items-center gap-6 px-4 py-10 sm:flex-row sm:items-end sm:gap-8 sm:px-5 sm:py-12">
                   <div
                     data-keep-dark="true"
                     onClick={() => {
@@ -2242,7 +2242,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div className="mt-2 mb-4 flex items-center justify-start gap-2 px-5 sm:px-6">
+                  <div className="mt-4 mb-4 flex items-center justify-start gap-2 px-5 sm:px-6">
                     <button
                       type="button"
                       disabled={selectedAlbumTracks.length === 0}
