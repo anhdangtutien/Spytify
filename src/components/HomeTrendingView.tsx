@@ -1174,7 +1174,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     if (heroArtists.length <= 1 || isHeroPaused) return;
     const timer = setInterval(() => {
       setHeroIndex(prev => (prev + 1) % heroArtists.length);
-    }, 6000);
+    }, 4200);
     return () => clearInterval(timer);
   }, [heroArtists.length, isHeroPaused]);
 

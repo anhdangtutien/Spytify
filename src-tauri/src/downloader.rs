@@ -623,7 +623,7 @@ impl Downloader {
         let cover_data = Self::fetch_cover_art_bytes(track.cover_art.as_deref()).await;
         let cover_ref = cover_data.as_ref().map(|(b, m)| (b.as_slice(), m.as_str()));
 
-        match track.source {
+        let result = match track.source {
             TrackSource::Audius => {
                 if !crate::proxy::is_allowed_upstream_stream_url(&track.path_or_url) {
                     return Err("URL Audius không hợp lệ.".to_string());
@@ -829,7 +829,15 @@ impl Downloader {
                 // Already a local track on disk
                 Ok(track.clone())
             }
+        };
+        if let Ok(downloaded) = &result {
+            if let Some((bytes, _mime)) = cover_data.as_ref() {
+                let audio_path = PathBuf::from(&downloaded.path_or_url);
+                let cover_path = audio_path.with_extension("jpg");
+                let _ = fs::write(&cover_path, bytes);
+            }
         }
+        result
     }
 
     async fn download_http_stream(url: &str, dest_path: &Path) -> Result<(), String> {
