@@ -1598,7 +1598,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
 
   return (
     <div className={`h-full overflow-y-auto no-scrollbar ${shellCls}`}>
-      <div className={`${selectedAlbum ? 'max-w-none' : 'max-w-6xl'} mx-auto px-5 py-6 space-y-5`}>
+      <div className={`${selectedAlbum ? 'max-w-none px-3 py-3' : 'max-w-6xl px-5 py-6'} mx-auto space-y-5`}>
         <div className={`flex items-center justify-between gap-3 flex-wrap ${selectedAlbum ? 'hidden' : ''}`}>
           <div>
             <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
@@ -2172,7 +2172,11 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               )}
 
               {selectedAlbum && (
-                <div className={`w-full rounded-2xl border overflow-hidden shadow-2xl backdrop-blur-xl ${isLight ? 'border-white/60 bg-white/55' : 'border-white/10 bg-white/[0.04]'}`}>
+                <div className={`relative w-full rounded-2xl border overflow-hidden shadow-2xl backdrop-blur-xl ${isLight ? 'border-white/60 bg-white/55' : 'border-white/10 bg-white/[0.04]'}`}>
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+                    {selectedAlbum.cover_url && (<img src={optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'hero')} alt="" className="h-full w-full scale-110 object-cover opacity-25 blur-3xl" />)}
+                    <div className="absolute inset-0 bg-black/40" />
+                  </div>
                   <div className="px-4 pt-4">
                     <button type="button" onClick={() => setSelectedAlbumId(null)} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold border border-white/15 hover:bg-white/10 cursor-pointer">
                       <ArrowLeft className="w-3.5 h-3.5" />
