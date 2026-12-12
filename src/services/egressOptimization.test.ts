@@ -184,11 +184,12 @@ describe('Supabase Egress & Cloudflare R2 optimizations', () => {
     expect(unconfiguredMock).toHaveBeenCalledTimes(1);
   });
 
-  it('wires uploadImageToR2 into chat, avatars, banners, and server icons in supabase.ts', () => {
+  it('wires uploadImageToR2 into chat, avatars, banners, servers, and bot avatars in supabase.ts', () => {
     expect(supabaseSource).toMatch(/uploadImageToR2\(\s*'chat'/);
-    expect(supabaseSource).toContain("uploadImageToR2('avatars', userId, resolvedAvatar)");
-    expect(supabaseSource).toContain("uploadImageToR2('banners', userId, resolvedBanner)");
+    expect(supabaseSource).toContain("uploadImageToR2('avatars', userId, compressedAvatar)");
+    expect(supabaseSource).toContain("uploadImageToR2('banners', userId, compressedBanner)");
     expect(supabaseSource).toContain("uploadImageToR2('servers', server.id, resolvedIcon)");
+    expect(supabaseSource).toMatch(/uploadImageToR2\(\s*'bots'/);
     expect(supabaseSource).toContain('uploadFileToR2(`${serverId}/${channelId}`, file)');
     expect(supabaseSource).toContain('export async function downloadChatFile(storagePath: string, publicUrl?: string)');
   });

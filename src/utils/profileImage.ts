@@ -398,6 +398,25 @@ export async function normalizeProfileImageWithCrop(
   }
 }
 
+/**
+ * Recompress a legacy data-URL profile image to the cropper's byte budget.
+ * Used before uploading older avatars/banners that were saved before R2 sync.
+ */
+export async function compressProfileImageDataUrl(
+  dataUrl: string,
+  kind: ProfileImageKind
+): Promise<string> {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return dataUrl;
+  const decoded = await decodeImageUrlSource(dataUrl);
+  try {
+    const preset = PROFILE_IMAGE_PRESETS[kind];
+    const crop = computeCoverCropRect(decoded.width, decoded.height, preset.width, preset.height);
+    return await normalizeProfileImageWithCrop(dataUrl, kind, crop);
+  } finally {
+    decoded.cleanup();
+  }
+}
+
 export const LOCAL_HD_BANNER_MAX_DIMENSION = 4096;
 
 /**

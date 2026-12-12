@@ -10,6 +10,7 @@ import {
   Check,
 } from 'lucide-react';
 import { LanguageCode, pickLang } from '../../locales/i18n';
+import { normalizeAvatarImage } from '../../utils/profileImage';
 
 export interface BotCustomizerModalProps {
   isOpen: boolean;
@@ -477,15 +478,19 @@ export const BotCustomizerModal: React.FC<BotCustomizerModalProps> = ({
                   className="hidden"
                   onChange={e => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      const reader = new FileReader();
-                      reader.onload = ev => {
-                        if (typeof ev.target?.result === 'string') {
-                          setBotDraftAvatar(ev.target.result);
-                        }
-                      };
-                      reader.readAsDataURL(file);
-                    }
+                    e.target.value = '';
+                    if (!file) return;
+                    normalizeAvatarImage(file)
+                      .then(url => setBotDraftAvatar(url))
+                      .catch(() => {
+                        const reader = new FileReader();
+                        reader.onload = ev => {
+                          if (typeof ev.target?.result === 'string') {
+                            setBotDraftAvatar(ev.target.result);
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      });
                   }}
                 />
               </label>

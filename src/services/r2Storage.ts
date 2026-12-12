@@ -1,6 +1,6 @@
 import { getApiAuthToken, resolveApiEndpoint } from './apiAuth';
 
-export type R2ImageFolder = 'chat' | 'avatars' | 'banners' | 'servers';
+export type R2ImageFolder = 'chat' | 'avatars' | 'banners' | 'servers' | 'bots';
 export type R2MediaFolder = R2ImageFolder | 'files';
 
 const DEFAULT_R2_UPLOAD_ENDPOINT = 'https://www.spytify.stream/api/r2-upload';

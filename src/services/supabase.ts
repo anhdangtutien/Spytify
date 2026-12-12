@@ -31,6 +31,7 @@ import {
   hasValidEmail,
 } from '../utils/authValidation';
 import { uploadFileToR2, uploadImageToR2 } from './r2Storage';
+import { compressProfileImageDataUrl } from '../utils/profileImage';
 
 const DEFAULT_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggfbbmdyughnhrmyrwea.supabase.co';
 const DEFAULT_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
@@ -1936,14 +1937,20 @@ export async function cloudSyncPush(userId: string, data: Partial<CloudUserData>
   try {
     let resolvedAvatar = data.avatar;
     if (typeof resolvedAvatar === 'string' && resolvedAvatar.startsWith('data:image/')) {
-      const r2AvatarUrl = await uploadImageToR2('avatars', userId, resolvedAvatar);
-      if (r2AvatarUrl) resolvedAvatar = r2AvatarUrl;
+      const compressedAvatar = await compressProfileImageDataUrl(resolvedAvatar, 'avatar').catch(
+        () => resolvedAvatar as string
+      );
+      const r2AvatarUrl = await uploadImageToR2('avatars', userId, compressedAvatar);
+      resolvedAvatar = r2AvatarUrl || compressedAvatar;
     }
 
     let resolvedBanner = data.banner;
     if (typeof resolvedBanner === 'string' && resolvedBanner.startsWith('data:image/')) {
-      const r2BannerUrl = await uploadImageToR2('banners', userId, resolvedBanner);
-      if (r2BannerUrl) resolvedBanner = r2BannerUrl;
+      const compressedBanner = await compressProfileImageDataUrl(resolvedBanner, 'banner').catch(
+        () => resolvedBanner as string
+      );
+      const r2BannerUrl = await uploadImageToR2('banners', userId, compressedBanner);
+      resolvedBanner = r2BannerUrl || compressedBanner;
     }
 
     // 1. Sync User Profile / Settings
@@ -3056,9 +3063,44 @@ export async function pushCloudServer(server: any): Promise<boolean> {
       const r2IconUrl = await uploadImageToR2('servers', server.id, resolvedIcon);
       if (r2IconUrl) resolvedIcon = r2IconUrl;
     }
+
+    const resolveBotAvatar = async (avatar: unknown, botId: string) => {
+      if (typeof avatar !== 'string' || !avatar.startsWith('data:image/')) return avatar;
+      const compressed = await compressProfileImageDataUrl(avatar, 'avatar').catch(() => avatar);
+      const r2Url = await uploadImageToR2(
+        'bots',
+        `${server.id}/${botId || 'bot'}`,
+        compressed
+      );
+      return r2Url || compressed;
+    };
+
+    const cleanCustomBots = Array.isArray(server.custom_bots)
+      ? await Promise.all(
+          server.custom_bots.map(async (bot: any) => ({
+            ...bot,
+            avatar: await resolveBotAvatar(bot?.avatar, String(bot?.id || 'bot')),
+          }))
+        )
+      : server.custom_bots;
+
+    const cleanChannels = Array.isArray(server.channels)
+      ? await Promise.all(
+          server.channels.map(async (channel: any) => ({
+            ...channel,
+            custom_bot_avatar: await resolveBotAvatar(
+              channel?.custom_bot_avatar,
+              String(channel?.dj_bot_id || channel?.id || 'bot')
+            ),
+          }))
+        )
+      : server.channels;
+
     const cleanServer = {
       ...server,
       icon: resolvedIcon,
+      ...(Array.isArray(server.custom_bots) ? { custom_bots: cleanCustomBots } : {}),
+      ...(Array.isArray(server.channels) ? { channels: cleanChannels } : {}),
       member_ids: cleanMemberIds,
       moderator_ids: cleanModeratorIds,
     };

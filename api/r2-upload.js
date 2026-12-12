@@ -7,7 +7,7 @@ import {
   sendJson,
 } from './_security.js';
 
-const ALLOWED_FOLDERS = new Set(['chat', 'avatars', 'banners', 'servers', 'files']);
+const ALLOWED_FOLDERS = new Set(['chat', 'avatars', 'banners', 'servers', 'bots', 'files']);
 const MAX_R2_IMAGE_BYTES = 1.5 * 1024 * 1024; // 1.5 MiB decoded binary limit
 const MAX_RAW_BODY_BYTES = 2.5 * 1024 * 1024;
 const DEFAULT_CACHE_CONTROL = 'public, max-age=31536000, immutable';

@@ -125,7 +125,8 @@ import {
   formatDmCallLogText,
   parseDmCallLogContent,
 } from '../utils/dmCallLogMessage';
-import { ProfileImageKind, normalizeChatImage, extractPastedImageFile, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
+import { ProfileImageKind, normalizeChatImage, normalizeAvatarImage, compressProfileImageDataUrl, extractPastedImageFile, dataUrlToBlob, getImageExtensionFromUrl } from '../utils/profileImage';
+import { uploadImageToR2 } from '../services/r2Storage';
 import {
   DEFAULT_MIC_SENSITIVITY,
   buildMicConstraints,
@@ -7837,7 +7838,22 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setIsServerSettingsOpen(false);
   };
 
-  const handleSaveBotConfig = (e?: React.FormEvent) => {
+  const resolveBotAvatarForR2 = async (
+    avatar: string | null | undefined,
+    botId: string
+  ): Promise<string> => {
+    const raw = typeof avatar === 'string' ? avatar : '';
+    if (!raw.startsWith('data:image/')) return raw;
+    const compressed = await compressProfileImageDataUrl(raw, 'avatar').catch(() => raw);
+    const url = await uploadImageToR2(
+      'bots',
+      `${selectedServer.id}/${botId || 'bot'}`,
+      compressed
+    );
+    return url || compressed;
+  };
+
+  const handleSaveBotConfig = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!canManageServer) {
       showVoiceToast(language === 'vi' ? 'Chỉ Chủ server và Mod mới có quyền tùy biến bot!' : 'Only Server Owner and Mod can customize bots!');
@@ -7872,11 +7888,12 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       : null;
 
     const existingBotProfile = registeredUsers.find(u => u.id === botId);
+    const resolvedBotAvatar = await resolveBotAvatarForR2(botDraftAvatar, botId);
     const savedBotProfile: CommunityUserProfile = {
       id: botId,
       username: existingBotProfile?.username || trimmedName.toLowerCase().replace(/\s+/g, '_'),
       display_name: trimmedName,
-      avatar: botDraftAvatar || existingBotProfile?.avatar || null,
+      avatar: resolvedBotAvatar || existingBotProfile?.avatar || null,
       role: trimmedTag,
       status: 'online',
       bio: isDemand
@@ -7930,7 +7947,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         const updatedChannel: CommunityChannel = {
           ...targetCh,
           custom_bot_name: trimmedName,
-          custom_bot_avatar: botDraftAvatar || undefined,
+          custom_bot_avatar: resolvedBotAvatar || undefined,
           custom_stream_url: cleanUrl || targetCh.custom_stream_url,
           custom_backup_streams: backupList.length > 0 ? backupList : targetCh.custom_backup_streams,
           is_loop_single: botDraftIsLoopSingle,
@@ -7945,7 +7962,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           is_radio: true,
           dj_bot_id: botId,
           custom_bot_name: trimmedName,
-          custom_bot_avatar: botDraftAvatar || undefined,
+          custom_bot_avatar: resolvedBotAvatar || undefined,
           custom_stream_url: cleanUrl,
           custom_backup_streams: backupList.length > 0 ? backupList : undefined,
           is_loop_single: botDraftIsLoopSingle,
@@ -9448,16 +9465,18 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setEditStationBotAvatarDraft(channel.custom_bot_avatar || '');
   };
 
-  const handleSaveStationEdit = () => {
+  const handleSaveStationEdit = async () => {
     if (!editingStationChannel) return;
     const cleanUrl = editStationUrlDraft.trim();
     const cleanBotName = editStationBotNameDraft.trim();
+    const djId = editingStationChannel.dj_bot_id || 'usr_host';
+    const resolvedBotAvatar = await resolveBotAvatarForR2(editStationBotAvatarDraft, djId);
     const updatedChannels = selectedServer.channels.map(c => {
       if (c.id === editingStationChannel.id) {
         return {
           ...c,
           custom_bot_name: cleanBotName || undefined,
-          custom_bot_avatar: editStationBotAvatarDraft || undefined,
+          custom_bot_avatar: resolvedBotAvatar || undefined,
           custom_stream_url: cleanUrl || undefined,
           custom_stream_title: editStationTitleDraft.trim() || undefined,
           custom_backup_streams: editStationBackupStreamsDraft.trim()
@@ -9473,14 +9492,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     });
 
     if (cleanBotName) {
-      const djId = editingStationChannel.dj_bot_id || 'usr_host';
       setRegisteredUsers(prev => {
         const exists = prev.some(u => u.id === djId);
         if (exists) {
           return prev.map(u => u.id === djId ? {
             ...u,
             display_name: cleanBotName,
-            avatar: editStationBotAvatarDraft || u.avatar,
+            avatar: resolvedBotAvatar || u.avatar,
           } : u);
         }
         return prev;
@@ -30427,15 +30445,19 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                         className="hidden"
                         onChange={e => {
                           const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onload = ev => {
-                              if (typeof ev.target?.result === 'string') {
-                                setEditStationBotAvatarDraft(ev.target.result);
-                              }
-                            };
-                            reader.readAsDataURL(file);
-                          }
+                          e.target.value = '';
+                          if (!file) return;
+                          normalizeAvatarImage(file)
+                            .then(url => setEditStationBotAvatarDraft(url))
+                            .catch(() => {
+                              const reader = new FileReader();
+                              reader.onload = ev => {
+                                if (typeof ev.target?.result === 'string') {
+                                  setEditStationBotAvatarDraft(ev.target.result);
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            });
                         }}
                       />
                     </label>
