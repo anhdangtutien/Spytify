@@ -91,6 +91,16 @@ const EMPTY_FORM: UploadFormState = {
   durationSecs: 0,
 };
 
+// Module-level cache so the Spytify Artist view keeps its data/filter/opened
+// album when the user switches views and comes back (no refetch flash).
+const catalogViewMemo: {
+  albums: CatalogAlbum[];
+  tracks: CatalogTrack[];
+  artists: CatalogArtist[];
+  artistFilter: string | null;
+  selectedAlbumId: string | null;
+} = { albums: [], tracks: [], artists: [], artistFilter: null, selectedAlbumId: null };
+
 interface PendingCatalogTrack {
   id: string;
   title: string;
@@ -198,16 +208,24 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     typeof window !== 'undefined' &&
     Boolean((window as any).__TAURI_INTERNALS__) &&
     !Boolean((window as any).__TAURI_WEB_SHIM__);
-  const [albums, setAlbums] = useState<CatalogAlbum[]>([]);
-  const [tracks, setTracks] = useState<CatalogTrack[]>([]);
+  const [albums, setAlbums] = useState<CatalogAlbum[]>(() => catalogViewMemo.albums);
+  const [tracks, setTracks] = useState<CatalogTrack[]>(() => catalogViewMemo.tracks);
   const [myArtist, setMyArtist] = useState<CatalogArtist | null>(null);
   const [artistSubmissions, setArtistSubmissions] = useState<CatalogArtist[]>([]);
-  const [artists, setArtists] = useState<CatalogArtist[]>([]);
-  const [artistFilter, setArtistFilter] = useState<string | null>(null);
+  const [artists, setArtists] = useState<CatalogArtist[]>(() => catalogViewMemo.artists);
+  const [artistFilter, setArtistFilter] = useState<string | null>(() => catalogViewMemo.artistFilter);
   const [selectedArtist, setSelectedArtist] = useState<CatalogArtist | null>(null);
-  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(() => catalogViewMemo.selectedAlbumId);
   const [expandedArtistAlbumId, setExpandedArtistAlbumId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => catalogViewMemo.albums.length === 0 && catalogViewMemo.tracks.length === 0);
+  // Persist the current catalog view state into the module-level memo.
+  useEffect(() => {
+    catalogViewMemo.albums = albums;
+    catalogViewMemo.tracks = tracks;
+    catalogViewMemo.artists = artists;
+    catalogViewMemo.artistFilter = artistFilter;
+    catalogViewMemo.selectedAlbumId = selectedAlbumId;
+  }, [albums, tracks, artists, artistFilter, selectedAlbumId]);
   const [catalogAuthError, setCatalogAuthError] = useState(false);
   const [query, setQuery] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -1580,7 +1598,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
 
   return (
     <div className={`h-full overflow-y-auto no-scrollbar ${shellCls}`}>
-      <div className="max-w-6xl mx-auto px-5 py-6 space-y-5">
+      <div className={`${selectedAlbum ? 'max-w-none' : 'max-w-6xl'} mx-auto px-5 py-6 space-y-5`}>
         <div className={`flex items-center justify-between gap-3 flex-wrap ${selectedAlbum ? 'hidden' : ''}`}>
           <div>
             <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
