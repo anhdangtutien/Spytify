@@ -2282,6 +2282,7 @@ export default function App() {
   }, [isPlaying, showYoutubeVideo, hasLocalMp4Video, localMp4VideoSrc, currentTime]);
   const [mobileMvRect, setMobileMvRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   type YtWindowCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  type YtVideoSizeMode = 'normal' | 'expanded' | 'full';
   const [ytWindowCorner, setYtWindowCorner] = useState<YtWindowCorner>(() => {
     try {
       const saved = localStorage.getItem('spytify_yt_window_corner');
@@ -2291,11 +2292,13 @@ export default function App() {
     } catch {}
     return 'bottom-right';
   });
-  const [isYtVideoExpanded, setIsYtVideoExpanded] = useState<boolean>(() => {
+  const [ytVideoSizeMode, setYtVideoSizeMode] = useState<YtVideoSizeMode>(() => {
     try {
-      return localStorage.getItem('spytify_yt_video_expanded') === 'true';
+      const saved = localStorage.getItem('spytify_yt_video_size_mode');
+      if (saved === 'normal' || saved === 'expanded' || saved === 'full') return saved;
+      return localStorage.getItem('spytify_yt_video_expanded') === 'true' ? 'expanded' : 'normal';
     } catch {
-      return false;
+      return 'normal';
     }
   });
   const [ytDragPos, setYtDragPos] = useState<{ x: number; y: number } | null>(null);
@@ -4027,16 +4030,40 @@ export default function App() {
   };
 
   const ytFloatingPositionClass = 'md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)]';
-  const ytVideoWindowSizeClass = (expanded: boolean) =>
-    expanded
-      ? 'md:w-[720px] md:h-[405px]'
-      : 'md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video';
+  const ytVideoWindowSizeClass = (mode: YtVideoSizeMode) => {
+    if (mode === 'full') {
+      return 'md:inset-0 md:w-auto md:h-auto md:min-h-0 md:rounded-none md:border-0 md:ring-0 md:z-[80]';
+    }
+    if (mode === 'expanded') {
+      return 'md:w-[720px] md:h-[405px]';
+    }
+    return 'md:w-[300px] md:sm:w-[320px] md:lg:w-[360px] md:h-[169px] md:sm:h-[180px] md:lg:h-[202px] md:min-h-[160px] md:aspect-video';
+  };
 
-  const toggleYtVideoExpanded = () => {
-    setIsYtVideoExpanded(prev => {
-      const next = !prev;
+  const getDesktopYtWindowStyle = (mode: YtVideoSizeMode): React.CSSProperties => {
+    if (mode === 'full') {
+      return {
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: 'auto',
+        height: 'auto',
+        zIndex: 80,
+        borderRadius: 0,
+        border: 'none',
+        boxShadow: 'none',
+      };
+    }
+    return getDesktopYtCssVars();
+  };
+
+  const toggleYtVideoSizeMode = () => {
+    setYtVideoSizeMode(prev => {
+      const next: YtVideoSizeMode = prev === 'normal' ? 'expanded' : prev === 'expanded' ? 'full' : 'normal';
       try {
-        localStorage.setItem('spytify_yt_video_expanded', String(next));
+        localStorage.setItem('spytify_yt_video_size_mode', next);
+        localStorage.setItem('spytify_yt_video_expanded', String(next !== 'normal'));
       } catch {}
       return next;
     });
@@ -4044,6 +4071,7 @@ export default function App() {
 
   const handleYtWindowDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if (ytVideoSizeMode === 'full') return;
     if ((e.target as HTMLElement).closest('button')) return;
     const container = e.currentTarget.closest('[data-yt-floating-window]') as HTMLElement | null;
     if (!container) return;
@@ -4174,19 +4202,23 @@ export default function App() {
         </div>
         <button
           type="button"
-          onClick={toggleYtVideoExpanded}
+          onClick={toggleYtVideoSizeMode}
           className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
           title={
-            isYtVideoExpanded
+            ytVideoSizeMode === 'full'
               ? language === 'vi'
                 ? 'Thu nhỏ video'
                 : 'Shrink video'
+              : ytVideoSizeMode === 'expanded'
+              ? language === 'vi'
+                ? 'Phóng to toàn bộ layout'
+                : 'Expand to full layout'
               : language === 'vi'
               ? 'Phóng to video'
               : 'Enlarge video'
           }
         >
-          {isYtVideoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          {ytVideoSizeMode === 'full' ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </button>
         <button
           type="button"
@@ -11694,18 +11726,18 @@ export default function App() {
         <div
           aria-hidden="true"
           style={getYtCornerStyle(ytDragHoverCorner)}
-          className={`hidden md:block fixed z-[58] pointer-events-none rounded-2xl border-2 border-dashed border-white/40 bg-white/[0.06] backdrop-blur-xs transition-all duration-150 ${ytVideoWindowSizeClass(isYtVideoExpanded)}`}
+          className={`hidden md:block fixed z-[58] pointer-events-none rounded-2xl border-2 border-dashed border-white/40 bg-white/[0.06] backdrop-blur-xs transition-all duration-150 ${ytVideoWindowSizeClass(ytVideoSizeMode)}`}
         />
       )}
 
       {/* YouTube iframe Channel 1 — mounts over mobile cover art slot or desktop cinema theater */}
       {/* Ambient cover glow behind the floating video window */}
-      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || (currentTrack?.source === 'local' && hasLocalMp4Video)) && (
+      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && ytVideoSizeMode !== 'full' && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || (currentTrack?.source === 'local' && hasLocalMp4Video)) && (
         <div
           aria-hidden="true"
-          className={`hidden md:block fixed pointer-events-none z-[55] rounded-[32px] ${ytFloatingPositionClass} ${ytVideoWindowSizeClass(isYtVideoExpanded)}`}
+          className={`hidden md:block fixed pointer-events-none z-[55] rounded-[32px] ${ytFloatingPositionClass} ${ytVideoWindowSizeClass(ytVideoSizeMode)}`}
           style={{
-            ...getDesktopYtCssVars(),
+            ...getDesktopYtWindowStyle(ytVideoSizeMode),
             backgroundImage: currentTrack?.cover_art
               ? `url("${currentTrack.cover_art}")`
               : `radial-gradient(circle at 50% 40%, ${activeAccentColor}66, transparent 70%)`,
@@ -11732,7 +11764,7 @@ export default function App() {
                       showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-100'
                     }`
                   : (showYoutubeVideo
-                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(isYtVideoExpanded)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
+                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(ytVideoSizeMode)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
                       : 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-0 md:-left-[9999px] md:w-[320px] md:h-[180px] md:overflow-hidden md:opacity-0 md:pointer-events-none'
                     ))
               : 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -11757,7 +11789,7 @@ export default function App() {
                       aspectRatio: showYoutubeVideo ? '16/9' : '1/1',
                       zIndex: showYoutubeVideo ? 95 : 91,
                     })
-              : getDesktopYtCssVars()
+              : getDesktopYtWindowStyle(ytVideoSizeMode)
           }
         >
           {/* Mobile Cover Art Overlay in "Ảnh bìa" mode */}
@@ -11834,7 +11866,7 @@ export default function App() {
                       showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-100'
                     }`
                   : (showYoutubeVideo
-                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(isYtVideoExpanded)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
+                      ? `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(ytVideoSizeMode)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${ytDragPos ? '' : 'md:transition-all md:duration-300'}`
                       : 'max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-0 md:-left-[9999px] md:w-[320px] md:h-[180px] md:overflow-hidden md:opacity-0 md:pointer-events-none'
                     ))
               : 'fixed top-0 -left-[9999px] w-[320px] h-[180px] overflow-hidden opacity-0 pointer-events-none'
@@ -11859,7 +11891,7 @@ export default function App() {
                       aspectRatio: showYoutubeVideo ? '16/9' : '1/1',
                       zIndex: showYoutubeVideo ? 95 : 91,
                     })
-              : getDesktopYtCssVars()
+              : getDesktopYtWindowStyle(ytVideoSizeMode)
           }
         >
           {/* Mobile Cover Art Overlay in "Ảnh bìa" mode */}
@@ -11934,7 +11966,7 @@ export default function App() {
               ? `fixed rounded-3xl overflow-hidden bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)] border border-white/20 transition-all duration-300 ${
                   showYoutubeVideo ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
                 }`
-              : `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(isYtVideoExpanded)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${
+              : `max-md:fixed max-md:bottom-[68px] max-md:left-3 max-md:w-12 max-md:h-12 max-md:rounded-lg max-md:overflow-hidden max-md:pointer-events-none max-md:z-0 max-md:opacity-100 md:fixed md:top-[var(--desktop-yt-top,auto)] md:right-[var(--desktop-yt-right,auto)] md:bottom-[var(--desktop-yt-bottom,auto)] md:left-[var(--desktop-yt-left,auto)] md:z-[60] ${ytVideoWindowSizeClass(ytVideoSizeMode)} md:rounded-2xl md:overflow-hidden md:bg-black md:shadow-[0_20px_50px_rgba(0,0,0,0.95)] md:border md:border-white/20 md:ring-1 md:ring-white/10 md:pointer-events-auto md:opacity-100 md:group/mv ${
                   ytDragPos ? '' : 'md:transition-all md:duration-300'
                 }`
           }
@@ -11958,7 +11990,7 @@ export default function App() {
                       aspectRatio: showYoutubeVideo ? '16/9' : '1/1',
                       zIndex: showYoutubeVideo ? 95 : 91,
                     })
-              : getDesktopYtCssVars()
+              : getDesktopYtWindowStyle(ytVideoSizeMode)
           }
         >
           {!isMobilePlayerOpen && hasLocalMp4Video && showYoutubeVideo && renderDesktopYtHeader('local-lossless')}
