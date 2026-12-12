@@ -217,7 +217,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {navItem('albums', getTranslation(language, 'nav.myAlbums'), <Layers className="w-4 h-4" />,
           <span className="text-[10px] text-zinc-500 font-mono">{albumCount}</span>
         )}
-        {isAdmin && navItem(
+        {currentUser && navItem(
           'music_catalog',
           language === 'vi' ? 'Kho nhạc' : 'Music Library',
           <Library className="w-4 h-4" />

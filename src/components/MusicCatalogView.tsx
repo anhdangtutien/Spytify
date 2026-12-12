@@ -285,19 +285,6 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   const cardCls = isLight ? 'bg-white border-slate-200' : 'bg-[#0e0e14] border-white/[0.08]';
   const mutedCls = isLight ? 'text-slate-500' : 'text-zinc-400';
 
-  if (!isAdmin) {
-    return (
-      <div className={`h-full flex items-center justify-center ${shellCls}`}>
-        <div className={`${cardCls} border rounded-2xl p-8 text-center`}>
-          <Library className="w-8 h-8 mx-auto mb-3" style={{ color: accentColor }} />
-          <p className="text-sm font-semibold">
-            {pickLang(language, { vi: 'Kho nhạc chỉ dành cho admin.', en: 'Music library is admin-only.', ja: '音楽ライブラリは管理者専用です。', zh: '音乐库仅限管理员。', ko: '음악 라이브러리는 관리자 전용입니다.' })}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className={`h-full overflow-y-auto no-scrollbar ${shellCls}`}>
       <div className="max-w-6xl mx-auto px-5 py-6 space-y-5">
@@ -327,15 +314,17 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 className="bg-transparent outline-none text-xs w-52 placeholder:text-zinc-500"
               />
             </div>
-            <button
-              type="button"
-              onClick={openUpload}
-              className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
-            >
-              <Plus className="w-4 h-4" />
-              {pickLang(language, { vi: 'Thêm bài', en: 'Add track', ja: '曲を追加', zh: '添加歌曲', ko: '곡 추가' })}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={openUpload}
+                className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+              >
+                <Plus className="w-4 h-4" />
+                {pickLang(language, { vi: 'Thêm bài', en: 'Add track', ja: '曲を追加', zh: '添加歌曲', ko: '곡 추가' })}
+              </button>
+            )}
           </div>
         </div>
 
@@ -351,7 +340,9 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               {pickLang(language, { vi: 'Kho nhạc đang trống.', en: 'Your library is empty.', ja: 'ライブラリは空です。', zh: '音乐库为空。', ko: '라이브러리가 비어 있습니다.' })}
             </p>
             <p className={`text-xs mt-1 ${mutedCls}`}>
-              {pickLang(language, { vi: 'Bấm "Thêm bài" để upload file audio đầu tiên.', en: 'Click "Add track" to upload your first audio file.', ja: '「曲を追加」から最初の音声をアップロードしてください。', zh: '点击“添加歌曲”上传第一个音频。', ko: '"곡 추가"로 첫 오디오를 업로드하세요.' })}
+              {isAdmin
+                ? pickLang(language, { vi: 'Bấm "Thêm bài" để upload file audio đầu tiên.', en: 'Click "Add track" to upload your first audio file.', ja: '「曲を追加」から最初の音声をアップロードしてください。', zh: '点击“添加歌曲”上传第一个音频。', ko: '"곡 추가"로 첫 오디오를 업로드하세요.' })
+                : pickLang(language, { vi: 'Admin chưa thêm bài nào vào kho nhạc.', en: 'No tracks have been added by the admin yet.', ja: '管理者はまだ曲を追加していません。', zh: '管理员尚未添加歌曲。', ko: '관리자가 아직 곡을 추가하지 않았습니다.' })}
             </p>
           </div>
         ) : (
@@ -410,14 +401,16 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                     >
                       <Play className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteTrack(track)}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer"
-                      title="Delete"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteTrack(track)}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-500/10 cursor-pointer"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </span>
                 </div>
               );
@@ -444,14 +437,16 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                     ) : (
                       <div className="w-full h-full flex items-center justify-center"><Disc3 className={`w-8 h-8 ${mutedCls}`} /></div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteAlbum(album)}
-                      className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/60 text-red-300 opacity-0 group-hover:opacity-100 flex items-center justify-center cursor-pointer"
-                      title="Delete album"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteAlbum(album)}
+                        className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/60 text-red-300 opacity-0 group-hover:opacity-100 flex items-center justify-center cursor-pointer"
+                        title="Delete album"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <div className="p-2.5">
                     <p className="text-xs font-semibold truncate">{album.title}</p>
@@ -464,7 +459,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         )}
       </div>
 
-      {uploadOpen && (
+      {isAdmin && uploadOpen && (
         <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/80 backdrop-blur-md p-4" onClick={() => !uploading && setUploadOpen(false)}>
           <form
             onSubmit={handleSubmit}
