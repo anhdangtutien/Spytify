@@ -1,4 +1,5 @@
 import { ArtistMix, SearchResult, Track, TrackSource } from '../types';
+import { isTrackLiveBroadcast } from './liveTrack';
 import { LanguageCode } from '../locales/i18n';
 
 export interface WeeklyMixAlbum extends ArtistMix {
@@ -53,6 +54,34 @@ const VALID_SOURCES = new Set<TrackSource>(['local', 'youtube', 'soundcloud', 'a
 function normalizeSource(raw: unknown): TrackSource {
   const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
   return VALID_SOURCES.has(s as TrackSource) ? (s as TrackSource) : 'youtube';
+}
+
+// Auto-generated mixes (Daily/Weekly/Top Mix) must contain real songs only:
+// no live broadcasts, 24/7 radio streams, podcasts or full-album uploads.
+const NON_MUSIC_MARKERS = [
+  'live stream',
+  'livestream',
+  'trực tiếp',
+  '24/7',
+  'lofi hip hop radio',
+  'live radio',
+  'radio 📚',
+  'podcast',
+  'full album',
+  'full soundtrack',
+];
+export function isMusicOnlyMixItem(item: SearchResult | null | undefined): item is SearchResult {
+  if (!item || !item.title) return false;
+  if (item.is_live === true) return false;
+  const markerText = `${item.title} ${item.album || ''}`.toLowerCase();
+  if (NON_MUSIC_MARKERS.some(marker => markerText.includes(marker))) return false;
+  return !isTrackLiveBroadcast({
+    title: item.title,
+    artist: item.artist || '',
+    album: item.album || '',
+    duration_secs: item.duration_secs || 0,
+    source: item.source || 'youtube',
+  } as Track);
 }
 
 function normalizeKeyPart(val?: string | null): string {
@@ -411,13 +440,14 @@ function buildMixPools(params: BuildWeeklyMixParams) {
   const { history, favorites, recentArtists, curatedByCategory } = params;
   const favResults = (Array.isArray(favorites) ? favorites : [])
     .map(trackToSearchResult)
-    .filter((r): r is SearchResult => r !== null);
+    .filter((r): r is SearchResult => r !== null)
+    .filter(isMusicOnlyMixItem);
 
   const historyResults: SearchResult[] = [];
   const playFreqMap = new Map<string, { item: SearchResult; count: number }>();
   for (const raw of Array.isArray(history) ? history : []) {
     const item = historyToSearchResult(raw);
-    if (!item) continue;
+    if (!item || !isMusicOnlyMixItem(item)) continue;
     historyResults.push(item);
     const { titleKey } = getTrackKeys(item);
     const existing = playFreqMap.get(titleKey);
@@ -439,7 +469,7 @@ function buildMixPools(params: BuildWeeklyMixParams) {
     if (keys.titleKey) knownTitleKeys.add(keys.titleKey);
   }
 
-  const allCuratedPool = dedupeResults(Object.values(curatedByCategory || {}).flat(), 140);
+  const allCuratedPool = dedupeResults(Object.values(curatedByCategory || {}).flat().filter(isMusicOnlyMixItem), 140);
   const topArtistNames = (recentArtists || []).slice(0, 8).map((a) => a.artist).filter(Boolean);
   const tasteCurated = allCuratedPool.filter((t) => matchesArtistList(t.artist, topArtistNames));
 
@@ -454,7 +484,7 @@ function buildMixPools(params: BuildWeeklyMixParams) {
     .map((entry) => entry.item);
 
   const chillCuratedPool = dedupeResults(
-    CHILL_CATEGORIES.flatMap((cat) => curatedByCategory?.[cat] || []),
+    CHILL_CATEGORIES.flatMap((cat) => curatedByCategory?.[cat] || []).filter(isMusicOnlyMixItem),
     60
   );
   const chillUserPool = [...favResults, ...historyResults].filter((t) => {
@@ -463,7 +493,7 @@ function buildMixPools(params: BuildWeeklyMixParams) {
   });
 
   const energyCuratedPool = dedupeResults(
-    ENERGY_CATEGORIES.flatMap((cat) => curatedByCategory?.[cat] || []),
+    ENERGY_CATEGORIES.flatMap((cat) => curatedByCategory?.[cat] || []).filter(isMusicOnlyMixItem),
     60
   );
   const energyUserPool = [...favResults, ...historyResults].filter((t) => {

@@ -1395,6 +1395,32 @@ where
     out
 }
 
+/// Auto-generated mixes (Daily/Weekly/Top Mix) must contain real songs only:
+/// reject live broadcasts, 24/7 radio loops, podcasts and full-album uploads.
+fn is_live_or_non_music_for_mix(title: &str, album: &str, duration_secs: u64) -> bool {
+    if duration_secs == 0 {
+        return true;
+    }
+    if is_non_music_video(title, album) {
+        return true;
+    }
+    let combined = format!("{} {}", title, album).to_lowercase();
+    const LIVE_MARKERS: &[&str] = &[
+        "live stream",
+        "livestream",
+        "trực tiếp",
+        "24/7",
+        "lofi hip hop radio",
+        "live radio",
+        "radio 📚",
+        "beats to relax",
+        "podcast",
+        "full album",
+        "full soundtrack",
+    ];
+    LIVE_MARKERS.iter().any(|marker| combined.contains(marker))
+}
+
 #[tauri::command]
 async fn get_artist_album_mix(
     artist: String,
@@ -1528,6 +1554,10 @@ async fn get_artist_album_mix(
             }
         }
     }
+
+    // Drop live streams / radio / non-music uploads that leaked in through
+    // history or favorites before building the mix playlist.
+    combined_tracks.retain(|t| !is_live_or_non_music_for_mix(&t.title, &t.album, t.duration_secs));
 
     let track_count = combined_tracks.len();
     Ok(ArtistMix {

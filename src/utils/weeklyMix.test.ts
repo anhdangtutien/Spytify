@@ -6,6 +6,7 @@ import {
   getIsoWeekInfo,
   getLocalDayInfo,
   getUserWeeklyMixWeekNumber,
+  isMusicOnlyMixItem,
 } from './weeklyMix';
 import { BROWSE_CATEGORIES, getBrowseCategoryLabel } from './browseCategories';
 import { getPlatformQuickTags, OnlinePlatformKey } from './platformQuickTags';
@@ -581,5 +582,51 @@ describe('HomeTrendingView & Sidebar layout, branding & icon redesign', () => {
     expect(secondUserMixes[0].weekLabel).toBe('Tuần 1 • Làm mới Thứ 2');
 
     vi.unstubAllGlobals();
+  });
+});
+
+describe('auto mixes contain songs only', () => {
+  it('rejects live streams, 24/7 radio and non-music uploads', () => {
+    const base = {
+      artist: 'Someone',
+      album: 'Some Album',
+      source: 'youtube' as const,
+      url_or_id: 'x1',
+      thumbnail: null,
+    };
+
+    expect(
+      isMusicOnlyMixItem({
+        ...base,
+        title: 'lofi hip hop radio 📚 beats to relax/study to',
+        duration_secs: 0,
+      })
+    ).toBe(false);
+
+    expect(
+      isMusicOnlyMixItem({
+        ...base,
+        title: 'Christmas Lofi Radio 24/7',
+        duration_secs: 3600,
+      })
+    ).toBe(false);
+
+    expect(
+      isMusicOnlyMixItem({
+        ...base,
+        title: 'Stream VOD — Kai Cenat',
+        duration_secs: 7200,
+        is_live: true,
+      })
+    ).toBe(false);
+
+    expect(
+      isMusicOnlyMixItem({
+        ...base,
+        title: 'Die With A Smile',
+        album: 'Billboard Hot 100',
+        duration_secs: 252,
+      })
+    ).toBe(true);
   });
 });
