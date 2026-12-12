@@ -4157,6 +4157,30 @@ export default function App() {
     { id: 'bottom-right', labelVi: 'Góc dưới phải', labelEn: 'Bottom-right corner' },
   ];
 
+  const renderVideoAmbientLayer = () => {
+    if (getPerformanceMode() === 'low') return null;
+    return (
+      <div aria-hidden="true" className="absolute inset-0 z-0 overflow-hidden pointer-events-none rounded-[inherit]">
+        {currentTrack?.cover_art ? (
+          <img
+            src={optimizeThumbnailUrl(currentTrack.cover_art, currentTrack.path_or_url || currentTrack.id, 'hero')}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover scale-110 blur-3xl opacity-80"
+          />
+        ) : (
+          <div
+            className="w-full h-full"
+            style={{
+              background: `radial-gradient(circle at 50% 45%, ${activeAccentColor}aa, ${activeAccentColor}33 42%, #050507 100%)`,
+            }}
+          />
+        )}
+        <div className="absolute inset-0 bg-black/20" />
+      </div>
+    );
+  };
+
   const renderDesktopYtHeader = (variant: 'youtube' | 'local-lossless' = 'youtube') => (
     <div
       onPointerDown={handleYtWindowDragStart}
@@ -11809,6 +11833,7 @@ export default function App() {
             </div>
           )}
 
+          {renderVideoAmbientLayer()}
           {/* Desktop Floating Header Bar (Overlay) */}
           {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 1 || !ytIframeSrc2)) && renderDesktopYtHeader()}
 
@@ -11845,7 +11870,7 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc1}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`}
             onLoad={() => handleYtIframeLoad(1)}
             title="YouTube Player 1"
-            className={`w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
+            className={`relative z-[1] w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
@@ -11911,6 +11936,7 @@ export default function App() {
             </div>
           )}
 
+          {renderVideoAmbientLayer()}
           {/* Desktop Floating Header Bar (Overlay) */}
           {!isMobilePlayerOpen && Boolean(showYoutubeVideo && currentTrack?.source === 'youtube' && (activeYtChannel === 2 || !ytIframeSrc1)) && renderDesktopYtHeader()}
 
@@ -11947,7 +11973,7 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc2}?enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0`}
             onLoad={() => handleYtIframeLoad(2)}
             title="YouTube Player 2"
-            className={`w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
+            className={`relative z-[1] w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
@@ -11993,6 +12019,7 @@ export default function App() {
               : getDesktopYtWindowStyle(ytVideoSizeMode)
           }
         >
+          {renderVideoAmbientLayer()}
           {!isMobilePlayerOpen && hasLocalMp4Video && showYoutubeVideo && renderDesktopYtHeader('local-lossless')}
           <video
             key={localMp4VideoSrc}
@@ -12028,7 +12055,7 @@ export default function App() {
             onError={() => {
               setHasLocalMp4Video(false);
             }}
-            className="w-full h-full object-contain bg-black"
+            className="relative z-[1] w-full h-full object-contain bg-transparent"
           />
         </div>
       )}
