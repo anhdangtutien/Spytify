@@ -4418,6 +4418,50 @@ fn merge_messages(
     merged.sort_by(|a, b| message_sort_key(a).cmp(&message_sort_key(b)));
     merged
 }
+/// Builds the Home "artist preview" map (artist -> up to `limit` distinct
+/// sanitized track titles) from play history, mirroring `artistTrackPreviews`.
+#[tauri::command]
+fn build_artist_previews(
+    history: Vec<serde_json::Value>,
+    limit: u32,
+) -> serde_json::Value {
+    use serde_json::Map;
+
+    fn sanitize(raw: &str) -> String {
+        let mut out = String::with_capacity(raw.len());
+        let mut depth = 0i32;
+        for ch in raw.chars() {
+            match ch {
+                '(' | '[' => { depth += 1; }
+                ')' | ']' => { depth = (depth - 1).max(0); }
+                _ if depth == 0 => out.push(ch),
+                _ => {}
+            }
+        }
+        let cleaned = out
+            .replace("(Official", " ")
+            .replace("[Official", " ");
+        cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    let mut map: Map<String, serde_json::Value> = Map::new();
+    for item in &history {
+        let artist = item.get("artist").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+        if artist.is_empty() { continue; }
+        let title = sanitize(item.get("title").and_then(|v| v.as_str()).unwrap_or("")).trim().to_string();
+        if title.is_empty() { continue; }
+        let entry = map.entry(artist).or_insert_with(|| serde_json::Value::Array(Vec::new()));
+        if let serde_json::Value::Array(list) = entry {
+            let exists = list.iter().any(|t| {
+                t.as_str().map(|s| s.to_lowercase() == title.to_lowercase()).unwrap_or(false)
+            });
+            if !exists && (list.len() as u32) < limit {
+                list.push(serde_json::Value::String(title));
+            }
+        }
+    }
+    serde_json::Value::Object(map)
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4600,6 +4644,7 @@ pub fn run() {
             filter_relevant_candidates,
             sort_messages,
             merge_messages,
+            build_artist_previews,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,

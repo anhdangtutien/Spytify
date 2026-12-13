@@ -367,7 +367,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     return recentArtists;
   }, [recentArtists]);
 
-  const artistTrackPreviews = useMemo(() => {
+  const jsArtistTrackPreviews = useMemo(() => {
     const map = new Map<string, string[]>();
     const addTitle = (artistName: string | undefined, rawTitle: string | undefined) => {
       const key = (artistName || '').trim().toLowerCase();
@@ -387,6 +387,29 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     for (const a of recentArtists) addTitle(a.artist, a.topTrackTitle);
     return map;
   }, [userHistory, userFavorites, albums, recentArtists]);
+
+  // Native (Rust) version of the artist previews map; falls back to the JS memo
+  // above on the web build or when the invoke fails.
+  const [nativeArtistPreviews, setNativeArtistPreviews] = useState<Map<string, string[]> | null>(null);
+  useEffect(() => {
+    const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (!canInvoke) {
+      setNativeArtistPreviews(null);
+      return;
+    }
+    let cancelled = false;
+    invoke<Record<string, string[]>>('build_artist_previews', { history: userHistory, limit: 3 })
+      .then(res => {
+        if (!cancelled) setNativeArtistPreviews(new Map(Object.entries(res || {})));
+      })
+      .catch(() => {
+        if (!cancelled) setNativeArtistPreviews(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userHistory]);
+  const artistTrackPreviews = nativeArtistPreviews ?? jsArtistTrackPreviews;
 
   // Tự động chuyển slide cross-fade nhanh hơn (tạm dừng khi hover chuột hoặc tương tác)
 
