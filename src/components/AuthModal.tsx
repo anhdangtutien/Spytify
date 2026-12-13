@@ -790,7 +790,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-    const OTP_COOLDOWN_SECS = 60;
+    const OTP_COOLDOWN_SECS = 30;
   const OTP_COOLDOWN_KEY = 'spytify_otp_last_sent_at';
   const [otpCooldown, setOtpCooldown] = useState(0);
 
