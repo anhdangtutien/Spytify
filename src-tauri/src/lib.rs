@@ -4462,6 +4462,31 @@ fn build_artist_previews(
     }
     serde_json::Value::Object(map)
 }
+fn hash_seed_fnv1a(input: &str) -> u32 {
+    let mut h: u32 = 2166136261;
+    for b in input.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    h
+}
+
+/// Deterministic Fisher–Yates shuffle with the same FNV-1a seed + LCG as
+/// `seededShuffle` in `weeklyMix.ts` (so mix ordering stays identical).
+#[tauri::command]
+fn seeded_shuffle(items: Vec<serde_json::Value>, seed: String) -> Vec<serde_json::Value> {
+    let mut arr = items;
+    let hashed = hash_seed_fnv1a(&seed);
+    let mut state = if hashed == 0 { 1 } else { hashed };
+    if arr.len() > 1 {
+        for i in (1..arr.len()).rev() {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            let j = (state % (i as u32 + 1)) as usize;
+            arr.swap(i, j);
+        }
+    }
+    arr
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4645,6 +4670,7 @@ pub fn run() {
             sort_messages,
             merge_messages,
             build_artist_previews,
+            seeded_shuffle,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,

@@ -1312,3 +1312,17 @@ export function buildDailyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: R
     },
   ];
 }
+
+/**
+ * Rust-backed deterministic shuffle (same FNV-1a + LCG as `seededShuffle`).
+ * Async so the sync mix builders can opt in later; falls back to JS off-Tauri.
+ */
+export async function seededShuffleNative<T>(items: readonly T[], seedInput: string): Promise<T[]> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return seededShuffle(items, seedInput);
+  try {
+    return await invoke<T[]>('seeded_shuffle', { items, seed: seedInput });
+  } catch {
+    return seededShuffle(items, seedInput);
+  }
+}
