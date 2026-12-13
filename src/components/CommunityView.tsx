@@ -20480,7 +20480,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   />
                 )}
 
-                <form onSubmit={handleSendDmMessage} className="flex items-center gap-1.5">
+                <form onSubmit={handleSendDmMessage} className={`flex items-center gap-1.5 rounded-2xl border px-2 py-1.5 ${isLight ? 'bg-[#f8fafc] border-[#cbd5e1]' : 'bg-[#111111] border-[#222232]'}`}>
                   <input
                     ref={dmImageInputRef}
                     type="file"
@@ -20498,7 +20498,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => setIsDmPlusMenuOpen(v => !v)}
-                  className={`p-2.5 rounded-xl border flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${isDmPlusMenuOpen ? (isLight ? 'bg-slate-200 border-slate-300 text-slate-900' : 'bg-white/[0.12] border-white/25 text-white') : isLight ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]' : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'}`}
+                  className={`p-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${isDmPlusMenuOpen ? (isLight ? 'bg-slate-200 border-slate-300 text-slate-900' : 'bg-white/[0.12] border-white/25 text-white') : isLight ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]' : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'}`}
                   title={pickLang(language, { vi: 'Đính kèm', en: 'Attach', ja: '添付', zh: '附件', ko: '첨부' })}
                 >
                   <Plus className="w-4 h-4" />
@@ -20556,7 +20556,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                             ko: `@${activeDmFriend.username}님에게 메시지 보내기...`,
                           })
                     }
-                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs bg-transparent outline-none transition-colors font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
                       currentDmAutoDeleteHours === -1
                         ? 'border-amber-500/40 bg-amber-500/[0.05] text-white placeholder-amber-300/60 focus:border-amber-400'
                         : isLight
@@ -23773,7 +23773,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 </div>
               )}
 
-              <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+              <form onSubmit={handleSendMessage} className={`flex items-end gap-1.5 rounded-2xl border px-2 py-1.5 ${isLight ? 'bg-[#f8fafc] border-[#cbd5e1]' : 'bg-[#111111] border-[#222232]'}`}>
                 <input
                   ref={chatImageInputRef}
                   type="file"
@@ -23791,7 +23791,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => setIsPlusMenuOpen(v => !v)}
-                  className={`p-2 rounded-xl border transition-colors cursor-pointer flex-shrink-0 ${isPlusMenuOpen ? (isLight ? 'bg-slate-200 border-slate-300 text-slate-900' : 'bg-white/[0.12] border-white/25 text-white') : isLight ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]' : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'}`}
+                  className={`p-2 rounded-xl transition-colors cursor-pointer flex-shrink-0 ${isPlusMenuOpen ? (isLight ? 'bg-slate-200 border-slate-300 text-slate-900' : 'bg-white/[0.12] border-white/25 text-white') : isLight ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]' : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'}`}
                   title="Đính kèm / hành động"
                 >
                   <Plus className="w-4 h-4" />
@@ -23990,7 +23990,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     }
                   }}
                   placeholder={getTranslation(language, 'community.sendMessageTo', { channel: selectedChannel.name })}
-                  className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
+                  className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs bg-transparent outline-none transition-colors font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
                     isLight 
                       ? 'bg-[#f8fafc] text-[#0f172a] border-[#cbd5e1] placeholder-[#94a3b8] focus:border-[#64748b]' 
                       : 'bg-[#111111] text-white border-[#222232] placeholder-[#666] focus:border-white/50'
