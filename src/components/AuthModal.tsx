@@ -790,7 +790,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const sendEmailRecoveryOtp = async (cleanMail: string): Promise<void> => {
+    const OTP_COOLDOWN_SECS = 60;
+  const OTP_COOLDOWN_KEY = 'spytify_otp_last_sent_at';
+  const [otpCooldown, setOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    try {
+      const last = Number(localStorage.getItem(OTP_COOLDOWN_KEY) || 0);
+      if (Number.isFinite(last) && last > 0) {
+        const remaining = Math.ceil((OTP_COOLDOWN_SECS * 1000 - (Date.now() - last)) / 1000);
+        if (remaining > 0) setOtpCooldown(remaining);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setOtpCooldown(prev => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpCooldown]);
+
+  const markOtpSent = () => {
+    try {
+      localStorage.setItem(OTP_COOLDOWN_KEY, String(Date.now()));
+    } catch {}
+    setOtpCooldown(OTP_COOLDOWN_SECS);
+  };
+const sendEmailRecoveryOtp = async (cleanMail: string): Promise<void> => {
     const client = getSupabaseClient();
     if (!client) {
       throw new Error(
@@ -2428,7 +2456,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       }}
                       className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer transition-colors disabled:opacity-50"
                     >
-                      {language === 'vi' ? 'Gửi lại mã OTP' : 'Resend OTP'}
+                  {otpCooldown > 0 ? ((language === 'vi' ? 'Gửi lại sau ' : 'Resend in ') + otpCooldown + 's') : (language === 'vi' ? 'Gửi lại mã OTP' : 'Resend OTP')}
                     </button>
                     <button
                       type="button"
@@ -2676,7 +2704,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           }}
                           className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer transition-colors disabled:opacity-50"
                         >
-                          {language === 'vi' ? 'Gửi lại mã' : 'Resend code'}
+                    {otpCooldown > 0 ? ((language === 'vi' ? 'Gửi lại sau ' : 'Resend in ') + otpCooldown + 's') : (language === 'vi' ? 'Gửi lại mã' : 'Resend code')}
                         </button>
                         {targetResetUser?.two_factor_secret && (
                           <button
