@@ -120,6 +120,32 @@ export function isLyricChannelMatch(author?: string, title?: string): boolean {
 const hasCjk = (s: string): boolean => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u.test(s);
 const tokenizeMatch = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 
+/**
+ * Native (Rust) batch variant of the `isSongRelevantMatch` filter: sends the
+ * whole candidate list to the Rust core once instead of running regex/Set
+ * work per item on the JS thread. Falls back to the JS filter on the web build.
+ */
+export async function filterRelevantCandidatesNative<T extends { title?: string; author?: string }>(
+  candidates: T[],
+  targetTitle: string,
+  targetArtist: string
+): Promise<T[]> {
+  if (!candidates || candidates.length === 0) return [];
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) {
+    return candidates.filter(c => isSongRelevantMatch(c, targetTitle, targetArtist));
+  }
+  try {
+    return await invoke<T[]>('filter_relevant_candidates', {
+      candidates,
+      targetTitle,
+      targetArtist,
+    });
+  } catch {
+    return candidates.filter(c => isSongRelevantMatch(c, targetTitle, targetArtist));
+  }
+}
+
 export function isSongRelevantMatch(
   candidate: { title?: string; author?: string },
   targetTitle: string,
@@ -500,7 +526,8 @@ export async function resolveUnblockedAudioVideoId(
 
   // 1. First priority: YouTube Music Topic channel / Official Audio (Unblocked studio audio, no intro/outro delays)
   const topicItems = await queryYtSearch(`${cleanT} ${cleanA} topic`);
-  const topicHit = topicItems.find(i => {
+  const topicRelevant = await filterRelevantCandidatesNative(topicItems, title, artist);
+  const topicHit = topicRelevant.find(i => {
     const vid = extractCleanYtId(i.videoId) || i.videoId;
     if (!vid || excluded.has(vid)) return false;
     if (!isSongRelevantMatch(i, title, artist)) return false;
@@ -517,7 +544,8 @@ export async function resolveUnblockedAudioVideoId(
 
   // 2. Second priority: 7clouds Rap or 7clouds channel
   const sevenCloudsItems = await queryYtSearch(`${cleanT} ${cleanA} 7clouds rap`);
-  const sevenCloudsHit = sevenCloudsItems.find(i => {
+  const sevenCloudsRelevant = await filterRelevantCandidatesNative(sevenCloudsItems, title, artist);
+  const sevenCloudsHit = sevenCloudsRelevant.find(i => {
     const vid = extractCleanYtId(i.videoId) || i.videoId;
     if (!vid || excluded.has(vid)) return false;
     if (!isSongRelevantMatch(i, title, artist)) return false;
