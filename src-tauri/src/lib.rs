@@ -5347,6 +5347,28 @@ mod native_core_tests {
             "2026-01-05T00:00:00.000Z"
         );
     }
+    #[test]
+    fn compact_cache_keeps_newest_per_server() {
+        let heavy = format!("data:image/png;base64,{}", "A".repeat(5000));
+        let messages = vec![
+            json!({ "id": "1", "server_id": "s1", "image_url": heavy.clone() }),
+            json!({ "id": "2", "server_id": "s1", "image_url": "https://x/y.png" }),
+            json!({ "id": "3", "server_id": "s1" }),
+            json!({ "id": "4", "server_id": "s2", "avatar": heavy.clone() }),
+            json!({ "id": "5", "server_id": "s2", "file_attachment": { "url": heavy.clone() } }),
+        ];
+        let compact = compact_message_cache(messages, 2);
+        // Newest 2 per server are kept (ids 3,2 for s1 and 5,4 for s2 -> output order 2,3,4,5).
+        let ids: Vec<&str> = compact.iter().map(|m| m["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, vec!["2", "3", "4", "5"]);
+        // Heavy data URLs are stripped from the compacted rows.
+        assert!(compact[2]["avatar"].is_null());
+        assert!(compact[3]["file_attachment"].is_null());
+        // Normal https URLs survive.
+        assert_eq!(compact[0]["image_url"].as_str().unwrap(), "https://x/y.png");
+    }
+
+
 
     #[test]
     fn advanced_read_targets_only_lists_newer_keys() {
