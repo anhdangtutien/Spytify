@@ -10,7 +10,7 @@ import { deduplicateTracks, getContrastTextColor, optimizeThumbnailUrl, handleIm
 import {
   ImportedPlaylistMetadata,
   detectExternalPlaylistProvider,
-  pickBestYoutubeMatchForImportedTrack,
+  pickBestYoutubeMatchForImportedTrackNative,
 } from '../utils/playlistImportMatch';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { YoutubeIcon, SpotifyIcon, SoundCloudIcon, AudiusIcon } from './Icons';
@@ -558,7 +558,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
               source: 'youtube',
             });
             if (importCancelRef.current) break;
-            const best = pickBestYoutubeMatchForImportedTrack(
+            const best = await pickBestYoutubeMatchForImportedTrackNative(
               {
                 title: item.title,
                 artist: item.artist,

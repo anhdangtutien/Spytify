@@ -1,4 +1,5 @@
 import { SearchResult } from '../types';
+import { invoke } from '@tauri-apps/api/core';
 
 export interface ImportedPlaylistTrack {
   title: string;
@@ -173,4 +174,30 @@ export function pickBestYoutubeMatchForImportedTrack(
   }
 
   return best || candidates[0] || null;
+}
+
+/**
+ * Native (Rust) variant: token normalisation stays in JS (cheap), the O(n ×
+ * tokens) scoring loop runs in the Rust core. Falls back to the JS version on
+ * the web build or when the invoke fails.
+ */
+export async function pickBestYoutubeMatchForImportedTrackNative(
+  target: { title: string; artist: string; duration_secs: number },
+  candidates: SearchResult[]
+): Promise<SearchResult | null> {
+  if (!candidates || candidates.length === 0) return null;
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return pickBestYoutubeMatchForImportedTrack(target, candidates);
+  try {
+    const best = await invoke<SearchResult | null>('pick_best_youtube_match', {
+      targetTitleLower: (target.title || '').toLowerCase(),
+      titleTokens: normalizeTokens(target.title),
+      artistTokens: normalizeTokens(target.artist),
+      targetDurationSecs: Math.max(0, Math.round(target.duration_secs || 0)),
+      candidates,
+    });
+    return best ?? pickBestYoutubeMatchForImportedTrack(target, candidates);
+  } catch {
+    return pickBestYoutubeMatchForImportedTrack(target, candidates);
+  }
 }

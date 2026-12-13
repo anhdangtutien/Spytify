@@ -7,6 +7,69 @@ export interface ProfileImagePreset {
   qualitySteps: readonly number[];
 }
 
+import { invoke } from '@tauri-apps/api/core';
+
+/**
+ * Runs the decode → crop → resize → JPEG-encode pipeline in Rust when running
+ * inside Tauri. Returns a `data:image/jpeg;base64,...` URL, or `null` on the
+ * web build / on failure so callers fall back to the canvas implementation.
+ */
+export async function processImageNative(
+  file: File,
+  rect: { x: number; y: number; width: number; height: number },
+  outSize: number,
+  quality = 82
+): Promise<string | null> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return null;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const out = await invoke<number[]>('process_image', {
+      data: Array.from(bytes),
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      w: Math.round(rect.width),
+      h: Math.round(rect.height),
+      outSize: Math.round(outSize),
+      quality: Math.round(quality),
+    });
+    const uint8 = Uint8Array.from(out);
+    let binary = '';
+    for (let i = 0; i < uint8.length; i += 1) binary += String.fromCharCode(uint8[i]);
+    return `data:image/jpeg;base64,${btoa(binary)}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Full-image resize/encode in Rust (no crop rect) — used for chat images and
+ * other "fit within max size" paths.
+ */
+export async function compressImageNativeFull(
+  file: Blob,
+  maxSize: number,
+  quality = 82
+): Promise<string | null> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return null;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const out = await invoke<number[]>('compress_image', {
+      data: Array.from(bytes),
+      maxSize: Math.round(maxSize),
+      quality: Math.round(quality),
+    });
+    const uint8 = Uint8Array.from(out);
+    let binary = '';
+    for (let i = 0; i < uint8.length; i += 1) binary += String.fromCharCode(uint8[i]);
+    const isPng = uint8[0] === 0x89 && uint8[1] === 0x50 && uint8[2] === 0x4e && uint8[3] === 0x47;
+    return `data:${isPng ? 'image/png' : 'image/jpeg'};base64,${btoa(binary)}`;
+  } catch {
+    return null;
+  }
+}
+
 export const PROFILE_IMAGE_PRESETS: Record<ProfileImageKind, ProfileImagePreset> = {
   avatar: {
     width: 256,
@@ -357,6 +420,15 @@ export async function normalizeProfileImageWithCrop(
   cropRect: CoverCropRect
 ): Promise<string> {
   const preset = PROFILE_IMAGE_PRESETS[kind];
+  if (source instanceof File) {
+    const native = await processImageNative(
+      source,
+      { x: cropRect.sx, y: cropRect.sy, width: cropRect.sw, height: cropRect.sh },
+      Math.max(preset.width, preset.height),
+      82
+    );
+    if (native) return native;
+  }
   const decoded =
     typeof source === 'string'
       ? await decodeImageUrlSource(source)
@@ -448,6 +520,15 @@ export async function cropBannerNativeResolution(
   source: File | string,
   cropRect: CoverCropRect
 ): Promise<string> {
+  if (source instanceof File) {
+    const native = await processImageNative(
+      source,
+      { x: cropRect.sx, y: cropRect.sy, width: cropRect.sw, height: cropRect.sh },
+      LOCAL_HD_BANNER_MAX_DIMENSION,
+      95
+    );
+    if (native) return native;
+  }
   const decoded =
     typeof source === 'string'
       ? await decodeImageUrlSource(source)
@@ -505,6 +586,12 @@ export function computeContainDimensions(
  * Downscale a chat/DM image proportionally through progressive halving steps into a crisp WebP/JPEG within byte budget.
  */
 export async function normalizeChatImage(file: Blob): Promise<string> {
+  const native = await compressImageNativeFull(
+    file,
+    Math.max(CHAT_IMAGE_PRESET.maxWidth, CHAT_IMAGE_PRESET.maxHeight),
+    82
+  );
+  if (native) return native;
   const decoded = await decodeImageSource(file);
   try {
     const target = computeContainDimensions(

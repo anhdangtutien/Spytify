@@ -4132,6 +4132,126 @@ fn build_mix_pools(
         "artistHighlight": top_artists.iter().take(2).cloned().collect::<Vec<_>>().join(" & "),
     })
 }
+/// Full image pipeline in Rust: decode -> crop -> resize -> encode JPEG.
+/// JS keeps the interactive crop UI (x/y/w/h) and ships only the raw bytes.
+#[tauri::command]
+async fn process_image(
+    data: Vec<u8>,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    out_size: u32,
+    quality: u8,
+) -> Result<Vec<u8>, String> {
+    tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let img = image::load_from_memory(&data).map_err(|e| e.to_string())?;
+        let (iw, ih) = (img.width(), img.height());
+        let w = w.min(iw.saturating_sub(x)).max(1);
+        let h = h.min(ih.saturating_sub(y)).max(1);
+        let cropped = img.crop_imm(x, y, w, h);
+        let resized = if cropped.width() > out_size || cropped.height() > out_size {
+            cropped.thumbnail(out_size, out_size)
+        } else {
+            cropped
+        };
+        let rgb = resized.to_rgb8();
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut out,
+            quality.clamp(1, 100),
+        );
+        encoder.encode_image(&rgb).map_err(|e| e.to_string())?;
+        Ok(out.into_inner())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+fn jstr(value: &serde_json::Value, key: &str) -> String {
+    value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string()
+}
+
+fn ju64(value: &serde_json::Value, key: &str) -> u64 {
+    value.get(key).and_then(|v| v.as_u64()).unwrap_or(0)
+}
+
+/// Scoring loop of `pickBestYoutubeMatchForImportedTrack` (playlist import).
+/// Token normalisation stays in JS (cheap); the O(n·tokens) scoring runs here.
+#[tauri::command]
+fn pick_best_youtube_match(
+    target_title_lower: String,
+    title_tokens: Vec<String>,
+    artist_tokens: Vec<String>,
+    target_duration_secs: u64,
+    candidates: Vec<serde_json::Value>,
+) -> Option<serde_json::Value> {
+    const UNWANTED: [&str; 9] = [
+        "karaoke", "nightcore", "8d", "slowed", "reverb", "cover", "reaction", "tutorial", "piano",
+    ];
+    if candidates.is_empty() {
+        return None;
+    }
+    let target_title_lower = target_title_lower.to_lowercase();
+    let mut best: Option<serde_json::Value> = None;
+    let mut best_score: i64 = i64::MIN;
+
+    for cand in &candidates {
+        if jstr(cand, "source") != "youtube" || jstr(cand, "url_or_id").is_empty() {
+            continue;
+        }
+        let cand_title_lower = jstr(cand, "title").to_lowercase();
+        let cand_artist_lower = jstr(cand, "artist").to_lowercase();
+        let cand_combined = format!("{} {}", cand_title_lower, cand_artist_lower);
+        let mut score: i64 = 0;
+
+        if !title_tokens.is_empty() {
+            let matched = title_tokens
+                .iter()
+                .filter(|tok| cand_title_lower.contains(tok.as_str()))
+                .count();
+            score += ((matched as f64 / title_tokens.len() as f64) * 60.0).round() as i64;
+        }
+
+        for tok in &artist_tokens {
+            if cand_combined.contains(tok.as_str()) {
+                score += 15;
+            }
+        }
+
+        if cand_title_lower.contains("official audio")
+            || cand_title_lower.contains("official video")
+            || cand_artist_lower.contains("topic")
+            || cand_title_lower.contains("lyrics")
+        {
+            score += 10;
+        }
+
+        for bad in UNWANTED {
+            if cand_title_lower.contains(bad) && !target_title_lower.contains(bad) {
+                score -= 45;
+            }
+        }
+
+        let cand_duration = ju64(cand, "duration_secs");
+        if target_duration_secs > 0 && cand_duration > 0 {
+            let diff = target_duration_secs.abs_diff(cand_duration);
+            if diff <= 12 {
+                score += 25;
+            } else if diff <= 25 {
+                score += 12;
+            } else if diff > 90 {
+                score -= 35;
+            }
+        }
+
+        if score > best_score {
+            best_score = score;
+            best = Some(cand.clone());
+        }
+    }
+
+    best.or_else(|| candidates.first().cloned())
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4309,6 +4429,8 @@ pub fn run() {
             dedupe_search_results,
             matches_artist_list,
             build_mix_pools,
+            process_image,
+            pick_best_youtube_match,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
