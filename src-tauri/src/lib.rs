@@ -5852,6 +5852,55 @@ fn sanitize_realtime_community_message(raw: serde_json::Value) -> Option<serde_j
     out.insert("created_at".to_string(), serde_json::json!(coerce("created_at", 64, "")));
     Some(serde_json::Value::Object(out))
 }
+/// Port of `parseLrc` (services/lyricsService.ts): parses `[mm:ss.xx] text`
+/// lines into time-sorted lyric lines.
+#[tauri::command]
+fn parse_lrc(lrc_text: String) -> Vec<serde_json::Value> {
+    fn parse_line(line: &str) -> Option<(f64, String)> {
+        let open = line.find('[')?;
+        let rest = &line[open + 1..];
+        let close = rest.find(']')?;
+        let stamp = &rest[..close];
+        let text = rest[close + 1..].trim();
+        if text.is_empty() {
+            return None;
+        }
+        let (minutes_raw, seconds_raw) = stamp.split_once(':')?;
+        if minutes_raw.is_empty() || minutes_raw.len() > 2 || !minutes_raw.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let (secs_part, frac_part) = match seconds_raw.split_once('.') {
+            Some((s, f)) => (s, Some(f)),
+            None => (seconds_raw, None),
+        };
+        if secs_part.len() != 2 || !secs_part.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let frac = match frac_part {
+            Some(frac) => {
+                if frac.is_empty() || frac.len() > 3 || !frac.chars().all(|c| c.is_ascii_digit()) {
+                    return None;
+                }
+                format!("0.{}", frac).parse::<f64>().ok()?
+            }
+            None => 0.0,
+        };
+        let minutes = minutes_raw.parse::<f64>().ok()?;
+        let seconds = secs_part.parse::<f64>().ok()?;
+        Some((minutes * 60.0 + seconds + frac, text.to_string()))
+    }
+
+    let mut out: Vec<(f64, String)> = Vec::new();
+    for raw in lrc_text.split('\n') {
+        if let Some(parsed) = parse_line(raw.trim()) {
+            out.push(parsed);
+        }
+    }
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    out.into_iter()
+        .map(|(time, text)| serde_json::json!({ "time": time, "text": text }))
+        .collect()
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -6045,6 +6094,7 @@ pub fn run() {
             decode_message_envelope,
             sanitize_cloud_message_row_native,
             sanitize_realtime_community_message,
+            parse_lrc,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
@@ -6259,6 +6309,19 @@ mod native_core_tests {
             "2026-01-05T00:00:00.000Z"
         );
     }
+    #[test]
+    fn lrc_parser_sorts_and_skips_empty() {
+        let lrc = "[00:12.50] second line\n[00:05.00] first line\n[01:02] minute line\nnot a lyric\n[00:03.00]   ";
+        let lines = parse_lrc(lrc.to_string());
+        let times: Vec<f64> = lines.iter().map(|l| l["time"].as_f64().unwrap()).collect();
+        assert_eq!(times.len(), 3);
+        assert!(times[0] < times[1] && times[1] < times[2]);
+        assert_eq!(lines[0]["text"], "first line");
+        assert_eq!(lines[1]["time"].as_f64().unwrap(), 12.5);
+        assert_eq!(lines[2]["time"].as_f64().unwrap(), 62.0);
+    }
+
+
     #[test]
     fn realtime_message_requires_id_and_normalizes() {
         assert!(sanitize_realtime_community_message(json!(null)).is_none());

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 export interface LyricLine {
   time: number; // in seconds
   text: string;
@@ -121,7 +122,7 @@ export async function fetchLyrics(
 
     if (exactData) {
       if (exactData.syncedLyrics) {
-        const lines = parseLrc(exactData.syncedLyrics);
+        const lines = await parseLrcNative(exactData.syncedLyrics);
         const result: LyricsData = {
           synced: true,
           lines,
@@ -169,7 +170,7 @@ export async function fetchLyrics(
               );
             }
             const chosen = syncedCandidates[0];
-            const lines = parseLrc(chosen.syncedLyrics);
+            const lines = await parseLrcNative(chosen.syncedLyrics);
             const result: LyricsData = {
               synced: true,
               lines,
@@ -208,5 +209,18 @@ export async function fetchLyrics(
   } catch (err) {
     console.warn('[Lyrics] Fetch failed:', err);
     return null;
+  }
+}
+/**
+ * Rust-backed `parseLrc`: parses synced lyrics in the native core.
+ * Falls back to the JS parser on the web build or on invoke failures.
+ */
+export async function parseLrcNative(lrcText: string): Promise<LyricLine[]> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return parseLrc(lrcText);
+  try {
+    return await invoke<LyricLine[]>('parse_lrc', { lrcText });
+  } catch {
+    return parseLrc(lrcText);
   }
 }
