@@ -11,7 +11,7 @@ import {
   SharedAlbumEmbed,
 } from '../types';
 import { encodeMessageEnvelope, decodeMessageEnvelope } from './messageEnvelope';
-import { sanitizeCloudMessageRow, sanitizeCloudServer } from '../utils/communitySanitizer';
+import { sanitizeCloudMessageRow, sanitizeCloudServer, sanitizeCloudServerNative } from '../utils/communitySanitizer';
 import {
   DEFAULT_API_ORIGIN,
   getApiAuthToken,
@@ -3163,7 +3163,7 @@ export async function fetchCloudServerById(serverId: string): Promise<any | null
   if (apiRes.status === 200 && apiRes.data?.ok) {
     if (!apiRes.data.server) return null;
     clearDeletedServerId(cleanId);
-    return sanitizeCloudServer(apiRes.data.server);
+    return await sanitizeCloudServerNative(apiRes.data.server);
   }
 
   const client = getSupabaseClient();
@@ -3187,7 +3187,7 @@ export async function fetchCloudServerById(serverId: string): Promise<any | null
           ? JSON.parse(communityRow.server_data)
           : communityRow.server_data;
       if (server?.id) clearDeletedServerId(cleanId);
-      return server?.id ? sanitizeCloudServer(server) : null;
+      return server?.id ? await sanitizeCloudServerNative(server) : null;
     }
 
     const { data, error } = await client
@@ -3202,7 +3202,7 @@ export async function fetchCloudServerById(serverId: string): Promise<any | null
       return null;
     }
     clearDeletedServerId(cleanId);
-    return sanitizeCloudServer(server);
+    return await sanitizeCloudServerNative(server);
   } catch {
     return null;
   }

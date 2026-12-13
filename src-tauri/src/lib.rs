@@ -4944,6 +4944,165 @@ fn compact_message_cache(
     compact.reverse();
     compact
 }
+fn safe_media_url(raw: Option<&serde_json::Value>, allow_data_image: bool) -> Option<String> {
+    let value = raw.and_then(|v| v.as_str())?.trim();
+    if value.is_empty() || value.len() > 400_000 {
+        return None;
+    }
+    let lower = value.to_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Some(value.to_string());
+    }
+    if allow_data_image {
+        let prefixes = [
+            "data:image/png;base64,",
+            "data:image/jpeg;base64,",
+            "data:image/jpg;base64,",
+            "data:image/webp;base64,",
+            "data:image/gif;base64,",
+        ];
+        if prefixes.iter().any(|prefix| lower.starts_with(prefix))
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+/=,;: \n\r\t".contains(c))
+        {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn sanitize_id_array(raw: Option<&serde_json::Value>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    if let Some(serde_json::Value::Array(items)) = raw {
+        for item in items {
+            if let Some(id) = item.as_str() {
+                let trimmed = id.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let clipped: String = trimmed.chars().take(160).collect();
+                if seen.insert(clipped.clone()) {
+                    out.push(clipped);
+                }
+                if out.len() >= 500 {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Port of `sanitizeCloudServer` (utils/communitySanitizer.ts).
+#[tauri::command]
+fn sanitize_cloud_server(raw: serde_json::Value) -> Option<serde_json::Value> {
+    let obj = raw.as_object()?;
+    let id = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if id.is_empty() {
+        return None;
+    }
+    if obj.get("deleted").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return Some(serde_json::json!({ "id": id.chars().take(160).collect::<String>(), "deleted": true }));
+    }
+    let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if name.is_empty() {
+        return None;
+    }
+
+    let mut channels = Vec::new();
+    if let Some(serde_json::Value::Array(items)) = obj.get("channels") {
+        for item in items.iter().take(100) {
+            let Some(ch) = item.as_object() else { continue };
+            let (Some(ch_id), Some(ch_name)) = (
+                ch.get("id").and_then(|v| v.as_str()),
+                ch.get("name").and_then(|v| v.as_str()),
+            ) else {
+                continue;
+            };
+            let mut out = ch.clone();
+            out.insert("id".to_string(), serde_json::json!(ch_id.chars().take(160).collect::<String>()));
+            out.insert("name".to_string(), serde_json::json!(ch_name.chars().take(80).collect::<String>()));
+            let kind = ch.get("type").and_then(|v| v.as_str()).unwrap_or("text");
+            let kind = if kind == "voice" || kind == "stage" { kind } else { "text" };
+            out.insert("type".to_string(), serde_json::json!(kind));
+            channels.push(serde_json::Value::Object(out));
+        }
+    }
+
+    let bots = match obj.get("bots") {
+        Some(serde_json::Value::Array(items)) => {
+            let mut list = Vec::new();
+            for item in items.iter().take(20) {
+                let Some(bot) = item.as_object() else { continue };
+                let (Some(bot_id), Some(bot_name)) = (
+                    bot.get("id").and_then(|v| v.as_str()),
+                    bot.get("name").and_then(|v| v.as_str()),
+                ) else {
+                    continue;
+                };
+                let mut out = bot.clone();
+                out.insert("id".to_string(), serde_json::json!(bot_id.chars().take(120).collect::<String>()));
+                out.insert("name".to_string(), serde_json::json!(bot_name.chars().take(80).collect::<String>()));
+                match safe_media_url(bot.get("avatar"), true) {
+                    Some(avatar) => {
+                        out.insert("avatar".to_string(), serde_json::json!(avatar));
+                    }
+                    None => {
+                        out.remove("avatar");
+                    }
+                }
+                list.push(serde_json::Value::Object(out));
+            }
+            Some(list)
+        }
+        _ => None,
+    };
+
+    let raw_icon = obj
+        .get("icon")
+        .and_then(|v| v.as_str())
+        .map(|s| s.chars().take(400_000).collect::<String>())
+        .unwrap_or_else(|| "🎧".to_string());
+    let safe_icon = if raw_icon.starts_with("http://")
+        || raw_icon.starts_with("https://")
+        || raw_icon.starts_with("data:image/")
+    {
+        safe_media_url(obj.get("icon"), true).unwrap_or_else(|| "🎧".to_string())
+    } else {
+        raw_icon.chars().take(24).collect::<String>()
+    };
+
+    let mut out = obj.clone();
+    out.insert("id".to_string(), serde_json::json!(id.chars().take(160).collect::<String>()));
+    out.insert("name".to_string(), serde_json::json!(name.chars().take(100).collect::<String>()));
+    out.insert(
+        "owner_id".to_string(),
+        serde_json::json!(obj
+            .get("owner_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(160).collect::<String>())
+            .unwrap_or_default()),
+    );
+    out.insert("icon".to_string(), serde_json::json!(safe_icon));
+    match safe_media_url(obj.get("banner"), true) {
+        Some(banner) => {
+            out.insert("banner".to_string(), serde_json::json!(banner));
+        }
+        None => {
+            out.remove("banner");
+        }
+    }
+    out.insert("member_ids".to_string(), serde_json::json!(sanitize_id_array(obj.get("member_ids"))));
+    out.insert("moderator_ids".to_string(), serde_json::json!(sanitize_id_array(obj.get("moderator_ids"))));
+    out.insert("kicked_ids".to_string(), serde_json::json!(sanitize_id_array(obj.get("kicked_ids"))));
+    out.insert("channels".to_string(), serde_json::Value::Array(channels));
+    if let Some(bots) = bots {
+        out.insert("bots".to_string(), serde_json::Value::Array(bots));
+    }
+    Some(serde_json::Value::Object(out))
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -5133,6 +5292,7 @@ pub fn run() {
             find_advanced_read_targets,
             compute_recap,
             compact_message_cache,
+            sanitize_cloud_server,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
@@ -5347,6 +5507,35 @@ mod native_core_tests {
             "2026-01-05T00:00:00.000Z"
         );
     }
+    #[test]
+    fn sanitize_cloud_server_rejects_invalid_and_normalizes() {
+        assert!(sanitize_cloud_server(json!(null)).is_none());
+        assert!(sanitize_cloud_server(json!({ "id": "", "name": "x" })).is_none());
+        assert!(sanitize_cloud_server(json!({ "id": "s1" })).is_none());
+
+        let raw = json!({
+            "id": " s1 ",
+            "name": " Server One ",
+            "icon": "javascript:alert(1)",
+            "banner": "javascript:alert(1)",
+            "member_ids": ["u1", "u1", "  ", 3, "u2"],
+            "channels": [
+                { "id": "c1", "name": "general", "type": "voice" },
+                { "id": "c2", "name": "random", "type": "weird" },
+                { "name": "missing-id" }
+            ]
+        });
+        let out = sanitize_cloud_server(raw).expect("valid server");
+        assert_eq!(out["id"], "s1");
+        assert_eq!(out["name"], "Server One");
+        assert!(out.get("banner").is_none());
+        assert_eq!(out["member_ids"], json!(["u1", "u2"]));
+        assert_eq!(out["channels"][0]["type"], "voice");
+        assert_eq!(out["channels"][1]["type"], "text");
+        assert_eq!(out["channels"].as_array().unwrap().len(), 2);
+    }
+
+
     #[test]
     fn compact_cache_keeps_newest_per_server() {
         let heavy = format!("data:image/png;base64,{}", "A".repeat(5000));

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import {
   CommunityFileAttachment,
   CommunityMessage,
@@ -341,4 +342,17 @@ export function sanitizeCloudServer(raw: unknown): any | null {
     channels: safeChannels,
     ...(safeBots !== undefined ? { bots: safeBots } : {}),
   };
+}
+/**
+ * Rust-backed cloud-server sanitizer (identical rules to `sanitizeCloudServer`).
+ * Falls back to the JS implementation on the web build or on invoke failures.
+ */
+export async function sanitizeCloudServerNative(raw: unknown): Promise<any | null> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return sanitizeCloudServer(raw);
+  try {
+    return await invoke<any | null>('sanitize_cloud_server', { raw });
+  } catch {
+    return sanitizeCloudServer(raw);
+  }
 }
