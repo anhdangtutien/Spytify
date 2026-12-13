@@ -100,6 +100,7 @@ import { MarqueeText } from './MarqueeText';
 import { MemberRow } from './MemberRow';
 import { communityLabel } from '../community/labels';
 import { useMemberSections } from '../community/hooks/useMemberSections';
+import { useMemberListVisibility } from '../community/hooks/useMemberListVisibility';
 import { storageGet, storageSet, storageRemove } from '../community/storage';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
@@ -2034,25 +2035,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   // ──────── MEMBER LIST VISIBILITY (DISCORD STYLE) ────────
   const [mobileNavDrawerOpen, setMobileNavDrawerOpen] = useState(false);
-  const [isMemberListVisible, setIsMemberListVisible] = useState<boolean>(() => {
-    try {
-      if (typeof window !== 'undefined' && window.innerWidth < 1024) return false;
-      const saved = storageGet('spytify_member_list_visible');
-      return saved !== null ? saved === 'true' : true;
-    } catch {
-      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
-    }
-  });
-
-  const toggleMemberList = () => {
-    setIsMemberListVisible(prev => {
-      const next = !prev;
-      try {
-        storageSet('spytify_member_list_visible', String(next));
-      } catch {}
-      return next;
-    });
-  };
+  const { isMemberListVisible, toggleMemberList } = useMemberListVisibility();
 
   // My unique participant ID (persisted per session)
   const myParticipantIdRef = useRef<string>(
