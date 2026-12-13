@@ -89,3 +89,46 @@ export const isDuplicateSystemNotice = (
   });
 };
 
+
+import { invoke } from '@tauri-apps/api/core';
+
+const canInvoke = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+const jsSort = <T extends CommunityMessage>(messages: T[]): T[] =>
+  [...messages].sort((a, b) => {
+    const ta = parseMsgTimestamp(a.created_at, a.id);
+    const tb = parseMsgTimestamp(b.created_at, b.id);
+    if (ta !== tb) return ta - tb;
+    const ia = getMessageIdTimestamp(a.id);
+    const ib = getMessageIdTimestamp(b.id);
+    if (ia !== ib) return ia - ib;
+    return (a.id || '').localeCompare(b.id || '');
+  });
+
+/** Rust-backed chronological sort (falls back to the JS helper off-Tauri). */
+export async function sortMessagesNative<T extends CommunityMessage>(messages: T[]): Promise<T[]> {
+  if (!canInvoke()) return jsSort(messages);
+  try {
+    return await invoke<T[]>('sort_messages', { messages });
+  } catch {
+    return jsSort(messages);
+  }
+}
+
+/** Rust-backed merge + de-dupe by id (falls back to the JS helper off-Tauri). */
+export async function mergeMessagesNative<T extends CommunityMessage>(existing: T[], incoming: T[]): Promise<T[]> {
+  const jsMerge = () => {
+    const byId = new Map<string, T>();
+    for (const msg of [...existing, ...incoming]) {
+      if (!msg.id) continue;
+      byId.set(msg.id, msg);
+    }
+    return jsSort([...byId.values()]);
+  };
+  if (!canInvoke()) return jsMerge();
+  try {
+    return await invoke<T[]>('merge_messages', { existing, incoming });
+  } catch {
+    return jsMerge();
+  }
+}

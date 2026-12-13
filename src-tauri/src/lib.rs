@@ -4366,6 +4366,58 @@ fn filter_relevant_candidates(
     }
     out
 }
+fn message_sort_key(msg: &serde_json::Value) -> (String, i64, String) {
+    let created = msg.get("created_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let id = msg.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let id_ts = id
+        .chars()
+        .collect::<String>()
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| part.len() == 13)
+        .filter_map(|part| part.parse::<i64>().ok())
+        .next()
+        .unwrap_or(0);
+    (created, id_ts, id)
+}
+
+/// Chronological message ordering for the Spy Jam chat (mirrors
+/// `sortMessagesChronologically` in `CommunityMessageUtils.ts`).
+#[tauri::command]
+fn sort_messages(mut messages: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    messages.sort_by(|a, b| message_sort_key(a).cmp(&message_sort_key(b)));
+    messages
+}
+
+/// Merge two message lists, de-duplicating by `id` and keeping the newest
+/// payload for duplicated ids, then sorting chronologically.
+#[tauri::command]
+fn merge_messages(
+    existing: Vec<serde_json::Value>,
+    incoming: Vec<serde_json::Value>,
+) -> Vec<serde_json::Value> {
+    use std::collections::HashMap;
+
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut merged: Vec<serde_json::Value> = Vec::with_capacity(existing.len() + incoming.len());
+
+    for msg in existing.into_iter().chain(incoming.into_iter()) {
+        let id = msg.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if id.is_empty() {
+            merged.push(msg);
+            continue;
+        }
+        match index.get(&id) {
+            Some(&pos) => { merged[pos] = msg; }
+            None => {
+                index.insert(id, merged.len());
+                merged.push(msg);
+            }
+        }
+    }
+
+    merged.sort_by(|a, b| message_sort_key(a).cmp(&message_sort_key(b)));
+    merged
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4546,6 +4598,8 @@ pub fn run() {
             process_image,
             pick_best_youtube_match,
             filter_relevant_candidates,
+            sort_messages,
+            merge_messages,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
