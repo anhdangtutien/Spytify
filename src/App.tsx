@@ -90,7 +90,8 @@ const SpyJamReadySignal: React.FC<{ onReady: () => void; onUnmount?: () => void 
 };
 import { checkGitHubUpdate, checkStartupUpdatePolicy, evaluateUpdatePolicy, isStartupUpdateNotifyEnabled, UpdateInfo, CURRENT_VERSION, compareSemver } from './services/updater';
 
-const CommunityView = lazy(() => import('./components/CommunityView').then(m => ({ default: m.CommunityView })));
+const loadCommunityViewModule = () => import('./components/CommunityView');
+const CommunityView = lazy(() => loadCommunityViewModule().then(m => ({ default: m.CommunityView })));
 import type { MiniSpyJamSession, MiniSpyJamActions } from './components/CommunityView';
 const SearchView = lazy(() => import('./components/SearchView').then(m => ({ default: m.SearchView })));
 const LibraryAlbumView = lazy(() => import('./components/LibraryAlbumView').then(m => ({ default: m.LibraryAlbumView })));
@@ -459,7 +460,7 @@ export default function App() {
     spyJamSplashTimersRef.current = {};
   }, []);
 
-  const scheduleSpyJamSplashDismiss = useCallback((fadeDelayMs = 320, hideDelayMs = 560) => {
+  const scheduleSpyJamSplashDismiss = useCallback((fadeDelayMs = 60, hideDelayMs = 200) => {
     clearSpyJamSplashTimers();
     setIsSpyJamSplashReady(true);
     spyJamSplashTimersRef.current.fade = setTimeout(() => {
@@ -474,11 +475,19 @@ export default function App() {
 
   const handleSpyJamReady = useCallback(() => {
     isSpyJamMountedReadyRef.current = true;
-    scheduleSpyJamSplashDismiss(320, 560);
+    scheduleSpyJamSplashDismiss(60, 200);
   }, [scheduleSpyJamSplashDismiss]);
 
   const handleSpyJamUnmount = useCallback(() => {
     isSpyJamMountedReadyRef.current = false;
+  }, []);
+
+  // Preload CommunityView JS chunk in background after boot (no React mount, no network/Supabase connections)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadCommunityViewModule().catch(() => {});
+    }, 2500);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
@@ -489,10 +498,15 @@ export default function App() {
       setIsSpyJamSplashReady(false);
       setShowSpyJamSplash(true);
       if (isSpyJamMountedReadyRef.current) {
-        // Cached remount after 30s lazy unmount: child useEffect ran before parent useEffect in the same commit
-        scheduleSpyJamSplashDismiss(280, 500);
+        scheduleSpyJamSplashDismiss(40, 180);
       } else {
         clearSpyJamSplashTimers();
+        // Safety fallback so splash can never hang indefinitely
+        spyJamSplashTimersRef.current.hide = setTimeout(() => {
+          setShowSpyJamSplash(false);
+          setIsSpyJamSplashFading(false);
+          setIsSpyJamSplashReady(false);
+        }, 3000);
       }
     } else if (prev && !hasMountedCommunity) {
       isSpyJamMountedReadyRef.current = false;
@@ -531,11 +545,11 @@ export default function App() {
       return;
     }
     if (hasMountedCommunity && !isCommunityBackgroundBusy) {
-      // Sau 15 giây rời khỏi Spy Jam và không có cuộc gọi thoại, tự động giải phóng RAM (listener nền vẫn giữ thông báo)
+      // Sau 60 giây rời khỏi Spy Jam và không có cuộc gọi thoại, tự động giải phóng RAM (listener nền vẫn giữ thông báo)
       const unmountTimer = setTimeout(() => {
         setHasMountedCommunity(false);
         setCommunityServerColor(null);
-      }, 15_000);
+      }, 60_000);
       return () => clearTimeout(unmountTimer);
     }
   }, [currentView, isWebSpyJamOnly, hasMountedCommunity, isCommunityBackgroundBusy]);

@@ -88,8 +88,34 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Spytify Artist polish, R2 Downloads & Fixes'
-          releaseBody: 'Spytify v__VERSION__: Spytify Artist redesign (Spotify-style artist/album cards, inline album detail with vinyl-folder cover effect, track/album editing and hover play), direct downloads for Spytify Catalog R2 tracks, live-free Daily/Weekly/Top mixes, MP4 resolution picker with re-download, always-visible theater video chrome, UTF-8 text fixes, neutral action icons and performance improvements.'
+          releaseName: 'Spytify v__VERSION__ — Obsidian UI, Spy Jam & Spytify Artist nâng cấp'
+          releaseBody: |
+            🚀 **SPYTIFY v__VERSION__ CHÍNH THỨC RA MẮT!**
+
+            Cảm ơn mọi người đã đồng hành cùng Spytify! Bản cập nhật **v__VERSION__** mang đến đợt lột xác giao diện **Obsidian thuần**, nâng cấp lớn cho **Spy Jam** và cải thiện mạnh độ mượt khi nghe nhạc & xem MV:
+
+            🌑 **Spy Jam chuẩn Discord & Tông Obsidian thuần**
+            • Giao diện phân tách cột bằng bậc màu Obsidian đen trung tính — bỏ các thanh kẻ dọc thô, cân thẳng hàng toàn bộ thanh tiêu đề.
+            • Thêm **thanh vị trí hiện tại** trên cùng và **dock hồ sơ nổi** trải ngang 2 cột kèm nút tắt/bật Mic, Tai nghe và Cài đặt nhanh.
+            • **Tự nhớ vị trí cuộn** riêng cho từng kênh chat và từng cuộc trò chuyện DM — chuyển kênh hay quay lại vẫn giữ đúng đoạn đang đọc.
+            • Toàn bộ popup/modal, **Spytify Artist** và màn hình loading đồng bộ Obsidian thuần.
+
+            🔍 **Tìm kiếm, Trang chủ & Spytify Artist nâng cấp**
+            • Đưa **Lịch sử tìm kiếm** lên ngay thanh Searchbar phía trên, đóng tìm kiếm quay lại đúng trang vừa xem.
+            • Thêm nút **bộ lọc Spytify** trong trang Tìm kiếm và chuyển **Spytify Artist** xuống mục Thư viện trên Sidebar.
+            • Mở rộng **Daily Mix 06–07 & Weekly Mix 06–07**, thêm nút **+ Thêm kênh** YouTuber/Streamer tùy chỉnh và ưu tiên hiện **LIVE / Video mới nhất**.
+            • Bỏ khung viền thừa ở Trang chủ, Kết quả tìm kiếm và Danh sách phát cho giao diện thoáng gọn hơn.
+
+            🎬 **Tua timeline & Xem video mượt hơn hẳn**
+            • Nâng cấp cơ chế kéo tua trực tiếp (`Pointer Capture`), hết giật / nháy vị trí khi tua video YouTube dài.
+            • Thanh tiêu đề video tự đổi màu **Light / Dark mode**, kéo cửa sổ mượt ở mọi vị trí và sửa triệt để lỗi kẹt `TUA NHANH`.
+            • Duy trì phiên API **Spytify Artist** ổn định hơn, tải nhanh hơn với cache 60s.
+
+            ⬇️ **Tải ngay v__VERSION__ (Windows · macOS · Linux):**
+            • Trang chủ: https://www.spytify.stream
+            • GitHub Releases: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
+
+            Chúc mọi người nghe nhạc thật chill cùng **Spytify v__VERSION__**! 🎧✨
           releaseDraft: false
           prerelease: false
 
@@ -202,8 +228,34 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Spytify Artist polish, R2 Downloads & Fixes'
-          releaseBody: 'Spytify v__VERSION__: Spytify Artist redesign (Spotify-style artist/album cards, inline album detail with vinyl-folder cover effect, track/album editing and hover play), direct downloads for Spytify Catalog R2 tracks, live-free Daily/Weekly/Top mixes, MP4 resolution picker with re-download, always-visible theater video chrome, UTF-8 text fixes, neutral action icons and performance improvements.'
+          releaseName: 'Spytify v__VERSION__ — Obsidian UI, Spy Jam & Spytify Artist nâng cấp'
+          releaseBody: |
+            🚀 **SPYTIFY v__VERSION__ CHÍNH THỨC RA MẮT!**
+
+            Cảm ơn mọi người đã đồng hành cùng Spytify! Bản cập nhật **v__VERSION__** mang đến đợt lột xác giao diện **Obsidian thuần**, nâng cấp lớn cho **Spy Jam** và cải thiện mạnh độ mượt khi nghe nhạc & xem MV:
+
+            🌑 **Spy Jam chuẩn Discord & Tông Obsidian thuần**
+            • Giao diện phân tách cột bằng bậc màu Obsidian đen trung tính — bỏ các thanh kẻ dọc thô, cân thẳng hàng toàn bộ thanh tiêu đề.
+            • Thêm **thanh vị trí hiện tại** trên cùng và **dock hồ sơ nổi** trải ngang 2 cột kèm nút tắt/bật Mic, Tai nghe và Cài đặt nhanh.
+            • **Tự nhớ vị trí cuộn** riêng cho từng kênh chat và từng cuộc trò chuyện DM — chuyển kênh hay quay lại vẫn giữ đúng đoạn đang đọc.
+            • Toàn bộ popup/modal, **Spytify Artist** và màn hình loading đồng bộ Obsidian thuần.
+
+            🔍 **Tìm kiếm, Trang chủ & Spytify Artist nâng cấp**
+            • Đưa **Lịch sử tìm kiếm** lên ngay thanh Searchbar phía trên, đóng tìm kiếm quay lại đúng trang vừa xem.
+            • Thêm nút **bộ lọc Spytify** trong trang Tìm kiếm và chuyển **Spytify Artist** xuống mục Thư viện trên Sidebar.
+            • Mở rộng **Daily Mix 06–07 & Weekly Mix 06–07**, thêm nút **+ Thêm kênh** YouTuber/Streamer tùy chỉnh và ưu tiên hiện **LIVE / Video mới nhất**.
+            • Bỏ khung viền thừa ở Trang chủ, Kết quả tìm kiếm và Danh sách phát cho giao diện thoáng gọn hơn.
+
+            🎬 **Tua timeline & Xem video mượt hơn hẳn**
+            • Nâng cấp cơ chế kéo tua trực tiếp (`Pointer Capture`), hết giật / nháy vị trí khi tua video YouTube dài.
+            • Thanh tiêu đề video tự đổi màu **Light / Dark mode**, kéo cửa sổ mượt ở mọi vị trí và sửa triệt để lỗi kẹt `TUA NHANH`.
+            • Duy trì phiên API **Spytify Artist** ổn định hơn, tải nhanh hơn với cache 60s.
+
+            ⬇️ **Tải ngay v__VERSION__ (Windows · macOS · Linux):**
+            • Trang chủ: https://www.spytify.stream
+            • GitHub Releases: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
+
+            Chúc mọi người nghe nhạc thật chill cùng **Spytify v__VERSION__**! 🎧✨
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
@@ -336,8 +388,34 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Spytify Artist polish, R2 Downloads & Fixes'
-          releaseBody: 'Spytify v__VERSION__: Spytify Artist redesign (Spotify-style artist/album cards, inline album detail with vinyl-folder cover effect, track/album editing and hover play), direct downloads for Spytify Catalog R2 tracks, live-free Daily/Weekly/Top mixes, MP4 resolution picker with re-download, always-visible theater video chrome, UTF-8 text fixes, neutral action icons and performance improvements.'
+          releaseName: 'Spytify v__VERSION__ — Obsidian UI, Spy Jam & Spytify Artist nâng cấp'
+          releaseBody: |
+            🚀 **SPYTIFY v__VERSION__ CHÍNH THỨC RA MẮT!**
+
+            Cảm ơn mọi người đã đồng hành cùng Spytify! Bản cập nhật **v__VERSION__** mang đến đợt lột xác giao diện **Obsidian thuần**, nâng cấp lớn cho **Spy Jam** và cải thiện mạnh độ mượt khi nghe nhạc & xem MV:
+
+            🌑 **Spy Jam chuẩn Discord & Tông Obsidian thuần**
+            • Giao diện phân tách cột bằng bậc màu Obsidian đen trung tính — bỏ các thanh kẻ dọc thô, cân thẳng hàng toàn bộ thanh tiêu đề.
+            • Thêm **thanh vị trí hiện tại** trên cùng và **dock hồ sơ nổi** trải ngang 2 cột kèm nút tắt/bật Mic, Tai nghe và Cài đặt nhanh.
+            • **Tự nhớ vị trí cuộn** riêng cho từng kênh chat và từng cuộc trò chuyện DM — chuyển kênh hay quay lại vẫn giữ đúng đoạn đang đọc.
+            • Toàn bộ popup/modal, **Spytify Artist** và màn hình loading đồng bộ Obsidian thuần.
+
+            🔍 **Tìm kiếm, Trang chủ & Spytify Artist nâng cấp**
+            • Đưa **Lịch sử tìm kiếm** lên ngay thanh Searchbar phía trên, đóng tìm kiếm quay lại đúng trang vừa xem.
+            • Thêm nút **bộ lọc Spytify** trong trang Tìm kiếm và chuyển **Spytify Artist** xuống mục Thư viện trên Sidebar.
+            • Mở rộng **Daily Mix 06–07 & Weekly Mix 06–07**, thêm nút **+ Thêm kênh** YouTuber/Streamer tùy chỉnh và ưu tiên hiện **LIVE / Video mới nhất**.
+            • Bỏ khung viền thừa ở Trang chủ, Kết quả tìm kiếm và Danh sách phát cho giao diện thoáng gọn hơn.
+
+            🎬 **Tua timeline & Xem video mượt hơn hẳn**
+            • Nâng cấp cơ chế kéo tua trực tiếp (`Pointer Capture`), hết giật / nháy vị trí khi tua video YouTube dài.
+            • Thanh tiêu đề video tự đổi màu **Light / Dark mode**, kéo cửa sổ mượt ở mọi vị trí và sửa triệt để lỗi kẹt `TUA NHANH`.
+            • Duy trì phiên API **Spytify Artist** ổn định hơn, tải nhanh hơn với cache 60s.
+
+            ⬇️ **Tải ngay v__VERSION__ (Windows · macOS · Linux):**
+            • Trang chủ: https://www.spytify.stream
+            • GitHub Releases: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
+
+            Chúc mọi người nghe nhạc thật chill cùng **Spytify v__VERSION__**! 🎧✨
           releaseDraft: false
           prerelease: false
           args: --bundles deb,appimage

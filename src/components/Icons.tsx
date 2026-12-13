@@ -21,6 +21,12 @@ export const AudiusIcon: React.FC<{ className?: string; style?: React.CSSPropert
   </svg>
 );
 
+export const SpotifyIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.62.62 0 0 1-.86.2c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 0 1-.28-1.22c3.82-.87 7.09-.5 9.73 1.12.3.18.39.56.21.86zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 0 1-.46-1.49c3.63-1.1 8.15-.57 11.24 1.33.37.22.49.7.26 1.07zm.11-2.83c-3.23-1.92-8.55-2.09-11.63-1.16a.94.94 0 1 1-.54-1.79c3.54-1.07 9.42-.87 13.13 1.34a.94.94 0 0 1-.96 1.61z" />
+  </svg>
+);
+
 export const SpyJamIcon: React.FC<{ className?: string; style?: React.CSSProperties }> = ({ className = 'w-4 h-4', style }) => (
   <span
     aria-hidden="true"

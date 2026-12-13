@@ -13,7 +13,7 @@ import {
   pickBestYoutubeMatchForImportedTrack,
 } from '../utils/playlistImportMatch';
 import { LanguageCode, getTranslation } from '../locales/i18n';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
+import { YoutubeIcon, SpotifyIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 
 interface AlbumsViewProps {
   albums: UserAlbum[];
@@ -2355,6 +2355,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <span>{language === 'vi' ? 'Nhập' : 'Import'}</span>
                   <span className="inline-flex items-center gap-1.5 opacity-90">
                     <YoutubeIcon className="w-3.5 h-3.5" />
+                    <SpotifyIcon className="w-3.5 h-3.5" />
                     <SoundCloudIcon className="w-3.5 h-3.5" />
                     <AudiusIcon className="w-3.5 h-3.5" />
                   </span>

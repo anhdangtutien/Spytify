@@ -2535,6 +2535,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   }) => void>(() => {});
   const lastEndedBotTrackRef = useRef<Record<string, string>>({});
   const chatTextInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const dmTextInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!inputText && chatTextInputRef.current) {
+      chatTextInputRef.current.style.height = '';
+    }
+  }, [inputText]);
 
   const buildWebBotStreamCandidates = (track: RequestBotTrack): string[] => {
     const rawId = String(track.url_or_id || '').trim();
@@ -6355,6 +6362,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   }, []);
   const [dmMessages, setDmMessages] = useState<CommunityMessage[]>([]);
   const [dmInputText, setDmInputText] = useState('');
+  useEffect(() => {
+    if (!dmInputText && dmTextInputRef.current) {
+      dmTextInputRef.current.style.height = '';
+    }
+  }, [dmInputText]);
   const [dmCallConnected, setDmCallConnected] = useState(false);
   const [dmCallHasConnectedOnce, setDmCallHasConnectedOnce] = useState(false);
   const [dmCallCountdown, setDmCallCountdown] = useState(DM_CALL_RING_TIMEOUT_SECONDS);
@@ -21587,6 +21599,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   </button>
 
                   <textarea
+                    ref={dmTextInputRef}
                     rows={1}
                     value={dmInputText}
                     onChange={e => {
