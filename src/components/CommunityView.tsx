@@ -186,8 +186,10 @@ import {
   saveProfileMediaVersions,
   PROFILE_BANNER_COLORS,
   ServerIconImage,
+  splitMemberSectionsNative,
 } from './CommunityShared';
 export type { MiniSpyJamSession, MiniSpyJamActions } from './CommunityShared';
+
 import {
   getMessageIdTimestamp,
   parseMsgTimestamp,
@@ -9226,19 +9228,45 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   // Phân chia thành viên cho cột danh sách bên phải:
   // 1. Bot phát nhạc (Resident DJ Bots) được nhóm riêng ở phần trên cùng
-  const botMembers = onlineMembers.filter(m =>
+  // 1-3. Member grouping: computed in Rust when running natively, with the JS
+  // filters kept as a fallback for the web build.
+  const jsBotMembers = onlineMembers.filter(m =>
     ACTIVE_BOT_IDS.has(m.id) || isDemandBotId(m.id) || m.isHost || m.id === 'usr_host' || m.id === 'usr_agent_01' || m.id === 'usr_luna_lofi'
   );
   // 2. Thành viên người dùng đang trực tuyến
-  const humanOnlineMembers = onlineMembers.filter(m =>
+  const jsHumanOnlineMembers = onlineMembers.filter(m =>
     !ACTIVE_BOT_IDS.has(m.id) && !isDemandBotId(m.id) && !m.isHost && m.id !== 'usr_host' && m.id !== 'usr_agent_01' && m.id !== 'usr_luna_lofi' &&
     (m.status === 'online' || m.status === 'dnd')
   );
   // 3. Thành viên người dùng ngoại tuyến
-  const humanOfflineMembers = onlineMembers.filter(m =>
+  const jsHumanOfflineMembers = onlineMembers.filter(m =>
     !ACTIVE_BOT_IDS.has(m.id) && !isDemandBotId(m.id) && !m.isHost && m.id !== 'usr_host' && m.id !== 'usr_agent_01' && m.id !== 'usr_luna_lofi' &&
     m.status === 'offline'
   );
+
+  type MemberSplit = { bots: typeof jsBotMembers; online: typeof jsHumanOnlineMembers; offline: typeof jsHumanOfflineMembers };
+  const [memberSplit, setMemberSplit] = useState<MemberSplit | null>(null);
+  useEffect(() => {
+    if (onlineMembers.length === 0) {
+      setMemberSplit(null);
+      return;
+    }
+    let cancelled = false;
+    splitMemberSectionsNative(onlineMembers, ACTIVE_BOT_IDS, demandMusicBots.map(b => b.id))
+      .then(res => {
+        if (!cancelled) setMemberSplit(res as MemberSplit);
+      })
+      .catch(() => {
+        if (!cancelled) setMemberSplit(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [onlineMembers, demandMusicBots]);
+
+  const botMembers = memberSplit?.bots ?? jsBotMembers;
+  const humanOnlineMembers = memberSplit?.online ?? jsHumanOnlineMembers;
+  const humanOfflineMembers = memberSplit?.offline ?? jsHumanOfflineMembers;
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatMessagesContainerRef = useRef<HTMLDivElement>(null);
