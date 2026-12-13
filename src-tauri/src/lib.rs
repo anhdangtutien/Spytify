@@ -5901,6 +5901,188 @@ fn parse_lrc(lrc_text: String) -> Vec<serde_json::Value> {
         .map(|(time, text)| serde_json::json!({ "time": time, "text": text }))
         .collect()
 }
+// ---------------------------------------------------------------------------
+// Smart DJ related-track scoring (utils/trackUtils.ts parity)
+// ---------------------------------------------------------------------------
+
+fn contains_any_str(haystack: &str, needles: &[String]) -> bool {
+    needles.iter().any(|needle| !needle.is_empty() && haystack.contains(needle.as_str()))
+}
+
+fn normalize_artist_name(artist: &str) -> String {
+    let lowered = artist.to_lowercase();
+    let stripped = lowered
+        .replace("- topic", "")
+        .split_whitespace()
+        .filter(|token| {
+            !matches!(
+                *token,
+                "official" | "vevo" | "music" | "records" | "channel" | "entertainment"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    stripped.trim().to_string()
+}
+
+fn same_artist_name(a: &str, b: &str) -> bool {
+    let a = normalize_artist_name(a);
+    let b = normalize_artist_name(b);
+    if a.chars().count() < 2 || b.chars().count() < 2 || a == "unknown" || b == "unknown" {
+        return false;
+    }
+    a == b || a.contains(&b) || b.contains(&a)
+}
+
+fn track_field<'a>(item: &'a serde_json::Value, key: &str) -> &'a str {
+    item.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+fn is_long_form(item: &serde_json::Value, long_form: &[String]) -> bool {
+    let combined = format!(
+        "{} {} {}",
+        track_field(item, "title"),
+        track_field(item, "artist"),
+        track_field(item, "album")
+    )
+    .to_lowercase();
+    contains_any_str(&combined, long_form)
+}
+
+fn has_music_signal(item: &serde_json::Value, music_signal: &[String]) -> bool {
+    let combined = format!(
+        "{} {}",
+        track_field(item, "title"),
+        track_field(item, "artist")
+    )
+    .to_lowercase();
+    contains_any_str(&combined, music_signal)
+}
+
+fn playlist_match(
+    item: &serde_json::Value,
+    user_tracks: &[serde_json::Value],
+) -> bool {
+    let norm_title = track_field(item, "title").trim().to_lowercase();
+    let norm_id = track_field(item, "url_or_id").trim().to_lowercase();
+    user_tracks.iter().any(|track| {
+        let t_title = track_field(track, "title").trim().to_lowercase();
+        let t_id = track_field(track, "id").to_lowercase();
+        let t_path = track_field(track, "path_or_url").to_lowercase();
+        if !norm_title.is_empty()
+            && (t_title == norm_title
+                || t_title.contains(&norm_title)
+                || norm_title.contains(&t_title))
+        {
+            return true;
+        }
+        if !norm_id.is_empty() && (t_id == norm_id || t_path == norm_id || t_id.contains(&norm_id)) {
+            return true;
+        }
+        false
+    })
+}
+
+/// Rust port of the Smart DJ `get_related_tracks` post-processing: filters
+/// non-music candidates, scores them (same artist / long-form / music signal /
+/// playlist match) and returns the ordered list.
+#[tauri::command]
+fn score_related_tracks(
+    target: serde_json::Value,
+    candidates: Vec<serde_json::Value>,
+    user_tracks: Vec<serde_json::Value>,
+    non_music_title: Vec<String>,
+    non_music_artist: Vec<String>,
+    conditional_non_music: Vec<String>,
+    music_signal: Vec<String>,
+    long_form: Vec<String>,
+    discovery_token: String,
+    allow_long: bool,
+    recommend_mode_mix: bool,
+) -> Vec<serde_json::Value> {
+    let cur_title = track_field(&target, "title").to_lowercase();
+    let cur_title = cur_title.trim().to_string();
+    let cur_artist = track_field(&target, "artist");
+    let cur_url = track_field(&target, "path_or_url").to_lowercase();
+    let cur_url = cur_url.trim().to_string();
+    let cur_id = track_field(&target, "id").to_lowercase();
+    let cur_id = cur_id.trim().to_string();
+    let discovery = discovery_token.to_lowercase();
+
+    let mut scored: Vec<(serde_json::Value, i64)> = Vec::new();
+    for candidate in candidates {
+        // 1. Filter out the exact track currently playing & non-music videos.
+        let source = track_field(&candidate, "source");
+        if source != "local" {
+            let title_low = track_field(&candidate, "title").to_lowercase();
+            let artist_low = track_field(&candidate, "artist").to_lowercase();
+            if contains_any_str(&title_low, &non_music_title) {
+                continue;
+            }
+            if contains_any_str(&artist_low, &non_music_artist) {
+                continue;
+            }
+            let long_form_candidate = is_long_form(&candidate, &long_form);
+            if !discovery.is_empty()
+                && title_low.contains(&discovery)
+                && !has_music_signal(&candidate, &music_signal)
+                && !long_form_candidate
+            {
+                continue;
+            }
+            if contains_any_str(&title_low, &conditional_non_music) && !long_form_candidate {
+                continue;
+            }
+            let duration = candidate
+                .get("duration_secs")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            if duration > 0.0 && duration < 45.0 {
+                continue;
+            }
+            let long_form_allowed = allow_long || long_form_candidate;
+            if duration > 900.0 && !long_form_allowed {
+                continue;
+            }
+        }
+
+        let r_title = track_field(&candidate, "title").to_lowercase();
+        let r_title = r_title.trim().to_string();
+        let r_url = track_field(&candidate, "url_or_id").to_lowercase();
+        let r_url = r_url.trim().to_string();
+        if !cur_url.is_empty() && r_url == cur_url {
+            continue;
+        }
+        if !cur_id.is_empty() && (cur_id == r_url || cur_id.contains(&r_url)) {
+            continue;
+        }
+        if r_title == cur_title {
+            continue;
+        }
+
+        // 2. Score the remaining candidates.
+        let mut score = 0i64;
+        if same_artist_name(cur_artist, track_field(&candidate, "artist")) {
+            score += 100;
+        }
+        if allow_long && is_long_form(&candidate, &long_form) {
+            score += 30;
+        }
+        if has_music_signal(&candidate, &music_signal) {
+            score += 20;
+        }
+        if recommend_mode_mix
+            && !user_tracks.is_empty()
+            && playlist_match(&candidate, &user_tracks)
+        {
+            score += 50;
+        }
+        scored.push((candidate, score));
+    }
+
+    scored.sort_by(|a, b| b.1.cmp(&a.1));
+    scored.into_iter().map(|(item, _)| item).collect()
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -6095,6 +6277,7 @@ pub fn run() {
             sanitize_cloud_message_row_native,
             sanitize_realtime_community_message,
             parse_lrc,
+            score_related_tracks,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,

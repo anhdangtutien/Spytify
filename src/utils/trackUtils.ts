@@ -565,3 +565,15 @@ export function isLocalVideoCandidate(
   const id = (track.id || '').trim();
   return MP4_MEDIA_EXTENSION_REGEX.test(path) || MP4_MEDIA_EXTENSION_REGEX.test(id);
 }
+/**
+ * Indicator lists shared with the Rust related-track scorer. Kept here as the
+ * single source of truth so JS and Rust make identical decisions.
+ */
+export const RELATED_TRACK_INDICATORS = {
+  nonMusicTitle: NON_MUSIC_TITLE_INDICATORS,
+  nonMusicArtist: NON_MUSIC_ARTIST_INDICATORS,
+  conditionalNonMusic: CONDITIONAL_NON_MUSIC_INDICATORS,
+  musicSignal: MUSIC_SIGNAL_INDICATORS,
+  longForm: LONG_FORM_MUSIC_INDICATORS,
+  discoveryToken: 'khám phá',
+};

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy, startTransition } from 'react';
+import { scoreRelatedTracksNative } from './services/relatedTrackScoring';
 import { createPortal } from 'react-dom';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -3055,6 +3056,19 @@ export default function App() {
 
         const allowLong = isLongFormMusicTrack(targetTrack) || (targetTrack.duration_secs || 0) > 600;
 
+        // Rust core orders related candidates (same artist / long-form / music signal / playlist match).
+        const nativeScoredRelated = await scoreRelatedTracksNative({
+          target: targetTrack,
+          candidates: related,
+          userTracks: [
+            ...activeQueueRef.current,
+            ...tracksRef.current.filter(t => t.source === 'local' || favoritesRef.current.has(t.id)),
+            ...albumsRef.current.flatMap(alb => alb.tracks || []),
+          ],
+          allowLong,
+          recommendModeMix: recommendModeRef.current === 'mix',
+        });
+
         // 1. Filter out the exact track currently playing & any non-music videos
         const validRelated = related.filter(r => {
           if (!isLikelyMusicTrack(r, { allowLongDuration: allowLong })) return false;
@@ -3087,7 +3101,7 @@ export default function App() {
         // Sort by relevance score descending so same-artist & matching-genre tracks lead
         scored.sort((a, b) => b.score - a.score);
 
-        const candidates = scored.map(({ item: r }): Track => ({
+        let candidates = scored.map(({ item: r }): Track => ({
           id: `${r.source}_rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
           title: r.title,
           artist: r.artist,
@@ -3097,6 +3111,17 @@ export default function App() {
           cover_art: r.thumbnail,
           source: r.source,
         }));
+
+        // Prefer the Rust ordering when available; JS scoring stays as fallback.
+        if (nativeScoredRelated && nativeScoredRelated.length > 0) {
+          const candidateKey = (title?: string, url?: string) =>
+            `${(url || '').toLowerCase()}|${(title || '').toLowerCase()}`;
+          const byKey = new Map(candidates.map(c => [candidateKey(c.title, c.path_or_url), c]));
+          const reordered = nativeScoredRelated
+            .map(r => byKey.get(candidateKey(r?.title, r?.url_or_id)))
+            .filter((track): track is Track => Boolean(track));
+          if (reordered.length > 0) candidates = reordered;
+        }
 
         if (candidates.length > 0) {
           preloadedNextTrackRef.current = candidates[0];
