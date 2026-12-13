@@ -18,11 +18,24 @@ function readStoredSeasonalTheme(explicit?: SeasonalThemeMode): SeasonalThemeMod
   return 'christmas';
 }
 
+function readStoredLiquidGlass(explicit?: boolean): boolean {
+  if (typeof explicit === 'boolean') {
+    return explicit;
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem('spytify_liquid_glass') === '1';
+    }
+  } catch {}
+  return false;
+}
+
 function resolveSplashPalette(
   themeMode: 'dark' | 'light',
   seasonalTheme: SeasonalThemeMode,
   accentColor: string,
-  variant: 'app' | 'spyjam'
+  variant: 'app' | 'spyjam',
+  liquidGlass = false
 ) {
   const isLight = themeMode === 'light';
   const isChristmas = seasonalTheme === 'christmas';
@@ -38,6 +51,42 @@ function resolveSplashPalette(
       subtitleColor: isLight ? '#64748b' : '#71717a',
       trackColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.08)',
       barBackground: accentColor,
+      dotPrimary: 'transparent',
+      dotWarm: 'transparent',
+    };
+  }
+
+  if (liquidGlass && !isChristmas && isLight) {
+    return {
+      isLight,
+      isChristmas: false,
+      bgColor: '#e8effa',
+      bgImage:
+        'radial-gradient(ellipse 70% 48% at 25% 15%, rgba(56, 189, 248, 0.24), transparent 65%), radial-gradient(ellipse 65% 45% at 80% 80%, rgba(168, 85, 247, 0.16), transparent 65%)',
+      haloBg:
+        'radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(255, 255, 255, 0.6) 45%, transparent 72%)',
+      titleColor: '#0f172a',
+      subtitleColor: '#475569',
+      trackColor: 'rgba(15, 23, 42, 0.12)',
+      barBackground: `linear-gradient(90deg, #38bdf8, ${accentColor}, #a855f7)`,
+      dotPrimary: 'transparent',
+      dotWarm: 'transparent',
+    };
+  }
+
+  if (liquidGlass && !isChristmas && !isLight) {
+    return {
+      isLight,
+      isChristmas: false,
+      bgColor: '#080b14',
+      bgImage:
+        'radial-gradient(ellipse 70% 48% at 22% 18%, rgba(56, 189, 248, 0.20), transparent 65%), radial-gradient(ellipse 65% 45% at 78% 82%, rgba(168, 85, 247, 0.18), transparent 65%)',
+      haloBg:
+        'radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(168, 85, 247, 0.16) 48%, transparent 72%)',
+      titleColor: '#f8fafc',
+      subtitleColor: '#94a3b8',
+      trackColor: 'rgba(255, 255, 255, 0.14)',
+      barBackground: `linear-gradient(90deg, #38bdf8, ${accentColor}, #c084fc)`,
       dotPrimary: 'transparent',
       dotWarm: 'transparent',
     };
@@ -132,6 +181,7 @@ interface SplashScreenProps {
   onFinish: () => void;
   themeMode?: 'dark' | 'light';
   seasonalTheme?: SeasonalThemeMode;
+  liquidGlass?: boolean;
   accentColor?: string;
   isSpyJamOnly?: boolean;
 }
@@ -140,15 +190,23 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   onFinish,
   themeMode,
   seasonalTheme,
+  liquidGlass,
   accentColor,
   isSpyJamOnly = false,
 }) => {
   const effectiveTheme =
     themeMode || ((localStorage.getItem('spytify_theme_mode') as 'dark' | 'light') || 'dark');
   const effectiveSeasonal = readStoredSeasonalTheme(seasonalTheme);
+  const effectiveLiquidGlass = effectiveSeasonal !== 'christmas' && readStoredLiquidGlass(liquidGlass);
   const effectiveAccent =
     accentColor || localStorage.getItem('spytify_accent_color') || '#ff2a55';
-  const palette = resolveSplashPalette(effectiveTheme, effectiveSeasonal, effectiveAccent, 'app');
+  const palette = resolveSplashPalette(
+    effectiveTheme,
+    effectiveSeasonal,
+    effectiveAccent,
+    'app',
+    effectiveLiquidGlass
+  );
 
   const [fadeout, setFadeout] = useState(false);
 
@@ -239,6 +297,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 interface SpyJamLoadingScreenProps {
   themeMode?: 'dark' | 'light';
   seasonalTheme?: SeasonalThemeMode;
+  liquidGlass?: boolean;
   accentColor?: string;
   fadingOut?: boolean;
   ready?: boolean;
@@ -252,13 +311,21 @@ interface SpyJamLoadingScreenProps {
 export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
   themeMode = 'dark',
   seasonalTheme,
+  liquidGlass,
   accentColor = '#ff2a55',
   fadingOut = false,
   overlay = false,
   title = 'Spy Jam',
 }) => {
   const effectiveSeasonal = readStoredSeasonalTheme(seasonalTheme);
-  const palette = resolveSplashPalette(themeMode, effectiveSeasonal, accentColor, 'spyjam');
+  const effectiveLiquidGlass = effectiveSeasonal !== 'christmas' && readStoredLiquidGlass(liquidGlass);
+  const palette = resolveSplashPalette(
+    themeMode,
+    effectiveSeasonal,
+    accentColor,
+    'spyjam',
+    effectiveLiquidGlass
+  );
 
   return (
     <div

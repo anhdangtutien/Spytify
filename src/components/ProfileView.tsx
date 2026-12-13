@@ -11,7 +11,7 @@ import {
   Volume2, Sliders, RotateCcw, Search, Edit3,
   ShieldCheck, CheckCircle2, AlertCircle, Info, Lock,
   KeyRound, AlertTriangle, ArrowUpRight,
-  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine, Wrench, MessageCircle, Mail, Send, Image as ImageIcon, Upload
+  Eye, EyeOff, X, Compass, Crop, Snowflake, TreePine, Droplets, Wrench, MessageCircle, Mail, Send, Image as ImageIcon, Upload
 } from 'lucide-react';
 import { SpytifyBrandLogo } from './Icons';
 import { getContrastTextColor, getReadableAccentColor } from '../utils/trackUtils';
@@ -182,12 +182,14 @@ interface ProfileViewProps {
   accentColor: string;
   themeMode: 'dark' | 'light';
   seasonalTheme?: 'none' | 'christmas';
+  liquidGlass?: boolean;
   christmasSnowEnabled?: boolean;
   christmasSnowMeltEnabled?: boolean;
   onUpdateAccentColor: (color: string) => void;
   onToggleThemeMode: () => void;
   onSelectStandardTheme?: (mode: 'dark' | 'light') => void;
   onSelectChristmasTheme?: (subMode?: 'dark' | 'light') => void;
+  onSelectLiquidGlassTheme?: (subMode?: 'dark' | 'light') => void;
   onToggleChristmasSnow?: () => void;
   onToggleChristmasSnowMelt?: () => void;
   onUpdateAvatar: (avatarBase64: string) => void;
@@ -238,12 +240,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   accentColor: rawAccentColor,
   themeMode,
   seasonalTheme = 'christmas',
+  liquidGlass = false,
   christmasSnowEnabled = true,
   christmasSnowMeltEnabled = true,
   onUpdateAccentColor,
   onToggleThemeMode,
   onSelectStandardTheme,
   onSelectChristmasTheme,
+  onSelectLiquidGlassTheme,
   onToggleChristmasSnow,
   onToggleChristmasSnowMelt,
   onUpdateAvatar,
@@ -2482,18 +2486,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <span>{pickLang(language, { vi: 'Giao diện & Màu chủ đạo', en: 'Appearance & Theme', ja: '外観とテーマ', zh: '外观与主题', ko: '테마 및 색상' })}</span>
           </div>
 
-          {/* Theme Mode Picker (Dark / Light / Christmas) */}
+          {/* Theme Mode Picker (Dark / Light / Christmas / Liquid Glass) */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-xs font-semibold ${themeMode === 'light' ? 'text-slate-800' : 'text-white'}`}>
                 {pickLang(language, { vi: 'Chế độ hiển thị', en: 'Theme Mode', ja: '表示モード', zh: '显示模式', ko: '화면 모드' })}
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
                   onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('dark') : (themeMode === 'light' && onToggleThemeMode()))}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${
-                    seasonalTheme !== 'christmas' && themeMode === 'dark'
+                    seasonalTheme !== 'christmas' && !liquidGlass && themeMode === 'dark'
                       ? isLight ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-black border-white'
                       : isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-zinc-300'
                   }`}
@@ -2505,7 +2509,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   type="button"
                   onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('light') : (themeMode === 'dark' && onToggleThemeMode()))}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${
-                    seasonalTheme !== 'christmas' && themeMode === 'light'
+                    seasonalTheme !== 'christmas' && !liquidGlass && themeMode === 'light'
                       ? 'bg-slate-900 text-white border-slate-900'
                       : isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-zinc-300'
                   }`}
@@ -2524,6 +2528,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 >
                   <Snowflake className="w-3 h-3" />
                   <span>Noel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectLiquidGlassTheme?.()}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${
+                    liquidGlass && seasonalTheme !== 'christmas'
+                      ? isLight
+                        ? 'bg-sky-600 text-white border-sky-400 shadow-sm'
+                        : 'bg-sky-500/25 text-sky-100 border-sky-400/60 shadow-sm'
+                      : isLight ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-zinc-300'
+                  }`}
+                >
+                  <Droplets className="w-3 h-3" />
+                  <span>Liquid Glass</span>
                 </button>
               </div>
             </div>
@@ -2608,6 +2626,46 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     )}
                   </div>
                 )}
+              </div>
+            )}
+
+            {liquidGlass && seasonalTheme !== 'christmas' && (
+              <div className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-white/[0.03] border-white/[0.08] text-zinc-200'
+              }`}>
+                <span className="font-semibold">
+                  {pickLang(language, { vi: 'Sắc thái kính', en: 'Glass Tone', ja: 'ガラストーン', zh: '玻璃色调', ko: '글래스 톤' })}
+                </span>
+                <div className={`inline-flex items-center p-0.5 rounded-lg border ${
+                  isLight ? 'bg-slate-200/60 border-slate-200' : 'bg-black/25 border-white/[0.06]'
+                }`}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectLiquidGlassTheme?.('dark')}
+                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                      themeMode === 'dark'
+                        ? 'bg-sky-500 text-white shadow-sm'
+                        : isLight
+                        ? 'text-slate-600 hover:text-slate-900'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {pickLang(language, { vi: 'Kính tối', en: 'Obsidian Glass', ja: 'ダークガラス', zh: '暗夜琉璃', ko: '옵시디언 글래스' })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectLiquidGlassTheme?.('light')}
+                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                      themeMode === 'light'
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : isLight
+                        ? 'text-slate-600 hover:text-slate-900'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {pickLang(language, { vi: 'Kính băng', en: 'Crystal Frost', ja: 'クリスタル', zh: '冰晶浅色', ko: '크리스탈 프로스트' })}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -3084,7 +3142,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <span className={`text-xs font-semibold block mb-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {getTranslation(language, 'profile.themeMode')}
                 </span>
-                <div className="grid grid-cols-1 @[580px]:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-4 gap-2.5">
                   <button
                     type="button"
                     data-keep-dark="true"
@@ -3146,7 +3204,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     data-keep-dark="true"
                     onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('dark') : (themeMode === 'light' && onToggleThemeMode()))}
                     className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer bg-[#09090b] ${
-                      seasonalTheme !== 'christmas' && themeMode === 'dark'
+                      seasonalTheme !== 'christmas' && !liquidGlass && themeMode === 'dark'
                         ? 'border-white/40 ring-1 ring-white/20'
                         : 'border-[#27272a] hover:border-zinc-500 shadow-sm'
                     }`}
@@ -3164,7 +3222,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </p>
                       </div>
                     </div>
-                    {seasonalTheme !== 'christmas' && themeMode === 'dark' && (
+                    {seasonalTheme !== 'christmas' && !liquidGlass && themeMode === 'dark' && (
                       <div
                         className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
                         style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
@@ -3178,7 +3236,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     type="button"
                     onClick={() => (onSelectStandardTheme ? onSelectStandardTheme('light') : (themeMode === 'dark' && onToggleThemeMode()))}
                     className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer bg-white ${
-                      seasonalTheme !== 'christmas' && themeMode === 'light'
+                      seasonalTheme !== 'christmas' && !liquidGlass && themeMode === 'light'
                         ? 'border-slate-900 ring-1 ring-slate-900/20'
                         : 'border-slate-300 opacity-85 hover:opacity-100'
                     }`}
@@ -3196,7 +3254,57 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </p>
                       </div>
                     </div>
-                    {seasonalTheme !== 'christmas' && themeMode === 'light' && (
+                    {seasonalTheme !== 'christmas' && !liquidGlass && themeMode === 'light' && (
+                      <div
+                        className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                      >
+                        <Check className="w-3 h-3" />
+                      </div>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-keep-dark="true"
+                    onClick={() => onSelectLiquidGlassTheme?.()}
+                    className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-all cursor-pointer bg-gradient-to-br from-[#101c2e] via-[#13172b] to-[#0b101b] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] ${
+                      liquidGlass && seasonalTheme !== 'christmas'
+                        ? 'border-sky-400/75 ring-1 ring-sky-400/40 shadow-md'
+                        : 'border-white/20 hover:border-sky-400/50 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-gradient-to-br from-sky-400/30 via-indigo-400/20 to-white/15 border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]">
+                        <Droplets className="w-4 h-4 text-sky-200" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-xs font-semibold truncate text-white">
+                            Liquid Glass
+                          </p>
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-400/20 text-sky-100 border border-sky-300/35 flex-shrink-0">
+                            {pickLang(language, {
+                              vi: 'Mới',
+                              en: 'New',
+                              ja: '新機能',
+                              zh: '新模式',
+                              ko: '신규',
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-[11px] truncate text-sky-100/75">
+                          {pickLang(language, {
+                            vi: 'Kính lỏng trong suốt & khúc xạ',
+                            en: 'Translucent refractive glass',
+                            ja: '透明感のあるリキッドガラス',
+                            zh: '通透折射液态玻璃',
+                            ko: '투명 굴절 리퀴드 글래스',
+                          })}
+                        </p>
+                      </div>
+                    </div>
+                    {liquidGlass && seasonalTheme !== 'christmas' && (
                       <div
                         className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
                         style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
@@ -3364,6 +3472,74 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </div>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {liquidGlass && seasonalTheme !== 'christmas' && (
+                  <div className={`mt-3 rounded-xl border divide-y overflow-hidden ${
+                    isLight
+                      ? 'bg-slate-50/80 border-slate-200 divide-slate-200/80'
+                      : 'bg-white/[0.025] border-white/[0.08] divide-white/[0.06]'
+                  }`}>
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                      <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                        {pickLang(language, {
+                          vi: 'Sắc thái kính',
+                          en: 'Glass Tone',
+                          ja: 'ガラストーン',
+                          zh: '玻璃色调',
+                          ko: '글래스 톤',
+                        })}
+                      </span>
+                      <div className={`inline-flex items-center p-0.5 rounded-lg border ${
+                        isLight ? 'bg-slate-200/60 border-slate-200' : 'bg-black/25 border-white/[0.06]'
+                      }`}>
+                        <button
+                          type="button"
+                          onClick={() => onSelectLiquidGlassTheme?.('dark')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
+                            themeMode === 'dark'
+                              ? 'bg-sky-500 text-white shadow-sm'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Moon className="w-3 h-3" />
+                          <span>
+                            {pickLang(language, {
+                              vi: 'Kính tối (Tối)',
+                              en: 'Obsidian Glass (Dark)',
+                              ja: 'オブシディアン（ダーク）',
+                              zh: '暗夜琉璃（深色）',
+                              ko: '옵시디언 글래스 (다크)',
+                            })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectLiquidGlassTheme?.('light')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
+                            themeMode === 'light'
+                              ? 'bg-slate-900 text-white shadow-sm'
+                              : isLight
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Sun className="w-3 h-3" />
+                          <span>
+                            {pickLang(language, {
+                              vi: 'Kính băng (Sáng)',
+                              en: 'Crystal Frost (Light)',
+                              ja: 'クリスタルフロスト（ライト）',
+                              zh: '冰晶霜玻璃（浅色）',
+                              ko: '크리스탈 프로스트 (라이트)',
+                            })}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

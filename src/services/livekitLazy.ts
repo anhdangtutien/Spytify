@@ -8,7 +8,17 @@ let servicePromise: Promise<typeof import('./livekit')> | null = null;
 
 export const loadLivekitService = (): Promise<typeof import('./livekit')> => {
   if (!servicePromise) {
-    servicePromise = import('./livekit');
+    servicePromise = import('./livekit').then(module => {
+      // Apply the persisted screen-share preference once the service loads, so
+      // App no longer needs to import LiveKit eagerly at boot just for this.
+      try {
+        const saved = localStorage.getItem('spytify_screenshare_fps');
+        if (saved === '30' || saved === '60') {
+          module.livekitVoice.setPreferredScreenFps(Number(saved) as 30 | 60);
+        }
+      } catch {}
+      return module;
+    });
   }
   return servicePromise;
 };

@@ -21,6 +21,14 @@
     } else {
       document.documentElement.classList.remove('christmas-theme');
     }
+    var isLiquidGlass = localStorage.getItem('spytify_liquid_glass') === '1' && seasonal !== 'christmas';
+    if (isLiquidGlass) {
+      document.documentElement.classList.add('liquid-glass');
+      document.documentElement.setAttribute('data-liquid-glass', 'true');
+    } else {
+      document.documentElement.classList.remove('liquid-glass');
+      document.documentElement.removeAttribute('data-liquid-glass');
+    }
     var perfMode = localStorage.getItem('spytify_performance_mode');
     var isLowPerf = perfMode === 'low' || (!perfMode && localStorage.getItem('spytify_low_power_mode') === 'true');
     if (isLowPerf) {
@@ -34,6 +42,8 @@
         'content',
         seasonal === 'christmas'
           ? (mode === 'light' ? '#edf2f8' : '#06110d')
+          : isLiquidGlass
+          ? (mode === 'light' ? '#e8effa' : '#080b14')
           : (mode === 'light' ? '#ece9e2' : '#060608')
       );
     }

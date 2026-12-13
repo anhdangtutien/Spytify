@@ -523,4 +523,21 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(splashScreenSource).toContain('ChristmasAmbientParticles');
     expect(appSource).toMatch(/<SpyJamLoadingScreen[\s\S]{0,160}seasonalTheme=\{seasonalTheme\}/);
   });
+
+  it('supports Liquid Glass mode (Obsidian Glass & Crystal Frost) with pre-paint hydration, reduced-transparency fallback, and 5-language picker', () => {
+    expect(themeInitJs).toContain('spytify_liquid_glass');
+    expect(themeInitJs).toContain("classList.add('liquid-glass')");
+    expect(indexCss).toContain('html.liquid-glass:not(.light-mode)');
+    expect(indexCss).toContain('html.liquid-glass.light-mode');
+    expect(indexCss).toContain('.spytify-liquid-backdrop');
+    expect(indexCss).toContain('prefers-reduced-transparency: reduce');
+    expect(indexCss).toContain('html.low-power-mode.liquid-glass');
+    expect(appSource).toContain('handleSelectLiquidGlassTheme');
+    expect(appSource).toContain('className="spytify-liquid-backdrop"');
+    expect(appSource).toContain('onSelectLiquidGlassTheme={handleSelectLiquidGlassTheme}');
+    expect(profileViewSource).toContain('onSelectLiquidGlassTheme');
+    expect(profileViewSource).toContain("'Kính tối (Tối)'");
+    expect(profileViewSource).toContain("'Kính băng (Sáng)'");
+    expect(profileViewSource).not.toMatch(/language\s*[!=]==\s*'vi'/);
+  });
 });

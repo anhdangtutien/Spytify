@@ -358,7 +358,7 @@ export default function App() {
     try {
       const saved = localStorage.getItem('spytify_screenshare_fps');
       const val = saved === '30' ? 30 : 60;
-      livekitSetPreferredScreenFps(val);
+
       return val;
     } catch {
       return 60;
@@ -485,9 +485,18 @@ export default function App() {
 
   // Preload CommunityView JS chunk in background after boot (no React mount, no network/Supabase connections)
   useEffect(() => {
-    const t = setTimeout(() => {
+    const preloadCommunity = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       loadCommunityViewModule().catch(() => {});
-    }, 2500);
+    };
+    const idleWindow = window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+    const t = window.setTimeout(() => {
+      if (typeof idleWindow.requestIdleCallback === 'function') {
+        idleWindow.requestIdleCallback(preloadCommunity, { timeout: 4000 });
+      } else {
+        preloadCommunity();
+      }
+    }, 8000);
     return () => clearTimeout(t);
   }, []);
 
@@ -1155,6 +1164,17 @@ export default function App() {
     }
   });
 
+  const [liquidGlass, setLiquidGlass] = useState<boolean>(() => {
+    try {
+      return (
+        localStorage.getItem('spytify_liquid_glass') === '1' &&
+        localStorage.getItem('spytify_seasonal_theme') !== 'christmas'
+      );
+    } catch {
+      return false;
+    }
+  });
+
   const [christmasSnowEnabled, setChristmasSnowEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem('spytify_christmas_snow') !== 'false';
@@ -1172,6 +1192,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    const isLiquidActive = liquidGlass && seasonalTheme !== 'christmas';
     document.documentElement.setAttribute('data-theme', themeMode);
     document.documentElement.setAttribute('data-seasonal-theme', seasonalTheme);
     if (themeMode === 'light') {
@@ -1184,16 +1205,24 @@ export default function App() {
     } else {
       document.documentElement.classList.remove('christmas-theme');
     }
+    document.documentElement.classList.toggle('liquid-glass', isLiquidActive);
+    if (isLiquidActive) {
+      document.documentElement.setAttribute('data-liquid-glass', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-liquid-glass');
+    }
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
       themeMeta.setAttribute(
         'content',
         seasonalTheme === 'christmas'
           ? (themeMode === 'light' ? '#edf2f8' : '#06110d')
+          : isLiquidActive
+          ? (themeMode === 'light' ? '#e8effa' : '#080b14')
           : (themeMode === 'light' ? '#ece9e2' : '#060608')
       );
     }
-  }, [themeMode, seasonalTheme]);
+  }, [themeMode, seasonalTheme, liquidGlass]);
 
   useEffect(() => {
     const rawAvatar = currentUser?.avatar;
@@ -1293,8 +1322,10 @@ export default function App() {
 
   const handleSelectStandardTheme = (mode: 'dark' | 'light') => {
     setSeasonalTheme('none');
+    setLiquidGlass(false);
     try {
       localStorage.setItem('spytify_seasonal_theme', 'none');
+      localStorage.setItem('spytify_liquid_glass', '0');
     } catch {}
     persistThemeMode(mode);
     showNotification(mode === 'light' ? getTranslation(language, 'toast.themeLight') : getTranslation(language, 'toast.themeDark'));
@@ -1304,8 +1335,10 @@ export default function App() {
     const wasChristmas = seasonalTheme === 'christmas';
     const nextMode = subMode ?? (wasChristmas ? themeMode : 'dark');
     setSeasonalTheme('christmas');
+    setLiquidGlass(false);
     try {
       localStorage.setItem('spytify_seasonal_theme', 'christmas');
+      localStorage.setItem('spytify_liquid_glass', '0');
     } catch {}
     persistThemeMode(nextMode);
     if (!wasChristmas) {
@@ -1322,6 +1355,27 @@ export default function App() {
         : nextMode === 'light'
         ? 'Christmas theme enabled (Winter Frost)'
         : 'Christmas theme enabled (Silent Night)'
+    );
+  };
+
+  const handleSelectLiquidGlassTheme = (subMode?: 'dark' | 'light') => {
+    const isLiquidActive = liquidGlass && seasonalTheme !== 'christmas';
+    const nextMode = subMode ?? (isLiquidActive ? themeMode : 'dark');
+    setSeasonalTheme('none');
+    setLiquidGlass(true);
+    try {
+      localStorage.setItem('spytify_seasonal_theme', 'none');
+      localStorage.setItem('spytify_liquid_glass', '1');
+    } catch {}
+    persistThemeMode(nextMode);
+    showNotification(
+      language === 'vi'
+        ? nextMode === 'light'
+          ? 'Đã bật chế độ Liquid Glass (Kính băng)'
+          : 'Đã bật chế độ Liquid Glass (Kính tối)'
+        : nextMode === 'light'
+        ? 'Liquid Glass enabled (Crystal Frost)'
+        : 'Liquid Glass enabled (Obsidian Glass)'
     );
   };
 
@@ -11615,7 +11669,23 @@ export default function App() {
   );
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#060608] text-[#a0a0a0] overflow-hidden select-none font-sans pt-[env(safe-area-inset-top,0px)]">
+    <div className="relative spytify-app-shell flex flex-col h-full w-full bg-[#060608] text-[#a0a0a0] overflow-hidden select-none font-sans pt-[env(safe-area-inset-top,0px)]">
+      {liquidGlass && seasonalTheme !== 'christmas' && (
+        <div className="spytify-liquid-backdrop" aria-hidden="true">
+          <div className="spytify-liquid-orb spytify-liquid-orb--primary" />
+          <div className="spytify-liquid-orb spytify-liquid-orb--secondary" />
+          <div className="spytify-liquid-orb spytify-liquid-orb--accent" />
+          {currentTrack?.cover_art && (
+            <img
+              src={currentTrack.cover_art}
+              alt=""
+              decoding="async"
+              loading="lazy"
+              className="spytify-liquid-cover-bleed"
+            />
+          )}
+        </div>
+      )}
       {seasonalTheme === 'christmas' && (
         <ChristmasOverlay
           themeMode={themeMode}
@@ -11758,6 +11828,7 @@ export default function App() {
           onFinish={() => setShowSplash(false)}
           themeMode={themeMode}
           seasonalTheme={seasonalTheme}
+          liquidGlass={liquidGlass}
           accentColor={activeAccentColor}
           isSpyJamOnly={isWebSpyJamOnly}
         />
@@ -12408,12 +12479,14 @@ export default function App() {
                     accentColor={accentColor}
                     themeMode={themeMode}
                     seasonalTheme={seasonalTheme}
+                    liquidGlass={liquidGlass}
                     christmasSnowEnabled={christmasSnowEnabled}
                     christmasSnowMeltEnabled={christmasSnowMeltEnabled}
                     onUpdateAccentColor={handleUpdateAccentColor}
                     onToggleThemeMode={handleToggleThemeMode}
                     onSelectStandardTheme={handleSelectStandardTheme}
                     onSelectChristmasTheme={handleSelectChristmasTheme}
+                    onSelectLiquidGlassTheme={handleSelectLiquidGlassTheme}
                     onToggleChristmasSnow={handleToggleChristmasSnow}
                     onToggleChristmasSnowMelt={handleToggleChristmasSnowMelt}
                     onUpdateAvatar={handleUpdateAvatar}
@@ -13380,12 +13453,14 @@ export default function App() {
                   accentColor={accentColor}
                   themeMode={themeMode}
                   seasonalTheme={seasonalTheme}
+                  liquidGlass={liquidGlass}
                   christmasSnowEnabled={christmasSnowEnabled}
                   christmasSnowMeltEnabled={christmasSnowMeltEnabled}
                   onUpdateAccentColor={handleUpdateAccentColor}
                   onToggleThemeMode={handleToggleThemeMode}
                   onSelectStandardTheme={handleSelectStandardTheme}
                   onSelectChristmasTheme={handleSelectChristmasTheme}
+                  onSelectLiquidGlassTheme={handleSelectLiquidGlassTheme}
                   onToggleChristmasSnow={handleToggleChristmasSnow}
                   onToggleChristmasSnowMelt={handleToggleChristmasSnowMelt}
                   onUpdateAvatar={handleUpdateAvatar}
