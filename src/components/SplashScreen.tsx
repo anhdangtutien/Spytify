@@ -18,18 +18,6 @@ function readStoredSeasonalTheme(explicit?: SeasonalThemeMode): SeasonalThemeMod
   return 'christmas';
 }
 
-function getGlassLogoTileStyle(isLight: boolean): React.CSSProperties {
-  return {
-    background: isLight ? 'rgba(255, 255, 255, 0.58)' : 'rgba(255, 255, 255, 0.08)',
-    border: isLight ? '1px solid rgba(255, 255, 255, 0.85)' : '1px solid rgba(255, 255, 255, 0.20)',
-    boxShadow: isLight
-      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 16px 36px rgba(15, 23, 42, 0.12)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 18px 40px rgba(0, 0, 0, 0.45)',
-    backdropFilter: 'blur(20px) saturate(180%)',
-    WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-  };
-}
-
 function readStoredLiquidGlass(explicit?: boolean): boolean {
   if (typeof explicit === 'boolean') {
     return explicit;
@@ -325,16 +313,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
             style={{ background: palette.haloBg }}
           />
         )}
-        <div
-          className={palette.isGlass ? 'relative p-2.5 rounded-[28px]' : 'relative'}
-          style={palette.isGlass ? getGlassLogoTileStyle(effectiveTheme === 'light') : undefined}
-        >
-          <SpytifyBrandLogo
-            accentColor={effectiveAccent}
-            themeMode={effectiveTheme}
-            className="relative w-24 h-24 rounded-3xl"
-          />
-        </div>
+        <SpytifyBrandLogo
+          accentColor={effectiveAccent}
+          themeMode={effectiveTheme}
+          liquidGlass={palette.isGlass}
+          className="relative w-24 h-24 rounded-3xl"
+        />
       </div>
 
       {/* Simple clean brand label below */}
@@ -434,16 +418,12 @@ export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
             style={{ background: palette.haloBg }}
           />
         )}
-        <div
-          className={palette.isGlass ? 'relative p-2.5 rounded-[26px]' : 'relative'}
-          style={palette.isGlass ? getGlassLogoTileStyle(themeMode === 'light') : undefined}
-        >
-          <SpytifyBrandLogo
-            accentColor={accentColor}
-            themeMode={themeMode}
-            className="relative w-20 h-20 rounded-3xl"
-          />
-        </div>
+        <SpytifyBrandLogo
+          accentColor={accentColor}
+          themeMode={themeMode}
+          liquidGlass={palette.isGlass}
+          className="relative w-20 h-20 rounded-3xl"
+        />
       </div>
 
       <h2

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Sparkles, Download, ExternalLink, Calendar, CheckCircle2, Loader2, ArrowDownCircle, AlertCircle, Wrench } from 'lucide-react';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openSafeExternalUrl } from '../utils/safeExternalUrl';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { UpdateInfo, dismissUpdate, dismissUpdateForSession } from '../services/updater';
@@ -124,7 +124,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       dismissUpdate(updateInfo);
     }
     try {
-      await openUrl(updateInfo.downloadUrl);
+      await openSafeExternalUrl(updateInfo.downloadUrl);
     } catch {
       window.open(updateInfo.downloadUrl, '_blank');
     }
@@ -132,7 +132,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
   const handleOpenReleasePage = async () => {
     try {
-      await openUrl(updateInfo.releaseUrl);
+      await openSafeExternalUrl(updateInfo.releaseUrl);
     } catch {
       window.open(updateInfo.releaseUrl, '_blank');
     }

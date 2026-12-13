@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { User } from '../types';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
+import { forgetQuickLoginPassword, removeQuickLoginProfile } from './quickLoginVault';
 
 export const ACCOUNT_STATUS_ROOM_ID = '__spytify_account_status__';
 export const SAVED_ACCOUNTS_KEY = 'spytify_saved_accounts';
@@ -63,6 +64,7 @@ export function matchesDeleteConfirmation(input: string, username: string): bool
  */
 export function clearLocalAccountStorage(userId: string, username?: string): void {
   if (typeof localStorage === 'undefined' || !userId) return;
+  void removeQuickLoginProfile(userId);
   try {
     const nextSaved = removeSavedAccountEntry(localStorage.getItem(SAVED_ACCOUNTS_KEY), userId);
     localStorage.setItem(SAVED_ACCOUNTS_KEY, nextSaved);
@@ -195,6 +197,7 @@ export async function pauseAccountLifecycle(user: User): Promise<void> {
       localStorage.setItem(SAVED_ACCOUNTS_KEY, nextSaved);
     }
   } catch {}
+  await forgetQuickLoginPassword(user.id);
 }
 
 /**

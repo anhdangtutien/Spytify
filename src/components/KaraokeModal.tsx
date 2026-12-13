@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { usePlaybackClock } from '../state/usePlaybackClock';
 import { X, Mic2, RefreshCw, Play, Pause, SkipBack, SkipForward, VolumeX, Sparkles } from 'lucide-react';
 import { Track } from '../types';
 import { fetchLyrics, LyricsData, LyricLine } from '../services/lyricsService';
@@ -17,7 +18,7 @@ interface KaraokeModalProps {
   onClose: () => void;
   currentTrack: Track | null;
   isPlaying?: boolean;
-  currentTime: number;
+  currentTime?: number;
   duration?: number;
   onTogglePlay?: () => void;
   onPrev?: () => void;
@@ -45,6 +46,8 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
   language = 'vi',
   themeMode = 'dark',
 }) => {
+  const clockTime = usePlaybackClock();
+  const resolvedCurrentTime = typeof currentTime === 'number' ? currentTime : clockTime;
   const isLight = themeMode === 'light';
   const effectiveAccent = getReadableAccentColor(accentColor, themeMode);
   const accentForeground = getContrastTextColor(effectiveAccent);
@@ -132,7 +135,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
     if (!lyricsData || !lyricsData.synced || !lyricsData.lines.length) return -1;
     const lines = lyricsData.lines;
     // Current time with sync offset and a tiny 0.15s lead-in for human perception
-    const leadTime = currentTime + syncOffset + 0.15;
+    const leadTime = resolvedCurrentTime + syncOffset + 0.15;
     for (let i = lines.length - 1; i >= 0; i--) {
       if (leadTime >= lines[i].time) {
         return i;
@@ -140,7 +143,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
     }
     // Return -1 if track is still in intro before first lyric
     return -1;
-  }, [lyricsData, currentTime, syncOffset]);
+  }, [lyricsData, resolvedCurrentTime, syncOffset]);
 
   // Auto-scroll active lyric line to center of view when not manually scrolling
   useEffect(() => {
@@ -432,7 +435,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
                 {currentTrack?.title || 'Spytify'}
               </p>
               <p className={`text-[10px] font-mono ${isLight ? 'text-[#626a78]' : 'text-zinc-400'}`}>
-                {formatTime(currentTime)} / {formatTime(duration || currentTrack?.duration_secs || 0)}
+                {formatTime(resolvedCurrentTime)} / {formatTime(duration || currentTrack?.duration_secs || 0)}
               </p>
             </div>
           </div>

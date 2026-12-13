@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { SpytifyBrandLogo } from './Icons';
 import { getContrastTextColor, getReadableAccentColor } from '../utils/trackUtils';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openSafeExternalUrl, sanitizeExternalUrl } from '../utils/safeExternalUrl';
 import { 
   getStoredSupabaseConfig, getCustomSupabaseConfig, saveStoredSupabaseConfig, resetToDefaultSupabase,
   isSupabaseConfigured, cloudSyncPush, cloudSyncPull, SUPABASE_SCHEMA_SQL, testSupabaseConnection,
@@ -43,6 +43,7 @@ import {
   UpdateInfo,
 } from '../services/updater';
 import { openWebsite, getWebsiteUrl, setWebsiteUrl, DEFAULT_WEBSITE_URL } from '../services/website';
+import { updateQuickLoginPassword } from '../services/quickLoginVault';
 
 const DEVELOPER_GITHUB_URL = 'https://github.com/anhdangtutien/Spytify';
 const DEVELOPER_SUPPORT_EMAIL = 'spytifycorp@gmail.com';
@@ -723,11 +724,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleOpenContactUrl = async (url: string) => {
+    const opened = await openSafeExternalUrl(url);
+    if (opened) return;
+    const safe = sanitizeExternalUrl(url);
+    if (!safe) return;
     try {
-      await openUrl(url);
-    } catch {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
+      window.open(safe, '_blank', 'noopener,noreferrer');
+    } catch {}
   };
 
   // Popup Gửi Ticket / Báo lỗi tới Email Nhà phát triển (tự lưu nháp khi thoát hoặc chuyển tab)
@@ -1305,7 +1308,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       // Save to Supabase Cloud if configured
       if (isSupabaseConfigured()) {
-        await cloudSetTwoFactor(currentUser.id, secret2Fa, true, twoFactorScope);
+        await cloudSetTwoFactor(currentUser.id, secret2Fa, true, twoFactorScope, code2FaInput);
       }
 
       setTwoFactorEnabled(true);
@@ -1625,20 +1628,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }).catch(() => {});
 
       // 4. Cập nhật bộ nhớ Đăng nhập nhanh (chỉ cập nhật nếu tài khoản này đã bật lưu mật khẩu trước đó)
-      try {
-        const raw = localStorage.getItem('spytify_saved_account_profiles');
-        if (raw) {
-          const list = JSON.parse(raw);
-          if (Array.isArray(list)) {
-            const updatedList = list.map((acc: any) =>
-              acc?.id === currentUser.id && acc?.savedPassword
-                ? { ...acc, savedPassword: newPasswordInput }
-                : acc
-            );
-            localStorage.setItem('spytify_saved_account_profiles', JSON.stringify(updatedList));
-          }
-        }
-      } catch {}
+      void updateQuickLoginPassword(currentUser.id, newPasswordInput);
 
       setChangePasswordSuccess('🎉 Đổi mật khẩu thành công!');
       setTimeout(() => {
@@ -1731,7 +1721,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         },
       });
       if (oauthErr || !data?.url) throw oauthErr || new Error('Không thể mở đăng nhập Google');
-      await openUrl(data.url);
+      await openSafeExternalUrl(data.url);
       const callback = await invoke<{ code?: string | null; access_token?: string | null; refresh_token?: string | null; error?: string | null }>('oauth_wait_for_callback');
       if (callback.error) throw new Error(callback.error);
       let sUser: any = null;
@@ -2258,14 +2248,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const scrollLockUntilRef = useRef<number>(0);
 
   const isLight = themeMode === 'light';
-  const cardCls = `rounded-xl border ${
-    isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-[#111115] border-white/[0.08]'
+  const cardCls = `rounded-2xl border ${
+    isLight ? 'bg-white/90 border-slate-200/80 shadow-xs' : 'bg-[#111115]/90 border-white/[0.08]'
   }`;
-  const subCardCls = `rounded-lg border ${
+  const subCardCls = `rounded-xl border ${
     isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/[0.06]'
   }`;
-  const dividerCls = isLight ? 'border-slate-200' : 'border-white/[0.06]';
-  const btnSecondaryCls = `px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+  const dividerCls = isLight ? 'border-slate-200/70' : 'border-white/[0.06]';
+  const btnSecondaryCls = `px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
     isLight
       ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
       : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200 hover:text-white'
@@ -2321,7 +2311,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   return (
-    <div className={`flex-1 flex flex-col md:flex-row h-full overflow-y-auto md:overflow-hidden select-none ${themeMode === 'light' ? 'bg-[#f8fafc]' : 'bg-[#09090b]'}`}>
+    <div className="flex-1 flex flex-col md:flex-row md:gap-5 h-full overflow-y-auto md:overflow-hidden select-none bg-transparent">
       {/* Hidden File Inputs */}
       <input 
         ref={fileInputRef} 
@@ -2825,8 +2815,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       {/* ──────── 1. LEFT SIDEBAR (DESKTOP - DISCORD SCROLL-SPY RAIL) ──────── */}
-      <div className={`hidden md:flex md:w-60 border-r flex-col justify-between flex-shrink-0 ${
-        isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#09090b] border-white/[0.06]'
+      <div className={`hidden md:flex md:w-64 rounded-2xl border flex-col justify-between flex-shrink-0 overflow-hidden ${
+        isLight ? 'bg-white/90 border-slate-200/80 shadow-xs' : 'bg-[#111115]/90 border-white/[0.08]'
       }`}>
         <div className="p-3.5 space-y-3.5 flex-1 overflow-y-auto no-scrollbar">
           {/* User Mini Card */}
@@ -2835,8 +2825,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             onClick={() => scrollToSection('profile_appearance')}
             className={`w-full p-2.5 rounded-xl border flex items-center gap-3 text-left transition-colors cursor-pointer ${
               isLight
-                ? 'bg-white border-slate-200 hover:bg-slate-50'
-                : 'bg-[#111115] border-white/[0.08] hover:bg-white/[0.06]'
+                ? 'bg-slate-50/90 border-slate-200/80 hover:bg-slate-100/80'
+                : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08]'
             }`}
           >
             <div
@@ -2870,10 +2860,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               value={searchFilter}
               onChange={e => setSearchFilter(e.target.value)}
               placeholder={getTranslation(language, 'settings.search')}
-              className={`w-full h-8 pl-8 pr-7 rounded-lg text-xs outline-none border transition-colors ${
+              className={`w-full h-8 pl-8 pr-7 rounded-xl text-xs outline-none border transition-colors ${
                 isLight
-                  ? 'bg-white text-slate-900 border-slate-200 focus:border-slate-400 placeholder-slate-400'
-                  : 'bg-[#111115] text-white border-white/[0.08] focus:border-white/25 placeholder-zinc-500'
+                  ? 'bg-slate-50/90 text-slate-900 border-slate-200/80 focus:border-slate-400 placeholder-slate-400'
+                  : 'bg-white/[0.04] text-white border-white/[0.08] focus:border-white/25 placeholder-zinc-500'
               }`}
             />
             {searchFilter && (
@@ -2930,9 +2920,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           key={item.key}
                           type="button"
                           onClick={() => scrollToSection(item.key)}
-                          className={`relative w-full px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2.5 transition-colors text-left cursor-pointer ${
+                          className={`relative w-full px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2.5 transition-colors text-left cursor-pointer ${
                             isCur
-                              ? isLight ? 'bg-slate-200/80 text-slate-900 font-semibold' : 'bg-white/[0.08] text-white font-semibold'
+                              ? isLight ? 'bg-slate-900/[0.06] text-slate-900 font-semibold' : 'bg-white/[0.09] text-white font-semibold'
                               : isLight ? 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900' : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
                           }`}
                         >
@@ -2963,7 +2953,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <button
               type="button"
               onClick={onLogout}
-              className="w-full px-3 py-2 rounded-lg text-xs font-medium text-red-400 hover:bg-red-500/10 hover:text-red-300 flex items-center gap-2 transition-colors cursor-pointer"
+              className="w-full px-3 py-2 rounded-xl text-xs font-medium text-red-400 hover:bg-red-500/10 hover:text-red-300 flex items-center gap-2 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>{getTranslation(language, 'settings.logout')}</span>
@@ -2973,7 +2963,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="button"
               onClick={onOpenAuth}
               style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
-              className="w-full px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90"
+              className="w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90"
             >
               <span>{getTranslation(language, 'profile.loginBtn')}</span>
             </button>
@@ -2985,9 +2975,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div
         ref={settingsScrollRef}
         onScroll={handleSettingsScroll}
-        className="hidden md:block flex-1 md:overflow-y-auto scroll-smooth"
+        className="hidden md:block flex-1 md:overflow-y-auto scroll-smooth no-scrollbar bg-transparent"
       >
-        <div className="w-full max-w-3xl mx-auto px-6 sm:px-8 py-6 space-y-10">
+        <div className="w-full max-w-3xl mx-auto px-1 sm:px-2 py-1 space-y-8">
           {/* ─── SECTION 1: PROFILE & APPEARANCE ─── */}
           <section
             ref={(el) => {
@@ -3012,7 +3002,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       onClick={() => (currentUser ? fileInputRef.current?.click() : onOpenAuth())}
                       title={getTranslation(language, 'profile.uploadAvatar')}
                       className={`relative w-16 h-16 rounded-full -mt-8 z-10 overflow-hidden shrink-0 cursor-pointer group/avatar ring-[3px] shadow-lg flex items-center justify-center text-white font-bold text-lg transition-transform active:scale-95 ${
-                        isLight ? 'ring-white' : 'ring-[#111115]'
+                        isLight ? 'ring-white' : 'ring-white/15'
                       }`}
                       style={{
                         background: resolvedUserAvatar
@@ -3147,16 +3137,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         zh: '输入显示名称...',
                         ko: '표시 이름 입력...',
                       })}
-                      className={`flex-1 px-3 py-1.5 rounded-lg text-xs border outline-none ${
+                      className={`flex-1 px-3 py-1.5 rounded-xl text-xs border outline-none ${
                         isLight
                           ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
-                          : 'bg-[#16161c] border-white/[0.08] text-white focus:border-white/25'
+                          : 'bg-white/[0.05] border-white/[0.08] text-white focus:border-white/25'
                       }`}
                     />
                     <button
                       type="submit"
                       disabled={!displayNameInput.trim() || displayNameInput.trim() === currentUser.display_name}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
                         isLight
                           ? 'bg-slate-900 hover:bg-slate-800 text-white'
                           : 'bg-white hover:bg-zinc-200 text-black'
@@ -3349,10 +3339,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 {seasonalTheme === 'christmas' && (
-                  <div className={`mt-3 rounded-xl border divide-y overflow-hidden ${
+                  <div className={`mt-3 rounded-xl border spytify-settings-list overflow-hidden ${
                     isLight
-                      ? 'bg-slate-50/80 border-slate-200 divide-slate-200/80'
-                      : 'bg-white/[0.025] border-white/[0.08] divide-white/[0.06]'
+                      ? 'bg-slate-50/80 border-slate-200'
+                      : 'bg-white/[0.025] border-white/[0.08]'
                   }`}>
                     {/* Row 1: Christmas Tone Segmented Control */}
                     <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
@@ -3509,10 +3499,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 )}
 
                 {liquidGlass && seasonalTheme !== 'christmas' && (
-                  <div className={`mt-3 rounded-xl border divide-y overflow-hidden ${
+                  <div className={`mt-3 rounded-xl border spytify-settings-list overflow-hidden ${
                     isLight
-                      ? 'bg-slate-50/80 border-slate-200 divide-slate-200/80'
-                      : 'bg-white/[0.025] border-white/[0.08] divide-white/[0.06]'
+                      ? 'bg-slate-50/80 border-slate-200'
+                      : 'bg-white/[0.025] border-white/[0.08]'
                   }`}>
                     <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                       <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
@@ -3660,7 +3650,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <p className={subtextCls}>{getTranslation(language, 'settings.accountDescription')}</p>
             </div>
 
-            <div className={`${cardCls} divide-y ${dividerCls}`}>
+            <div className={`${cardCls} spytify-settings-list`}>
               <div className="p-4 flex items-center justify-between gap-4">
                 <div className="min-w-0">
                   <p className={`text-[11px] font-medium ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
@@ -3831,7 +3821,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <h3 className={`text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                 {getTranslation(language, 'settings.passwordSecurity')}
               </h3>
-              <div className={`${cardCls} divide-y ${dividerCls}`}>
+              <div className={`${cardCls} spytify-settings-list`}>
                 <div className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
@@ -4059,7 +4049,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <p className="leading-relaxed">{getTranslation(language, 'settings.ageNotice')}</p>
             </div>
 
-            <div className={`${cardCls} divide-y ${dividerCls}`}>
+            <div className={`${cardCls} spytify-settings-list`}>
               <div className="p-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
@@ -4128,7 +4118,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <h3 className={`text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                   {pickLang(language, { vi: 'Quản lý tài khoản', en: 'Account Management', ja: 'アカウント管理', zh: '账号管理', ko: '계정 관리' })}
                 </h3>
-                <div className={`${cardCls} divide-y ${dividerCls}`}>
+                <div className={`${cardCls} spytify-settings-list`}>
                   <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
@@ -4208,7 +4198,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </p>
             </div>
 
-            <div className={`${cardCls} divide-y ${dividerCls}`}>
+            <div className={`${cardCls} spytify-settings-list`}>
               {/* Master Music Volume Slider */}
               {onVolumeChange !== undefined && (
                 <div className="p-4 space-y-2.5">
@@ -4682,7 +4672,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <p className={subtextCls}>{getTranslation(language, 'settings.systemDescription')}</p>
             </div>
 
-            <div className={`${cardCls} divide-y ${dividerCls}`}>
+            <div className={`${cardCls} spytify-settings-list`}>
               {isWebShim ? (
                 <div className="p-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -5593,7 +5583,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </p>
             </div>
 
-            <div className={`${cardCls} divide-y ${dividerCls}`}>
+            <div className={`${cardCls} spytify-settings-list`}>
               {/* App Identity & Diagnostics */}
               <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">

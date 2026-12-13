@@ -3,6 +3,137 @@ use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 use uuid::Uuid;
+// ---------------------------------------------------------------------------
+// TOTP secret protection at rest.
+// On Windows the secret is encrypted with DPAPI (current user scope) so the
+// SQLite file alone cannot be used to derive 2FA codes. Legacy plaintext rows
+// are still readable and get re-encrypted on the next write.
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "windows")]
+mod secret_protect {
+    use base64::Engine;
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CryptProtectData(
+            p_data_in: *const DataBlob,
+            sz_data_descr: *const u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *const c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+        fn CryptUnprotectData(
+            p_data_in: *const DataBlob,
+            ppsz_data_descr: *mut *mut u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *const c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+    }
+
+    const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+    fn blob(bytes: &[u8]) -> DataBlob {
+        DataBlob {
+            cb_data: bytes.len() as u32,
+            pb_data: bytes.as_ptr() as *mut u8,
+        }
+    }
+
+    pub fn protect(secret: &str) -> String {
+        let bytes = secret.as_bytes();
+        if bytes.is_empty() {
+            return String::new();
+        }
+        let input = blob(bytes);
+        let mut output = DataBlob { cb_data: 0, pb_data: std::ptr::null_mut() };
+        let ok = unsafe {
+            CryptProtectData(
+                &input,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 || output.pb_data.is_null() {
+            return secret.to_string();
+        }
+        let cipher = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
+        unsafe {
+            LocalFree(output.pb_data as *mut c_void);
+        }
+        format!("enc1:{}", base64::engine::general_purpose::STANDARD.encode(cipher))
+    }
+
+    pub fn reveal(stored: &str) -> Option<String> {
+        let Some(encoded) = stored.strip_prefix("enc1:") else {
+            return Some(stored.to_string());
+        };
+        let cipher = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+        if cipher.is_empty() {
+            return Some(String::new());
+        }
+        let input = blob(&cipher);
+        let mut output = DataBlob { cb_data: 0, pb_data: std::ptr::null_mut() };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &input,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 || output.pb_data.is_null() {
+            return None;
+        }
+        let plain = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
+        unsafe {
+            LocalFree(output.pb_data as *mut c_void);
+        }
+        String::from_utf8(plain).ok()
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod secret_protect {
+    pub fn protect(secret: &str) -> String {
+        secret.to_string()
+    }
+    pub fn reveal(stored: &str) -> Option<String> {
+        Some(stored.to_string())
+    }
+}
+
+pub fn protect_two_factor_secret(secret: &str) -> String {
+    secret_protect::protect(secret)
+}
+
+pub fn reveal_two_factor_secret(stored: &str) -> Option<String> {
+    secret_protect::reveal(stored)
+}
 
 const PBKDF2_ITERATIONS: u32 = 120_000;
 
@@ -155,6 +286,20 @@ impl DatabaseManager {
             );
             CREATE INDEX IF NOT EXISTS idx_server_chat_messages_order
                 ON server_chat_messages(server_id, created_order DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS idx_server_chat_messages_channel
+                ON server_chat_messages(server_id, channel_id, created_order DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_user_favorites_recent
+                ON user_favorites(user_id, created_at DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_playback_history_recent
+                ON playback_history(user_id, listened_at DESC);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
+                ON users(email) WHERE email IS NOT NULL;
+
+            CREATE INDEX IF NOT EXISTS idx_chat_images_created
+                ON chat_images(created_at DESC);
             ",
         )
         .map_err(|e| e.to_string())?;
@@ -170,6 +315,33 @@ impl DatabaseManager {
         let _ = conn.execute("UPDATE users SET password_cipher = NULL WHERE password_cipher IS NOT NULL", []);
         let _ = conn.execute("ALTER TABLE playback_history ADD COLUMN path_or_url TEXT", []);
         let _ = conn.execute("ALTER TABLE playback_history ADD COLUMN track_json TEXT", []);
+
+    // Re-encrypt legacy plaintext TOTP secrets with the OS keystore (DPAPI on Windows).
+    {
+        let mut legacy: Vec<(String, String)> = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT id, two_factor_secret FROM users WHERE two_factor_secret IS NOT NULL AND two_factor_secret NOT LIKE 'enc1:%'",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            }) {
+                for row in rows.flatten() {
+                    if let (id, Some(secret)) = row {
+                        if !secret.is_empty() {
+                            legacy.push((id, secret));
+                        }
+                    }
+                }
+            }
+        }
+        for (id, secret) in legacy {
+            let protected = protect_two_factor_secret(&secret);
+            let _ = conn.execute(
+                "UPDATE users SET two_factor_secret = ?1 WHERE id = ?2",
+                rusqlite::params![protected, id],
+            );
+        }
+    }
 
         // Automatic migration: Convert any legacy random UUID user IDs to deterministic user IDs
         // so that accounts seamlessly match across all devices and Google login
@@ -400,7 +572,7 @@ impl DatabaseManager {
                     row.get::<_, String>(6)?,
                     row.get::<_, Option<String>>(7)?,
                     two_factor_int.map(|v| v == 1).unwrap_or(false),
-                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(9)?.and_then(|v| reveal_two_factor_secret(&v)),
                     scope.unwrap_or_else(|| "both".to_string()),
                 ))
             })
@@ -461,7 +633,7 @@ impl DatabaseManager {
                 created_at: row.get(4)?,
                 email: row.get(5)?,
                 two_factor_enabled: Some(two_factor_int.map(|v| v == 1).unwrap_or(false)),
-                two_factor_secret: row.get(7)?,
+                two_factor_secret: row.get::<_, Option<String>>(7)?.and_then(|v| reveal_two_factor_secret(&v)),
                 two_factor_scope: Some(scope.unwrap_or_else(|| "both".to_string())),
             })
         });
@@ -611,7 +783,7 @@ impl DatabaseManager {
                 created_at: row.get(4)?,
                 email: row.get(5)?,
                 two_factor_enabled: Some(two_factor_int.map(|v| v == 1).unwrap_or(false)),
-                two_factor_secret: row.get(7)?,
+                two_factor_secret: row.get::<_, Option<String>>(7)?.and_then(|v| reveal_two_factor_secret(&v)),
                 two_factor_scope: Some(scope.unwrap_or_else(|| "both".to_string())),
             })
         });
@@ -641,7 +813,7 @@ impl DatabaseManager {
                     created_at: row.get(4)?,
                     email: row.get(5)?,
                     two_factor_enabled: Some(two_factor_int.map(|v| v == 1).unwrap_or(false)),
-                    two_factor_secret: row.get(7)?,
+                    two_factor_secret: row.get::<_, Option<String>>(7)?.and_then(|v| reveal_two_factor_secret(&v)),
                     two_factor_scope: Some(scope.unwrap_or_else(|| "both".to_string())),
                 })
             })
@@ -660,9 +832,10 @@ impl DatabaseManager {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let enabled_int = if enabled { 1 } else { 0 };
         let scope_str = scope.unwrap_or("both");
+        let protected_secret = protect_two_factor_secret(secret);
         conn.execute(
             "UPDATE users SET two_factor_secret = ?1, two_factor_enabled = ?2, two_factor_scope = ?3 WHERE id = ?4",
-            params![secret, enabled_int, scope_str, user_id],
+            params![protected_secret, enabled_int, scope_str, user_id],
         )
         .map_err(|e| e.to_string())?;
         Ok(())
@@ -685,7 +858,7 @@ impl DatabaseManager {
             .map_err(|e| e.to_string())?;
         let res = stmt.query_row(params![user_id], |row| {
             let enabled: Option<i32> = row.get(0)?;
-            let secret: Option<String> = row.get(1)?;
+            let secret: Option<String> = row.get::<_, Option<String>>(1)?.and_then(|v| reveal_two_factor_secret(&v));
             let scope: Option<String> = row.get(2).ok().flatten();
             Ok((enabled.unwrap_or(0) == 1, secret, scope))
         });
@@ -706,7 +879,7 @@ impl DatabaseManager {
             let id: String = row.get(0)?;
             let uname: String = row.get(1)?;
             let enabled: Option<i32> = row.get(2)?;
-            let secret: Option<String> = row.get(3)?;
+            let secret: Option<String> = row.get::<_, Option<String>>(3)?.and_then(|v| reveal_two_factor_secret(&v));
             Ok((id, uname, enabled.unwrap_or(0) == 1, secret))
         });
         match res {
@@ -1174,4 +1347,33 @@ mod tests {
         assert!(messages[0].contains("\"image_url\""));
         assert!(messages[79].contains("\"id\":\"msg_80\""));
     }
+}
+
+#[cfg(test)]
+mod totp_secret_tests {
+    use super::{protect_two_factor_secret, reveal_two_factor_secret};
+
+    #[test]
+    fn encrypts_and_recovers_two_factor_secret() {
+        let plain = "JBSWY3DPEHPK3PXP";
+        let protected = protect_two_factor_secret(plain);
+        assert_eq!(reveal_two_factor_secret(&protected).as_deref(), Some(plain));
+        #[cfg(target_os = "windows")]
+        {
+            assert!(protected.starts_with("enc1:"));
+            assert!(!protected.contains(plain));
+        }
+    }
+
+    #[test]
+    fn keeps_legacy_plaintext_readable() {
+        assert_eq!(reveal_two_factor_secret("LEGACYPLAINTEXT").as_deref(), Some("LEGACYPLAINTEXT"));
+    }
+}
+pub fn encrypt_secure_value(value: &str) -> String {
+    secret_protect::protect(value)
+}
+
+pub fn decrypt_secure_value(stored: &str) -> Option<String> {
+    secret_protect::reveal(stored)
 }

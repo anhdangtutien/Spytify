@@ -1,4 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
+import {
+  peekSecureItem,
+  secureGetItem,
+  secureRemoveItem,
+  secureSetItem,
+} from '../utils/secureCredentialStore';
 
 const SPYTIFY_API_TOKEN_STORAGE_KEY = 'spytify_api_session_token';
 const CUSTOM_API_ORIGIN = String(import.meta.env?.VITE_API_ORIGIN || '')
@@ -114,17 +120,41 @@ export function isSpytifyApiTokenValid(
   return payload.exp > Math.floor(Date.now() / 1000) + minRemainingSec;
 }
 
-export function getStoredSpytifyApiToken(): string | null {
-  let token = inMemoryApiToken;
-  if (!token) {
-    try {
-      const raw = localStorage.getItem(SPYTIFY_API_TOKEN_STORAGE_KEY);
-      token = raw ? raw.trim() || null : null;
-    } catch {
-      return null;
-    }
+let apiTokenHydration: Promise<void> | null = null;
+// Bumped on save/clear so a slow hydration can never resurrect a stale token.
+let apiTokenGeneration = 0;
+
+function applyHydratedToken(value: string | null, generation: number): void {
+  if (generation !== apiTokenGeneration) return;
+  if (inMemoryApiToken) return;
+  const clean = value ? value.trim() : '';
+  if (!clean) return;
+  if (!clean.startsWith('spytify_v1.') || !isSpytifyApiTokenValid(clean, 0)) {
+    void secureRemoveItem(SPYTIFY_API_TOKEN_STORAGE_KEY).catch(() => {});
+    return;
   }
-  if (token && token.startsWith('spytify_v1.') && !isSpytifyApiTokenValid(token, 0)) {
+  inMemoryApiToken = clean;
+}
+
+/**
+ * Loads the persisted API session token from the encrypted desktop store (or
+ * `localStorage` on the web build). Safe to call repeatedly.
+ */
+export function ensureSpytifyApiTokenLoaded(): Promise<void> {
+  if (!apiTokenHydration) {
+    const generation = apiTokenGeneration;
+    apiTokenHydration = secureGetItem(SPYTIFY_API_TOKEN_STORAGE_KEY)
+      .then(value => applyHydratedToken(value, generation))
+      .catch(() => {});
+  }
+  return apiTokenHydration;
+}
+
+export function getStoredSpytifyApiToken(): string | null {
+  const raw = inMemoryApiToken ?? peekSecureItem(SPYTIFY_API_TOKEN_STORAGE_KEY);
+  const token = raw ? raw.trim() : '';
+  if (!token) return null;
+  if (token.startsWith('spytify_v1.') && !isSpytifyApiTokenValid(token, 0)) {
     return null;
   }
   return token;
@@ -135,9 +165,8 @@ export function saveSpytifyApiToken(token: string): void {
   if (!clean) return;
   const previous = getStoredSpytifyApiToken();
   inMemoryApiToken = clean;
-  try {
-    localStorage.setItem(SPYTIFY_API_TOKEN_STORAGE_KEY, clean);
-  } catch {}
+  apiTokenGeneration += 1;
+  void secureSetItem(SPYTIFY_API_TOKEN_STORAGE_KEY, clean).catch(() => {});
   if (clean !== previous) {
     try {
       window.dispatchEvent(new Event('spytify:api-session-updated'));
@@ -147,12 +176,13 @@ export function saveSpytifyApiToken(token: string): void {
 
 export function clearSpytifyApiToken(): void {
   inMemoryApiToken = null;
-  try {
-    localStorage.removeItem(SPYTIFY_API_TOKEN_STORAGE_KEY);
-  } catch {}
+  apiTokenGeneration += 1;
+  apiTokenHydration = Promise.resolve();
+  void secureRemoveItem(SPYTIFY_API_TOKEN_STORAGE_KEY).catch(() => {});
 }
 
 export async function getApiAuthToken(): Promise<string | null> {
+  await ensureSpytifyApiTokenLoaded().catch(() => {});
   if (supabaseTokenProvider) {
     try {
       const sbToken = await supabaseTokenProvider();

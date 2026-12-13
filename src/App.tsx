@@ -5,7 +5,6 @@ import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
-import { openPath } from '@tauri-apps/plugin-opener';
 import { Sidebar } from './components/Sidebar';
 import { PlayerBar } from './components/PlayerBar';
 import { AudioVisualizer } from './components/AudioVisualizer';
@@ -19,6 +18,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { VideoGestureOverlay } from './components/VideoGestureOverlay';
 import { startIncomingRingtone, stopIncomingRingtone } from './utils/ringtone';
 import { getPerformanceMode, setPerformanceMode } from './utils/performanceMode';
+import { getPlaybackClock, setPlaybackClock, subscribePlaybackClock } from './state/playbackClock';
 import { isTrackLiveBroadcast } from './utils/liveTrack';
 import {
   MAX_CUSTOM_SLEEP_MINUTES,
@@ -49,10 +49,12 @@ import {
 import { livekitSetPreferredScreenFps, livekitSetRemoteVideoReceivingEnabled } from './services/livekitLazy';
 import {
   clearSpytifyApiToken,
+  ensureSpytifyApiTokenLoaded,
   getStoredSpytifyApiToken,
   isSpytifyApiTokenValid,
   mintSpytifyApiSession,
 } from './services/apiAuth';
+import { loadQuickLoginProfiles } from './services/quickLoginVault';
 import {
   syncDiscordRpcPresence,
   clearDiscordRpcPresence,
@@ -371,21 +373,20 @@ export default function App() {
       localStorage.setItem('spytify_screenshare_fps', String(fps));
     } catch {}
   };
-  const [currentTime, setCurrentTime] = useState(0);
   const lastCommittedTimeRef = useRef<number>(-1);
   const isKaraokeModalOpenRef = useRef<boolean>(false);
   const commitDisplayTime = useCallback((nextSecs: number, force = false) => {
     const safeSecs = Number.isFinite(nextSecs) && nextSecs >= 0 ? nextSecs : 0;
     if (force) {
       lastCommittedTimeRef.current = safeSecs;
-      setCurrentTime(safeSecs);
+      setPlaybackClock(safeSecs);
       return;
     }
     const prev = lastCommittedTimeRef.current;
     if (isKaraokeModalOpenRef.current) {
       if (prev < 0 || Math.abs(safeSecs - prev) >= 0.25) {
         lastCommittedTimeRef.current = safeSecs;
-        startTransition(() => setCurrentTime(safeSecs));
+        setPlaybackClock(safeSecs);
       }
       return;
     }
@@ -393,7 +394,7 @@ export default function App() {
       lastCommittedTimeRef.current = safeSecs;
       // Low-priority update: scrolling/typing stays responsive while the
       // clock re-render happens in the background.
-      startTransition(() => setCurrentTime(safeSecs));
+      setPlaybackClock(safeSecs);
     }
   }, []);
   const [duration, setDuration] = useState(0);
@@ -624,23 +625,24 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser) return;
-    // Skip re-minting while the stored 30-day session token still has > 24h left.
-    if (isSpytifyApiTokenValid(getStoredSpytifyApiToken(), 24 * 3600, currentUser.id)) {
-      return;
-    }
     let cancelled = false;
     (async () => {
+      // The token now lives in the DPAPI-encrypted desktop store, so wait for it to load.
+      await ensureSpytifyApiTokenLoaded().catch(() => {});
+      if (cancelled) return;
+      // Skip re-minting while the stored 30-day session token still has > 24h left.
+      if (isSpytifyApiTokenValid(getStoredSpytifyApiToken(), 24 * 3600, currentUser.id)) {
+        return;
+      }
       try {
-        const raw = localStorage.getItem('spytify_saved_account_profiles');
-        const saved = raw ? JSON.parse(raw) : [];
-        const match = Array.isArray(saved)
-          ? saved.find((account: any) =>
-              account?.id === currentUser.id ||
-              (currentUser.username &&
-                String(account?.username || '').toLowerCase() === currentUser.username.toLowerCase())
-            )
-          : null;
-        const password = typeof match?.savedPassword === 'string' ? match.savedPassword.trim() : '';
+        const saved = await loadQuickLoginProfiles();
+        const match = saved.find(account =>
+          account.id === currentUser.id ||
+          (currentUser.username &&
+            account.username.toLowerCase() === currentUser.username.toLowerCase())
+        );
+        if (!match) return;
+        const password = typeof match.savedPassword === 'string' ? match.savedPassword.trim() : '';
         if (!password || cancelled) return;
         await mintSpytifyApiSession(
           match.username || match.email || currentUser.username || currentUser.email || currentUser.id,
@@ -2431,42 +2433,47 @@ export default function App() {
     };
   }, [currentTrack?.id, currentTrack?.path_or_url, currentTrack?.source, currentTrack?.video_url]);
 
+  const syncLocalVideoTime = useCallback(() => {
+      const el = localVideoRef.current;
+      if (!el || !hasLocalMp4Video) return;
+  
+      // Audio is strictly output by onlineAudioRef/Rodio; <video> stays permanently muted to avoid double audio.
+      el.muted = true;
+      el.volume = 0;
+  
+      if (!showYoutubeVideo || !isPlaying) {
+        if (!el.paused) el.pause();
+        return;
+      }
+  
+      const activeAudio = onlineAudioRef.current;
+      const targetTime =
+        activeAudio && activeAudio.src && !Number.isNaN(activeAudio.currentTime)
+          ? activeAudio.currentTime
+          : getPlaybackClock();
+  
+      if (
+        el.readyState >= 1 &&
+        Number.isFinite(targetTime) &&
+        Math.abs(el.currentTime - targetTime) > 0.35
+      ) {
+        const clamped = Number.isFinite(el.duration) && el.duration > 0
+          ? Math.min(targetTime, Math.max(0, el.duration - 0.05))
+          : Math.max(0, targetTime);
+        try {
+          el.currentTime = clamped;
+        } catch {}
+      }
+  
+      if (el.paused) {
+        el.play().catch(() => {});
+      }
+  }, [isPlaying, showYoutubeVideo, hasLocalMp4Video, localMp4VideoSrc]);
+
   useEffect(() => {
-    const el = localVideoRef.current;
-    if (!el || !hasLocalMp4Video) return;
-
-    // Audio is strictly output by onlineAudioRef/Rodio; <video> stays permanently muted to avoid double audio.
-    el.muted = true;
-    el.volume = 0;
-
-    if (!showYoutubeVideo || !isPlaying) {
-      if (!el.paused) el.pause();
-      return;
-    }
-
-    const activeAudio = onlineAudioRef.current;
-    const targetTime =
-      activeAudio && activeAudio.src && !Number.isNaN(activeAudio.currentTime)
-        ? activeAudio.currentTime
-        : currentTime;
-
-    if (
-      el.readyState >= 1 &&
-      Number.isFinite(targetTime) &&
-      Math.abs(el.currentTime - targetTime) > 0.35
-    ) {
-      const clamped = Number.isFinite(el.duration) && el.duration > 0
-        ? Math.min(targetTime, Math.max(0, el.duration - 0.05))
-        : Math.max(0, targetTime);
-      try {
-        el.currentTime = clamped;
-      } catch {}
-    }
-
-    if (el.paused) {
-      el.play().catch(() => {});
-    }
-  }, [isPlaying, showYoutubeVideo, hasLocalMp4Video, localMp4VideoSrc, currentTime]);
+    syncLocalVideoTime();
+    return subscribePlaybackClock(() => syncLocalVideoTime());
+  }, [syncLocalVideoTime]);
   const [mobileMvRect, setMobileMvRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   type YtWindowCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
   type YtVideoSizeMode = 'normal' | 'expanded' | 'full' | 'fullscreen';
@@ -3006,7 +3013,7 @@ export default function App() {
 
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
-  useEffect(() => { currentTimeRef.current = currentTime; }, [currentTime]);
+useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = seconds; }), []);
   useEffect(() => { durationRef.current = duration; }, [duration]);
 
   const triggerNextTrackPopup = (track: Track, modeLabel?: string) => {
@@ -6281,17 +6288,21 @@ export default function App() {
   // Broadcast state updates to mini window only when active
   useEffect(() => {
     if (!isMiniWidget) return;
-    try {
-      miniSyncChannelRef.current?.postMessage({
-        type: 'SYNC',
-        track: currentTrack,
-        isPlaying,
-        currentTime,
-        duration,
-        accentColor: activeAccentColor,
-      });
-    } catch {}
-  }, [isMiniWidget, currentTrack, isPlaying, currentTime, duration, activeAccentColor]);
+    const postSync = () => {
+      try {
+        miniSyncChannelRef.current?.postMessage({
+          type: 'SYNC',
+          track: currentTrack,
+          isPlaying,
+          currentTime: getPlaybackClock(),
+          duration,
+          accentColor: activeAccentColor,
+        });
+      } catch {}
+    };
+    postSync();
+    return subscribePlaybackClock(postSync);
+  }, [isMiniWidget, currentTrack, isPlaying, duration, activeAccentColor]);
 
   // Persist last playback snapshot on discrete metadata/state changes (not every time tick)
   useEffect(() => {
@@ -11428,7 +11439,7 @@ export default function App() {
   const handleOpenDownloadFolder = async () => {
     try {
       const target = downloadFolder || (await invoke<string>('get_default_download_directory'));
-      await openPath(target);
+      await invoke('open_allowed_directory', { path: target });
     } catch (e) {
       showNotification(`Không mở được thư mục: ${e}`);
     }
@@ -11820,7 +11831,6 @@ export default function App() {
           <DesktopMiniBar
             currentTrack={currentTrack}
             isPlaying={isPlaying}
-            currentTime={currentTime}
             duration={duration}
             onTogglePlay={handleTogglePlay}
             onPrev={handleUserPrev}
@@ -12576,7 +12586,6 @@ export default function App() {
               }}
               currentTrack={currentTrack}
               isPlaying={isPlaying}
-              currentTime={currentTime}
               duration={duration}
               volume={volume}
               remoteQueue={remoteQueue}
@@ -13366,7 +13375,6 @@ export default function App() {
                 accentColor={activeAccentColor} 
                 source={currentTrack?.source} 
                 audioElement={onlineAudioRef.current}
-                currentTime={currentTime}
                 themeMode={themeMode}
                 currentTrack={currentTrack}
                 isEqualizerActive={isEqualizerActive}
@@ -13885,7 +13893,6 @@ export default function App() {
           previousTrack={previousTrack}
           upcomingModeLabel={nextTrackPopup?.modeLabel || getPlaylistModeLabel(activeQueueContext)}
           isPlaying={isPlaying}
-          currentTime={currentTime}
           duration={duration}
           volume={volume}
           isFavorite={currentTrack ? favorites.has(currentTrack.id) : false}
@@ -14001,7 +14008,6 @@ export default function App() {
                 onClose={() => setIsKaraokeModalOpen(false)}
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
-                currentTime={currentTime}
                 duration={duration}
                 onTogglePlay={handleTogglePlay}
                 onPrev={handleUserPrev}

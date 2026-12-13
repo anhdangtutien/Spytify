@@ -32,6 +32,7 @@ import {
 } from '../utils/authValidation';
 import { uploadFileToR2, uploadImageToR2 } from './r2Storage';
 import { compressProfileImageDataUrl } from '../utils/profileImage';
+import { secureGetItem, secureRemoveItem, secureSetItem } from '../utils/secureCredentialStore';
 
 const DEFAULT_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggfbbmdyughnhrmyrwea.supabase.co';
 const DEFAULT_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
@@ -232,32 +233,15 @@ export function resetToDefaultSupabase(): void {
   cachedClient = null;
 }
 
-const memoryAuthStorage = new Map<string, string>();
-
+/**
+ * Supabase session storage. On desktop the refresh token is persisted through
+ * the Rust DPAPI-encrypted store (`secure_store_*` commands); the browser build
+ * falls back to `localStorage`. Legacy plaintext sessions are migrated.
+ */
 const safeAuthStorage = {
-  getItem: (key: string): string | null => {
-    try {
-      return window.localStorage.getItem(key) ?? memoryAuthStorage.get(key) ?? null;
-    } catch {
-      return memoryAuthStorage.get(key) ?? null;
-    }
-  },
-  setItem: (key: string, value: string): void => {
-    memoryAuthStorage.set(key, value);
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // Ignore QuotaExceededError when localStorage is full; in-memory + SQLite still persist the session.
-    }
-  },
-  removeItem: (key: string): void => {
-    memoryAuthStorage.delete(key);
-    try {
-      window.localStorage.removeItem(key);
-    } catch {
-      // Ignore storage errors
-    }
-  },
+  getItem: (key: string): Promise<string | null> => secureGetItem(key),
+  setItem: (key: string, value: string): Promise<void> => secureSetItem(key, value),
+  removeItem: (key: string): Promise<void> => secureRemoveItem(key),
 };
 
 let cachedClient: SupabaseClient | null = null;
@@ -1083,10 +1067,17 @@ export async function cloudSetTwoFactor(
   userId: string,
   secret: string,
   enabled: boolean,
-  scope: 'both' | 'login' | 'reset_password' = 'both'
+  scope: 'both' | 'login' | 'reset_password' = 'both',
+  code = ''
 ): Promise<boolean> {
   if (!userId) return false;
-  const apiRes = await callAccountApi('set_two_factor', { userId, secret, enabled, scope });
+  const apiRes = await callAccountApi('set_two_factor', {
+    userId,
+    secret,
+    enabled,
+    scope,
+    ...(enabled && code ? { code } : {}),
+  });
   if (apiRes.status === 200 && apiRes.data?.ok) return true;
   if (apiRes.status !== 503 && apiRes.status !== 404) return false;
 
@@ -3643,8 +3634,6 @@ export async function cloudLogoutAllDevices(): Promise<{
     error: apiRes.data?.error || `HTTP ${apiRes.status}`,
   };
 }
-
-
 
 
 

@@ -18,6 +18,8 @@ import libraryHandler from '../../api/library.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import supportTicketHandler from '../../api/support-ticket.js';
 // @ts-expect-error ESM serverless endpoint without TypeScript declarations
+import catalogHandler from '../../api/catalog.js';
+// @ts-expect-error ESM serverless endpoint without TypeScript declarations
 import ytSearchHandler from '../../api/yt-search.js';
 import livekitSource from './livekit.ts?raw';
 import remoteConfigSource from './remoteConfigListener.ts?raw';
@@ -2769,5 +2771,66 @@ describe('Serverless API, Account Security & Password Hygiene', () => {
       ownerPurge
     );
     expect(ownerPurge.statusCode).toBe(200);
+  });
+
+  it('blocks catalog admin-only mutations for regular callers', async () => {
+    const env = nodeEnv();
+    env.SUPABASE_SERVICE_ROLE_KEY = 'catalog-rbac-service-role';
+    env.SPYTIFY_SESSION_SECRET = 'catalog-rbac-session-secret';
+
+    const regularToken = signSpytifySessionToken({
+      userId: 'usr_catalog_regular_1',
+      username: 'catalogregular',
+      secret: 'catalog-rbac-session-secret',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (String(url).includes('select=token_version')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([{ token_version: 1 }]) };
+        }
+        if (String(url).includes('spytify_profiles')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 'usr_catalog_regular_1',
+                  username: 'catalogregular',
+                  email: 'catalog-regular@example.com',
+                },
+              ]),
+          };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+      })
+    );
+
+    const attempts: Array<{ action: string; body: Record<string, unknown>; expected: number }> = [
+      { action: 'review_track', body: { trackId: 'trk_regular_1', decision: 'published' }, expected: 403 },
+      {
+        action: 'review_artist_profile',
+        body: { artistId: 'art_regular_1', decision: 'approved' },
+        expected: 403,
+      },
+      { action: 'delete_artist_profile', body: { artistId: 'art_regular_1' }, expected: 403 },
+      { action: 'delete_album', body: { albumId: 'alb_regular_1' }, expected: 403 },
+    ];
+
+    for (const attempt of attempts) {
+      const res = createMockRes();
+      await catalogHandler(
+        {
+          method: 'POST',
+          headers: { origin: 'https://www.spytify.stream', authorization: `Bearer ${regularToken}` },
+          body: { action: attempt.action, ...attempt.body },
+        },
+        res
+      );
+      expect(res.statusCode, attempt.action).toBe(attempt.expected);
+      expect(res.json()?.ok).toBe(false);
+    }
   });
 });

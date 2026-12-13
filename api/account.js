@@ -1093,6 +1093,24 @@ export default async function handler(req, res) {
         updateFields.two_factor_scope = body.scope;
       }
 
+      if (body?.enabled === true) {
+        // Never let a caller enable 2FA with a secret it cannot prove it owns:
+        // this blocks both accidental self-lockout and a stolen session silently
+        // swapping the authenticator secret.
+        const enableSecret = typeof body?.secret === 'string' ? body.secret.trim().toUpperCase() : '';
+        const enableCode = typeof body?.code === 'string' ? body.code.trim() : '';
+        if (!/^[A-Z2-7]{16,64}$/.test(enableSecret)) {
+          return sendJson(res, 400, { ok: false, error: 'Invalid authenticator secret' });
+        }
+        if (!enableCode || !verifyTotpCode(enableSecret, enableCode)) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'A valid authenticator code is required to enable 2FA',
+          });
+        }
+        updateFields.two_factor_secret = enableSecret;
+      }
+
       const patchRes = await supabaseServiceFetch(
         `spytify_profiles?id=eq.${encodeURIComponent(userId)}`,
         {

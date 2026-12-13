@@ -80,35 +80,69 @@ export const SpytifyBrandLogo: React.FC<{
   className?: string;
   iconClassName?: string;
   transparent?: boolean;
+  liquidGlass?: boolean;
 }> = ({
   accentColor = '#ff2a55',
   themeMode = 'dark',
   className = 'w-9 h-9 rounded-xl',
   iconClassName = 'w-[74%] h-[74%]',
   transparent = false,
+  liquidGlass = false,
 }) => {
   const isLight = themeMode === 'light';
   // Dùng nền giấy kem dịu đồng bộ theme sáng, và nền xám than tối tinh tế cho theme tối
   const bgColor = isLight ? '#e5e1d8' : '#14141e';
   const isWhiteAccent = accentColor.toUpperCase() === '#FFFFFF' || accentColor.toLowerCase() === 'white';
   const iconColor = getReadableAccentColor(accentColor, themeMode);
+  const useGlassLens = liquidGlass && !transparent;
 
   return (
     <div
-      className={`overflow-hidden flex items-center justify-center flex-shrink-0 transition-all border ${className}`}
-      style={{
-        backgroundColor: transparent ? 'transparent' : bgColor,
-        borderColor: transparent ? 'transparent' :  isLight ? '#d8d3c8' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
-        boxShadow: transparent ? 'none' :  isLight
-          ? '0 2px 8px rgba(31, 36, 45, 0.10)'
-          : `0 0 14px ${isWhiteAccent ? 'rgba(255, 255, 255, 0.25)' : `${accentColor}40`}`,
-      }}
+      className={`relative overflow-hidden flex items-center justify-center flex-shrink-0 transition-all border ${className}`}
+      style={
+        useGlassLens
+          ? {
+              backgroundColor: 'transparent',
+              backgroundImage: isLight
+                ? `linear-gradient(145deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.56) 52%, ${isWhiteAccent ? 'rgba(15, 23, 42, 0.08)' : `${accentColor}22`} 100%)`
+                : `linear-gradient(145deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.05) 48%, ${isWhiteAccent ? 'rgba(255, 255, 255, 0.14)' : `${accentColor}26`} 100%)`,
+              borderColor: isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.34)',
+              boxShadow: isLight
+                ? `inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 0 -1.5px 0 rgba(15, 23, 42, 0.08), 0 16px 36px rgba(15, 23, 42, 0.14), 0 0 22px ${isWhiteAccent ? 'rgba(15, 23, 42, 0.10)' : `${accentColor}28`}`
+                : `inset 0 1.5px 0 rgba(255, 255, 255, 0.48), inset 0 -1.5px 0 rgba(255, 255, 255, 0.08), 0 18px 42px rgba(0, 0, 0, 0.45), 0 0 28px ${isWhiteAccent ? 'rgba(255, 255, 255, 0.24)' : `${accentColor}38`}`,
+              backdropFilter: 'blur(24px) saturate(200%)',
+              WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+            }
+          : {
+              backgroundColor: transparent ? 'transparent' : bgColor,
+              borderColor: transparent ? 'transparent' :  isLight ? '#d8d3c8' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
+              boxShadow: transparent ? 'none' :  isLight
+                ? '0 2px 8px rgba(31, 36, 45, 0.10)'
+                : `0 0 14px ${isWhiteAccent ? 'rgba(255, 255, 255, 0.25)' : `${accentColor}40`}`,
+            }
+      }
     >
+      {useGlassLens && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[52%] rounded-b-[48%]"
+          style={{
+            background: isLight
+              ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.05) 100%)'
+              : 'linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.02) 100%)',
+          }}
+        />
+      )}
       <SpyJamIcon
-        className={iconClassName}
+        className={`relative z-10 ${iconClassName}`}
         style={{
           color: transparent ? 'currentColor' : iconColor,
           backgroundColor: transparent ? 'transparent' : iconColor,
+          filter: useGlassLens
+            ? isLight
+              ? 'drop-shadow(0 2px 6px rgba(15, 23, 42, 0.18))'
+              : `drop-shadow(0 3px 10px ${isWhiteAccent ? 'rgba(255,255,255,0.35)' : `${accentColor}55`})`
+            : undefined,
         }}
       />
     </div>

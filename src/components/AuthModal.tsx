@@ -1,7 +1,7 @@
 import { DEFAULT_API_ORIGIN } from '../services/apiAuth';
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openSafeExternalUrl } from '../utils/safeExternalUrl';
 import {
   X,
   Lock,
@@ -25,6 +25,12 @@ import { User } from '../types';
 import { SpytifyBrandLogo } from './Icons';
 import { verifyTotp } from '../services/totp';
 import { mintSpytifyApiSession } from '../services/apiAuth';
+import {
+  loadQuickLoginProfiles,
+  readQuickLoginProfilesSync,
+  saveQuickLoginProfiles,
+  type QuickLoginProfile,
+} from '../services/quickLoginVault';
 import {
   isSupabaseConfigured,
   cloudRegisterUser,
@@ -89,17 +95,7 @@ interface AuthModalProps {
   onLogoutForcedSetup?: () => void;
 }
 
-export interface SavedAccountProfile {
-  id: string;
-  username: string;
-  displayName: string;
-  email?: string | null;
-  avatar?: string | null;
-  lastLogin: number;
-  savedPassword?: string;
-}
-
-const SAVED_ACCOUNTS_KEY = 'spytify_saved_account_profiles';
+export type SavedAccountProfile = QuickLoginProfile;
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
@@ -167,14 +163,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
   const [showPolicyModal, setShowPolicyModal] = useState<boolean>(false);
 
-  // Saved accounts state
-  const [savedAccounts, setSavedAccounts] = useState<SavedAccountProfile[]>(() => {
-    try {
-      const stored = localStorage.getItem(SAVED_ACCOUNTS_KEY);
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return [];
-  });
+  // Saved accounts state (password-free localStorage mirror on desktop)
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountProfile[]>(() =>
+    readQuickLoginProfilesSync()
+  );
   const [selectedSavedAccount, setSelectedSavedAccount] = useState<SavedAccountProfile | null>(null);
   const [loginModeTab, setLoginModeTab] = useState<'saved' | 'other'>(() =>
     savedAccounts.length > 0 ? 'saved' : 'other'
@@ -320,19 +312,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     let isMounted = true;
     const syncLocalAccounts = async () => {
-      let storedList: SavedAccountProfile[] = [];
-      try {
-        const stored = localStorage.getItem(SAVED_ACCOUNTS_KEY);
-        if (stored) {
-          storedList = JSON.parse(stored);
-        }
-      } catch {}
+      // Loads the encrypted full list on desktop (migrating any legacy plaintext list).
+      const storedList: SavedAccountProfile[] = await loadQuickLoginProfiles();
 
       try {
         const dbUsers = await invoke<User[]>('auth_get_saved_accounts');
         if (isMounted && Array.isArray(dbUsers) && dbUsers.length > 0) {
           const byId = new Map<string, SavedAccountProfile>();
-          // Add existing accounts from localStorage first (preserves saved passwords)
+          // Add existing accounts from storage first (preserves saved passwords)
           storedList.forEach(acc => byId.set(acc.id, acc));
           // Merge with all local accounts from SQLite database
           dbUsers.forEach(u => {
@@ -350,7 +337,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           const merged = Array.from(byId.values());
           if (merged.length > 0) {
             setSavedAccounts(merged);
-            localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(merged));
+            void saveQuickLoginProfiles(merged);
             setLoginModeTab('saved');
             if (!selectedSavedAccount) {
               setSelectedSavedAccount(merged[0]);
@@ -396,7 +383,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   });
                   if (changed && isMounted) {
                     setSavedAccounts(backfilled);
-                    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(backfilled));
+                    void saveQuickLoginProfiles(backfilled);
                     setSelectedSavedAccount(prev =>
                       prev ? backfilled.find(b => b.id === prev.id) || prev : prev
                     );
@@ -444,10 +431,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const allowSave = shouldSavePwd !== undefined ? shouldSavePwd : rememberPassword;
       localStorage.setItem('spytify_remember_password', allowSave ? 'true' : 'false');
       let currentSaved: SavedAccountProfile[] = savedAccounts;
-      try {
-        const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
-        if (raw) currentSaved = JSON.parse(raw);
-      } catch {}
 
       const existingAccount = currentSaved.find(a => a.id === u.id || a.username.toLowerCase() === u.username.toLowerCase());
       const profile: SavedAccountProfile = {
@@ -462,7 +445,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const existing = currentSaved.filter(a => a.id !== u.id && a.username.toLowerCase() !== u.username.toLowerCase());
       const updated = [profile, ...existing].slice(0, 50); // Cho phép lưu tối đa 50 tài khoản trên máy
       setSavedAccounts(updated);
-      localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(updated));
+      void saveQuickLoginProfiles(updated);
     } catch {}
     const effectivePwd = pwd?.trim();
     if (effectivePwd) {
@@ -474,9 +457,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.stopPropagation();
     const updated = savedAccounts.map(a => (a.id === id ? { ...a, savedPassword: undefined } : a));
     setSavedAccounts(updated);
-    try {
-      localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(updated));
-    } catch {}
+    void saveQuickLoginProfiles(updated);
     if (selectedSavedAccount?.id === id) {
       setSelectedSavedAccount(prev => (prev ? { ...prev, savedPassword: undefined } : null));
       setPassword('');
@@ -489,9 +470,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.stopPropagation();
     const updated = savedAccounts.filter(a => a.id !== id);
     setSavedAccounts(updated);
-    try {
-      localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(updated));
-    } catch {}
+    void saveQuickLoginProfiles(updated);
     if (selectedSavedAccount?.id === id) {
       if (updated.length > 0) {
         setSelectedSavedAccount(updated[0]);
@@ -1360,7 +1339,7 @@ const sendEmailRecoveryOtp = async (cleanMail: string): Promise<void> => {
       throw oauthErr || new Error('Không thể khởi tạo liên kết đăng nhập Google.');
     }
 
-    await openUrl(data.url);
+    await openSafeExternalUrl(data.url);
 
     const callback = await invoke<{
       code?: string | null;

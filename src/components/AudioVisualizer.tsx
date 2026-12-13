@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { usePlaybackClock } from '../state/usePlaybackClock';
 import { Activity, Radio, Sliders, RotateCcw } from 'lucide-react';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { Track } from '../types';
@@ -76,7 +77,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   accentColor = '#ff2a55',
   source,
   audioElement,
-  currentTime = 0,
+  currentTime,
   themeMode = 'dark',
   currentTrack,
   isEqualizerActive,
@@ -165,8 +166,9 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   const bassRef = useRef(0.1);
   const trebleRef = useRef(0.1);
   const phaseRef = useRef(0);
-  const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
+  const clockTime = usePlaybackClock();
+  const currentTimeRef = useRef(typeof currentTime === 'number' ? currentTime : clockTime);
+  currentTimeRef.current = typeof currentTime === 'number' ? currentTime : clockTime;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const wakeLoopRef = useRef<(() => void) | null>(null);

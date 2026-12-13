@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { usePlaybackClock } from '../state/usePlaybackClock';
 import { 
   Play, Pause, SkipBack, SkipForward, Shuffle, Repeat,
   Volume2, VolumeX, Heart, Music, Sparkles, FolderPlus, Radio, Cast,
@@ -23,7 +24,7 @@ interface PlayerBarProps {
   previousTrack?: Track | null;
   upcomingModeLabel?: string;
   isPlaying: boolean;
-  currentTime: number;
+  currentTime?: number;
   duration: number;
   volume: number;
   isFavorite: boolean;
@@ -132,6 +133,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleMiniWidget,
   isPinned = false,
 }) => {
+  const clockTime = usePlaybackClock();
+  const resolvedCurrentTime = typeof currentTime === 'number' ? currentTime : clockTime;
   const [prevVolume, setPrevVolume] = useState(volume || 0.8);
   const [isDragging, setIsDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
@@ -213,14 +216,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const activeMobileLyricIndex = useMemo(() => {
     if (!mobileLyrics || !mobileLyrics.synced || !mobileLyrics.lines.length) return -1;
     const lines = mobileLyrics.lines;
-    const leadTime = currentTime + lyricsSyncOffset + 0.15;
+    const leadTime = resolvedCurrentTime + lyricsSyncOffset + 0.15;
     for (let i = lines.length - 1; i >= 0; i--) {
       if (leadTime >= lines[i].time) {
         return i;
       }
     }
     return -1;
-  }, [mobileLyrics, currentTime, lyricsSyncOffset]);
+  }, [mobileLyrics, resolvedCurrentTime, lyricsSyncOffset]);
 
   // Auto-scroll active lyric line to center of mobile lyrics container
   useEffect(() => {
@@ -308,7 +311,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const isLive = isTrackLiveStream({
     source: currentTrack?.source,
     title: currentTrack?.title,
-    currentTime,
+    currentTime: resolvedCurrentTime,
     duration,
     trackDurationSecs: currentTrack?.duration_secs,
   });
@@ -337,7 +340,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       : 0;
 
   // Clamp display time: never display epoch timestamps (>86400)
-  const safeCurrentTime = currentTime > 86400 ? 0 : currentTime;
+  const safeCurrentTime = resolvedCurrentTime > 86400 ? 0 : resolvedCurrentTime;
   const [pendingSeek, setPendingSeek] = useState<{ value: number; expiresAt: number } | null>(null);
 
   useEffect(() => {

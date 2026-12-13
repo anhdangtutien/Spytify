@@ -43,9 +43,23 @@ where
 {
     for arg in args {
         let trimmed = arg.as_ref().trim().trim_matches('"');
-        if trimmed.len() <= 1024 && trimmed.to_ascii_lowercase().starts_with("spytify://") {
-            return Some(trimmed.to_string());
+        if trimmed.len() > 1024 || !trimmed.to_ascii_lowercase().starts_with("spytify://") {
+            continue;
         }
+        if trimmed.chars().any(|c| c.is_control() || c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+            continue;
+        }
+        // Only the listen-together routes are accepted; anything else is
+        // dropped before it can reach the frontend.
+        let without_scheme = &trimmed["spytify://".len()..];
+        let route_end = without_scheme
+            .find(|c| c == '?' || c == '#')
+            .unwrap_or(without_scheme.len());
+        let route = without_scheme[..route_end].trim_matches('/' ).to_ascii_lowercase();
+        if !route.is_empty() && route != "listen" && route != "open" {
+            continue;
+        }
+        return Some(trimmed.to_string());
     }
     None
 }
@@ -811,13 +825,129 @@ async fn resolve_track_artwork(
     Ok(None)
 }
 
+// Stream URLs from yt-dlp stay valid for hours, so resolving the same video
+// again (replay, next/previous, app restart within the window) can reuse the
+// cached URL instead of spawning another helper process.
+static YT_STREAM_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, sources::youtube::YoutubeAudioStream)>>,
+> = std::sync::OnceLock::new();
+const YT_STREAM_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3 * 60 * 60);
+const YT_STREAM_CACHE_MAX: usize = 80;
+
+fn yt_stream_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, sources::youtube::YoutubeAudioStream)>> {
+    YT_STREAM_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn snutify_appdata_dir() -> std::path::PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var("APPDATA")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        return base.join("snutify");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let base = std::env::var("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        base.join(".spytify")
+    }
+}
+
+fn stream_cache_file() -> std::path::PathBuf {
+    snutify_appdata_dir().join("stream-url-cache.json")
+}
+
+fn hydrate_stream_cache(
+    cache: &mut std::collections::HashMap<String, (std::time::Instant, sources::youtube::YoutubeAudioStream)>,
+) {
+    let path = stream_cache_file();
+    let Ok(raw) = std::fs::read_to_string(&path) else { return; };
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) else { return; };
+    let Some(entries) = parsed.as_object() else { return; };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    for (video_id, entry) in entries {
+        let saved_at = entry.get("savedAt").and_then(|v| v.as_u64()).unwrap_or(0);
+        if saved_at == 0 || now.saturating_sub(saved_at) >= YT_STREAM_CACHE_TTL.as_secs() {
+            continue;
+        }
+        let Ok(stream) = serde_json::from_value::<sources::youtube::YoutubeAudioStream>(entry.get("stream").cloned().unwrap_or(serde_json::Value::Null)) else {
+            continue;
+        };
+        let age = std::time::Duration::from_secs(now.saturating_sub(saved_at));
+        let at = std::time::Instant::now().checked_sub(age).unwrap_or_else(std::time::Instant::now);
+        cache.insert(video_id.clone(), (at, stream));
+    }
+}
+
+fn persist_stream_cache(
+    cache: &std::collections::HashMap<String, (std::time::Instant, sources::youtube::YoutubeAudioStream)>,
+) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut out = serde_json::Map::new();
+    for (video_id, (at, stream)) in cache.iter() {
+        let age = at.elapsed().as_secs();
+        let saved_at = now.saturating_sub(age);
+        out.insert(
+            video_id.clone(),
+            serde_json::json!({ "savedAt": saved_at, "stream": stream }),
+        );
+    }
+    let path = stream_cache_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, serde_json::Value::Object(out).to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 #[tauri::command]
 async fn resolve_youtube_music_stream(
     video_id: String,
     title: String,
     artist: String,
 ) -> Result<sources::youtube::YoutubeAudioStream, String> {
-    sources::youtube::resolve_youtube_music_stream(&video_id, &title, &artist).await
+    {
+        let mut cache_guard = yt_stream_cache().lock().ok();
+        if let Some(cache_map) = cache_guard.as_mut() {
+            if cache_map.is_empty() {
+                hydrate_stream_cache(cache_map);
+            }
+        }
+    }
+    if let Ok(cache) = yt_stream_cache().lock() {
+        if let Some((at, cached)) = cache.get(&video_id) {
+            if at.elapsed() < YT_STREAM_CACHE_TTL {
+                return Ok(cached.clone());
+            }
+        }
+    }
+    let stream = sources::youtube::resolve_youtube_music_stream(&video_id, &title, &artist).await?;
+    if let Ok(mut cache) = yt_stream_cache().lock() {
+        cache.retain(|_, (at, _)| at.elapsed() < YT_STREAM_CACHE_TTL);
+        while cache.len() >= YT_STREAM_CACHE_MAX {
+            let oldest = cache
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(key, _)| key.clone());
+            match oldest {
+                Some(key) => { cache.remove(&key); }
+                None => break,
+            }
+        }
+        cache.insert(video_id, (std::time::Instant::now(), stream.clone()));
+        persist_stream_cache(&cache);
+    }
+    Ok(stream)
 }
 
 #[derive(serde::Serialize)]
@@ -6435,6 +6565,325 @@ fn build_mix_plan(
 
     serde_json::json!({ "mixes": mixes })
 }
+// ---------------------------------------------------------------------------
+// Music catalog filtering (artists / albums / tracks) — same relation rules as
+// the JS helpers, executed natively so typing in the search box stays smooth.
+// ---------------------------------------------------------------------------
+
+fn catalog_lower(value: Option<&serde_json::Value>) -> String {
+    value
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase()
+}
+
+fn catalog_track_belongs_to_artist(track: &serde_json::Value, artist: &serde_json::Value) -> bool {
+    let track_artist_id = track.get("artist_id").and_then(|v| v.as_str()).unwrap_or("");
+    let artist_id = artist.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    if !track_artist_id.is_empty() && track_artist_id == artist_id {
+        return true;
+    }
+    let track_created_by = track.get("created_by").and_then(|v| v.as_str()).unwrap_or("");
+    let artist_user_id = artist.get("user_id").and_then(|v| v.as_str()).unwrap_or("");
+    if !track_created_by.is_empty() && track_created_by == artist_user_id {
+        return true;
+    }
+    let track_artist = catalog_lower(track.get("artist"));
+    let stage_name = catalog_lower(artist.get("stage_name"));
+    !track_artist.is_empty() && track_artist == stage_name
+}
+
+fn catalog_track_belongs_to_album(track: &serde_json::Value, album: &serde_json::Value) -> bool {
+    let track_album_id = track.get("album_id").and_then(|v| v.as_str()).unwrap_or("");
+    if !track_album_id.is_empty() {
+        return track_album_id == album.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    }
+    catalog_lower(track.get("album")) == catalog_lower(album.get("title"))
+        && !catalog_lower(track.get("album")).is_empty()
+        && catalog_lower(track.get("artist")) == catalog_lower(album.get("artist"))
+}
+
+fn catalog_album_belongs_to_artist(
+    album: &serde_json::Value,
+    artist: &serde_json::Value,
+    tracks: &[serde_json::Value],
+) -> bool {
+    let album_artist_id = album.get("artist_id").and_then(|v| v.as_str()).unwrap_or("");
+    let artist_id = artist.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    if !album_artist_id.is_empty() && album_artist_id == artist_id {
+        return true;
+    }
+    let album_artist = catalog_lower(album.get("artist"));
+    let stage_name = catalog_lower(artist.get("stage_name"));
+    if !album_artist.is_empty() && album_artist == stage_name {
+        return true;
+    }
+    let album_id = album.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    tracks.iter().any(|track| {
+        track.get("album_id").and_then(|v| v.as_str()).unwrap_or("") == album_id
+            && catalog_track_belongs_to_artist(track, artist)
+    })
+}
+
+fn catalog_text_contains(value: &str, query: &str) -> bool {
+    query.is_empty() || value.to_lowercase().contains(query)
+}
+
+/// Filters the Spytify catalog (artists/albums/tracks) in one native pass.
+#[tauri::command]
+fn filter_catalog(
+    artists: Vec<serde_json::Value>,
+    albums: Vec<serde_json::Value>,
+    tracks: Vec<serde_json::Value>,
+    query: String,
+    active_artist: Option<serde_json::Value>,
+    selected_artist: Option<serde_json::Value>,
+    selected_album: Option<serde_json::Value>,
+) -> serde_json::Value {
+    let selected_artist = selected_artist.filter(|a| !a.is_null());
+    let selected_album = selected_album.filter(|a| !a.is_null());
+    let q = query.trim().to_lowercase();
+    let active = active_artist.filter(|a| !a.is_null());
+
+    let filtered_tracks: Vec<serde_json::Value> = tracks
+        .iter()
+        .filter(|track| {
+            if let Some(artist) = &active {
+                if !catalog_track_belongs_to_artist(track, artist) {
+                    return false;
+                }
+            }
+            if q.is_empty() {
+                return true;
+            }
+            let haystack = format!(
+                "{} {} {}",
+                catalog_lower(track.get("title")),
+                catalog_lower(track.get("artist")),
+                catalog_lower(track.get("album"))
+            );
+            haystack.contains(&q)
+        })
+        .cloned()
+        .collect();
+
+    let filtered_albums: Vec<serde_json::Value> = albums
+        .iter()
+        .filter(|album| {
+            if !artists
+                .iter()
+                .any(|artist| catalog_album_belongs_to_artist(album, artist, &tracks))
+            {
+                return false;
+            }
+            if let Some(artist) = &active {
+                if !catalog_album_belongs_to_artist(album, artist, &tracks) {
+                    return false;
+                }
+            }
+            if q.is_empty() {
+                return true;
+            }
+            let haystack = format!("{} {}", catalog_lower(album.get("title")), catalog_lower(album.get("artist")));
+            if haystack.contains(&q) {
+                return true;
+            }
+            tracks.iter().any(|track| {
+                catalog_track_belongs_to_album(track, album)
+                    && catalog_text_contains(
+                        &format!(
+                            "{} {} {}",
+                            catalog_lower(track.get("title")),
+                            catalog_lower(track.get("artist")),
+                            catalog_lower(track.get("album"))
+                        ),
+                        &q,
+                    )
+            })
+        })
+        .cloned()
+        .collect();
+
+    let filtered_artists: Vec<serde_json::Value> = artists
+        .iter()
+        .filter(|artist| {
+            if q.is_empty() {
+                return true;
+            }
+            let haystack = format!("{} {}", catalog_lower(artist.get("stage_name")), catalog_lower(artist.get("bio")));
+            if haystack.contains(&q) {
+                return true;
+            }
+            if albums.iter().any(|album| {
+                catalog_album_belongs_to_artist(album, artist, &tracks)
+                    && format!("{} {}", catalog_lower(album.get("title")), catalog_lower(album.get("artist")))
+                        .contains(&q)
+            }) {
+                return true;
+            }
+            tracks.iter().any(|track| {
+                catalog_track_belongs_to_artist(track, artist)
+                    && format!(
+                        "{} {} {}",
+                        catalog_lower(track.get("title")),
+                        catalog_lower(track.get("artist")),
+                        catalog_lower(track.get("album"))
+                    )
+                    .contains(&q)
+            })
+        })
+        .cloned()
+        .collect();
+
+    let catalog_sort_by_track_no = |mut list: Vec<serde_json::Value>| {
+        list.sort_by_key(|track| track.get("track_no").and_then(|v| v.as_i64()).unwrap_or(0));
+        list
+    };
+
+    let selected_artist_albums: Vec<serde_json::Value> = match &selected_artist {
+        Some(artist) => albums
+            .iter()
+            .filter(|album| catalog_album_belongs_to_artist(album, artist, &tracks))
+            .cloned()
+            .collect(),
+        None => Vec::new(),
+    };
+
+    let selected_artist_tracks: Vec<serde_json::Value> = match &selected_artist {
+        Some(artist) => tracks
+            .iter()
+            .filter(|track| catalog_track_belongs_to_artist(track, artist))
+            .cloned()
+            .collect(),
+        None => Vec::new(),
+    };
+
+    let orphan_artist_tracks: Vec<serde_json::Value> = match &active {
+        Some(artist) => catalog_sort_by_track_no(
+            tracks
+                .iter()
+                .filter(|track| catalog_track_belongs_to_artist(track, artist))
+                .filter(|track| {
+                    !filtered_albums
+                        .iter()
+                        .any(|album| catalog_track_belongs_to_album(track, album))
+                })
+                .cloned()
+                .collect(),
+        ),
+        None => Vec::new(),
+    };
+
+    let selected_album_tracks: Vec<serde_json::Value> = match &selected_album {
+        Some(album) => catalog_sort_by_track_no(
+            tracks
+                .iter()
+                .filter(|track| catalog_track_belongs_to_album(track, album))
+                .cloned()
+                .collect(),
+        ),
+        None => Vec::new(),
+    };
+
+    serde_json::json!({
+        "artists": filtered_artists,
+        "albums": filtered_albums,
+        "tracks": filtered_tracks,
+        "selectedArtistAlbums": selected_artist_albums,
+        "selectedArtistTracks": selected_artist_tracks,
+        "orphanArtistTracks": orphan_artist_tracks,
+        "selectedAlbumTracks": selected_album_tracks,
+    })
+}
+
+/// Opens a directory through the OS only after validating that the path exists
+/// and really points to a directory (never a binary/executable file).
+#[tauri::command]
+fn open_allowed_directory(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err("Đường dẫn không hợp lệ.".to_string());
+    }
+    let candidate = std::path::PathBuf::from(trimmed);
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|_| "Thư mục không tồn tại.".to_string())?;
+    if !canonical.is_dir() {
+        return Err("Đường dẫn không phải là thư mục.".to_string());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_path(canonical.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Encrypted key/value store for auth sessions (DPAPI on Windows).
+// Keeps Supabase refresh/access tokens out of plaintext localStorage.
+// ---------------------------------------------------------------------------
+
+fn secure_store_file() -> std::path::PathBuf {
+    snutify_appdata_dir().join("secure-store.json")
+}
+
+fn read_secure_store() -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read_to_string(secure_store_file())
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn write_secure_store(map: &serde_json::Map<String, serde_json::Value>) {
+    let path = secure_store_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, serde_json::Value::Object(map.clone()).to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+fn validate_secure_store_key(key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > 256 || key.chars().any(|c| c.is_control()) {
+        return Err("Khoá lưu trữ không hợp lệ.".to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn secure_store_set(key: String, value: String) -> Result<(), String> {
+    validate_secure_store_key(&key)?;
+    if value.len() > 512 * 1024 {
+        return Err("Giá trị lưu trữ quá lớn.".to_string());
+    }
+    let mut map = read_secure_store();
+    map.insert(key, serde_json::Value::String(crate::db::encrypt_secure_value(&value)));
+    write_secure_store(&map);
+    Ok(())
+}
+
+#[tauri::command]
+fn secure_store_get(key: String) -> Result<Option<String>, String> {
+    validate_secure_store_key(&key)?;
+    let map = read_secure_store();
+    let Some(stored) = map.get(&key).and_then(|v| v.as_str()) else {
+        return Ok(None);
+    };
+    Ok(crate::db::decrypt_secure_value(stored))
+}
+
+#[tauri::command]
+fn secure_store_remove(key: String) -> Result<(), String> {
+    validate_secure_store_key(&key)?;
+    let mut map = read_secure_store();
+    if map.remove(&key).is_some() {
+        write_secure_store(&map);
+    }
+    Ok(())
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -6646,6 +7095,11 @@ pub fn run() {
             parse_lrc,
             score_related_tracks,
             build_mix_plan,
+            filter_catalog,
+            open_allowed_directory,
+            secure_store_set,
+            secure_store_get,
+            secure_store_remove,
             get_gpu_acceleration_pref,
             set_gpu_acceleration_pref,
             restart_app,

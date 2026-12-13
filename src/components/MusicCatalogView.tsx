@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import { sanitizeExternalUrl } from '../utils/safeExternalUrl';
 import {
   BadgeCheck,
   Check,
@@ -393,7 +394,18 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     [artistFilter, artists]
   );
 
-  const filteredArtists = useMemo(() => {
+  // Native (Rust) catalog filtering: typing stays responsive on large catalogs.
+  const [nativeCatalog, setNativeCatalog] = useState<{
+    artists: CatalogArtist[];
+    albums: CatalogAlbum[];
+    tracks: CatalogTrack[];
+    selectedArtistAlbums: CatalogAlbum[];
+    selectedArtistTracks: CatalogTrack[];
+    orphanArtistTracks: CatalogTrack[];
+    selectedAlbumTracks: CatalogTrack[];
+  } | null>(null);
+
+  const jsFilteredArtists = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return artists;
     return artists.filter(artist => {
@@ -414,7 +426,9 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     });
   }, [query, artists, albums, tracks, albumBelongsToArtist, trackBelongsToArtist]);
 
-  const filteredAlbums = useMemo(() => {
+  const filteredArtists = nativeCatalog?.artists ?? jsFilteredArtists;
+
+  const jsFilteredAlbums = useMemo(() => {
     const q = query.trim().toLowerCase();
     return albums.filter(album => {
       // The catalog album shelf lists albums released by Spytify artists only.
@@ -436,6 +450,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     });
   }, [albums, activeBrowseArtist, albumBelongsToArtist, query, tracks, trackBelongsToAlbum]);
 
+  const filteredAlbums = nativeCatalog?.albums ?? jsFilteredAlbums;
+
   const selectedAlbum = useMemo(
     () =>
       selectedAlbumId && selectedAlbumId !== '__singles__'
@@ -444,14 +460,62 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     [filteredAlbums, selectedAlbumId]
   );
 
-  const selectedAlbumTracks = useMemo(() => {
+  useEffect(() => {
+    const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (!canInvoke) {
+      setNativeCatalog(null);
+      return;
+    }
+    let cancelled = false;
+    const activeArtistPayload = activeBrowseArtist
+      ? { id: activeBrowseArtist.id, user_id: activeBrowseArtist.user_id, stage_name: activeBrowseArtist.stage_name }
+      : null;
+    const selectedArtistPayload = selectedArtist
+      ? { id: selectedArtist.id, user_id: selectedArtist.user_id, stage_name: selectedArtist.stage_name }
+      : null;
+    const selectedAlbumPayload = selectedAlbum ? { ...selectedAlbum } : null;
+    const timer = window.setTimeout(() => {
+      invoke<{
+        artists: CatalogArtist[];
+        albums: CatalogAlbum[];
+        tracks: CatalogTrack[];
+        selectedArtistAlbums: CatalogAlbum[];
+        selectedArtistTracks: CatalogTrack[];
+        orphanArtistTracks: CatalogTrack[];
+        selectedAlbumTracks: CatalogTrack[];
+      }>('filter_catalog', {
+        artists,
+        albums,
+        tracks,
+        query,
+        activeArtist: activeArtistPayload,
+        selectedArtist: selectedArtistPayload,
+        selectedAlbum: selectedAlbumPayload,
+      })
+        .then(result => {
+          if (!cancelled && result) setNativeCatalog(result);
+        })
+        .catch(() => {
+          if (!cancelled) setNativeCatalog(null);
+        });
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      cancelled = true;
+    };
+  }, [query, artists, albums, tracks, activeBrowseArtist, selectedArtist, selectedAlbum]);
+
+
+  const jsSelectedAlbumTracks = useMemo(() => {
     if (!selectedAlbum) return [];
     return tracks
       .filter(track => trackBelongsToAlbum(track, selectedAlbum))
       .sort((a, b) => (a.track_no || 0) - (b.track_no || 0));
   }, [selectedAlbum, tracks, trackBelongsToAlbum]);
 
-  const orphanArtistTracks = useMemo(() => {
+  const selectedAlbumTracks = nativeCatalog?.selectedAlbumTracks ?? jsSelectedAlbumTracks;
+
+  const jsOrphanArtistTracks = useMemo(() => {
     if (!activeBrowseArtist) return [];
     return tracks
       .filter(
@@ -462,7 +526,9 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
       .sort((a, b) => (a.track_no || 0) - (b.track_no || 0));
   }, [activeBrowseArtist, tracks, trackBelongsToArtist, filteredAlbums, trackBelongsToAlbum]);
 
-  const filteredTracks = useMemo(() => {
+  const orphanArtistTracks = nativeCatalog?.orphanArtistTracks ?? jsOrphanArtistTracks;
+
+  const jsFilteredTracks = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tracks.filter(track => {
       if (activeBrowseArtist && !trackBelongsToArtist(track, activeBrowseArtist)) {
@@ -472,6 +538,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
       return `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(q);
     });
   }, [query, tracks, activeBrowseArtist, trackBelongsToArtist]);
+
+  const filteredTracks = nativeCatalog?.tracks ?? jsFilteredTracks;
 
   // Mouse wheel scrolls the catalog carousels horizontally (artists & albums).
   useEffect(() => {
@@ -488,7 +556,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     window.addEventListener('wheel', handleWheel, { passive: false });
     return () => window.removeEventListener('wheel', handleWheel);
   }, []);
-  const selectedArtistAlbums = useMemo(() => {
+  const jsSelectedArtistAlbums = useMemo(() => {
     if (!selectedArtist) return [];
     const name = selectedArtist.stage_name.trim().toLowerCase();
     return albums.filter(
@@ -498,7 +566,9 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     );
   }, [albums, selectedArtist]);
 
-  const selectedArtistTracks = useMemo(() => {
+  const selectedArtistAlbums = nativeCatalog?.selectedArtistAlbums ?? jsSelectedArtistAlbums;
+
+  const jsSelectedArtistTracks = useMemo(() => {
     if (!selectedArtist) return [];
     const name = selectedArtist.stage_name.trim().toLowerCase();
     return tracks.filter(
@@ -508,6 +578,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         track.artist.trim().toLowerCase() === name
     );
   }, [tracks, selectedArtist]);
+
+  const selectedArtistTracks = nativeCatalog?.selectedArtistTracks ?? jsSelectedArtistTracks;
 
   const selectedAlbumTotalSecs = useMemo(
     () => selectedAlbumTracks.reduce((sum, track) => sum + (Number(track.duration_secs) || 0), 0),
@@ -994,7 +1066,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
       title: editForm.title.trim(),
       artist: isAdmin ? editForm.artist.trim() : myArtist?.stage_name || editingTrack.artist,
       album: editForm.album.trim(),
-      cover_url: editForm.coverUrl.trim() || null,
+      cover_url: sanitizeExternalUrl(editForm.coverUrl, { allowHttp: true }) || null,
     });
     if (updated) {
       setEditingTrack(null);

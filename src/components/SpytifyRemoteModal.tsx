@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePlaybackClock } from '../state/usePlaybackClock';
 import {
   Laptop,
   Play,
@@ -40,7 +41,7 @@ interface SpytifyRemoteModalProps {
   onReconnect: () => void;
   currentTrack: Track | null;
   isPlaying: boolean;
-  currentTime: number;
+  currentTime?: number;
   duration: number;
   volume: number;
   remoteQueue: Track[];
@@ -105,6 +106,8 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
   themeMode,
   language,
 }) => {
+  const clockTime = usePlaybackClock();
+  const resolvedCurrentTime = typeof currentTime === 'number' ? currentTime : clockTime;
   const isLight = themeMode === 'light';
   const isVi = language === 'vi';
 
@@ -152,7 +155,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
 
   const effectiveDuration =
     duration && duration > 0 ? duration : currentTrack?.duration_secs || 0;
-  const displayTime = isSeeking ? seekPreview : Math.min(currentTime || 0, effectiveDuration || currentTime || 0);
+  const displayTime = isSeeking ? seekPreview : Math.min(resolvedCurrentTime || 0, effectiveDuration || resolvedCurrentTime || 0);
   const progressPercent =
     effectiveDuration > 0 ? Math.min(100, Math.max(0, (displayTime / effectiveDuration) * 100)) : 0;
   const safeVolume = Math.max(0, Math.min(1, typeof volume === 'number' && !isNaN(volume) ? volume : 0.8));

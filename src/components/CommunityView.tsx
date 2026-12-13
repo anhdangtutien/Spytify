@@ -450,7 +450,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   } | null>(null);
   const [relativeTimeTick, setRelativeTimeTick] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setRelativeTimeTick(Date.now()), 60_000);
+    const timer = window.setInterval(() => { if (typeof document !== 'undefined' && document.hidden) return; setRelativeTimeTick(Date.now()); }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -635,6 +635,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     purgeServerExpiredMessages(selectedServer);
     if (!selectedServer.auto_delete_hours || selectedServer.auto_delete_hours <= 0) return;
     const timer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
       purgeServerExpiredMessages(selectedServer);
     }, 60000);
     return () => clearInterval(timer);
@@ -1996,6 +1997,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     const variant = incomingVoiceInvites.some(isDmVoiceInvite) ? 'dm' : 'voice';
     startIncomingRingtone(variant, 'community');
     const timer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
       setIncomingVoiceInvites(prev => {
         const next = pruneExpiredVoiceInvites(prev);
         return next.length === prev.length ? prev : next;
@@ -2029,6 +2031,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   useEffect(() => {
     if (!voiceInviteModalChannel) return;
     const timer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
       setInviteCooldownTick(t => t + 1);
     }, 1000);
     return () => clearInterval(timer);
@@ -14889,6 +14892,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     purgeDmExpiredMessages(currentDmRoomId, currentDmAutoDeleteHours);
     const intervalMs = currentDmAutoDeleteHours === -1 ? 1000 : 10000;
     const interval = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
       purgeDmExpiredMessages(currentDmRoomId, currentDmAutoDeleteHours);
     }, intervalMs);
     return () => clearInterval(interval);

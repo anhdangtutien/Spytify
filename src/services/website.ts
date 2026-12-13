@@ -1,4 +1,4 @@
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openSafeExternalUrl, sanitizeExternalUrl } from '../utils/safeExternalUrl';
 
 export const DEFAULT_WEBSITE_URL = 'https://www.spytify.stream';
 
@@ -17,7 +17,7 @@ export function setWebsiteUrl(url: string): void {
     const trimmed = url.trim();
     if (!trimmed || trimmed === DEFAULT_WEBSITE_URL) {
       localStorage.removeItem('spytify_vercel_url');
-    } else {
+    } else if (sanitizeExternalUrl(trimmed, { allowHttp: true })) {
       localStorage.setItem('spytify_vercel_url', trimmed);
     }
   } catch {}
@@ -25,11 +25,12 @@ export function setWebsiteUrl(url: string): void {
 
 export async function openWebsite(targetUrl?: string): Promise<void> {
   const url = targetUrl || getWebsiteUrl();
-  try {
-    await openUrl(url);
-  } catch (err) {
+  const safe = sanitizeExternalUrl(url, { allowHttp: true });
+  if (!safe) return;
+  const opened = await openSafeExternalUrl(safe, { allowHttp: true });
+  if (!opened) {
     try {
-      window.open(url, '_blank', 'noopener,noreferrer');
+      window.open(safe, '_blank', 'noopener,noreferrer');
     } catch {}
   }
 }

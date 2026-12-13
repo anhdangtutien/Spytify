@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { usePlaybackClock } from '../state/usePlaybackClock';
 import { Play, Pause, SkipBack, SkipForward, Maximize2, X, Music, Volume2, Volume1, VolumeX, Phone, PhoneOff, MessageCircle } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Track } from '../types';
@@ -95,7 +96,7 @@ const HoverMarqueeText: React.FC<{
 interface DesktopMiniBarProps {
   currentTrack: Track | null;
   isPlaying: boolean;
-  currentTime: number;
+  currentTime?: number;
   duration?: number;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -149,6 +150,8 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
   onDismissSocialToast,
   language = 'vi',
 }) => {
+  const clockTime = usePlaybackClock();
+  const resolvedCurrentTime = typeof currentTime === 'number' ? currentTime : clockTime;
   const isVi = language === 'vi';
   const rootRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(440);
@@ -175,7 +178,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
   const effectiveDuration = duration && duration > 0 ? duration : currentTrack?.duration_secs || 0;
   const smoothProgress = useSmoothProgress({
     trackId: currentTrack?.id ?? null,
-    displayTime: currentTime,
+    displayTime: resolvedCurrentTime,
     duration: effectiveDuration,
     isPlaying,
   });
@@ -241,7 +244,7 @@ export const DesktopMiniBar: React.FC<DesktopMiniBarProps> = ({
         className="w-full h-[3px] hover:h-[5px] bg-white/10 overflow-hidden cursor-pointer transition-all relative no-drag z-30 group"
         onClick={handleSeekClick}
         style={{ WebkitAppRegion: 'no-drag' } as any}
-        title={`${isVi ? 'Tua nhạc' : 'Seek'}: ${formatTime(currentTime)} / ${formatTime(effectiveDuration)}`}
+        title={`${isVi ? 'Tua nhạc' : 'Seek'}: ${formatTime(resolvedCurrentTime)} / ${formatTime(effectiveDuration)}`}
       >
         <div
           className="h-full"
