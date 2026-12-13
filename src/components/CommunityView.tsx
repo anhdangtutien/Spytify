@@ -20498,7 +20498,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => setIsDmPlusMenuOpen(v => !v)}
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${isDmPlusMenuOpen ? (isLight ? 'bg-slate-200 text-slate-900' : 'bg-white/[0.14] text-white') : isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'}`}
+                  className={p-2.5 rounded-xl border flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 }
                   title={pickLang(language, { vi: 'Đính kèm', en: 'Attach', ja: '添付', zh: '附件', ko: '첨부' })}
                 >
                   <Plus className="w-4 h-4" />
