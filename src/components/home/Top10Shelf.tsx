@@ -97,7 +97,7 @@ const Top10ShelfInner: React.FC<Top10ShelfProps> = ({
 
               {/* DROPDOWN MENU */}
               {isCategoryMenuOpen && (
-                <div className="absolute left-0 mt-2 w-72 max-h-96 overflow-y-auto py-1.5 rounded-2xl bg-[#0c0c12]/95 backdrop-blur-xl border border-white/15 shadow-2xl z-50 hover-scrollbar animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute left-0 mt-2 w-72 max-h-96 overflow-y-auto py-1.5 rounded-2xl bg-[#0c0c12]/95 backdrop-blur-sm border border-white/15 shadow-2xl z-50 hover-scrollbar animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-3 py-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400 border-b border-white/5 flex items-center justify-between">
                     <span>{pickLang(language, {
                       vi: 'Chọn thể loại Top 10',
@@ -226,7 +226,7 @@ const Top10ShelfInner: React.FC<Top10ShelfProps> = ({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/20" />
 
                     {/* Top-Left Spytify Logo Badge */}
-                    <span className="absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center justify-center shadow-md">
+                    <span className="absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-full bg-black/70 backdrop-blur-sm border border-white/15 flex items-center justify-center shadow-md">
                       <SpyJamIcon className="w-3.5 h-3.5" style={{ backgroundColor: '#ffffff' }} />
                     </span>
 
@@ -273,7 +273,7 @@ const Top10ShelfInner: React.FC<Top10ShelfProps> = ({
 
                     {/* Bottom Track Title Banner */}
                     <div
-                      className="absolute left-2.5 right-[62px] bottom-2.5 z-10 px-2 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/15 border-l-[3px] shadow-md"
+                      className="absolute left-2.5 right-[62px] bottom-2.5 z-10 px-2 py-1 rounded-lg bg-black/70 backdrop-blur-sm border border-white/15 border-l-[3px] shadow-md"
                       style={{ borderLeftColor: rank === 1 ? '#fbbf24' : accentColor }}
                       title={sanitizeTrackTitle(item.title)}
                     >
@@ -289,7 +289,7 @@ const Top10ShelfInner: React.FC<Top10ShelfProps> = ({
 
                     {/* Bottom-Right Rank Pill */}
                     <span
-                      className={`absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 backdrop-blur-md text-[11px] font-mono font-black px-2 py-1 rounded-full border shadow-lg ${
+                      className={`absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 backdrop-blur-sm text-[11px] font-mono font-black px-2 py-1 rounded-full border shadow-lg ${
                         rank === 1
                           ? 'bg-amber-400/95 text-[#0d0d12] border-amber-200/80'
                           : 'bg-black/75 text-white border-white/15'
