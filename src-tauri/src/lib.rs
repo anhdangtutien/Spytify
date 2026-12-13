@@ -6884,6 +6884,50 @@ fn secure_store_remove(key: String) -> Result<(), String> {
     }
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// Frontend error log: keeps a short local history of React error-boundary
+// crashes so users can report the exact message without DevTools.
+// ---------------------------------------------------------------------------
+
+const FRONTEND_ERROR_LOG_MAX_BYTES: u64 = 512 * 1024;
+
+fn frontend_error_log_file() -> std::path::PathBuf {
+    snutify_appdata_dir().join("frontend-errors.log")
+}
+
+fn truncate_for_log(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
+}
+
+#[tauri::command]
+fn log_frontend_error(message: String, detail: String) -> Result<(), String> {
+    let path = frontend_error_log_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(metadata) = std::fs::metadata(&path) {
+        if metadata.len() > FRONTEND_ERROR_LOG_MAX_BYTES {
+            let _ = std::fs::rename(&path, path.with_extension("log.old"));
+        }
+    }
+    let entry = serde_json::json!({
+        "timestamp": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+        "appVersion": env!("CARGO_PKG_VERSION"),
+        "message": truncate_for_log(&message, 4_000),
+        "detail": truncate_for_log(&detail, 16_000),
+    });
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    use std::io::Write;
+    writeln!(file, "{entry}").map_err(|e| e.to_string())
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -7100,6 +7144,7 @@ pub fn run() {
             secure_store_set,
             secure_store_get,
             secure_store_remove,
+            log_frontend_error,
             get_gpu_acceleration_pref,
             set_gpu_acceleration_pref,
             restart_app,
