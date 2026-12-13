@@ -30,7 +30,7 @@ interface Top10ShelfProps {
   onAddToAlbum?: (track: Track) => void;
 }
 
-export const Top10Shelf: React.FC<Top10ShelfProps> = ({
+const Top10ShelfInner: React.FC<Top10ShelfProps> = ({
   accentColor,
   language,
   loading,
@@ -318,3 +318,5 @@ export const Top10Shelf: React.FC<Top10ShelfProps> = ({
   );
 };
 
+export const Top10Shelf = React.memo(Top10ShelfInner);
+Top10Shelf.displayName = 'Top10Shelf';

@@ -29,7 +29,7 @@ interface CreatorShelfProps {
   creatorLive: CreatorLiveVideo | null;
 }
 
-export const CreatorShelf: React.FC<CreatorShelfProps> = ({
+const CreatorShelfInner: React.FC<CreatorShelfProps> = ({
   currentUser,
   accentColor,
   language,
@@ -241,3 +241,5 @@ export const CreatorShelf: React.FC<CreatorShelfProps> = ({
   );
 };
 
+export const CreatorShelf = React.memo(CreatorShelfInner);
+CreatorShelf.displayName = 'CreatorShelf';

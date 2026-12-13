@@ -23,7 +23,7 @@ interface ArtistShelfProps {
   onPlayArtistMixDirect: (artist: RecentArtistItem, palette: string) => void;
 }
 
-export const ArtistShelf: React.FC<ArtistShelfProps> = ({
+const ArtistShelfInner: React.FC<ArtistShelfProps> = ({
   recentArtists,
   heroIndex,
   onSelectIndex,
@@ -185,3 +185,5 @@ export const ArtistShelf: React.FC<ArtistShelfProps> = ({
   );
 };
 
+export const ArtistShelf = React.memo(ArtistShelfInner);
+ArtistShelf.displayName = 'ArtistShelf';

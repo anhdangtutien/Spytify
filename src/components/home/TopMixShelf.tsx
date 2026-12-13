@@ -18,7 +18,7 @@ interface TopMixShelfProps {
   onPlayCombinedMixDirect: (artist: RecentArtistItem, companions: RecentArtistItem[], palette: string) => void;
 }
 
-export const TopMixShelf: React.FC<TopMixShelfProps> = ({
+const TopMixShelfInner: React.FC<TopMixShelfProps> = ({
   recentArtists,
   scrollRef,
   renderHoverArrows,
@@ -209,3 +209,5 @@ export const TopMixShelf: React.FC<TopMixShelfProps> = ({
   );
 };
 
+export const TopMixShelf = React.memo(TopMixShelfInner);
+TopMixShelf.displayName = 'TopMixShelf';

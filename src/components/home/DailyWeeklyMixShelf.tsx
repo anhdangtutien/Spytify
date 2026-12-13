@@ -20,7 +20,7 @@ interface DailyWeeklyMixShelfProps {
   renderHoverArrows: () => React.ReactNode;
 }
 
-export const DailyWeeklyMixShelf: React.FC<DailyWeeklyMixShelfProps> = ({
+const DailyWeeklyMixShelfInner: React.FC<DailyWeeklyMixShelfProps> = ({
   mixes,
   seriesLabel,
   language,
@@ -189,4 +189,5 @@ export const DailyWeeklyMixShelf: React.FC<DailyWeeklyMixShelfProps> = ({
     );
   };
 
-
+export const DailyWeeklyMixShelf = React.memo(DailyWeeklyMixShelfInner);
+DailyWeeklyMixShelf.displayName = 'DailyWeeklyMixShelf';

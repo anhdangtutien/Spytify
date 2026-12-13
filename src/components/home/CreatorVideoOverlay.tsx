@@ -23,7 +23,7 @@ interface CreatorVideoOverlayProps {
   recordCreatorView: (handle: string) => void;
 }
 
-export const CreatorVideoOverlay: React.FC<CreatorVideoOverlayProps> = ({
+const CreatorVideoOverlayInner: React.FC<CreatorVideoOverlayProps> = ({
   activeCreator,
   creatorVideos,
   creatorLive,
@@ -351,3 +351,5 @@ export const CreatorVideoOverlay: React.FC<CreatorVideoOverlayProps> = ({
   );
 };
 
+export const CreatorVideoOverlay = React.memo(CreatorVideoOverlayInner);
+CreatorVideoOverlay.displayName = 'CreatorVideoOverlay';

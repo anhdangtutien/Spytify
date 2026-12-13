@@ -17,7 +17,7 @@ interface HeroCarouselProps {
   handleOpenArtistMix: (artist: RecentArtistItem, palette: string) => void;
 }
 
-export const HeroCarousel: React.FC<HeroCarouselProps> = ({
+const HeroCarouselInner: React.FC<HeroCarouselProps> = ({
   heroArtists,
   loadingArtistMix,
   loadingArtistName,
@@ -272,3 +272,5 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   );
 };
 
+export const HeroCarousel = React.memo(HeroCarouselInner);
+HeroCarousel.displayName = 'HeroCarousel';
