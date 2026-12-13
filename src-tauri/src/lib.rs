@@ -4252,6 +4252,120 @@ fn pick_best_youtube_match(
 
     best.or_else(|| candidates.first().cloned())
 }
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| {
+        let u = c as u32;
+        (0x3040..=0x30ff).contains(&u)
+            || (0x3400..=0x9fff).contains(&u)
+            || (0xac00..=0xd7af).contains(&u)
+    })
+}
+
+fn clean_query_term(text: &str) -> String {
+    // Remove bracketed info, common noise words, and non-alphanumerics.
+    let mut out = String::with_capacity(text.len());
+    let mut depth: i32 = 0;
+    for ch in text.chars() {
+        match ch {
+            '(' | '[' => { depth += 1; out.push(' '); }
+            ')' | ']' => { depth = (depth - 1).max(0); out.push(' '); }
+            _ => {
+                if depth == 0 {
+                    if ch.is_alphanumeric() || ch.is_whitespace() { out.push(ch); } else { out.push(' '); }
+                }
+            }
+        }
+    }
+    let noise = [
+        "feat", "ft", "cùng với", "với", "official music video", "official video", "mv", "audio",
+        "lyric", "lyrics",
+    ];
+    let mut cleaned = out.to_lowercase();
+    for n in noise {
+        cleaned = cleaned.replace(n, " ");
+    }
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn tokenize_match(s: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for ch in s.chars() {
+        if ch.is_alphanumeric() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            tokens.push(cur.to_lowercase());
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() { tokens.push(cur.to_lowercase()); }
+    tokens
+}
+
+/// Port of `isSongRelevantMatch` (sevenCloudsResolver) as a batch filter:
+/// returns the subset of candidates that genuinely match the target song.
+#[tauri::command]
+fn filter_relevant_candidates(
+    candidates: Vec<serde_json::Value>,
+    target_title: String,
+    target_artist: String,
+) -> Vec<serde_json::Value> {
+    if target_title.is_empty() { return Vec::new(); }
+    let target_title_lower = target_title.to_lowercase();
+    let unwanted = ["nightcore", "slowed", "8d", "karaoke", "instrumental", "cover", "reaction", "parody"];
+    let generic_artists = ["youtube", "unknown", "unknown artist", "various artists", "topic", "soundcloud", "audius"];
+
+    let cleaned_t = clean_query_term(&target_title);
+    let mut t_words: Vec<String> = tokenize_match(&cleaned_t)
+        .into_iter()
+        .filter(|w| w.chars().count() >= 2 || has_cjk(w))
+        .collect();
+    if t_words.is_empty() {
+        t_words = tokenize_match(&target_title);
+    }
+    if t_words.is_empty() { return Vec::new(); }
+
+    let raw_artist_lower = target_artist.trim().to_lowercase();
+    let a_words: Vec<String> = if raw_artist_lower.is_empty() || generic_artists.contains(&raw_artist_lower.as_str()) {
+        Vec::new()
+    } else {
+        tokenize_match(&clean_query_term(&target_artist))
+            .into_iter()
+            .filter(|w| w.chars().count() >= 2 || has_cjk(w))
+            .collect()
+    };
+
+    let mut out = Vec::new();
+    for cand in candidates {
+        let c_title_lower = jstr(&cand, "title").to_lowercase();
+        let c_author_lower = jstr(&cand, "author").to_lowercase();
+
+        if unwanted.iter().any(|tag| c_title_lower.contains(tag) && !target_title_lower.contains(tag)) {
+            continue;
+        }
+
+        let c_title_tokens: std::collections::HashSet<String> =
+            tokenize_match(&jstr(&cand, "title")).into_iter().collect();
+        let matched_title = t_words.iter().filter(|w| {
+            if has_cjk(w) { c_title_lower.contains(w.as_str()) } else { c_title_tokens.contains(*w) }
+        }).count();
+        let required = if t_words.len() <= 2 { t_words.len() } else { (t_words.len() as f64 * 0.65).ceil() as usize };
+        if matched_title < required { continue; }
+
+        if !a_words.is_empty() {
+            let c_all_lower = format!("{} {}", c_title_lower, c_author_lower);
+            let mut c_all_tokens: std::collections::HashSet<String> = c_title_tokens.clone();
+            c_all_tokens.extend(tokenize_match(&jstr(&cand, "author")));
+            let matched_artist = a_words.iter().any(|w| {
+                if has_cjk(w) { c_all_lower.contains(w.as_str()) } else { c_all_tokens.contains(w) }
+            });
+            if !matched_artist { continue; }
+        }
+
+        out.push(cand);
+    }
+    out
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4431,6 +4545,7 @@ pub fn run() {
             build_mix_pools,
             process_image,
             pick_best_youtube_match,
+            filter_relevant_candidates,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,

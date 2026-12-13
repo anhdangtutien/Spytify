@@ -1344,3 +1344,9 @@ button.spy-badge[aria-pressed="true"] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+/* Home shelves below the fold: skip rendering/layout until they scroll into view.
+   Keeps the huge Home view responsive without changing its markup. */
+.spytify-home-cv > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
+}

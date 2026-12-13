@@ -2123,7 +2123,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   const currentCategoryLabel = currentCategory ? currentCategory.label : 'Top Hits';
 
   return (
-    <div data-tour="home-smartdj" className="flex-1 w-full pb-0 space-y-7 select-none">
+    <div data-tour="home-smartdj" className="spytify-home-cv flex-1 w-full pb-0 space-y-7 select-none">
       {/* ─── HOME & SMART DJ HEADER (UNIFIED) ───────────────────────────────── */}
       <div className="flex items-center justify-between pb-1">
         <div>
