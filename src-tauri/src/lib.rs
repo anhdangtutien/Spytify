@@ -6493,6 +6493,34 @@ mod native_core_tests {
         );
     }
     #[test]
+    fn related_scoring_prefers_same_artist() {
+        let target = json!({ "title": "Song A", "artist": "Artist A", "path_or_url": "yt_abc123", "id": "id1", "duration_secs": 200 });
+        let candidates = vec![
+            json!({ "title": "Other Song", "artist": "Different", "url_or_id": "yt_b", "duration_secs": 200, "source": "youtube" }),
+            json!({ "title": "Song B", "artist": "Artist A", "url_or_id": "yt_c", "duration_secs": 210, "source": "youtube" }),
+            json!({ "title": "walking tour vlog", "artist": "Nobody", "url_or_id": "yt_d", "duration_secs": 300, "source": "youtube" }),
+            json!({ "title": "Short Clip", "artist": "Artist A", "url_or_id": "yt_e", "duration_secs": 30, "source": "youtube" }),
+        ];
+        let ordered = score_related_tracks(
+            target,
+            candidates,
+            Vec::new(),
+            vec!["walking tour".to_string()],
+            Vec::new(),
+            Vec::new(),
+            vec!["official".to_string()],
+            Vec::new(),
+            "khám phá".to_string(),
+            false,
+            false,
+        );
+        assert_eq!(ordered.len(), 2);
+        assert_eq!(ordered[0]["title"], "Song B");
+        assert_eq!(ordered[1]["title"], "Other Song");
+    }
+
+
+    #[test]
     fn lrc_parser_sorts_and_skips_empty() {
         let lrc = "[00:12.50] second line\n[00:05.00] first line\n[01:02] minute line\nnot a lyric\n[00:03.00]   ";
         let lines = parse_lrc(lrc.to_string());
