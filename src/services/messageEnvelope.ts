@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import {
   CommunityFileAttachment,
   MessageEditHistoryEntry,
@@ -317,4 +318,25 @@ export function toggleReactionMap(
     next[emoji] = [...existingUsers, userId].slice(0, MAX_REACTORS_PER_EMOJI);
   }
   return next;
+}
+/**
+ * Rust-backed envelope decoding (identical to `decodeMessageEnvelope`).
+ * Async so callers on async paths (cloud fetch / realtime) can use the native
+ * implementation; everything else keeps the sync JS version.
+ */
+export async function decodeMessageEnvelopeNative(
+  rawContent: string,
+  existingFile?: CommunityFileAttachment | null
+): Promise<ReturnType<typeof decodeMessageEnvelope>> {
+  const fallback = () => decodeMessageEnvelope(rawContent, existingFile);
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return fallback();
+  try {
+    return await invoke<ReturnType<typeof decodeMessageEnvelope>>('decode_message_envelope', {
+      rawContent,
+      existingFile: existingFile ?? null,
+    });
+  } catch {
+    return fallback();
+  }
 }

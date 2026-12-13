@@ -5103,6 +5103,338 @@ fn sanitize_cloud_server(raw: serde_json::Value) -> Option<serde_json::Value> {
     }
     Some(serde_json::Value::Object(out))
 }
+// ---------------------------------------------------------------------------
+// Message envelope decoding/sanitising (services/messageEnvelope.ts parity)
+// ---------------------------------------------------------------------------
+
+const MESSAGE_ENVELOPE_V2_PREFIX: &str = "\u{1f}spytify-msg-v2:";
+const FILE_ATTACHMENT_CONTENT_PREFIX: &str = "\u{1f}spytify-file-v1:";
+const MAX_CHAT_FILE_SIZE_LIMIT: i64 = 10 * 1024 * 1024;
+
+fn is_valid_file_attachment(raw: Option<&serde_json::Value>) -> bool {
+    match raw.and_then(|v| v.as_object()) {
+        Some(obj) => {
+            obj.get("name").and_then(|v| v.as_str()).is_some()
+                && obj.get("mime_type").and_then(|v| v.as_str()).is_some()
+                && obj.get("storage_path").and_then(|v| v.as_str()).is_some()
+                && obj
+                    .get("size")
+                    .and_then(|v| v.as_f64())
+                    .map(|size| size >= 0.0 && size <= MAX_CHAT_FILE_SIZE_LIMIT as f64)
+                    .unwrap_or(false)
+        }
+        None => false,
+    }
+}
+
+fn sanitize_file_attachment(raw: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    let obj = raw?.as_object()?;
+    let name = obj.get("name")?.as_str()?;
+    let mime = obj.get("mime_type")?.as_str()?;
+    let storage_path = obj.get("storage_path")?.as_str()?;
+    if name.trim().is_empty() || storage_path.trim().is_empty() {
+        return None;
+    }
+    let size = obj.get("size")?.as_f64()?;
+    if !(0.0..=MAX_CHAT_FILE_SIZE_LIMIT as f64).contains(&size) {
+        return None;
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("name".to_string(), serde_json::json!(name.chars().take(255).collect::<String>()));
+    out.insert("mime_type".to_string(), serde_json::json!(mime.chars().take(128).collect::<String>()));
+    out.insert("size".to_string(), serde_json::json!(size));
+    out.insert(
+        "storage_path".to_string(),
+        serde_json::json!(storage_path.chars().take(512).collect::<String>()),
+    );
+    if let Some(url) = safe_media_url(obj.get("url"), false) {
+        out.insert("url".to_string(), serde_json::json!(url));
+    }
+    if let Some(public_url) = safe_media_url(obj.get("public_url"), false) {
+        out.insert("public_url".to_string(), serde_json::json!(public_url));
+    }
+    Some(serde_json::Value::Object(out))
+}
+
+fn sanitize_reply_ref(raw: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    let obj = raw?.as_object()?;
+    let id = obj.get("id")?.as_str()?;
+    if id.is_empty() {
+        return None;
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("id".to_string(), serde_json::json!(id.chars().take(128).collect::<String>()));
+    out.insert(
+        "display_name".to_string(),
+        serde_json::json!(obj
+            .get("display_name")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(80).collect::<String>())
+            .unwrap_or_else(|| "User".to_string())),
+    );
+    if let Some(username) = obj.get("username").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        out.insert("username".to_string(), serde_json::json!(username.chars().take(64).collect::<String>()));
+    }
+    out.insert(
+        "content_preview".to_string(),
+        serde_json::json!(obj
+            .get("content_preview")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(160).collect::<String>())
+            .unwrap_or_default()),
+    );
+    if obj.get("has_image").and_then(|v| v.as_bool()).unwrap_or(false) {
+        out.insert("has_image".to_string(), serde_json::json!(true));
+    }
+    if obj.get("has_file").and_then(|v| v.as_bool()).unwrap_or(false) {
+        out.insert("has_file".to_string(), serde_json::json!(true));
+    }
+    if obj.get("has_album").and_then(|v| v.as_bool()).unwrap_or(false) {
+        out.insert("has_album".to_string(), serde_json::json!(true));
+    }
+    Some(serde_json::Value::Object(out))
+}
+
+fn sanitize_reactions(raw: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    let obj = raw?.as_object()?;
+    let mut result = serde_json::Map::new();
+    let mut emoji_count = 0usize;
+    for (emoji, users) in obj {
+        if emoji_count >= 12 {
+            break;
+        }
+        if emoji.trim().is_empty() || emoji.chars().count() > 16 {
+            continue;
+        }
+        let Some(users) = users.as_array() else { continue };
+        let mut seen = std::collections::HashSet::new();
+        let mut deduped: Vec<String> = Vec::new();
+        for user in users {
+            if let Some(id) = user.as_str() {
+                let trimmed = id.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if seen.insert(trimmed.to_string()) && deduped.len() < 200 {
+                    deduped.push(trimmed.to_string());
+                }
+            }
+        }
+        if !deduped.is_empty() {
+            emoji_count += 1;
+            result.insert(emoji.clone(), serde_json::json!(deduped));
+        }
+    }
+    if result.is_empty() {
+        None
+    } else {
+        Some(serde_json::Value::Object(result))
+    }
+}
+
+fn sanitize_edit_history(raw: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    let items = raw?.as_array()?;
+    if items.is_empty() {
+        return None;
+    }
+    let mut cleaned: Vec<serde_json::Value> = Vec::new();
+    for item in items {
+        let Some(entry) = item.as_object() else { continue };
+        let (Some(content), Some(edited_at)) = (
+            entry.get("content").and_then(|v| v.as_str()),
+            entry.get("edited_at").and_then(|v| v.as_str()),
+        ) else {
+            continue;
+        };
+        let edited_at: String = edited_at.trim().chars().take(64).collect();
+        if edited_at.is_empty() {
+            continue;
+        }
+        cleaned.push(serde_json::json!({
+            "content": content.chars().take(2000).collect::<String>(),
+            "edited_at": edited_at,
+        }));
+    }
+    if cleaned.is_empty() {
+        return None;
+    }
+    let start = cleaned.len().saturating_sub(20);
+    Some(serde_json::Value::Array(cleaned[start..].to_vec()))
+}
+
+fn sanitize_shared_track_path(raw_path: Option<&serde_json::Value>, source: &str) -> Option<String> {
+    let value = raw_path?.as_str()?.trim();
+    if value.is_empty() || value.starts_with('-') || value.chars().any(|c| (c as u32) < 0x20 || (c as u32) == 0x7f) {
+        return None;
+    }
+    if source == "soundcloud" || source == "audius" {
+        if value.chars().any(|c| c.is_whitespace()) || !value.to_ascii_lowercase().starts_with("https://") {
+            return None;
+        }
+        return Some(value.chars().take(1024).collect());
+    }
+    if source == "youtube" {
+        if value.to_ascii_lowercase().starts_with("https://") {
+            return if value.chars().any(|c| c.is_whitespace()) {
+                None
+            } else {
+                Some(value.chars().take(1024).collect())
+            };
+        }
+        let body = value.strip_prefix("yt_").unwrap_or(value);
+        let valid = (6..=32).contains(&body.chars().count())
+            && body.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        return if valid { Some(value.to_string()) } else { None };
+    }
+    Some(value.chars().take(1024).collect())
+}
+
+fn sanitize_shared_album(raw: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    let obj = raw?.as_object()?;
+    let name = obj.get("name")?.as_str()?;
+    let tracks = obj.get("tracks")?.as_array()?;
+    let mut safe_tracks = Vec::new();
+    for track in tracks.iter().take(50) {
+        let Some(track) = track.as_object() else { continue };
+        let source = match track.get("source").and_then(|v| v.as_str()) {
+            Some("local") => "local",
+            Some("soundcloud") => "soundcloud",
+            Some("audius") => "audius",
+            _ => "youtube",
+        };
+        let Some(path) = sanitize_shared_track_path(track.get("path_or_url"), source) else {
+            continue;
+        };
+        let cover_art = track
+            .get("cover_art")
+            .and_then(|v| v.as_str())
+            .filter(|c| !c.starts_with("data:"))
+            .map(|c| c.chars().take(512).collect::<String>());
+        safe_tracks.push(serde_json::json!({
+            "id": track.get("id").and_then(|v| v.as_str()).map(|s| s.chars().take(160).collect::<String>()).unwrap_or_default(),
+            "title": track.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(|s| s.chars().take(160).collect::<String>()).unwrap_or_else(|| "Unknown Track".to_string()),
+            "artist": track.get("artist").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(|s| s.chars().take(120).collect::<String>()).unwrap_or_else(|| "Unknown Artist".to_string()),
+            "album": track.get("album").and_then(|v| v.as_str()).map(|s| s.chars().take(120).collect::<String>()).unwrap_or_default(),
+            "duration_secs": track.get("duration_secs").and_then(|v| v.as_f64()).filter(|v| v.is_finite()).unwrap_or(0.0),
+            "path_or_url": path,
+            "source": source,
+            "cover_art": cover_art,
+        }));
+    }
+    let cover_image = obj
+        .get("cover_image")
+        .and_then(|v| v.as_str())
+        .filter(|c| !c.starts_with("data:") || c.len() <= 120_000)
+        .map(|c| c.to_string());
+    let mut out = serde_json::Map::new();
+    out.insert(
+        "id".to_string(),
+        serde_json::json!(obj
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(120).collect::<String>())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "alb_unknown".to_string())),
+    );
+    out.insert("name".to_string(), serde_json::json!(name.chars().take(100).collect::<String>()));
+    if let Some(description) = obj.get("description").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        out.insert("description".to_string(), serde_json::json!(description.chars().take(200).collect::<String>()));
+    }
+    if let Some(cover) = cover_image {
+        out.insert("cover_image".to_string(), serde_json::json!(cover));
+    }
+    if let Some(creator) = obj.get("creator_name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        out.insert("creator_name".to_string(), serde_json::json!(creator.chars().take(80).collect::<String>()));
+    }
+    out.insert("tracks".to_string(), serde_json::Value::Array(safe_tracks));
+    Some(serde_json::Value::Object(out))
+}
+
+/// Port of `decodeMessageEnvelope`: v2 envelope, legacy file envelope and plain text.
+#[tauri::command]
+fn decode_message_envelope(raw_content: String, existing_file: Option<serde_json::Value>) -> serde_json::Value {
+    let safe_existing = if is_valid_file_attachment(existing_file.as_ref()) {
+        existing_file.clone()
+    } else {
+        None
+    };
+
+    let legacy = |content: String, file: Option<serde_json::Value>, reactions: Option<serde_json::Value>, album: Option<serde_json::Value>| {
+        serde_json::json!({
+            "content": content,
+            "file_attachment": file,
+            "reply_to": serde_json::Value::Null,
+            "reactions": reactions,
+            "album_embed": album,
+            "pinned": false,
+            "pinned_by": serde_json::Value::Null,
+            "pinned_at": serde_json::Value::Null,
+            "edit_history": serde_json::Value::Null,
+        })
+    };
+
+    if let Some(payload_raw) = raw_content.strip_prefix(MESSAGE_ENVELOPE_V2_PREFIX) {
+        if let Ok(payload) = serde_json::from_str::<serde_json::Value>(payload_raw) {
+            if let Some(content) = payload.get("content").and_then(|v| v.as_str()) {
+                let pinned = payload.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false);
+                let file = if is_valid_file_attachment(payload.get("file_attachment")) {
+                    payload.get("file_attachment").cloned()
+                } else {
+                    safe_existing.clone()
+                };
+                let reply = sanitize_reply_ref(payload.get("reply_to"));
+                let reactions = sanitize_reactions(payload.get("reactions"));
+                let album = sanitize_shared_album(payload.get("album_embed"));
+                let pinned_by = if pinned {
+                    payload
+                        .get("pinned_by")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.chars().take(160).collect::<String>())
+                } else {
+                    None
+                };
+                let pinned_at = if pinned {
+                    payload
+                        .get("pinned_at")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.chars().take(64).collect::<String>())
+                } else {
+                    None
+                };
+                let edit_history = sanitize_edit_history(payload.get("edit_history"));
+                return serde_json::json!({
+                    "content": content,
+                    "file_attachment": file,
+                    "reply_to": reply,
+                    "reactions": reactions,
+                    "album_embed": album,
+                    "pinned": pinned,
+                    "pinned_by": pinned_by,
+                    "pinned_at": pinned_at,
+                    "edit_history": edit_history,
+                });
+            }
+        }
+        return legacy(raw_content.clone(), safe_existing, None, None);
+    }
+
+    if let Some(payload_raw) = raw_content.strip_prefix(FILE_ATTACHMENT_CONTENT_PREFIX) {
+        if let Ok(payload) = serde_json::from_str::<serde_json::Value>(payload_raw) {
+            if let Some(content) = payload.get("content").and_then(|v| v.as_str()) {
+                if is_valid_file_attachment(payload.get("file_attachment")) {
+                    return legacy(
+                        content.to_string(),
+                        payload.get("file_attachment").cloned(),
+                        None,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
+    legacy(raw_content, safe_existing, None, None)
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -5293,6 +5625,7 @@ pub fn run() {
             compute_recap,
             compact_message_cache,
             sanitize_cloud_server,
+            decode_message_envelope,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
@@ -5507,6 +5840,56 @@ mod native_core_tests {
             "2026-01-05T00:00:00.000Z"
         );
     }
+    #[test]
+    fn envelope_decodes_v2_and_legacy() {
+        // Plain text passes through.
+        let plain = decode_message_envelope("hello".to_string(), None);
+        assert_eq!(plain["content"], "hello");
+        assert!(plain["file_attachment"].is_null());
+
+        // v2 envelope with reactions/reply/pinned/edit history.
+        let payload = json!({
+            "content": "hi there",
+            "reactions": { "🔥": ["u1", "u1", "u2"], "bad emoji": ["u3"] },
+            "reply_to": { "id": "m1", "display_name": "A", "content_preview": "prev" },
+            "pinned": true,
+            "pinned_by": "u9",
+            "pinned_at": "2026-01-01T00:00:00.000Z",
+            "edit_history": [{ "content": "old", "edited_at": "2026-01-01T00:00:00.000Z" }]
+        });
+        let encoded = format!("{}{}", "\u{1f}spytify-msg-v2:", payload.to_string());
+        let decoded = decode_message_envelope(encoded, None);
+        assert_eq!(decoded["content"], "hi there");
+        assert_eq!(decoded["pinned"], true);
+        assert_eq!(decoded["pinned_by"], "u9");
+        assert_eq!(decoded["reactions"]["🔥"], json!(["u1", "u2"]));
+        assert_eq!(decoded["reply_to"]["id"], "m1");
+        assert_eq!(decoded["edit_history"].as_array().unwrap().len(), 1);
+
+        // Legacy file envelope.
+        let file_payload = json!({
+            "content": "file here",
+            "file_attachment": {
+                "name": "a.txt",
+                "mime_type": "text/plain",
+                "storage_path": "p/a.txt",
+                "size": 12,
+                "url": "https://cdn.example/a.txt"
+            }
+        });
+        let encoded_file = format!("{}{}", "\u{1f}spytify-file-v1:", file_payload.to_string());
+        let decoded_file = decode_message_envelope(encoded_file, None);
+        assert_eq!(decoded_file["content"], "file here");
+        assert_eq!(decoded_file["file_attachment"]["name"], "a.txt");
+        assert_eq!(decoded_file["file_attachment"]["url"], "https://cdn.example/a.txt");
+
+        // Malformed v2 payload falls back to raw text.
+        let broken = format!("{}{}", "\u{1f}spytify-msg-v2:", "{not json");
+        let decoded_broken = decode_message_envelope(broken.clone(), None);
+        assert_eq!(decoded_broken["content"], broken);
+    }
+
+
     #[test]
     fn sanitize_cloud_server_rejects_invalid_and_normalizes() {
         assert!(sanitize_cloud_server(json!(null)).is_none());
