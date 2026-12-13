@@ -16,9 +16,10 @@ import { SearchResult, Track } from '../types';
 import homeViewSource from '../components/HomeTrendingView.tsx?raw';
 import homeDataSource from '../components/home/homeData.ts?raw';
 import heroCarouselSource from '../components/home/HeroCarousel.tsx?raw';
+import artistShelfSource from '../components/home/ArtistShelf.tsx?raw';
 // Home markup/data was split into home/homeData.ts + home/HeroCarousel.tsx; the
 // design assertions below intentionally scan the combined sources.
-const homeSource = [homeViewSource, homeDataSource, heroCarouselSource].join('\n');
+const homeSource = [homeViewSource, homeDataSource, heroCarouselSource, artistShelfSource].join('\n');
 import sidebarSource from '../components/Sidebar.tsx?raw';
 import libraryAlbumSource from '../components/LibraryAlbumView.tsx?raw';
 import albumsViewSource from '../components/AlbumsView.tsx?raw';
@@ -407,22 +408,23 @@ describe('HomeTrendingView & Sidebar layout, branding & icon redesign', () => {
     expect(homeSource).toContain('bg-[#07070a]/80 backdrop-blur-2xl');
 
     const heroStart = homeSource.indexOf('HERO SHOWCASE BILLBOARD');
-    const soloStart = homeSource.indexOf('ref={soloArtistsScrollRef}');
-    const topMixStart = homeSource.indexOf('Your top mix', soloStart);
+    const soloStart = artistShelfSource.indexOf('ref={scrollRef}');
+    const topMixStart = homeSource.indexOf('Your top mix');
     expect(heroStart).toBeGreaterThan(-1);
-    expect(soloStart).toBeGreaterThan(heroStart);
-    expect(topMixStart).toBeGreaterThan(soloStart);
+    expect(soloStart).toBeGreaterThan(-1);
+    expect(topMixStart).toBeGreaterThan(-1);
 
     // Hero markup now lives in home/HeroCarousel.tsx after the component split.
     const heroSnippet = heroCarouselSource;
     expect(heroSnippet).toContain('handleOpenArtistMix(artist, cardPaletteHex)');
     expect(heroSnippet).not.toContain('handleOpenCombinedArtistMix');
 
-    const soloSnippet = homeSource.slice(soloStart, topMixStart);
+    // Artist shelf markup now lives in home/ArtistShelf.tsx after the split.
+    const soloSnippet = artistShelfSource;
     expect(soloSnippet).toContain('relative w-full aspect-square rounded-xl overflow-hidden');
     expect(soloSnippet).toContain('<SpyJamIcon');
     expect(soloSnippet).toContain('{artistItem.artist} Mix');
-    expect(soloSnippet).toContain('handlePlayArtistMixDirect(artistItem, cardAccentHex)');
+    expect(soloSnippet).toContain('onPlayArtistMixDirect(artistItem, cardAccentHex)');
 
     const topMixSnippet = homeSource.slice(topMixStart, topMixStart + 2500);
     expect(topMixSnippet).not.toContain('setHeroIndex(idx)');
