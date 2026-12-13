@@ -1033,6 +1033,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   };
   const [inputText, setInputText] = useState('');
   const [attachCurrentTrack, setAttachCurrentTrack] = useState(false);
+  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
 
   // ──────── TẠO PHÒNG CHAT / PHÒNG THOẠI MỚI TRONG SERVER (RIÊNG BIỆT TỪNG SERVER) ────────
   const [creatingChannelState, setCreatingChannelState] = useState<{
@@ -23828,39 +23829,33 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   onChange={handleSelectChatFile}
                   className="hidden"
                 />
+              <div className="relative flex-shrink-0">
                 <button
                   type="button"
-                  onClick={() => chatImageInputRef.current?.click()}
-                  className={`p-2 rounded-xl border transition-colors cursor-pointer flex-shrink-0 ${
-                    pendingChatImage
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                      : isLight
-                      ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-                      : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
-                  }`}
-                  title="Gửi file ảnh lên kênh chat"
+                  onClick={() => setIsPlusMenuOpen(v => !v)}
+                  className={`p-2 rounded-xl border transition-colors cursor-pointer flex-shrink-0 ${isPlusMenuOpen ? (isLight ? 'bg-slate-200 border-slate-300 text-slate-900' : 'bg-white/[0.12] border-white/25 text-white') : isLight ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]' : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'}`}
+                  title="Đính kèm / hành động"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => chatFileInputRef.current?.click()}
-                  disabled={isUploadingChatFile}
-                  className={`p-2 rounded-xl border transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50 ${
-                    pendingChatFile
-                      ? isLight
-                        ? 'bg-slate-200 border-slate-300 text-slate-900'
-                        : 'bg-white/[0.12] border-white/25 text-white'
-                      : isLight
-                      ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-                      : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
-                  }`}
-                  title="Đính kèm tệp (tối đa 1 MiB)"
-                  aria-label="Đính kèm tệp (tối đa 1 MiB)"
-                >
-                  <Paperclip className="w-4 h-4" />
-                </button>
+                {isPlusMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setIsPlusMenuOpen(false)} />
+                    <div className="absolute bottom-full left-0 mb-2 z-50 w-60 rounded-xl border border-white/10 bg-[#1b1b1e] py-1.5 shadow-2xl">
+                      <button type="button" onClick={() => { setIsPlusMenuOpen(false); chatFileInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
+                        <Paperclip className="w-4 h-4 text-zinc-400" /> Tải Lên Tệp
+                      </button>
+                      <button type="button" onClick={() => { setIsPlusMenuOpen(false); chatImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
+                        <ImageIcon className="w-4 h-4 text-zinc-400" /> Tải Lên Ảnh
+                      </button>
+                      <div className="my-1 h-px bg-white/10" />
+                      <div className="px-3 py-1.5 text-[11px] text-zinc-500">Tạo khảo sát — sắp có</div>
+                      <div className="px-3 py-1.5 text-[11px] text-zinc-500">Lên lịch tin nhắn — sắp có</div>
+                      <div className="px-3 py-1.5 text-[11px] text-zinc-500">Lưu Tin Nhắn Thoại — sắp có</div>
+                    </div>
+                  </>
+                )}
+              </div>
 
                 <button
                   type="button"
