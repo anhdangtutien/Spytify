@@ -415,7 +415,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
       if (!delta) return;
       event.preventDefault();
-      row.scrollLeft += delta * 2.5;
+      row.scrollLeft += delta * 1.2;
     };
     window.addEventListener('wheel', handleWheel, { passive: false });
     return () => window.removeEventListener('wheel', handleWheel);
@@ -477,7 +477,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         if (el.scrollWidth <= el.clientWidth) return;
         if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
           e.preventDefault();
-          el.scrollLeft += e.deltaY * 2.5;
+          el.scrollLeft += e.deltaY * 1.2;
         }
       };
       el.addEventListener('wheel', handleWheel, { passive: false });
