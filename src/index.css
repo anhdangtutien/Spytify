@@ -1245,7 +1245,7 @@ html.christmas-theme:not(.light-mode) .border-white\/10:where(:not([data-keep-da
 .spytify-liquid-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   overflow: hidden;
   background: var(--lg-canvas-base, #060911);
@@ -1334,7 +1334,9 @@ html.liquid-glass:not(.light-mode) {
   --lg-surface-bg: rgba(24, 29, 44, 0.48);
   --lg-elevated-bg: rgba(34, 40, 58, 0.58);
   --lg-hover-bg: rgba(255, 255, 255, 0.11);
-  --lg-modal-bg: rgba(14, 17, 27, 0.74);
+  --lg-modal-bg: rgba(14, 17, 27, 0.82);
+  --lg-popover-bg: rgba(12, 15, 24, 0.86);
+  --lg-loading-bg: rgba(8, 11, 20, 0.46);
   --lg-border: rgba(255, 255, 255, 0.14);
   --lg-border-strong: rgba(255, 255, 255, 0.24);
   --lg-specular: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
@@ -1367,7 +1369,9 @@ html.liquid-glass.light-mode {
   --lg-surface-bg: rgba(255, 255, 255, 0.58);
   --lg-elevated-bg: rgba(255, 255, 255, 0.74);
   --lg-hover-bg: rgba(255, 255, 255, 0.84);
-  --lg-modal-bg: rgba(248, 251, 255, 0.80);
+  --lg-modal-bg: rgba(248, 251, 255, 0.86);
+  --lg-popover-bg: rgba(248, 251, 255, 0.90);
+  --lg-loading-bg: rgba(232, 239, 250, 0.56);
   --lg-border: rgba(255, 255, 255, 0.74);
   --lg-border-strong: rgba(255, 255, 255, 0.94);
   --lg-specular: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.06);
@@ -1387,20 +1391,15 @@ html.liquid-glass .spytify-app-shell {
   background-color: transparent !important;
 }
 
-html.liquid-glass .spytify-app-shell > header,
-html.liquid-glass .spytify-app-shell > div:not(.fixed):not(.spytify-liquid-backdrop),
-html.liquid-glass .spytify-app-shell > footer {
-  position: relative;
-  z-index: 1;
+html.liquid-glass .spytify-app-shell {
+  isolation: isolate;
 }
 
 html.liquid-glass main:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
   background-color: var(--lg-main-bg) !important;
 }
 
-html.liquid-glass header:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
-html.liquid-glass aside[data-tour="sidebar-nav"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
-html.liquid-glass footer[data-tour="playerbar"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+html.liquid-glass aside[data-tour="sidebar-nav"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
   background-color: var(--lg-chrome-bg) !important;
   backdrop-filter: var(--lg-blur) !important;
   -webkit-backdrop-filter: var(--lg-blur) !important;
@@ -1408,8 +1407,33 @@ html.liquid-glass footer[data-tour="playerbar"]:where(:not([data-keep-dark="true
   box-shadow: var(--lg-specular) !important;
 }
 
+/* Render header & playerbar glass on ::before so child popovers keep live backdrop-filter */
+html.liquid-glass .spytify-app-shell > header:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 html.liquid-glass footer[data-tour="playerbar"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
-  box-shadow: inset 0 1px 0 var(--lg-border-strong), 0 -10px 32px rgba(0, 0, 0, 0.18) !important;
+  position: relative;
+  isolation: isolate;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: var(--lg-border) !important;
+  box-shadow: none !important;
+}
+
+html.liquid-glass .spytify-app-shell > header:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *))::before,
+html.liquid-glass footer[data-tour="playerbar"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *))::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--lg-chrome-bg);
+  backdrop-filter: var(--lg-blur);
+  -webkit-backdrop-filter: var(--lg-blur);
+  box-shadow: var(--lg-specular);
+}
+
+html.liquid-glass footer[data-tour="playerbar"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *))::before {
+  box-shadow: inset 0 1px 0 var(--lg-border-strong), 0 -10px 32px rgba(0, 0, 0, 0.18);
 }
 
 /* Deep canvas & wrapper surfaces let backdrop refract without double-darkening */
@@ -1473,6 +1497,14 @@ html.liquid-glass .bg-\[\#141414\]:where(:not([data-keep-dark="true"], [data-kee
   box-shadow: var(--lg-specular), var(--lg-shadow) !important;
 }
 
+html.liquid-glass .bg-\[\#0c0c12\]\/95:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--lg-popover-bg) !important;
+  backdrop-filter: var(--lg-blur) !important;
+  -webkit-backdrop-filter: var(--lg-blur) !important;
+  border-color: var(--lg-border-strong) !important;
+  box-shadow: var(--lg-specular), var(--lg-shadow) !important;
+}
+
 /* Spy Jam multi-pane optical hierarchy */
 html.liquid-glass [data-tour="spyjam-rail"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
   background-color: var(--lg-chrome-bg) !important;
@@ -1529,6 +1561,8 @@ html.liquid-glass textarea:where(:not([data-keep-dark="true"], [data-keep-dark="
     --lg-surface-bg: #151c2e;
     --lg-elevated-bg: #1b2439;
     --lg-modal-bg: #121827;
+    --lg-popover-bg: #121827;
+    --lg-loading-bg: #0b0f19;
   }
 
   html.liquid-glass.light-mode {
@@ -1537,6 +1571,8 @@ html.liquid-glass textarea:where(:not([data-keep-dark="true"], [data-keep-dark="
     --lg-surface-bg: #ffffff;
     --lg-elevated-bg: #ffffff;
     --lg-modal-bg: #ffffff;
+    --lg-popover-bg: #ffffff;
+    --lg-loading-bg: #eff4fb;
   }
 
   html.liquid-glass *,
@@ -1558,6 +1594,8 @@ html.low-power-mode.liquid-glass:not(.light-mode),
   --lg-surface-bg: #151c2e;
   --lg-elevated-bg: #1b2439;
   --lg-modal-bg: #121827;
+  --lg-popover-bg: #121827;
+  --lg-loading-bg: #0b0f19;
 }
 
 html.low-power-mode.liquid-glass.light-mode,
@@ -1567,6 +1605,8 @@ html.low-power-mode.liquid-glass.light-mode,
   --lg-surface-bg: #ffffff;
   --lg-elevated-bg: #ffffff;
   --lg-modal-bg: #ffffff;
+  --lg-popover-bg: #ffffff;
+  --lg-loading-bg: #eff4fb;
 }
 
 html.low-power-mode .spytify-liquid-backdrop,

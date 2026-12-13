@@ -1499,7 +1499,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     }
   };
 
-  const shellCls = isLight ? 'bg-[#f8f7f2] text-slate-900' : 'bg-[#050507] text-white';
+  const shellCls = isLight ? 'bg-transparent text-slate-900' : 'bg-transparent text-white';
   const cardCls = isLight ? 'bg-white border-slate-200' : 'bg-[#0c0c0c] border-white/[0.06]';
   const mutedCls = isLight ? 'text-slate-500' : 'text-zinc-400';
 
@@ -1651,7 +1651,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   }
 
   return (
-    <div className={`h-full overflow-y-auto no-scrollbar ${shellCls}`}>
+    <div className={`h-full overflow-y-auto no-scrollbar rounded-2xl ${shellCls}`}>
       <div className={`${selectedAlbum ? 'max-w-none px-0 py-0' : 'max-w-7xl px-5 sm:px-7 py-6'} mx-auto space-y-7`}>
         <div
           className={`relative overflow-hidden rounded-2xl border p-5 sm:p-6 transition-colors ${

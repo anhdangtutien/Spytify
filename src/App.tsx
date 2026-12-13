@@ -12651,6 +12651,7 @@ export default function App() {
       {showYoutubeVideo && (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') && (
         <div
           aria-hidden="true"
+          data-keep-dark="true"
           style={{ WebkitAppRegion: 'no-drag' } as any}
           className="hidden md:block fixed inset-0 z-[79] bg-[#050507]"
         />
@@ -12659,7 +12660,7 @@ export default function App() {
       {/* Full-layout header bar: rendered outside the video rectangle so the
           title/quality/close controls always stay visible while the MV plays. */}
       {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') && (currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)) && (
-        <div className="hidden md:block fixed top-0 inset-x-0 z-[85] h-10 overflow-hidden bg-[#07070a] border-b border-white/10">
+        <div data-keep-dark="true" className="hidden md:block fixed top-0 inset-x-0 z-[85] h-10 overflow-hidden bg-[#07070a] border-b border-white/10">
           {renderDesktopYtHeader(
             currentTrack?.source === 'catalog'
               ? 'catalog-spytify'
@@ -13235,6 +13236,7 @@ export default function App() {
                       <SpyJamLoadingScreen
                         themeMode={themeMode}
                         seasonalTheme={seasonalTheme}
+                        liquidGlass={liquidGlass}
                         accentColor={activeAccentColor}
                       />
                     )
@@ -13320,6 +13322,7 @@ export default function App() {
               <SpyJamLoadingScreen
                 themeMode={themeMode}
                 seasonalTheme={seasonalTheme}
+                liquidGlass={liquidGlass}
                 accentColor={activeAccentColor}
                 overlay
                 fadingOut={isSpyJamSplashFading}
@@ -13361,6 +13364,7 @@ export default function App() {
                   <SpyJamLoadingScreen
                     themeMode={themeMode}
                     seasonalTheme={seasonalTheme}
+                    liquidGlass={liquidGlass}
                     accentColor={activeAccentColor}
                     overlay
                     title="Spytify Artist"
