@@ -102,6 +102,7 @@ import { communityLabel } from '../community/labels';
 import { useMemberSections } from '../community/hooks/useMemberSections';
 import { useMemberListVisibility } from '../community/hooks/useMemberListVisibility';
 import { useVoiceParticipants } from '../community/hooks/useVoiceParticipants';
+import { useChatMessages } from '../community/hooks/useChatMessages';
 import { storageGet, storageSet, storageRemove } from '../community/storage';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
@@ -519,88 +520,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
 
 
-  const dedupeSystemNoticeMessages = (msgs: CommunityMessage[]): CommunityMessage[] => {
-    const sorted = sortMessagesChronologically(msgs);
-    const lastTsByKey = new Map<string, number>();
-    return sorted.filter(m => {
-      const meta = getSystemNoticeDedupeMeta(m);
-      if (!meta) return true;
-      const ts = parseMsgTimestamp(m.created_at, m.id) || Date.now();
-      const prevTs = lastTsByKey.get(meta.key);
-      if (prevTs !== undefined && Math.abs(ts - prevTs) <= meta.windowMs) {
-        return false;
-      }
-      lastTsByKey.set(meta.key, ts);
-      return true;
-    });
-  };
-
-  const sortMessagesChronologically = (msgs: CommunityMessage[]): CommunityMessage[] => {
-    return [...msgs].sort((a, b) => {
-      const diff = parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id);
-      if (diff !== 0) return diff;
-      const idDiff = getMessageIdTimestamp(a.id) - getMessageIdTimestamp(b.id);
-      if (idDiff !== 0) return idDiff;
-      return (a.id || '').localeCompare(b.id || '');
-    });
-  };
-
-  const [messages, setMessages] = useState<CommunityMessage[]>(() => {
-    if (!currentUser?.id) return [];
-    try {
-      const saved =
-        storageGet(`spytify_server_messages_${currentUser?.id || "guest"}`) ||
-        storageGet('spytify_server_messages');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return sortMessagesChronologically(parsed);
-        }
-      }
-    } catch {}
-    return [];
-  });
-  const messagesRef = useRef<CommunityMessage[]>(messages);
-  messagesRef.current = messages;
-
-  // Lưu cache tin nhắn server vào localStorage ở dạng gọn nhẹ (SQLite mới là nơi lưu đầy đủ).
-  // Tránh làm đầy quota localStorage -> khiến trạng thái "đã xem / chưa đọc" không lưu được và
-  // mỗi lần mở app lại hiện lại toàn bộ thông báo chưa đọc.
-  const persistServerMessagesCache = (userId: string | undefined | null, list: CommunityMessage[]) => {
-    if (!userId) return;
-    const PER_SERVER_CACHE_LIMIT = 60;
-    const perServerCount = new Map<string, number>();
-    const compact: CommunityMessage[] = [];
-    for (let i = list.length - 1; i >= 0; i--) {
-      const m = list[i];
-      const key = m.server_id || 'srv_unknown';
-      const count = perServerCount.get(key) || 0;
-      if (count >= PER_SERVER_CACHE_LIMIT) continue;
-      perServerCount.set(key, count + 1);
-      const isHeavyDataUrl = (v?: string | null) => typeof v === 'string' && v.startsWith('data:') && v.length > 4096;
-      compact.push({
-        ...m,
-        image_url: isHeavyDataUrl(m.image_url) ? null : m.image_url,
-        avatar: isHeavyDataUrl(m.avatar) ? null : m.avatar,
-        file_attachment: m.file_attachment && isHeavyDataUrl((m.file_attachment as any).url) ? null : m.file_attachment,
-      });
-    }
-    compact.reverse();
-    try {
-      storageSet(`spytify_server_messages_${userId}`, JSON.stringify(compact));
-    } catch {
-      try {
-        storageRemove(`spytify_server_messages_${userId}`);
-      } catch {}
-    }
-  };
-
-  const getEffectiveMsgLimit = (srv?: CommunityServer) => {
-    return Math.min(
-      srv?.message_limit || selectedServer?.message_limit || MAX_CHAT_MESSAGES_LIMIT,
-      MAX_CHAT_MESSAGES_LIMIT
-    );
-  };
+  const {
+    messages,
+    setMessages,
+    messagesRef,
+    sortMessagesChronologically,
+    dedupeSystemNoticeMessages,
+    persistServerMessagesCache,
+    getEffectiveMsgLimit,
+  } = useChatMessages({ userId: currentUser?.id, selectedServer });
 
   const persistServerMessageToSqlite = (message: CommunityMessage): Promise<void> => {
     if (!isTauriRuntime() || !message.server_id || message.server_id === 'srv_none') {
