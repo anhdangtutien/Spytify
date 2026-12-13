@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import type { CommunityMessage, CommunityServer } from '../../types';
 import { MAX_CHAT_MESSAGES_LIMIT } from '../cloud';
 import {
@@ -59,33 +60,120 @@ export function useChatMessages({ userId, selectedServer }: UseChatMessagesParam
   const messagesRef = useRef<CommunityMessage[]>(messages);
   messagesRef.current = messages;
 
-  const persistServerMessagesCache = (targetUserId: string | undefined | null, list: CommunityMessage[]) => {
-    if (!targetUserId) return;
+  const persistChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  const writeCompactCacheToStorage = (key: string, list: CommunityMessage[]) => {
+
     const PER_SERVER_CACHE_LIMIT = 60;
+
     const perServerCount = new Map<string, number>();
+
     const compact: CommunityMessage[] = [];
+
     const isHeavyDataUrl = (v?: string | null) =>
+
       typeof v === 'string' && v.startsWith('data:') && v.length > 4096;
+
     for (let i = list.length - 1; i >= 0; i--) {
+
       const m = list[i];
-      const key = m.server_id || 'srv_unknown';
-      const count = perServerCount.get(key) || 0;
+
+      const serverKey = m.server_id || 'srv_unknown';
+
+      const count = perServerCount.get(serverKey) || 0;
+
       if (count >= PER_SERVER_CACHE_LIMIT) continue;
-      perServerCount.set(key, count + 1);
+
+      perServerCount.set(serverKey, count + 1);
+
       compact.push({
+
         ...m,
+
         image_url: isHeavyDataUrl(m.image_url) ? null : m.image_url,
+
         avatar: isHeavyDataUrl(m.avatar) ? null : m.avatar,
+
         file_attachment:
+
           m.file_attachment && isHeavyDataUrl((m.file_attachment as any).url) ? null : m.file_attachment,
+
       });
+
     }
+
     compact.reverse();
+
     try {
-      storageSet(`spytify_server_messages_${targetUserId}`, JSON.stringify(compact));
+
+      storageSet(key, JSON.stringify(compact));
+
     } catch {
-      storageRemove(`spytify_server_messages_${targetUserId}`);
+
+      storageRemove(key);
+
     }
+
+  };
+
+
+
+  // Cache compaction now runs in Rust; writes are serialised so an older
+
+  // snapshot can never overwrite a newer one.
+
+  const persistServerMessagesCache = (targetUserId: string | undefined | null, list: CommunityMessage[]) => {
+
+    if (!targetUserId) return;
+
+    const key = `spytify_server_messages_${targetUserId}`;
+
+    const snapshot = list;
+
+    const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+    if (!canInvoke) {
+
+      writeCompactCacheToStorage(key, snapshot);
+
+      return;
+
+    }
+
+    persistChainRef.current = persistChainRef.current
+
+      .then(async () => {
+
+        try {
+
+          const compact = await invoke<CommunityMessage[]>('compact_message_cache', {
+
+            messages: snapshot,
+
+            perServerLimit: 60,
+
+          });
+
+          try {
+
+            storageSet(key, JSON.stringify(compact));
+
+          } catch {
+
+            storageRemove(key);
+
+          }
+
+        } catch {
+
+          writeCompactCacheToStorage(key, snapshot);
+
+        }
+
+      })
+
+      .catch(() => {});
+
   };
 
   const getEffectiveMsgLimit = (srv?: CommunityServer) =>

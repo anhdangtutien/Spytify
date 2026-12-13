@@ -4893,6 +4893,57 @@ fn compute_recap(
         "vibeKey": vibe_key,
     })
 }
+/// Compacts the localStorage message cache: keeps at most `per_server_limit`
+/// newest messages per server and strips heavy inline data: URLs, mirroring
+/// `persistServerMessagesCache` in the community hooks.
+#[tauri::command]
+fn compact_message_cache(
+    messages: Vec<serde_json::Value>,
+    per_server_limit: u32,
+) -> Vec<serde_json::Value> {
+    fn is_heavy_data_url(value: Option<&serde_json::Value>) -> bool {
+        match value.and_then(|v| v.as_str()) {
+            Some(s) => s.starts_with("data:") && s.len() > 4096,
+            None => false,
+        }
+    }
+
+    let mut per_server_count: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut compact: Vec<serde_json::Value> = Vec::new();
+    for message in messages.iter().rev() {
+        let key = message
+            .get("server_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("srv_unknown")
+            .to_string();
+        let count = per_server_count.entry(key).or_insert(0);
+        if *count >= per_server_limit {
+            continue;
+        }
+        *count += 1;
+
+        let mut clone = message.clone();
+        if let serde_json::Value::Object(obj) = &mut clone {
+            if is_heavy_data_url(obj.get("image_url")) {
+                obj.insert("image_url".to_string(), serde_json::Value::Null);
+            }
+            if is_heavy_data_url(obj.get("avatar")) {
+                obj.insert("avatar".to_string(), serde_json::Value::Null);
+            }
+            let heavy_file = obj
+                .get("file_attachment")
+                .and_then(|v| v.as_object())
+                .map(|att| is_heavy_data_url(att.get("url")))
+                .unwrap_or(false);
+            if heavy_file {
+                obj.insert("file_attachment".to_string(), serde_json::Value::Null);
+            }
+        }
+        compact.push(clone);
+    }
+    compact.reverse();
+    compact
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -5081,6 +5132,7 @@ pub fn run() {
             merge_read_states,
             find_advanced_read_targets,
             compute_recap,
+            compact_message_cache,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
