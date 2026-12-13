@@ -18,9 +18,10 @@ import homeDataSource from '../components/home/homeData.ts?raw';
 import heroCarouselSource from '../components/home/HeroCarousel.tsx?raw';
 import artistShelfSource from '../components/home/ArtistShelf.tsx?raw';
 import topMixShelfSource from '../components/home/TopMixShelf.tsx?raw';
+import top10ShelfSource from '../components/home/Top10Shelf.tsx?raw';
 // Home markup/data was split into home/homeData.ts + home/HeroCarousel.tsx; the
 // design assertions below intentionally scan the combined sources.
-const homeSource = [homeViewSource, homeDataSource, heroCarouselSource, artistShelfSource, topMixShelfSource].join('\n');
+const homeSource = [homeViewSource, homeDataSource, heroCarouselSource, artistShelfSource, topMixShelfSource, top10ShelfSource].join('\n');
 import sidebarSource from '../components/Sidebar.tsx?raw';
 import libraryAlbumSource from '../components/LibraryAlbumView.tsx?raw';
 import albumsViewSource from '../components/AlbumsView.tsx?raw';
