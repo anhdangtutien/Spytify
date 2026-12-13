@@ -356,3 +356,16 @@ export async function sanitizeCloudServerNative(raw: unknown): Promise<any | nul
     return sanitizeCloudServer(raw);
   }
 }
+/**
+ * Rust-backed `sanitizeCloudMessageRow` (envelope decode + attachment/embed rules).
+ * Async so cloud fetch paths can use it; falls back to the JS implementation.
+ */
+export async function sanitizeCloudMessageRowNative(row: any): Promise<any> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return sanitizeCloudMessageRow(row);
+  try {
+    return await invoke<any>('sanitize_cloud_message_row_native', { row });
+  } catch {
+    return sanitizeCloudMessageRow(row);
+  }
+}

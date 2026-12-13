@@ -11,7 +11,7 @@ import {
   SharedAlbumEmbed,
 } from '../types';
 import { encodeMessageEnvelope, decodeMessageEnvelope } from './messageEnvelope';
-import { sanitizeCloudMessageRow, sanitizeCloudServer, sanitizeCloudServerNative } from '../utils/communitySanitizer';
+import { sanitizeCloudMessageRow, sanitizeCloudMessageRowNative, sanitizeCloudServer, sanitizeCloudServerNative } from '../utils/communitySanitizer';
 import {
   DEFAULT_API_ORIGIN,
   getApiAuthToken,
@@ -2450,6 +2450,24 @@ function mapCommunityRowToDirectRow(row: any, roomId: string): CloudDirectMessag
   });
 }
 
+async function mapCommunityRowToDirectRowNative(row: any, roomId: string): Promise<CloudDirectMessageRow> {
+  return sanitizeCloudMessageRowNative({
+    id: row?.id,
+    room_id: roomId,
+    sender_id: row?.sender_id,
+    receiver_id: row?.channel_id,
+    sender_username: row?.sender_username || 'operative',
+    sender_display_name: row?.sender_display_name || row?.sender_username || 'Operative',
+    sender_avatar: row?.sender_avatar || null,
+    content: row?.content,
+    track_embed: row?.track_embed || null,
+    image_url: row?.image_url || null,
+    file_attachment: row?.file_attachment || null,
+    created_at: row?.created_at || '',
+    sent_at: row?.sent_at || undefined,
+  });
+}
+
 /**
  * Fetches up to the latest 80 direct messages for a 1-on-1 room from Supabase Cloud (if table exists)
  */
@@ -2459,7 +2477,7 @@ export async function fetchCloudDirectMessages(roomId: string): Promise<CloudDir
   const apiRes = await callCommunityApi('fetch_messages', { roomId });
   if (apiRes.status === 200 && apiRes.data?.ok) {
     if (serverId) {
-      const commRows = (apiRes.data.communityRows || []).map((r: any) => mapCommunityRowToDirectRow(r, roomId));
+      const commRows = await Promise.all((apiRes.data.communityRows || []).map((r: any) => mapCommunityRowToDirectRowNative(r, roomId)));
       if (commRows.length > 0) {
         return commRows
           .sort((a: CloudDirectMessageRow, b: CloudDirectMessageRow) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
@@ -2501,7 +2519,7 @@ export async function fetchCloudDirectMessages(roomId: string): Promise<CloudDir
       console.warn('Community cloud chat history fetch failed; falling back to legacy messages:', communityError);
     }
 
-    const communityRows = (communityData || []).map((row: any) => mapCommunityRowToDirectRow(row, roomId));
+    const communityRows = await Promise.all((communityData || []).map((row: any) => mapCommunityRowToDirectRowNative(row, roomId)));
     if (!communityError && communityRows.length > 0) {
       return communityRows
         .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
@@ -2544,7 +2562,7 @@ export async function fetchCloudDirectMessagesAuthoritative(
   const apiRes = await callCommunityApi('fetch_messages', { roomId });
   if (apiRes.status === 200 && apiRes.data?.ok) {
     if (serverId) {
-      const commRows = (apiRes.data.communityRows || []).map((r: any) => mapCommunityRowToDirectRow(r, roomId));
+      const commRows = await Promise.all((apiRes.data.communityRows || []).map((r: any) => mapCommunityRowToDirectRowNative(r, roomId)));
       if (commRows.length > 0) {
         const rows = commRows
           .sort((a: CloudDirectMessageRow, b: CloudDirectMessageRow) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
@@ -2592,7 +2610,7 @@ export async function fetchCloudDirectMessagesAuthoritative(
       .order('sent_at', { ascending: false })
       .limit(MAX_CHAT_MESSAGES_LIMIT);
 
-    const communityRows = (communityData || []).map((row: any) => mapCommunityRowToDirectRow(row, roomId));
+    const communityRows = await Promise.all((communityData || []).map((row: any) => mapCommunityRowToDirectRowNative(row, roomId)));
     if (!communityError && communityRows.length > 0) {
       const rows = communityRows
         .sort((a, b) => Date.parse(a.sent_at || a.created_at) - Date.parse(b.sent_at || b.created_at))
@@ -3625,7 +3643,6 @@ export async function cloudLogoutAllDevices(): Promise<{
     error: apiRes.data?.error || `HTTP ${apiRes.status}`,
   };
 }
-
 
 
 

@@ -5435,6 +5435,258 @@ fn decode_message_envelope(raw_content: String, existing_file: Option<serde_json
 
     legacy(raw_content, safe_existing, None, None)
 }
+fn url_host(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    let rest = lower.strip_prefix("https://")?;
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split('@')
+        .last()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("");
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
+fn sanitize_track_path_or_url(raw: Option<&serde_json::Value>, source: &str) -> Option<String> {
+    let value = raw?.as_str()?.trim();
+    if value.is_empty()
+        || value.starts_with('-')
+        || value.chars().any(|c| (c as u32) < 0x20 || (c as u32) == 0x7f)
+    {
+        return None;
+    }
+    let lower = value.to_ascii_lowercase();
+    if matches!(source, "soundcloud" | "audius" | "catalog") {
+        if value.chars().any(|c| c.is_whitespace()) || !lower.starts_with("https://") {
+            return None;
+        }
+        return Some(value.chars().take(1024).collect());
+    }
+    if source == "youtube" {
+        if lower.starts_with("https://") {
+            if value.chars().any(|c| c.is_whitespace()) {
+                return None;
+            }
+            let host = url_host(value)?;
+            let allowed = [
+                "youtube.com",
+                "www.youtube.com",
+                "m.youtube.com",
+                "music.youtube.com",
+                "youtu.be",
+            ];
+            return if allowed.contains(&host.as_str()) {
+                Some(value.chars().take(1024).collect())
+            } else {
+                None
+            };
+        }
+        let body = value.strip_prefix("yt_").unwrap_or(value);
+        let valid = (6..=32).contains(&body.chars().count())
+            && body.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        return if valid { Some(value.to_string()) } else { None };
+    }
+    Some(value.chars().take(1024).collect())
+}
+
+fn sanitize_track_embed(raw: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    let obj = raw?.as_object()?;
+    let title = obj.get("title")?.as_str()?;
+    if title.trim().is_empty() {
+        return None;
+    }
+    let source = match obj.get("source").and_then(|v| v.as_str()) {
+        Some(s @ ("local" | "youtube" | "soundcloud" | "audius" | "catalog")) => s,
+        _ => "youtube",
+    };
+    let path = sanitize_track_path_or_url(obj.get("path_or_url"), source)?;
+    let duration = obj
+        .get("duration_secs")
+        .and_then(|v| v.as_f64())
+        .filter(|d| d.is_finite() && *d >= 0.0)
+        .map(|d| d.min(86_400.0 * 7.0))
+        .unwrap_or(0.0);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let id = obj
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(|s| s.chars().take(160).collect::<String>())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("tr_{}", now_ms));
+    let artist = obj
+        .get("artist")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(140).collect::<String>())
+        .unwrap_or_else(|| "Unknown Artist".to_string());
+    Some(serde_json::json!({
+        "id": id,
+        "title": title.chars().take(200).collect::<String>(),
+        "artist": artist,
+        "album": obj.get("album").and_then(|v| v.as_str()).map(|s| s.chars().take(140).collect::<String>()).unwrap_or_default(),
+        "duration_secs": duration,
+        "path_or_url": path,
+        "cover_art": safe_media_url(obj.get("cover_art"), false),
+        "source": source,
+        "is_downloaded": obj.get("is_downloaded").and_then(|v| v.as_bool()).unwrap_or(false),
+    }))
+}
+
+/// Port of `sanitizeCloudMessageRow` (utils/communitySanitizer.ts).
+#[tauri::command]
+fn sanitize_cloud_message_row_native(row: serde_json::Value) -> serde_json::Value {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let Some(obj) = row.as_object() else {
+        return serde_json::json!({
+            "id": format!("invalid_{}", now_ms),
+            "room_id": "",
+            "sender_id": "",
+            "receiver_id": "",
+            "sender_username": "operative",
+            "sender_display_name": "Operative",
+            "sender_avatar": null,
+            "content": "",
+            "track_embed": null,
+            "image_url": null,
+            "file_attachment": null,
+            "created_at": "",
+        });
+    };
+
+    let raw_content: String = obj
+        .get("content")
+        .and_then(|v| v.as_str())
+        .map(|s| s.chars().take(24_000).collect())
+        .unwrap_or_default();
+    let safe_db_file = sanitize_file_attachment(obj.get("file_attachment"));
+    let decoded = decode_message_envelope(raw_content.clone(), safe_db_file.clone());
+
+    let coerce = |key: &str, max: usize, fallback: &str| -> String {
+        obj.get(key)
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(max).collect::<String>())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| fallback.to_string())
+    };
+    let sender_username = coerce("sender_username", 80, "operative");
+    let sender_display_name = {
+        let display = coerce("sender_display_name", 100, "");
+        if display.is_empty() {
+            coerce("sender_username", 80, "Operative")
+        } else {
+            display
+        }
+    };
+
+    let decoded_file = decoded.get("file_attachment").and_then(|v| sanitize_file_attachment(Some(v)));
+    let mut out = obj.clone();
+    out.insert("id".to_string(), serde_json::json!(coerce("id", 160, &format!("msg_{}", now_ms))));
+    out.insert("room_id".to_string(), serde_json::json!(coerce("room_id", 180, "")));
+    out.insert("sender_id".to_string(), serde_json::json!(coerce("sender_id", 160, "")));
+    out.insert("receiver_id".to_string(), serde_json::json!(coerce("receiver_id", 160, "")));
+    out.insert("sender_username".to_string(), serde_json::json!(sender_username));
+    out.insert("sender_display_name".to_string(), serde_json::json!(sender_display_name));
+    match safe_media_url(obj.get("sender_avatar"), true) {
+        Some(avatar) => {
+            out.insert("sender_avatar".to_string(), serde_json::json!(avatar));
+        }
+        None => {
+            out.insert("sender_avatar".to_string(), serde_json::Value::Null);
+        }
+    }
+    out.insert(
+        "content".to_string(),
+        serde_json::json!(decoded
+            .get("content")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(12_000).collect::<String>())
+            .unwrap_or_default()),
+    );
+    match sanitize_track_embed(obj.get("track_embed")) {
+        Some(track) => {
+            out.insert("track_embed".to_string(), track);
+        }
+        None => {
+            out.insert("track_embed".to_string(), serde_json::Value::Null);
+        }
+    }
+    match safe_media_url(obj.get("image_url"), true) {
+        Some(image) => {
+            out.insert("image_url".to_string(), serde_json::json!(image));
+        }
+        None => {
+            out.insert("image_url".to_string(), serde_json::Value::Null);
+        }
+    }
+    match decoded_file {
+        Some(file) => {
+            out.insert("file_attachment".to_string(), file);
+        }
+        None => {
+            out.insert("file_attachment".to_string(), serde_json::Value::Null);
+        }
+    }
+    for (key, decoded_key) in [
+        ("reply_to", "reply_to"),
+        ("reactions", "reactions"),
+        ("album_embed", "album_embed"),
+        ("edit_history", "edit_history"),
+    ] {
+        match decoded.get(decoded_key) {
+            Some(value) if !value.is_null() => {
+                out.insert(key.to_string(), value.clone());
+            }
+            _ => {
+                out.remove(key);
+            }
+        }
+    }
+    out.insert(
+        "pinned".to_string(),
+        serde_json::json!(decoded.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false)),
+    );
+    for key in ["pinned_by", "pinned_at"] {
+        match decoded.get(key) {
+            Some(value) if !value.is_null() => {
+                out.insert(key.to_string(), value.clone());
+            }
+            _ => {
+                out.insert(key.to_string(), serde_json::Value::Null);
+            }
+        }
+    }
+    let has_edit_history = out
+        .get("edit_history")
+        .and_then(|v| v.as_array())
+        .map(|a| !a.is_empty())
+        .unwrap_or(false);
+    out.insert("edited".to_string(), serde_json::json!(has_edit_history));
+    out.insert("created_at".to_string(), serde_json::json!(coerce("created_at", 64, "")));
+    match obj.get("sent_at").and_then(|v| v.as_str()) {
+        Some(sent_at) => {
+            out.insert("sent_at".to_string(), serde_json::json!(sent_at.chars().take(64).collect::<String>()));
+        }
+        None => {
+            out.remove("sent_at");
+        }
+    }
+    serde_json::Value::Object(out)
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -5626,6 +5878,7 @@ pub fn run() {
             compact_message_cache,
             sanitize_cloud_server,
             decode_message_envelope,
+            sanitize_cloud_message_row_native,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
@@ -5840,6 +6093,55 @@ mod native_core_tests {
             "2026-01-05T00:00:00.000Z"
         );
     }
+    #[test]
+    fn cloud_message_row_sanitizes_fields() {
+        let row = json!({
+            "id": "m1",
+            "room_id": "dm_1__2",
+            "sender_id": "u1",
+            "sender_username": "",
+            "sender_display_name": "",
+            "content": "hello",
+            "track_embed": { "title": "No path" },
+            "image_url": "javascript:alert(1)",
+            "created_at": "2026-01-01T00:00:00.000Z"
+        });
+        let out = sanitize_cloud_message_row_native(row);
+        assert_eq!(out["id"], "m1");
+        assert_eq!(out["sender_username"], "operative");
+        assert_eq!(out["sender_display_name"], "Operative");
+        assert_eq!(out["content"], "hello");
+        assert!(out["track_embed"].is_null());
+        assert!(out["image_url"].is_null());
+        assert_eq!(out["pinned"], false);
+        assert_eq!(out["edited"], false);
+        assert_eq!(out["created_at"], "2026-01-01T00:00:00.000Z");
+
+        let v2 = json!({
+            "content": "old",
+            "reply_to": { "id": "m0", "display_name": "Zed", "content_preview": "prev" },
+            "reactions": { "🔥": ["u1"] },
+            "edit_history": [{ "content": "older", "edited_at": "2026-01-01T00:00:00.000Z" }]
+        });
+        let envelope = format!("{}{}", "\u{1f}spytify-msg-v2:", v2.to_string());
+        let row2 = json!({
+            "id": "m2",
+            "room_id": "dm_1__2",
+            "sender_id": "u1",
+            "sender_username": "alice",
+            "content": envelope,
+            "image_url": "https://cdn.example/x.png"
+        });
+        let out2 = sanitize_cloud_message_row_native(row2);
+        assert_eq!(out2["sender_username"], "alice");
+        assert_eq!(out2["content"], "old");
+        assert_eq!(out2["reply_to"]["id"], "m0");
+        assert_eq!(out2["reactions"]["🔥"], json!(["u1"]));
+        assert_eq!(out2["edited"], true);
+        assert_eq!(out2["image_url"], "https://cdn.example/x.png");
+    }
+
+
     #[test]
     fn envelope_decodes_v2_and_legacy() {
         // Plain text passes through.
