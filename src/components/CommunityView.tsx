@@ -99,6 +99,7 @@ import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
 import { MemberRow } from './MemberRow';
 import { communityLabel } from '../community/labels';
+import { storageGet, storageSet, storageRemove } from '../community/storage';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
 import { startIncomingRingtone, stopIncomingRingtone } from '../utils/ringtone';
@@ -311,8 +312,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const persistServers = (nextServers: CommunityServer[]) => {
     if (!currentUser?.id) return;
     try {
-      localStorage.setItem(`spytify_user_servers_${currentUser.id}`, JSON.stringify(dedupeServersById(nextServers)));
-      localStorage.removeItem('spytify_user_servers');
+      storageSet(`spytify_user_servers_${currentUser.id}`, JSON.stringify(dedupeServersById(nextServers)));
+      storageRemove('spytify_user_servers');
     } catch {}
   };
 
@@ -545,8 +546,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     if (!currentUser?.id) return [];
     try {
       const saved =
-        localStorage.getItem(`spytify_server_messages_${currentUser?.id || "guest"}`) ||
-        localStorage.getItem('spytify_server_messages');
+        storageGet(`spytify_server_messages_${currentUser?.id || "guest"}`) ||
+        storageGet('spytify_server_messages');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
@@ -583,10 +584,10 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
     compact.reverse();
     try {
-      localStorage.setItem(`spytify_server_messages_${userId}`, JSON.stringify(compact));
+      storageSet(`spytify_server_messages_${userId}`, JSON.stringify(compact));
     } catch {
       try {
-        localStorage.removeItem(`spytify_server_messages_${userId}`);
+        storageRemove(`spytify_server_messages_${userId}`);
       } catch {}
     }
   };
@@ -976,7 +977,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setDmMessages(prev => {
       const next = prev.map(m => (m.id === msg.id ? { ...m, reactions: nextReactions } : m));
       try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
+        storageSet(storageKey, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -1093,21 +1094,21 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [screenShareResolution, setScreenShareResolution] = useState<'720p' | '1080p'>(() => {
     try {
-      return localStorage.getItem('spytify_screenshare_res') === '720p' ? '720p' : '1080p';
+      return storageGet('spytify_screenshare_res') === '720p' ? '720p' : '1080p';
     } catch {
       return '1080p';
     }
   });
   const [screenShareSurface, setScreenShareSurface] = useState<'monitor' | 'window'>(() => {
     try {
-      return localStorage.getItem('spytify_screenshare_surface') === 'window' ? 'window' : 'monitor';
+      return storageGet('spytify_screenshare_surface') === 'window' ? 'window' : 'monitor';
     } catch {
       return 'monitor';
     }
   });
   const [screenShareWithAudio, setScreenShareWithAudio] = useState(() => {
     try {
-      const saved = localStorage.getItem('spytify_screenshare_audio');
+      const saved = storageGet('spytify_screenshare_audio');
       return saved === null ? true : saved === 'true';
     } catch {
       return true;
@@ -1115,9 +1116,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   });
   useEffect(() => {
     try {
-      localStorage.setItem('spytify_screenshare_res', screenShareResolution);
-      localStorage.setItem('spytify_screenshare_surface', screenShareSurface);
-      localStorage.setItem('spytify_screenshare_audio', String(screenShareWithAudio));
+      storageSet('spytify_screenshare_res', screenShareResolution);
+      storageSet('spytify_screenshare_surface', screenShareSurface);
+      storageSet('spytify_screenshare_audio', String(screenShareWithAudio));
     } catch {}
   }, [screenShareResolution, screenShareSurface, screenShareWithAudio]);
   const [screenShares, setScreenShares] = useState<Record<string, ScreenShareSession>>({});
@@ -1595,7 +1596,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   const [serverRythmBots, setServerRythmBots] = useState<Record<string, ServerDemandBotState>>(() => {
     try {
-      const s = localStorage.getItem('spytify_server_rythm_bots');
+      const s = storageGet('spytify_server_rythm_bots');
       if (s) return JSON.parse(s);
     } catch {}
     return {};
@@ -1635,7 +1636,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         delete updated[srvId];
       }
       try {
-        localStorage.setItem('spytify_server_rythm_bots', JSON.stringify(updated));
+        storageSet('spytify_server_rythm_bots', JSON.stringify(updated));
       } catch {}
       return updated;
     });
@@ -1725,14 +1726,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [availableAudioOutputs, setAvailableAudioOutputs] = useState<MediaDeviceInfo[]>([]);
   const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>(() => {
     try {
-      return localStorage.getItem('spytify_audio_input_id') || '';
+      return storageGet('spytify_audio_input_id') || '';
     } catch {
       return '';
     }
   });
   const [selectedAudioOutputId, setSelectedAudioOutputId] = useState<string>(() => {
     try {
-      return localStorage.getItem('spytify_audio_output_id') || '';
+      return storageGet('spytify_audio_output_id') || '';
     } catch {
       return '';
     }
@@ -1848,7 +1849,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   const [micVolume, setMicVolume] = useState<number>(() => {
     try {
-      const v = localStorage.getItem('spytify_mic_volume');
+      const v = storageGet('spytify_mic_volume');
       return v ? Math.min(100, Math.max(0, parseInt(v, 10))) : 100;
     } catch {
       return 100;
@@ -1856,7 +1857,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   });
   const [speakerVolume, setSpeakerVolume] = useState<number>(() => {
     try {
-      const v = localStorage.getItem('spytify_speaker_volume');
+      const v = storageGet('spytify_speaker_volume');
       return v ? Math.min(100, Math.max(0, parseInt(v, 10))) : 100;
     } catch {
       return 100;
@@ -1864,7 +1865,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   });
   const [micSensitivity, setMicSensitivity] = useState<number>(() => {
     try {
-      const v = localStorage.getItem('spytify_mic_sensitivity');
+      const v = storageGet('spytify_mic_sensitivity');
       return v !== null ? clampMicSensitivity(parseInt(v, 10)) : DEFAULT_MIC_SENSITIVITY;
     } catch {
       return DEFAULT_MIC_SENSITIVITY;
@@ -1872,14 +1873,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   });
   const [noiseSuppression, setNoiseSuppression] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('spytify_noise_suppression') !== 'false';
+      return storageGet('spytify_noise_suppression') !== 'false';
     } catch {
       return true;
     }
   });
   const [echoCancellation, setEchoCancellation] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('spytify_echo_cancellation') !== 'false';
+      return storageGet('spytify_echo_cancellation') !== 'false';
     } catch {
       return true;
     }
@@ -1925,21 +1926,21 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       selectedAudioInputIdRef.current = targetDeviceId;
       setSelectedAudioInputId(targetDeviceId);
       try {
-        localStorage.setItem('spytify_audio_input_id', targetDeviceId);
+        storageSet('spytify_audio_input_id', targetDeviceId);
       } catch {}
     }
     if (nextOpts.noiseSuppression !== undefined) {
       noiseSuppressionRef.current = targetNs;
       setNoiseSuppression(targetNs);
       try {
-        localStorage.setItem('spytify_noise_suppression', String(targetNs));
+        storageSet('spytify_noise_suppression', String(targetNs));
       } catch {}
     }
     if (nextOpts.echoCancellation !== undefined) {
       echoCancellationRef.current = targetEc;
       setEchoCancellation(targetEc);
       try {
-        localStorage.setItem('spytify_echo_cancellation', String(targetEc));
+        storageSet('spytify_echo_cancellation', String(targetEc));
       } catch {}
     }
 
@@ -2018,7 +2019,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     selectedAudioOutputIdRef.current = deviceId;
     setSelectedAudioOutputId(deviceId);
     try {
-      localStorage.setItem('spytify_audio_output_id', deviceId);
+      storageSet('spytify_audio_output_id', deviceId);
     } catch {}
     const targetSink = (deviceId || '').trim();
     livekitVoice.setAudioOutputDevice(targetSink);
@@ -2035,7 +2036,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [isMemberListVisible, setIsMemberListVisible] = useState<boolean>(() => {
     try {
       if (typeof window !== 'undefined' && window.innerWidth < 1024) return false;
-      const saved = localStorage.getItem('spytify_member_list_visible');
+      const saved = storageGet('spytify_member_list_visible');
       return saved !== null ? saved === 'true' : true;
     } catch {
       return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
@@ -2046,7 +2047,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setIsMemberListVisible(prev => {
       const next = !prev;
       try {
-        localStorage.setItem('spytify_member_list_visible', String(next));
+        storageSet('spytify_member_list_visible', String(next));
       } catch {}
       return next;
     });
@@ -2147,7 +2148,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   // Local Mute for Me (Tắt tiếng cá nhân người khác khi họ ồn ào)
   const [locallyMutedUsers, setLocallyMutedUsers] = useState<Record<string, boolean>>(() => {
     try {
-      const saved = localStorage.getItem('spytify_locally_muted_users');
+      const saved = storageGet('spytify_locally_muted_users');
       return saved ? JSON.parse(saved) : {};
     } catch {
       return {};
@@ -2195,7 +2196,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const isMuting = !prev[targetUserId];
       const next = { ...prev, [targetUserId]: isMuting };
       try {
-        localStorage.setItem('spytify_locally_muted_users', JSON.stringify(next));
+        storageSet('spytify_locally_muted_users', JSON.stringify(next));
       } catch {}
       const el = remoteAudioRef.current.get(targetUserId);
       if (el) {
@@ -2798,7 +2799,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   const [registeredUsers, setRegisteredUsers] = useState<CommunityUserProfile[]>(() => {
     try {
-      const saved = localStorage.getItem('spytify_registered_users');
+      const saved = storageGet('spytify_registered_users');
       if (saved) {
         const parsed: CommunityUserProfile[] = JSON.parse(saved);
         // Exclude fake/injected custom users from earlier searches; reset non-bot users to offline & followsCurrentUser=false until cloud sync
@@ -2813,7 +2814,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         INITIAL_USERS.forEach(u => map.set(u.id, u));
         filtered.forEach(u => map.set(u.id, { ...map.get(u.id), ...u }));
         const merged = Array.from(map.values());
-        localStorage.setItem('spytify_registered_users', JSON.stringify(merged));
+        storageSet('spytify_registered_users', JSON.stringify(merged));
         return merged;
       }
     } catch {}
@@ -2885,7 +2886,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   // ──────── USER PRESENCE STATUS (ONLINE / BẬN / VÔ HÌNH) & SERVER NICKNAMES ────────
   const [myStatus, setMyStatus] = useState<'online' | 'dnd' | 'invisible'>(() => {
     try {
-      const s = localStorage.getItem('spytify_user_status');
+      const s = storageGet('spytify_user_status');
       if (s === 'online' || s === 'dnd' || s === 'invisible') return s;
     } catch {}
     return 'online';
@@ -2895,8 +2896,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     if (!currentUser?.id) return {};
     try {
       const s =
-        localStorage.getItem(`spytify_server_nicknames_${currentUser.id}`) ||
-        localStorage.getItem('spytify_server_nicknames');
+        storageGet(`spytify_server_nicknames_${currentUser.id}`) ||
+        storageGet('spytify_server_nicknames');
       if (s) return JSON.parse(s);
     } catch {}
     return {};
@@ -2910,8 +2911,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [myBio, setMyBio] = useState<string>(() => {
     try {
       const saved =
-        (currentUser?.id ? localStorage.getItem(`spytify_user_bio_${currentUser.id}`) : null) ||
-        localStorage.getItem('spytify_user_bio');
+        (currentUser?.id ? storageGet(`spytify_user_bio_${currentUser.id}`) : null) ||
+        storageGet('spytify_user_bio');
       if (saved) return saved;
       if (currentUser?.bio) return currentUser.bio;
     } catch {}
@@ -2928,8 +2929,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
     try {
       const saved =
-        localStorage.getItem(`spytify_user_bio_${currentUser.id}`) ||
-        localStorage.getItem('spytify_user_bio');
+        storageGet(`spytify_user_bio_${currentUser.id}`) ||
+        storageGet('spytify_user_bio');
       if (saved) setMyBio(saved);
     } catch {}
   }, [currentUser?.id, currentUser?.bio]);
@@ -2946,9 +2947,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setMyBio(trimmed);
     try {
       if (currentUser?.id) {
-        localStorage.setItem(`spytify_user_bio_${currentUser.id}`, trimmed);
+        storageSet(`spytify_user_bio_${currentUser.id}`, trimmed);
       }
-      localStorage.setItem('spytify_user_bio', trimmed);
+      storageSet('spytify_user_bio', trimmed);
     } catch {}
     onUpdateBio?.(trimmed);
     setIsBioModalOpen(false);
@@ -2966,9 +2967,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setMyUserThought(trimmed);
     try {
       if (currentUser?.id) {
-        localStorage.setItem(`spytify_user_thought_${currentUser.id}`, trimmed);
+        storageSet(`spytify_user_thought_${currentUser.id}`, trimmed);
       }
-      localStorage.setItem('spytify_user_thought', trimmed);
+      storageSet('spytify_user_thought', trimmed);
     } catch {}
     onUpdateThought?.(trimmed);
     if (activeChannelRef.current) {
@@ -3047,7 +3048,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const handleChangeMyStatus = (newStatus: 'online' | 'dnd' | 'invisible') => {
     setMyStatus(newStatus);
     try {
-      localStorage.setItem('spytify_user_status', newStatus);
+      storageSet('spytify_user_status', newStatus);
     } catch {}
     setIsStatusMenuOpen(false);
   };
@@ -3071,9 +3072,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       }
       try {
         if (currentUser?.id) {
-          localStorage.setItem(`spytify_server_nicknames_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_server_nicknames_${currentUser.id}`, JSON.stringify(next));
         }
-        localStorage.removeItem('spytify_server_nicknames');
+        storageRemove('spytify_server_nicknames');
       } catch {}
       return next;
     });
@@ -3132,7 +3133,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   // Server Mute Notifications (15m, 1h, 3h, 8h, 24h, hoặc cho đến khi mở lại)
   const [mutedServers, setMutedServers] = useState<Record<string, number>>(() => {
     try {
-      return JSON.parse(localStorage.getItem('spytify_muted_servers') || '{}');
+      return JSON.parse(storageGet('spytify_muted_servers') || '{}');
     } catch {
       return {};
     }
@@ -3152,7 +3153,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setMutedServers(prev => {
       const next = { ...prev, [srvId]: expiry };
       try {
-        localStorage.setItem('spytify_muted_servers', JSON.stringify(next));
+        storageSet('spytify_muted_servers', JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -3165,7 +3166,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = { ...prev };
       delete next[srvId];
       try {
-        localStorage.setItem('spytify_muted_servers', JSON.stringify(next));
+        storageSet('spytify_muted_servers', JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -3173,21 +3174,21 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   const [mutedChannels, setMutedChannels] = useState<Record<string, boolean>>(() => {
     try {
-      return JSON.parse(localStorage.getItem(`spytify_muted_channels_${currentUser?.id || 'guest'}`) || '{}');
+      return JSON.parse(storageGet(`spytify_muted_channels_${currentUser?.id || 'guest'}`) || '{}');
     } catch {
       return {};
     }
   });
   const [hideMutedChannelsByServer, setHideMutedChannelsByServer] = useState<Record<string, boolean>>(() => {
     try {
-      return JSON.parse(localStorage.getItem(`spytify_hide_muted_channels_${currentUser?.id || 'guest'}`) || '{}');
+      return JSON.parse(storageGet(`spytify_hide_muted_channels_${currentUser?.id || 'guest'}`) || '{}');
     } catch {
       return {};
     }
   });
   const [serverNotificationModes, setServerNotificationModes] = useState<Record<string, 'all' | 'mentions' | 'none'>>(() => {
     try {
-      return JSON.parse(localStorage.getItem(`spytify_server_notification_modes_${currentUser?.id || 'guest'}`) || '{}');
+      return JSON.parse(storageGet(`spytify_server_notification_modes_${currentUser?.id || 'guest'}`) || '{}');
     } catch {
       return {};
     }
@@ -3203,7 +3204,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const key = getChannelMuteKey(serverId, channelId);
       const next = { ...prev, [key]: !prev[key] };
       try {
-        localStorage.setItem(`spytify_muted_channels_${currentUser?.id || 'guest'}`, JSON.stringify(next));
+        storageSet(`spytify_muted_channels_${currentUser?.id || 'guest'}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -3212,7 +3213,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setHideMutedChannelsByServer(prev => {
       const next = { ...prev, [serverId]: hide };
       try {
-        localStorage.setItem(`spytify_hide_muted_channels_${currentUser?.id || 'guest'}`, JSON.stringify(next));
+        storageSet(`spytify_hide_muted_channels_${currentUser?.id || 'guest'}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -3221,7 +3222,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setServerNotificationModes(prev => {
       const next = { ...prev, [serverId]: mode };
       try {
-        localStorage.setItem(`spytify_server_notification_modes_${currentUser?.id || 'guest'}`, JSON.stringify(next));
+        storageSet(`spytify_server_notification_modes_${currentUser?.id || 'guest'}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -3299,8 +3300,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       }
       const cached = (currentUser?.id ? AVATAR_PERSISTENT_CACHE.get(currentUser.id.toLowerCase()) : null) ||
                      (currentUser?.username ? AVATAR_PERSISTENT_CACHE.get(currentUser.username.toLowerCase()) : null) ||
-                     (currentUser?.id ? localStorage.getItem(`spytify_user_avatar_${currentUser.id}`) : null) ||
-                     (currentUser?.username ? localStorage.getItem(`spytify_user_avatar_${currentUser.username.toLowerCase()}`) : null);
+                     (currentUser?.id ? storageGet(`spytify_user_avatar_${currentUser.id}`) : null) ||
+                     (currentUser?.username ? storageGet(`spytify_user_avatar_${currentUser.username.toLowerCase()}`) : null);
       if (cached) return cached;
       return null;
     }
@@ -3340,7 +3341,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
 
     // 4. Persistent Cache (chống giật/nháy khi đồng bộ dữ liệu nền)
-    const cached = AVATAR_PERSISTENT_CACHE.get(lowerId) || localStorage.getItem(`spytify_user_avatar_${lowerId}`);
+    const cached = AVATAR_PERSISTENT_CACHE.get(lowerId) || storageGet(`spytify_user_avatar_${lowerId}`);
     if (cached) return cached;
 
     // 5. Fallback về avatar có sẵn truyền vào từ component cha/dữ liệu cục bộ
@@ -3496,13 +3497,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     if (!currentUser?.id) return new Set();
     try {
       const migratedKey = `spytify_follow_cloud_v2_${currentUser.id}`;
-      if (!localStorage.getItem(migratedKey)) {
-        localStorage.removeItem(`spytify_user_following_${currentUser.id}`);
-        localStorage.removeItem('spytify_user_following');
-        localStorage.setItem(migratedKey, '1');
+      if (!storageGet(migratedKey)) {
+        storageRemove(`spytify_user_following_${currentUser.id}`);
+        storageRemove('spytify_user_following');
+        storageSet(migratedKey, '1');
         return new Set();
       }
-      const saved = localStorage.getItem(`spytify_user_following_${currentUser.id}`);
+      const saved = storageGet(`spytify_user_following_${currentUser.id}`);
       if (saved) {
         const parsed: string[] = JSON.parse(saved);
         const filtered = parsed.filter(id => !id.startsWith('usr_custom_'));
@@ -3515,7 +3516,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   // Individual user volume scaling (0% - 100%, default 100%)
   const [userVolumes, setUserVolumes] = useState<Record<string, number>>(() => {
     try {
-      const saved = localStorage.getItem('spytify_user_volumes');
+      const saved = storageGet('spytify_user_volumes');
       if (saved) return JSON.parse(saved);
     } catch {}
     return {};
@@ -3535,12 +3536,12 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [myUserThought, setMyUserThought] = useState<string>(() => {
     try {
       if (currentUser?.id) {
-        return localStorage.getItem(`spytify_user_thought_${currentUser.id}`) ??
+        return storageGet(`spytify_user_thought_${currentUser.id}`) ??
           currentUser.thought ??
           currentUser.custom_status ??
           '';
       }
-      return localStorage.getItem('spytify_user_thought') ?? '';
+      return storageGet('spytify_user_thought') ?? '';
     } catch {
       return currentUser?.thought || currentUser?.custom_status || '';
     }
@@ -3548,7 +3549,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   useEffect(() => {
     if (!currentUser?.id) {
       try {
-        setMyUserThought(localStorage.getItem('spytify_user_thought') ?? '');
+        setMyUserThought(storageGet('spytify_user_thought') ?? '');
       } catch {
         setMyUserThought('');
       }
@@ -3556,7 +3557,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
 
     try {
-      const savedThought = localStorage.getItem(`spytify_user_thought_${currentUser.id}`);
+      const savedThought = storageGet(`spytify_user_thought_${currentUser.id}`);
       setMyUserThought(
         typeof currentUser.thought === 'string'
           ? currentUser.thought
@@ -3612,7 +3613,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [myBanner, setMyBanner] = useState<string | null>(() => {
     try {
       if (currentUser?.banner) return currentUser.banner;
-      if (currentUser?.id) return localStorage.getItem(`spytify_user_banner_${currentUser.id}`);
+      if (currentUser?.id) return storageGet(`spytify_user_banner_${currentUser.id}`);
       return null;
     } catch {
       return currentUser?.banner || null;
@@ -3621,7 +3622,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [myBannerColor, setMyBannerColor] = useState<string>(() => {
     try {
       if (currentUser?.banner_color) return currentUser.banner_color;
-      if (currentUser?.id) return localStorage.getItem(`spytify_user_banner_color_${currentUser.id}`) || '#27252a';
+      if (currentUser?.id) return storageGet(`spytify_user_banner_color_${currentUser.id}`) || '#27252a';
       return '#27252a';
     } catch {
       return currentUser?.banner_color || '#27252a';
@@ -3634,8 +3635,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       return;
     }
     try {
-      const savedBanner = localStorage.getItem(`spytify_user_banner_${currentUser.id}`);
-      const savedColor = localStorage.getItem(`spytify_user_banner_color_${currentUser.id}`);
+      const savedBanner = storageGet(`spytify_user_banner_${currentUser.id}`);
+      const savedColor = storageGet(`spytify_user_banner_color_${currentUser.id}`);
       setMyBanner(currentUser.banner !== undefined ? (currentUser.banner || null) : savedBanner);
       setMyBannerColor(currentUser.banner_color || savedColor || '#27252a');
     } catch {
@@ -3720,15 +3721,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
     setMyUserThought(trimmedThought);
     try {
-      localStorage.setItem(`spytify_user_thought_${currentUser.id}`, trimmedThought);
-      localStorage.setItem('spytify_user_thought', trimmedThought);
+      storageSet(`spytify_user_thought_${currentUser.id}`, trimmedThought);
+      storageSet('spytify_user_thought', trimmedThought);
     } catch {}
     onUpdateThought?.(trimmedThought);
 
     setMyBio(trimmedBio);
     try {
-      localStorage.setItem(`spytify_user_bio_${currentUser.id}`, trimmedBio);
-      localStorage.setItem('spytify_user_bio', trimmedBio);
+      storageSet(`spytify_user_bio_${currentUser.id}`, trimmedBio);
+      storageSet('spytify_user_bio', trimmedBio);
     } catch {}
     onUpdateBio?.(trimmedBio);
 
@@ -3999,16 +4000,16 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const persistBotCurrentTrack = (track: RequestBotTrack | null) => {
     try {
       if (track) {
-        localStorage.setItem('spytify_request_bot_current', JSON.stringify(track));
+        storageSet('spytify_request_bot_current', JSON.stringify(track));
       } else {
-        localStorage.removeItem('spytify_request_bot_current');
+        storageRemove('spytify_request_bot_current');
       }
     } catch {}
   };
 
   const persistBotQueue = (q: RequestBotTrack[]) => {
     try {
-      localStorage.setItem('spytify_request_bot_queue', JSON.stringify(q));
+      storageSet('spytify_request_bot_queue', JSON.stringify(q));
     } catch {}
   };
 
@@ -4414,7 +4415,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const nextLoop = !botState.isLooping;
       updateServerRythmBot(selectedServer.id, targetBotId, prev => ({ ...prev, isLooping: nextLoop }));
       try {
-        localStorage.setItem('spytify_bot_loop_state', JSON.stringify(nextLoop));
+        storageSet('spytify_bot_loop_state', JSON.stringify(nextLoop));
       } catch {}
       sendBotChatMessage(
         nextLoop
@@ -4432,8 +4433,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       updateServerRythmBot(selectedServer.id, targetBotId, () => ({ ...EMPTY_DEMAND_BOT_STATE }));
       setVoiceParticipants(prev => prev.filter(p => !(p.id === targetBotId && (!p.serverId || p.serverId === selectedServer.id))));
       try {
-        localStorage.removeItem('spytify_request_bot_voice_channel');
-        localStorage.removeItem('spytify_request_bot_voice_server');
+        storageRemove('spytify_request_bot_voice_channel');
+        storageRemove('spytify_request_bot_voice_server');
       } catch {}
       persistBotCurrentTrack(null);
       persistBotQueue([]);
@@ -4481,8 +4482,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         updateServerRythmBot(selectedServer.id, targetBotId, () => ({ ...EMPTY_DEMAND_BOT_STATE }));
         setVoiceParticipants(prev => prev.filter(p => !(p.id === targetBotId && (!p.serverId || p.serverId === selectedServer.id))));
         try {
-          localStorage.removeItem('spytify_request_bot_voice_channel');
-          localStorage.removeItem('spytify_request_bot_voice_server');
+          storageRemove('spytify_request_bot_voice_channel');
+          storageRemove('spytify_request_bot_voice_server');
         } catch {}
         persistBotCurrentTrack(null);
         persistBotQueue([]);
@@ -4667,8 +4668,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
       if (targetVoiceChId) {
         try {
-          localStorage.setItem('spytify_request_bot_voice_channel', targetVoiceChId);
-          localStorage.setItem('spytify_request_bot_voice_server', targetVoiceSrvId);
+          storageSet('spytify_request_bot_voice_channel', targetVoiceChId);
+          storageSet('spytify_request_bot_voice_server', targetVoiceSrvId);
         } catch {}
       }
       playAudioChime('join');
@@ -4848,8 +4849,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
       if (targetVoiceChId) {
         try {
-          localStorage.setItem('spytify_request_bot_voice_channel', targetVoiceChId);
-          localStorage.setItem('spytify_request_bot_voice_server', targetVoiceSrvId);
+          storageSet('spytify_request_bot_voice_channel', targetVoiceChId);
+          storageSet('spytify_request_bot_voice_server', targetVoiceSrvId);
         } catch {}
       }
       playAudioChime('join');
@@ -5363,14 +5364,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
     try {
       const storageKey = `spytify_dm_messages_${log.roomId}`;
-      const raw = localStorage.getItem(storageKey);
+      const raw = storageGet(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           const next = parsed.map((m: any) =>
             m.id === log.messageId ? { ...m, content: nextContent } : m
           );
-          localStorage.setItem(storageKey, JSON.stringify(next));
+          storageSet(storageKey, JSON.stringify(next));
         }
       }
     } catch {}
@@ -5482,7 +5483,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [hiddenDmUserIds, setHiddenDmUserIds] = useState<string[]>(() => {
     if (!currentUser?.id) return [];
     try {
-      const raw = localStorage.getItem(`spytify_hidden_dm_threads_${currentUser.id}`);
+      const raw = storageGet(`spytify_hidden_dm_threads_${currentUser.id}`);
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
@@ -5494,7 +5495,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     if (!currentUser?.id) return [];
     const seeded = new Set<string>();
     try {
-      const raw = localStorage.getItem(`spytify_chatted_dm_users_${currentUser.id}`);
+      const raw = storageGet(`spytify_chatted_dm_users_${currentUser.id}`);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) parsed.forEach(id => id && seeded.add(String(id)));
@@ -5502,7 +5503,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (!key || !key.startsWith('spytify_dm_messages_dm_')) continue;
-        const val = localStorage.getItem(key);
+        const val = storageGet(key);
         if (!val || val === '[]') continue;
         const parts = key.replace('spytify_dm_messages_dm_', '').split('__');
         if (parts.length === 2) {
@@ -5521,7 +5522,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
     const seeded = new Set<string>();
     try {
-      const raw = localStorage.getItem(`spytify_chatted_dm_users_${currentUser.id}`);
+      const raw = storageGet(`spytify_chatted_dm_users_${currentUser.id}`);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) parsed.forEach(id => id && seeded.add(String(id)));
@@ -5529,7 +5530,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (!key || !key.startsWith('spytify_dm_messages_dm_')) continue;
-        const val = localStorage.getItem(key);
+        const val = storageGet(key);
         if (!val || val === '[]') continue;
         const parts = key.replace('spytify_dm_messages_dm_', '').split('__');
         if (parts.length === 2) {
@@ -5558,7 +5559,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       if (!changed) return prev;
       const next = Array.from(prevSet);
       try {
-        localStorage.setItem(`spytify_chatted_dm_users_${currentUser.id}`, JSON.stringify(next));
+        storageSet(`spytify_chatted_dm_users_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -5568,7 +5569,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [dmLastActivityAt, setDmLastActivityAt] = useState<Record<string, number>>(() => {
     if (!currentUser?.id) return {};
     try {
-      const raw = localStorage.getItem(`spytify_dm_last_activity_${currentUser.id}`);
+      const raw = storageGet(`spytify_dm_last_activity_${currentUser.id}`);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
@@ -5580,7 +5581,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       return;
     }
     try {
-      const raw = localStorage.getItem(`spytify_dm_last_activity_${currentUser.id}`);
+      const raw = storageGet(`spytify_dm_last_activity_${currentUser.id}`);
       setDmLastActivityAt(raw ? JSON.parse(raw) : {});
     } catch {
       setDmLastActivityAt({});
@@ -5593,7 +5594,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setDmLastActivityAt(prev => {
       const next = { ...prev, [partnerId]: now };
       try {
-        localStorage.setItem(`spytify_dm_last_activity_${currentUser.id}`, JSON.stringify(next));
+        storageSet(`spytify_dm_last_activity_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -5638,7 +5639,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [unreadDmCounts, setUnreadDmCounts] = useState<Record<string, number>>(() => {
     if (!currentUser?.id) return {};
     try {
-      const raw = localStorage.getItem(`spytify_unread_dm_${currentUser.id}`);
+      const raw = storageGet(`spytify_unread_dm_${currentUser.id}`);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
@@ -5647,7 +5648,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [unreadChannelCounts, setUnreadChannelCounts] = useState<Record<string, number>>(() => {
     if (!currentUser?.id) return {};
     try {
-      const raw = localStorage.getItem(`spytify_unread_ch_${currentUser.id}`);
+      const raw = storageGet(`spytify_unread_ch_${currentUser.id}`);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
@@ -5656,7 +5657,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [firstUnreadMessageIds, setFirstUnreadMessageIds] = useState<Record<string, string>>(() => {
     if (!currentUser?.id) return {};
     try {
-      const raw = localStorage.getItem(`spytify_unread_first_msg_${currentUser.id}`);
+      const raw = storageGet(`spytify_unread_first_msg_${currentUser.id}`);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
@@ -5722,7 +5723,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         }
         if (changed) {
           try {
-            localStorage.setItem(`spytify_unread_dm_${currentUser.id}`, JSON.stringify(next));
+            storageSet(`spytify_unread_dm_${currentUser.id}`, JSON.stringify(next));
           } catch {}
           return next;
         }
@@ -5742,7 +5743,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         }
         if (changed) {
           try {
-            localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
+            storageSet(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
           } catch {}
           return next;
         }
@@ -5759,7 +5760,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         }
         if (changed) {
           try {
-            localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
+            storageSet(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
           } catch {}
           return next;
         }
@@ -5772,7 +5773,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     if (!currentUser?.id) return;
     try {
       const arr = Array.from(seenMessageIdsRef.current).slice(-3000);
-      localStorage.setItem(`spytify_seen_msg_ids_${currentUser.id}`, JSON.stringify(arr));
+      storageSet(`spytify_seen_msg_ids_${currentUser.id}`, JSON.stringify(arr));
     } catch {}
   };
 
@@ -5807,7 +5808,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = { ...prev };
       delete next[friendId];
       try {
-        localStorage.setItem(`spytify_unread_dm_${currentUser.id}`, JSON.stringify(next));
+        storageSet(`spytify_unread_dm_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -5840,7 +5841,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = { ...prev };
       delete next[channelId];
       try {
-        localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
+        storageSet(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -5849,7 +5850,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = { ...prev };
       delete next[channelId];
       try {
-        localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
+        storageSet(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -5870,7 +5871,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setUnreadChannelCounts(prev => {
       const next = { ...prev, [channelId]: (prev[channelId] || 0) + 1 };
       try {
-        localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
+        storageSet(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -5878,7 +5879,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       if (prev[channelId]) return prev;
       const next = { ...prev, [channelId]: message.id };
       try {
-        localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
+        storageSet(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -5887,7 +5888,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const getPreferredServerChannel = (server: CommunityServer, userId?: string) => {
     if (userId) {
       try {
-        const lastChannelId = localStorage.getItem(`spytify_last_chat_channel_${userId}_${server.id}`);
+        const lastChannelId = storageGet(`spytify_last_chat_channel_${userId}_${server.id}`);
         const lastChannel = server.channels.find(channel => channel.id === lastChannelId && channel.type !== 'voice');
         if (lastChannel) return lastChannel;
       } catch {}
@@ -6110,7 +6111,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           if (validChIds.has(k) && v > 0) next[k] = v;
         });
         try {
-          localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -6120,7 +6121,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           if (validChIds.has(k)) next[k] = v;
         });
         try {
-          localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -6147,7 +6148,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         next.add(userId);
       }
       try {
-        localStorage.setItem(`spytify_user_following_${currentUser.id}`, JSON.stringify(Array.from(next)));
+        storageSet(`spytify_user_following_${currentUser.id}`, JSON.stringify(Array.from(next)));
       } catch {}
       return next;
     });
@@ -6224,7 +6225,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             },
           ];
       try {
-        localStorage.setItem('spytify_registered_users', JSON.stringify(updated));
+        storageSet('spytify_registered_users', JSON.stringify(updated));
       } catch {}
       return updated;
     });
@@ -6233,7 +6234,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = new Set(prev);
       next.add(edge.followerId);
       try {
-        localStorage.setItem(`spytify_user_following_${currentUser.id}`, JSON.stringify(Array.from(next)));
+        storageSet(`spytify_user_following_${currentUser.id}`, JSON.stringify(Array.from(next)));
       } catch {}
       return next;
     });
@@ -6331,7 +6332,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           };
           setRegisteredUsers(prev => {
             const next = [...prev.filter(u => u.id !== target!.id), target!];
-            localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+            storageSet('spytify_registered_users', JSON.stringify(next));
             return next;
           });
         }
@@ -6351,7 +6352,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = new Set(prev);
       next.add(target!.id);
       if (currentUser?.id) {
-        localStorage.setItem(`spytify_user_following_${currentUser.id}`, JSON.stringify(Array.from(next)));
+        storageSet(`spytify_user_following_${currentUser.id}`, JSON.stringify(Array.from(next)));
       }
       return next;
     });
@@ -6781,7 +6782,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         delete next[selectedServer.id];
       }
       try {
-        localStorage.setItem('spytify_server_nicknames', JSON.stringify(next));
+        storageSet('spytify_server_nicknames', JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -6803,7 +6804,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       }
       try {
         if (currentUser?.id) {
-          localStorage.setItem(`spytify_server_nicknames_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_server_nicknames_${currentUser.id}`, JSON.stringify(next));
         }
       } catch {}
       return next;
@@ -6857,7 +6858,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         });
         try {
           if (currentUser?.id) {
-            localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
+            storageSet(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next));
           }
         } catch {}
         return next;
@@ -6947,7 +6948,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         ? prev.map(u => (u.id === botId ? { ...u, ...savedBotProfile } : u))
         : [...prev, savedBotProfile];
       try {
-        localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+        storageSet('spytify_registered_users', JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -7067,7 +7068,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       setRegisteredUsers(prev => {
         const next = prev.filter(u => u.id !== botId);
         try {
-          localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+          storageSet('spytify_registered_users', JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -7170,7 +7171,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       if (!changed) return prev;
       const next = Array.from(byId.values());
       try {
-        localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+        storageSet('spytify_registered_users', JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -7191,14 +7192,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const key = `spytify_pending_server_updates_${currentUser.id}`;
       let pending: Record<string, CommunityServer> = {};
       try {
-        const stored = JSON.parse(localStorage.getItem(key) || '{}');
+        const stored = JSON.parse(storageGet(key) || '{}');
         if (stored && typeof stored === 'object' && !Array.isArray(stored)) pending = stored;
       } catch (error) {
         console.warn('Could not read deferred server updates; replacing the invalid queue:', error);
       }
       pending[updatedSrv.id] = updatedSrv;
       try {
-        localStorage.setItem(key, JSON.stringify(pending));
+        storageSet(key, JSON.stringify(pending));
       } catch (error) {
         console.warn('Could not queue the deferred server update; syncing it immediately instead:', error);
         pushCloudServer(updatedSrv).catch(() => {});
@@ -7223,7 +7224,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     const key = `spytify_pending_server_updates_${currentUser.id}`;
     let queued: Record<string, CommunityServer> = {};
     try {
-      const stored = JSON.parse(localStorage.getItem(key) || '{}');
+      const stored = JSON.parse(storageGet(key) || '{}');
       if (stored && typeof stored === 'object' && !Array.isArray(stored)) queued = stored;
     } catch (error) {
       console.warn('Could not read deferred server updates; replacing the invalid queue:', error);
@@ -7255,7 +7256,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
     let latest: Record<string, CommunityServer> = {};
     try {
-      const stored = JSON.parse(localStorage.getItem(key) || '{}');
+      const stored = JSON.parse(storageGet(key) || '{}');
       if (stored && typeof stored === 'object' && !Array.isArray(stored)) latest = stored;
     } catch (error) {
       console.warn('Could not re-read deferred server updates after syncing:', error);
@@ -7268,9 +7269,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     });
     try {
       if (Object.keys(latest).length > 0) {
-        localStorage.setItem(key, JSON.stringify(latest));
+        storageSet(key, JSON.stringify(latest));
       } else {
-        localStorage.removeItem(key);
+        storageRemove(key);
       }
     } catch (error) {
       console.warn('Could not clear synced deferred server updates:', error);
@@ -7744,7 +7745,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           }
         });
         if (changed && currentUser?.id) {
-          try { localStorage.setItem(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next)); } catch {}
+          try { storageSet(`spytify_unread_ch_${currentUser.id}`, JSON.stringify(next)); } catch {}
         }
         return changed ? next : prev;
       });
@@ -7758,7 +7759,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           }
         });
         if (changed && currentUser?.id) {
-          try { localStorage.setItem(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next)); } catch {}
+          try { storageSet(`spytify_unread_first_msg_${currentUser.id}`, JSON.stringify(next)); } catch {}
         }
         return changed ? next : prev;
       });
@@ -7881,7 +7882,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 : u
             );
             try {
-              localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+              storageSet('spytify_registered_users', JSON.stringify(next));
             } catch {}
             return next;
           }
@@ -7903,7 +7904,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         };
         const next = [...prev, newUser];
         try {
-          localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+          storageSet('spytify_registered_users', JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -8108,11 +8109,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     // Lưu vào bộ nhớ cục bộ phía người gửi để hiển thị ngay trong cuộc hội thoại DM
     const dmStorageKey = `spytify_dm_messages_${dmRoom}`;
     try {
-      const raw = localStorage.getItem(dmStorageKey);
+      const raw = storageGet(dmStorageKey);
       const existing: CommunityMessage[] = raw ? JSON.parse(raw) : [];
       if (!existing.some(m => m.id === dmInviteMsg.id)) {
         const updated = [...existing, dmInviteMsg].slice(-MAX_CHAT_MESSAGES_LIMIT);
-        localStorage.setItem(dmStorageKey, JSON.stringify(updated));
+        storageSet(dmStorageKey, JSON.stringify(updated));
       }
     } catch {}
 
@@ -10804,22 +10805,22 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
     // Tải trạng thái số tin nhắn chưa đọc & danh sách ID tin nhắn đã xem của tài khoản
     try {
-      const savedSeen = localStorage.getItem(`spytify_seen_msg_ids_${currentUser.id}`);
+      const savedSeen = storageGet(`spytify_seen_msg_ids_${currentUser.id}`);
       seenMessageIdsRef.current = savedSeen ? new Set(JSON.parse(savedSeen)) : new Set();
     } catch {
       seenMessageIdsRef.current = new Set();
     }
     try {
-      const savedUnreadDm = localStorage.getItem(`spytify_unread_dm_${currentUser.id}`);
+      const savedUnreadDm = storageGet(`spytify_unread_dm_${currentUser.id}`);
       setUnreadDmCounts(savedUnreadDm ? JSON.parse(savedUnreadDm) : {});
     } catch {
       setUnreadDmCounts({});
     }
     try {
-      const savedUnreadCh = localStorage.getItem(`spytify_unread_ch_${currentUser.id}`);
+      const savedUnreadCh = storageGet(`spytify_unread_ch_${currentUser.id}`);
       const unreadCounts: Record<string, number> = savedUnreadCh ? JSON.parse(savedUnreadCh) : {};
       setUnreadChannelCounts(unreadCounts);
-      const savedFirstUnread = localStorage.getItem(`spytify_unread_first_msg_${currentUser.id}`);
+      const savedFirstUnread = storageGet(`spytify_unread_first_msg_${currentUser.id}`);
       const firstUnreadIds: Record<string, string> = savedFirstUnread ? JSON.parse(savedFirstUnread) : {};
       setFirstUnreadMessageIds(firstUnreadIds);
       if (userServers.length > 0) {
@@ -10866,7 +10867,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
 
     try {
-      const savedMsgs = localStorage.getItem(`spytify_server_messages_${currentUser.id}`);
+      const savedMsgs = storageGet(`spytify_server_messages_${currentUser.id}`);
       const parsedMsgs: CommunityMessage[] = (savedMsgs ? JSON.parse(savedMsgs) : []).map(
         (m: CommunityMessage) => normalizeOfficialWelcomeMessage(m)
       );
@@ -10882,7 +10883,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
 
     try {
-      const savedNicks = localStorage.getItem(`spytify_server_nicknames_${currentUser.id}`);
+      const savedNicks = storageGet(`spytify_server_nicknames_${currentUser.id}`);
       setServerNicknames(savedNicks ? JSON.parse(savedNicks) : {});
     } catch {
       setServerNicknames({});
@@ -10890,13 +10891,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
     try {
       const migratedKey = `spytify_follow_cloud_v2_${currentUser.id}`;
-      if (!localStorage.getItem(migratedKey)) {
-        localStorage.removeItem(`spytify_user_following_${currentUser.id}`);
-        localStorage.removeItem('spytify_user_following');
-        localStorage.setItem(migratedKey, '1');
+      if (!storageGet(migratedKey)) {
+        storageRemove(`spytify_user_following_${currentUser.id}`);
+        storageRemove('spytify_user_following');
+        storageSet(migratedKey, '1');
         setFollowingUserIds(new Set());
       } else {
-        const savedFollow = localStorage.getItem(`spytify_user_following_${currentUser.id}`);
+        const savedFollow = storageGet(`spytify_user_following_${currentUser.id}`);
         if (savedFollow) {
           const parsed: string[] = JSON.parse(savedFollow);
           setFollowingUserIds(new Set(parsed.filter(id => !id.startsWith('usr_custom_'))));
@@ -10937,11 +10938,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     // Lưu tin nhắn vào bộ nhớ cục bộ của phòng DM đó
     const storageKey = `spytify_dm_messages_${roomId}`;
     try {
-      const raw = localStorage.getItem(storageKey);
+      const raw = storageGet(storageKey);
       const existing: CommunityMessage[] = raw ? JSON.parse(raw) : [];
       if (!existing.some(m => m.id === msg.id)) {
         const updated = [...existing, msg].slice(-MAX_CHAT_MESSAGES_LIMIT);
-        localStorage.setItem(storageKey, JSON.stringify(updated));
+        storageSet(storageKey, JSON.stringify(updated));
       }
     } catch {}
 
@@ -10951,7 +10952,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = prev.filter(id => id !== senderId);
       try {
         if (currentUser?.id) {
-          localStorage.setItem(`spytify_hidden_dm_threads_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_hidden_dm_threads_${currentUser.id}`, JSON.stringify(next));
         }
       } catch {}
       return next;
@@ -11004,7 +11005,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       setUnreadDmCounts(prev => {
         const next = { ...prev, [senderId]: (prev[senderId] || 0) + 1 };
         try {
-          localStorage.setItem(`spytify_unread_dm_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_unread_dm_${currentUser.id}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -11025,7 +11026,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
     const syncIncomingCloudDms = async (isFirstSync = false) => {
       try {
-        const dmSyncSince = localStorage.getItem(dmSyncCursorKey) || undefined;
+        const dmSyncSince = storageGet(dmSyncCursorKey) || undefined;
         const [incomingRows, partnerIds, readStateRes] = await Promise.all([
           fetchIncomingCloudDirectMessages(currentUser.id, dmSyncSince),
           isFirstSync ? fetchCloudDmPartners(currentUser.id) : Promise.resolve([] as string[]),
@@ -11101,11 +11102,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             .catch(() => {});
         }
         const initFlagKey = `spytify_seen_dm_init_${currentUser.id}`;
-        const isAlreadyInitialized = Boolean(localStorage.getItem(initFlagKey));
+        const isAlreadyInitialized = Boolean(storageGet(initFlagKey));
         if (!incomingRows.length) {
           if (isFirstSync && !dmSyncSince) {
             try {
-              localStorage.setItem(initFlagKey, '1');
+              storageSet(initFlagKey, '1');
             } catch {}
           }
           return;
@@ -11169,14 +11170,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         }
         if (!isAlreadyInitialized) {
           try {
-            localStorage.setItem(initFlagKey, '1');
+            storageSet(initFlagKey, '1');
           } catch {}
         }
         const latestSentAt = incomingRows.reduce(
           (latest, row) => (row.sent_at && row.sent_at > latest ? row.sent_at : latest),
           dmSyncSince || ''
         );
-        if (latestSentAt) localStorage.setItem(dmSyncCursorKey, latestSentAt);
+        if (latestSentAt) storageSet(dmSyncCursorKey, latestSentAt);
       } catch (error) {
         console.warn('Cloud incoming direct-message sync failed:', error);
       }
@@ -11192,7 +11193,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         let profileSyncSince = '1970-01-01T00:00:00.000Z';
         if (syncProfileChanges) {
           try {
-            profileSyncSince = localStorage.getItem(profileSyncCursorKey) || profileSyncSince;
+            profileSyncSince = storageGet(profileSyncCursorKey) || profileSyncSince;
           } catch {}
         }
         const [cloudProfiles, profileUpdates, followGraph, serverInvites, serverAudit, officialSrv] = await Promise.all([
@@ -11209,12 +11210,12 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         if (!isMounted) return;
         if (syncProfileChanges) {
           try {
-            localStorage.setItem(profileSyncCursorKey, profileSyncStartedAt);
+            storageSet(profileSyncCursorKey, profileSyncStartedAt);
           } catch {}
         }
         if (serverAudit.syncCursor) {
           try {
-            localStorage.setItem(serverAuditCursorKey, serverAudit.syncCursor);
+            storageSet(serverAuditCursorKey, serverAudit.syncCursor);
           } catch {}
         }
 
@@ -11231,16 +11232,16 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             setMyBannerColor(ownProfileUpdate.banner_color);
           }
           try {
-            localStorage.setItem(`spytify_user_bio_${currentUser.id}`, bio);
-            localStorage.setItem('spytify_user_bio', bio);
-            localStorage.setItem(`spytify_user_thought_${currentUser.id}`, thought);
-            localStorage.setItem('spytify_user_thought', thought);
+            storageSet(`spytify_user_bio_${currentUser.id}`, bio);
+            storageSet('spytify_user_bio', bio);
+            storageSet(`spytify_user_thought_${currentUser.id}`, thought);
+            storageSet('spytify_user_thought', thought);
             if (ownProfileUpdate.banner !== undefined) {
-              if (ownProfileUpdate.banner) localStorage.setItem(`spytify_user_banner_${currentUser.id}`, ownProfileUpdate.banner);
-              else localStorage.removeItem(`spytify_user_banner_${currentUser.id}`);
+              if (ownProfileUpdate.banner) storageSet(`spytify_user_banner_${currentUser.id}`, ownProfileUpdate.banner);
+              else storageRemove(`spytify_user_banner_${currentUser.id}`);
             }
             if (ownProfileUpdate.banner_color) {
-              localStorage.setItem(`spytify_user_banner_color_${currentUser.id}`, ownProfileUpdate.banner_color);
+              storageSet(`spytify_user_banner_color_${currentUser.id}`, ownProfileUpdate.banner_color);
             }
           } catch {}
           onCloudProfileUpdate?.({
@@ -11428,7 +11429,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             if (id && !id.startsWith('usr_custom_')) merged.add(id);
           });
           try {
-            localStorage.setItem(
+            storageSet(
               `spytify_user_following_${currentUser.id}`,
               JSON.stringify(Array.from(merged))
             );
@@ -11571,13 +11572,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
             const nextList = Array.from(byId.values());
             try {
-              localStorage.setItem('spytify_registered_users', JSON.stringify(nextList));
+              storageSet('spytify_registered_users', JSON.stringify(nextList));
             } catch {
               try {
                 const compactList = nextList.map(u =>
                   u.banner && u.banner.startsWith('data:') ? { ...u, banner: null } : u
                 );
-                localStorage.setItem('spytify_registered_users', JSON.stringify(compactList));
+                storageSet('spytify_registered_users', JSON.stringify(compactList));
               } catch {}
             }
             // Cập nhật ngay activeDmFriend nếu có profile mới từ Cloud
@@ -11631,13 +11632,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 });
                 if (!changed) return prev;
                 try {
-                  localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+                  storageSet('spytify_registered_users', JSON.stringify(next));
                 } catch {
                   try {
                     const compact = next.map(u =>
                       u.banner && u.banner.startsWith('data:') ? { ...u, banner: null } : u
                     );
-                    localStorage.setItem('spytify_registered_users', JSON.stringify(compact));
+                    storageSet('spytify_registered_users', JSON.stringify(compact));
                   } catch {}
                 }
                 return next;
@@ -12376,13 +12377,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         });
         const next = Array.from(byId.values());
         try {
-          localStorage.setItem('spytify_registered_users', JSON.stringify(next));
+          storageSet('spytify_registered_users', JSON.stringify(next));
         } catch {
           try {
             const compactNext = next.map(u =>
               u.banner && u.banner.startsWith('data:') ? { ...u, banner: null } : u
             );
-            localStorage.setItem('spytify_registered_users', JSON.stringify(compactNext));
+            storageSet('spytify_registered_users', JSON.stringify(compactNext));
           } catch {}
         }
         return next;
@@ -12559,7 +12560,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setIsChatScrolledFromBottom(false);
     if (currentUser?.id && channel.type !== 'voice') {
       try {
-        localStorage.setItem(`spytify_last_chat_channel_${currentUser.id}_${serverId}`, channel.id);
+        storageSet(`spytify_last_chat_channel_${currentUser.id}_${serverId}`, channel.id);
       } catch {}
     }
     setCreatingChannelState(null);
@@ -14377,7 +14378,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const handleMicVolumeChange = (newVol: number) => {
     micVolumeRef.current = newVol;
     setMicVolume(newVol);
-    localStorage.setItem('spytify_mic_volume', String(newVol));
+    storageSet('spytify_mic_volume', String(newVol));
     if (micGainRef.current && audioContextRef.current) {
       try {
         micGainRef.current.gain.setValueAtTime(newVol / 100, audioContextRef.current.currentTime);
@@ -14392,7 +14393,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   const handleSpeakerVolumeChange = (newVol: number) => {
     setSpeakerVolume(newVol);
-    localStorage.setItem('spytify_speaker_volume', String(newVol));
+    storageSet('spytify_speaker_volume', String(newVol));
   };
 
   const playSpeakerTestSound = async (vol?: number) => {
@@ -14979,7 +14980,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setDmMessages(prev => {
       const next = prev.filter(m => parseMsgTimestamp(m.created_at, m.id) >= thresholdMs);
       try {
-        localStorage.setItem(`spytify_dm_messages_${roomId}`, JSON.stringify(next));
+        storageSet(`spytify_dm_messages_${roomId}`, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -14992,7 +14993,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       setCurrentDmAutoDeleteHours(0);
       return;
     }
-    const localVal = Number(localStorage.getItem(`spytify_dm_auto_delete_${currentDmRoomId}`)) || 0;
+    const localVal = Number(storageGet(`spytify_dm_auto_delete_${currentDmRoomId}`)) || 0;
     const initialHours = (localVal === -1 || localVal === 6 || localVal === 12 || localVal === 24) ? localVal : 0;
     setCurrentDmAutoDeleteHours(initialHours as 0 | -1 | 6 | 12 | 24);
     if (initialHours > 0 || initialHours === -1) {
@@ -15003,7 +15004,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       if (cloudHours === 0 || cloudHours === -1 || cloudHours === 6 || cloudHours === 12 || cloudHours === 24) {
         setCurrentDmAutoDeleteHours(cloudHours as 0 | -1 | 6 | 12 | 24);
         try {
-          localStorage.setItem(`spytify_dm_auto_delete_${currentDmRoomId}`, String(cloudHours));
+          storageSet(`spytify_dm_auto_delete_${currentDmRoomId}`, String(cloudHours));
         } catch {}
         if (cloudHours > 0 || cloudHours === -1) {
           purgeDmExpiredMessages(currentDmRoomId, cloudHours);
@@ -15028,7 +15029,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setCurrentDmAutoDeleteHours(hours);
     setShowDmSettingsMenu(false);
     try {
-      localStorage.setItem(`spytify_dm_auto_delete_${currentDmRoomId}`, String(hours));
+      storageSet(`spytify_dm_auto_delete_${currentDmRoomId}`, String(hours));
     } catch {}
     pushCloudDmAutoDelete(currentDmRoomId, hours).catch(() => {});
     const payload = { roomId: currentDmRoomId, hours };
@@ -15072,11 +15073,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     let isActiveRoom = true;
     const storageKey = `spytify_dm_messages_${currentDmRoomId}`;
     let localLoaded: CommunityMessage[] = [];
-    const localVal = Number(localStorage.getItem(`spytify_dm_auto_delete_${currentDmRoomId}`)) || 0;
+    const localVal = Number(storageGet(`spytify_dm_auto_delete_${currentDmRoomId}`)) || 0;
     const initialHours = (localVal === 6 || localVal === 12 || localVal === 24) ? localVal : 0;
     const thresholdMs = initialHours > 0 ? Date.now() - initialHours * 3600 * 1000 : 0;
     try {
-      const raw = localStorage.getItem(storageKey);
+      const raw = storageGet(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
@@ -15146,9 +15147,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           const merged = Array.from(map.values()).slice(-MAX_CHAT_MESSAGES_LIMIT);
           try {
             if (merged.length > 0) {
-              localStorage.setItem(storageKey, JSON.stringify(merged));
+              storageSet(storageKey, JSON.stringify(merged));
             } else {
-              localStorage.removeItem(storageKey);
+              storageRemove(storageKey);
             }
           } catch {}
           markDmAsRead(activeDmFriend.id, merged);
@@ -15183,7 +15184,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         const h = (cloudHours === -1 || cloudHours === 6 || cloudHours === 12 || cloudHours === 24) ? cloudHours : 0;
         setCurrentDmAutoDeleteHours(h as 0 | -1 | 6 | 12 | 24);
         try {
-          localStorage.setItem(`spytify_dm_auto_delete_${currentDmRoomId}`, String(h));
+          storageSet(`spytify_dm_auto_delete_${currentDmRoomId}`, String(h));
         } catch {}
         if (h > 0 || h === -1) {
           purgeDmExpiredMessages(currentDmRoomId, h);
@@ -15257,7 +15258,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         if (prev.some(m => m.id === safePayload.id)) return prev;
         const next = [...prev, safePayload].slice(-MAX_CHAT_MESSAGES_LIMIT);
         try {
-          localStorage.setItem(storageKey, JSON.stringify(next));
+          storageSet(storageKey, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -15326,7 +15327,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = [...prev, friendId];
       try {
         if (currentUser?.id) {
-          localStorage.setItem(`spytify_hidden_dm_threads_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_hidden_dm_threads_${currentUser.id}`, JSON.stringify(next));
         }
       } catch {}
       return next;
@@ -15343,7 +15344,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setDmMessages(prev => {
       const next = prev.filter(m => m.id !== msgId);
       try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
+        storageSet(storageKey, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -15401,7 +15402,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         m.id === msgId ? { ...m, content: clean, edited: true, edit_history: nextEditHistory } : m
       );
       try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
+        storageSet(storageKey, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -15549,7 +15550,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           : m
       );
       try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
+        storageSet(storageKey, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -15822,7 +15823,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     setShowClearDmModal(false);
     setDmMessages([]);
     try {
-      localStorage.removeItem(`spytify_dm_messages_${targetRoomId}`);
+      storageRemove(`spytify_dm_messages_${targetRoomId}`);
     } catch {}
     clearCloudDirectMessages(targetRoomId)
       .then((ok) => {
@@ -15864,7 +15865,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       const next = prev.filter(id => id !== latestProfile.id);
       try {
         if (currentUser?.id) {
-          localStorage.setItem(`spytify_hidden_dm_threads_${currentUser.id}`, JSON.stringify(next));
+          storageSet(`spytify_hidden_dm_threads_${currentUser.id}`, JSON.stringify(next));
         }
       } catch {}
       return next;
@@ -16168,7 +16169,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           setDmMessages(prev => {
             const next = [...prev.slice(-(MAX_CHAT_MESSAGES_LIMIT - 1)), callLogMsg];
             try {
-              localStorage.setItem(storageKey, JSON.stringify(next));
+              storageSet(storageKey, JSON.stringify(next));
             } catch {}
             return next;
           });
@@ -16281,7 +16282,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       setDmMessages(prev => {
         const next = [...prev.slice(-(MAX_CHAT_MESSAGES_LIMIT - 1)), builtMsg];
         try {
-          localStorage.setItem(storageKey, JSON.stringify(next));
+          storageSet(storageKey, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -17529,7 +17530,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   if (isMutualFriend(u) || chattedDmUserIds.includes(u.id) || (unreadDmCounts[u.id] || 0) > 0 || activeDmFriend?.id === u.id) return true;
                   if (currentUser) {
                     const roomId = getDmRoomId(currentUser.id, u.id);
-                    const raw = localStorage.getItem(`spytify_dm_messages_${roomId}`);
+                    const raw = storageGet(`spytify_dm_messages_${roomId}`);
                     if (raw && raw !== '[]') return true;
                   }
                   return false;
@@ -18775,8 +18776,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                                 setMyUserThought('');
                                 setThoughtDraft('');
                                 try {
-                                  if (currentUser?.id) localStorage.removeItem(`spytify_user_thought_${currentUser.id}`);
-                                  localStorage.removeItem('spytify_user_thought');
+                                  if (currentUser?.id) storageRemove(`spytify_user_thought_${currentUser.id}`);
+                                  storageRemove('spytify_user_thought');
                                 } catch {}
                                 onUpdateThought?.('');
                                 if (activeChannelRef.current) {
@@ -24493,7 +24494,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           livekitVoice.setUserVolume(memberMenu.member.id, val / 100);
                           setUserVolumes(prev => {
                             const next = { ...prev, [memberMenu.member.id]: val };
-                            try { localStorage.setItem('spytify_user_volumes', JSON.stringify(next)); } catch {}
+                            try { storageSet('spytify_user_volumes', JSON.stringify(next)); } catch {}
                             return next;
                           });
                         }}
@@ -25771,7 +25772,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                         const val = clampMicSensitivity(parseInt(e.target.value, 10));
                         micSensitivityRef.current = val;
                         setMicSensitivity(val);
-                        localStorage.setItem('spytify_mic_sensitivity', String(val));
+                        storageSet('spytify_mic_sensitivity', String(val));
                       }}
                       style={{ accentColor }}
                       className="w-full h-2 rounded-lg appearance-none cursor-pointer bg-slate-200 dark:bg-white/10"
@@ -25977,7 +25978,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   handleSpeakerVolumeChange(100);
                   micSensitivityRef.current = DEFAULT_MIC_SENSITIVITY;
                   setMicSensitivity(DEFAULT_MIC_SENSITIVITY);
-                  localStorage.setItem('spytify_mic_sensitivity', String(DEFAULT_MIC_SENSITIVITY));
+                  storageSet('spytify_mic_sensitivity', String(DEFAULT_MIC_SENSITIVITY));
                   void applyLiveMicSettings({
                     deviceId: '',
                     noiseSuppression: true,
@@ -27909,9 +27910,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     setMyUserThought('');
                     try {
                       if (currentUser?.id) {
-                        localStorage.removeItem(`spytify_user_thought_${currentUser.id}`);
+                        storageRemove(`spytify_user_thought_${currentUser.id}`);
                       }
-                      localStorage.removeItem('spytify_user_thought');
+                      storageRemove('spytify_user_thought');
                     } catch {}
                     onUpdateThought?.('');
                     if (activeChannelRef.current) {
