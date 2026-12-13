@@ -905,7 +905,37 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   };
 
   const featured = trendingTracks[0] || CURATED_BY_CATEGORY.usuk[0];
-  const top10 = trendingTracks.slice(0, 10);
+  const top10 = useMemo(() => trendingTracks.slice(0, 10), [trendingTracks]);
+
+  // Stable handler wrappers so the memoized shelves/hero do not re-render on
+  // every Home state change (handlers are recreated each render otherwise).
+  const homeHandlersRef = useRef({
+    handleOpenArtistMix,
+    handlePlayArtistMixDirect,
+    handleOpenCombinedArtistMix,
+    handlePlayCombinedArtistMixDirect,
+    renderHoverShelfArrows,
+    handleAddCustomCreator,
+    recordCreatorView,
+  });
+  homeHandlersRef.current = {
+    handleOpenArtistMix,
+    handlePlayArtistMixDirect,
+    handleOpenCombinedArtistMix,
+    handlePlayCombinedArtistMixDirect,
+    renderHoverShelfArrows,
+    handleAddCustomCreator,
+    recordCreatorView,
+  };
+  const stableShelfHandlers = useMemo(() => ({
+    onOpenArtistMix: (artist: RecentArtistItem, palette: string) => homeHandlersRef.current.handleOpenArtistMix(artist, palette),
+    onPlayArtistMixDirect: (artist: RecentArtistItem, palette: string) => homeHandlersRef.current.handlePlayArtistMixDirect(artist, palette),
+    onOpenCombinedMix: (artist: RecentArtistItem, companions: RecentArtistItem[], palette: string) => homeHandlersRef.current.handleOpenCombinedArtistMix(artist, companions, palette),
+    onPlayCombinedMixDirect: (artist: RecentArtistItem, companions: RecentArtistItem[], palette: string) => homeHandlersRef.current.handlePlayCombinedArtistMixDirect(artist, companions, palette),
+    renderHoverArrows: () => homeHandlersRef.current.renderHoverShelfArrows(),
+    handleAddCustomCreator: (e: React.FormEvent) => homeHandlersRef.current.handleAddCustomCreator(e),
+    recordCreatorView: (handle: string) => homeHandlersRef.current.recordCreatorView(handle),
+  }), []);
 
   // Real-time local calendar day watcher so Daily Mix & Weekly Mix auto-rotate at 00:00 / Monday
   const [liveDayKey, setLiveDayKey] = useState<string>(() => getLocalDayInfo().dayKey);
@@ -1225,8 +1255,8 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
           language={language}
           accentColor={accentColor}
           focusIndex={heroIndex}
-          handlePlayArtistMixDirect={handlePlayArtistMixDirect}
-          handleOpenArtistMix={handleOpenArtistMix}
+          handlePlayArtistMixDirect={stableShelfHandlers.onPlayArtistMixDirect}
+          handleOpenArtistMix={stableShelfHandlers.onOpenArtistMix}
         />
 
       <ArtistShelf
@@ -1234,28 +1264,28 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         heroIndex={heroIndex}
         onSelectIndex={setHeroIndex}
         scrollRef={soloArtistsScrollRef}
-        renderHoverArrows={renderHoverShelfArrows}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
         loadingArtistMix={loadingArtistMix}
         loadingArtistName={loadingArtistName}
         artistTrackPreviews={artistTrackPreviews}
         language={language}
         accentColor={accentColor || "#ff2a55"}
         currentUser={currentUser}
-        onOpenArtistMix={handleOpenArtistMix}
-        onPlayArtistMixDirect={handlePlayArtistMixDirect}
+        onOpenArtistMix={stableShelfHandlers.onOpenArtistMix}
+        onPlayArtistMixDirect={stableShelfHandlers.onPlayArtistMixDirect}
       />
 
       {/* ─── VÙNG 2: YOUR TOP MIX (MIX CHUNG NHIỀU NGHỆ SĨ) ───────────────── */}
       <TopMixShelf
         recentArtists={recentArtists}
         scrollRef={recentArtistsScrollRef}
-        renderHoverArrows={renderHoverShelfArrows}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
         loadingArtistMix={loadingArtistMix}
         loadingArtistName={loadingArtistName}
         language={language}
         accentColor={accentColor || "#ff2a55"}
-        onOpenCombinedMix={handleOpenCombinedArtistMix}
-        onPlayCombinedMixDirect={handlePlayCombinedArtistMixDirect}
+        onOpenCombinedMix={stableShelfHandlers.onOpenCombinedMix}
+        onPlayCombinedMixDirect={stableShelfHandlers.onPlayCombinedMixDirect}
       />
 
       {/* ─── REDESIGNED TRENDING TOP 10 SHOWCASE ─────────────────────────── */}
@@ -1272,7 +1302,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         setIsCategoryMenuOpen={setIsCategoryMenuOpen}
         dropdownRef={categoryDropdownRef}
         scrollRef={top10ScrollRef}
-        renderHoverArrows={renderHoverShelfArrows}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
         fetchTrending={fetchTrending}
         formatTime={formatTime}
         currentTrack={currentTrack}
@@ -1295,7 +1325,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         creatorAvatars={creatorAvatars}
         creatorSuggestionList={creatorSuggestionList}
         scrollRef={creatorShelfScrollRef}
-        renderHoverArrows={renderHoverShelfArrows}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
         isAddingCreator={isAddingCreator}
         setIsAddingCreator={setIsAddingCreator}
         newCreatorInput={newCreatorInput}
@@ -1303,9 +1333,9 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         newCreatorError={newCreatorError}
         setNewCreatorError={setNewCreatorError}
         setActiveCreator={setActiveCreator}
-        handleAddCustomCreator={handleAddCustomCreator}
+        handleAddCustomCreator={stableShelfHandlers.handleAddCustomCreator}
         handleRemoveCustomCreator={handleRemoveCustomCreator}
-        recordCreatorView={recordCreatorView}
+        recordCreatorView={stableShelfHandlers.recordCreatorView}
         creatorVideos={creatorVideos}
         creatorLive={creatorLive}
       />
