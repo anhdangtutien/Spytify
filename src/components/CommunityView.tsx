@@ -103,6 +103,7 @@ import { useMemberSections } from '../community/hooks/useMemberSections';
 import { useMemberListVisibility } from '../community/hooks/useMemberListVisibility';
 import { useVoiceParticipants } from '../community/hooks/useVoiceParticipants';
 import { useChatMessages } from '../community/hooks/useChatMessages';
+import { useServersState } from '../community/hooks/useServersState';
 import { storageGet, storageSet, storageRemove } from '../community/storage';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
@@ -309,7 +310,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
   ], [language, accentColor]);
   // Load user-created custom servers scoped strictly to logged-in user (empty when logged out)
-  const [servers, setServers] = useState<CommunityServer[]>(() => loadUserServersFromStorage(currentUser?.id));
+  const {
+    servers,
+    setServers,
+    selectedServer,
+    setSelectedServer,
+    selectedChannel,
+    setSelectedChannel,
+  } = useServersState(currentUser?.id);
   const serversRef = useRef(servers);
   serversRef.current = servers;
 
@@ -412,35 +420,6 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     };
   }, [currentUser?.id]);
 
-  const [selectedServer, setSelectedServer] = useState<CommunityServer>(() => {
-    try {
-      const savedSrvId = sessionStorage.getItem('spytify_last_community_server');
-      if (savedSrvId) {
-        const found = servers.find(s => s.id === savedSrvId);
-        if (found) return found;
-      }
-    } catch {}
-    return servers[0] || EMPTY_SERVER_FALLBACK;
-  });
-  const [selectedChannel, setSelectedChannel] = useState<CommunityChannel>(() => {
-    const initialServer = selectedServer || servers[0] || EMPTY_SERVER_FALLBACK;
-    try {
-      const savedChId = sessionStorage.getItem('spytify_last_community_channel');
-      if (savedChId) {
-        const foundCh = initialServer.channels.find(c => c.id === savedChId);
-        if (foundCh) return foundCh;
-      }
-    } catch {}
-    return initialServer.channels.find(channel => channel.type === 'text') ||
-      initialServer.channels.find(channel => channel.type !== 'voice') ||
-      initialServer.channels[0];
-  });
-  useEffect(() => {
-    try {
-      if (selectedServer?.id) sessionStorage.setItem('spytify_last_community_server', selectedServer.id);
-      if (selectedChannel?.id) sessionStorage.setItem('spytify_last_community_channel', selectedChannel.id);
-    } catch {}
-  }, [selectedServer?.id, selectedChannel?.id]);
   const [isTextChannelsCollapsed, setIsTextChannelsCollapsed] = useState(false);
   const [isVoiceChannelsCollapsed, setIsVoiceChannelsCollapsed] = useState(false);
   const [draggedChannelId, setDraggedChannelId] = useState<string | null>(null);
