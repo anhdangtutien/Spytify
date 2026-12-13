@@ -3844,6 +3844,294 @@ fn dedupe_tracks(tracks: Vec<models::Track>, prefer_local: bool) -> Vec<models::
     }
     out
 }
+fn normalize_key_part(value: Option<&serde_json::Value>) -> String {
+    value
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Rust equivalent of `dedupeResults` in `weeklyMix.ts`: drop duplicates by
+/// (url_or_id) and (title::artist), capped at `limit`.
+#[tauri::command]
+fn dedupe_search_results(items: Vec<serde_json::Value>, limit: u32) -> Vec<serde_json::Value> {
+    use std::collections::HashSet;
+
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_titles: HashSet<String> = HashSet::new();
+    let mut out: Vec<serde_json::Value> = Vec::with_capacity(items.len().min(limit as usize));
+
+    for item in items {
+        if item.get("url_or_id").and_then(|v| v.as_str()).unwrap_or("").is_empty()
+            || item.get("title").and_then(|v| v.as_str()).unwrap_or("").is_empty()
+        {
+            continue;
+        }
+        let id_key = normalize_key_part(item.get("url_or_id"));
+        let title_key = format!(
+            "{}::{}",
+            normalize_key_part(item.get("title")),
+            normalize_key_part(item.get("artist"))
+        );
+        if seen_ids.contains(&id_key) || seen_titles.contains(&title_key) {
+            continue;
+        }
+        seen_ids.insert(id_key);
+        seen_titles.insert(title_key);
+        out.push(item);
+        if out.len() as u32 >= limit {
+            break;
+        }
+    }
+    out
+}
+
+/// Rust equivalent of `matchesArtistList` in `weeklyMix.ts`.
+#[tauri::command]
+fn matches_artist_list(artist_name: String, artist_targets: Vec<String>) -> bool {
+    let lower = artist_name.to_lowercase();
+    artist_targets.iter().any(|target| {
+        let clean = target.to_lowercase().trim().to_string();
+        clean.len() >= 2 && (lower.contains(&clean) || clean.contains(&lower))
+    })
+}
+fn json_str(value: &serde_json::Value, key: &str) -> String {
+    value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string()
+}
+
+fn normalize_source(value: &serde_json::Value) -> String {
+    let raw = value.as_str().unwrap_or("").trim().to_lowercase();
+    match raw.as_str() {
+        "local" | "youtube" | "soundcloud" | "audius" => raw,
+        _ => "youtube".to_string(),
+    }
+}
+
+fn to_search_result(t: &serde_json::Value, fallback_album: &str) -> serde_json::Value {
+    let artist = {
+        let a = json_str(t, "artist");
+        if a.is_empty() { "Unknown Artist".to_string() } else { a }
+    };
+    let album = {
+        let a = json_str(t, "album");
+        if a.is_empty() { fallback_album.to_string() } else { a }
+    };
+    let url_or_id = {
+        let u = json_str(t, "path_or_url");
+        if u.is_empty() { json_str(t, "id") } else { u }
+    };
+    let source = normalize_source(t.get("source").unwrap_or(&serde_json::Value::Null));
+    let thumbnail = t.get("cover_art").or_else(|| t.get("thumbnail")).cloned();
+    let duration_secs = t.get("duration_secs").and_then(|v| v.as_u64()).unwrap_or(200);
+
+    serde_json::json!({
+        "title": json_str(t, "title"),
+        "artist": artist,
+        "album": album,
+        "duration_secs": duration_secs,
+        "source": source,
+        "url_or_id": url_or_id,
+        "thumbnail": thumbnail,
+    })
+}
+
+fn history_to_search_result(h: &serde_json::Value) -> Option<serde_json::Value> {
+    let mut parsed: Option<serde_json::Value> = None;
+    if let Some(tj) = h.get("track_json") {
+        parsed = if let Some(s) = tj.as_str() {
+            serde_json::from_str(s).ok()
+        } else {
+            Some(tj.clone())
+        };
+    }
+    let url = {
+        let mut u = json_str(h, "path_or_url");
+        if u.is_empty() { if let Some(p) = &parsed { u = json_str(p, "path_or_url"); } }
+        if u.is_empty() { if let Some(p) = &parsed { u = json_str(p, "url_or_id"); } }
+        if u.is_empty() { u = json_str(h, "track_id"); }
+        u.trim().to_string()
+    };
+    let title = {
+        let mut t = json_str(h, "track_title");
+        if t.is_empty() { if let Some(p) = &parsed { t = json_str(p, "title"); } }
+        t.trim().to_string()
+    };
+    if url.is_empty() || title.is_empty() { return None; }
+
+    let artist = {
+        let mut a = json_str(h, "artist");
+        if a.is_empty() { if let Some(p) = &parsed { a = json_str(p, "artist"); } }
+        if a.is_empty() { a = "Unknown Artist".to_string(); }
+        a
+    };
+    let album = {
+        let mut a = parsed.as_ref().map(|p| json_str(p, "album")).unwrap_or_default();
+        if a.is_empty() { a = "Weekly Replay".to_string(); }
+        a
+    };
+    let thumbnail = parsed.as_ref().and_then(|p| {
+        ["thumbnail", "cover_art", "album_art_url"]
+            .iter()
+            .find_map(|k| p.get(k).and_then(|v| v.as_str()))
+            .map(|s| s.to_string())
+    }).or_else(|| h.get("cover_art").and_then(|v| v.as_str()).map(|s| s.to_string()));
+
+    Some(serde_json::json!({
+        "title": title,
+        "artist": artist,
+        "album": album,
+        "duration_secs": h.get("duration_secs").and_then(|v| v.as_u64()).or_else(|| parsed.as_ref().and_then(|p| p.get("duration_secs").and_then(|v| v.as_u64()))).unwrap_or(200),
+        "source": normalize_source(h.get("source").or_else(|| parsed.as_ref().and_then(|p| p.get("source"))).unwrap_or(&serde_json::Value::Null)),
+        "url_or_id": url,
+        "thumbnail": thumbnail,
+    }))
+}
+
+fn is_music_only(item: &serde_json::Value) -> bool {
+    if item.get("title").and_then(|v| v.as_str()).unwrap_or("").is_empty() { return false; }
+    if item.get("is_live").and_then(|v| v.as_bool()).unwrap_or(false) { return false; }
+    let marker = format!(
+        "{} {}",
+        json_str(item, "title").to_lowercase(),
+        json_str(item, "album").to_lowercase()
+    );
+    const MARKERS: [&str; 10] = [
+        "live stream", "livestream", "trực tiếp", "24/7", "lofi hip hop radio",
+        "live radio", "radio", "podcast", "full album", "full soundtrack",
+    ];
+    MARKERS.iter().any(|m| marker.contains(m))
+}
+
+fn is_music_key(title: &str, artist: &str) -> String {
+    let clean = |s: &str| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{}::{}", clean(title), clean(artist))
+}
+
+fn contains_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|kw| haystack.contains(kw))
+}
+
+/// Port of `buildMixPools` from `weeklyMix.ts` (pure filtering/ranking pool).
+#[tauri::command]
+fn build_mix_pools(
+    history: Vec<serde_json::Value>,
+    favorites: Vec<serde_json::Value>,
+    curated_by_category: serde_json::Value,
+    recent_artists: Vec<serde_json::Value>,
+) -> serde_json::Value {
+    use std::collections::{HashMap, HashSet};
+
+    let fav_results: Vec<serde_json::Value> = favorites
+        .iter()
+        .map(|t| to_search_result(t, "Weekly Mix"))
+        .filter(|r| is_music_only(r))
+        .collect();
+
+    let mut history_results: Vec<serde_json::Value> = Vec::new();
+    let mut play_freq: HashMap<String, (serde_json::Value, u32)> = HashMap::new();
+    for raw in &history {
+        if let Some(item) = history_to_search_result(raw) {
+            if !is_music_only(&item) { continue; }
+            let key = is_music_key(
+                item.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+                item.get("artist").and_then(|v| v.as_str()).unwrap_or(""),
+            );
+            match play_freq.get_mut(&key) {
+                Some(entry) => {
+                    entry.1 += 1;
+                    if entry.0.get("thumbnail").and_then(|v| v.as_str()).is_none() {
+                        if let Some(thumb) = item.get("thumbnail").and_then(|v| v.as_str()) {
+                            entry.0["thumbnail"] = serde_json::Value::String(thumb.to_string());
+                        }
+                    }
+                }
+                None => { play_freq.insert(key, (item.clone(), 1)); }
+            }
+            history_results.push(item);
+        }
+    }
+
+    let mut known_ids: HashSet<String> = HashSet::new();
+    let mut known_titles: HashSet<String> = HashSet::new();
+    for item in fav_results.iter().chain(history_results.iter()) {
+        if let Some(v) = item.get("url_or_id").and_then(|v| v.as_str()) {
+            if !v.is_empty() { known_ids.insert(v.to_lowercase()); }
+        }
+        let t = is_music_key(
+            item.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+            item.get("artist").and_then(|v| v.as_str()).unwrap_or(""),
+        );
+        if !t.ends_with("::") { known_titles.insert(t); }
+    }
+
+    let flat_curated: Vec<serde_json::Value> = curated_by_category
+        .as_object()
+        .map(|obj| obj.values().flat_map(|arr| arr.as_array().cloned().unwrap_or_default()).collect::<Vec<serde_json::Value>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| is_music_only(r))
+        .collect();
+    let all_curated = {
+        let mut v = flat_curated.clone();
+        v.truncate(140);
+        v
+    };
+
+    let top_artists: Vec<String> = recent_artists.iter().take(8).map(|a| json_str(a, "artist")).filter(|s| !s.is_empty()).collect();
+    let taste_curated: Vec<serde_json::Value> = all_curated.iter().filter(|t| {
+        let artist = json_str(t, "artist").to_lowercase();
+        top_artists.iter().any(|n| { let c = n.to_lowercase(); c.len() >= 2 && (artist.contains(&c) || c.contains(&artist)) })
+    }).cloned().collect();
+
+    let fresh: Vec<serde_json::Value> = all_curated.iter().filter(|t| {
+        let id = json_str(t, "url_or_id").to_lowercase();
+        let tk = is_music_key(
+            t.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+            t.get("artist").and_then(|v| v.as_str()).unwrap_or(""),
+        );
+        !known_ids.contains(&id) && !known_titles.contains(&tk)
+    }).cloned().collect();
+    let discovery = if fresh.len() >= 6 { fresh.clone() } else { all_curated.clone() };
+
+    let mut freq_vec: Vec<(serde_json::Value, u32)> = play_freq.into_values().collect();
+    freq_vec.sort_by(|a, b| b.1.cmp(&a.1));
+    let replay_ranked: Vec<serde_json::Value> = freq_vec.into_iter().map(|(item, _)| item).collect();
+
+    const CHILL_CATS: [&str; 5] = ["cortisol", "lofi", "working", "acoustic", "nightdrive"];
+    const ENERGY_CATS: [&str; 6] = ["nightdrive", "gym", "lockin", "edm", "hiphop", "phonk"];
+    const CHILL_KW: [&str; 13] = ["lofi", "lo-fi", "chill", "acoustic", "piano", "ambient", "sleep", "study", "focus", "rain", "ballad", "jazz", "cortisol"];
+    const ENERGY_KW: [&str; 13] = ["remix", "phonk", "edm", "trap", "drill", "gym", "workout", "drive", "night", "club", "house", "rock", "rap"];
+
+    let cat = curated_by_category.as_object();
+    let chill_curated: Vec<serde_json::Value> = CHILL_CATS.iter().flat_map(|c| cat.and_then(|o| o.get(*c)).and_then(|v| v.as_array()).cloned().unwrap_or_default()).filter(|r| is_music_only(r)).take(60).collect();
+    let energy_curated: Vec<serde_json::Value> = ENERGY_CATS.iter().flat_map(|c| cat.and_then(|o| o.get(*c)).and_then(|v| v.as_array()).cloned().unwrap_or_default()).filter(|r| is_music_only(r)).take(60).collect();
+    let chill_user: Vec<serde_json::Value> = fav_results.iter().chain(history_results.iter()).filter(|t| {
+        let combined = format!("{} {} {}", json_str(t, "title"), json_str(t, "artist"), json_str(t, "album")).to_lowercase();
+        contains_any(&combined, &CHILL_KW)
+    }).cloned().collect();
+    let energy_user: Vec<serde_json::Value> = fav_results.iter().chain(history_results.iter()).filter(|t| {
+        let combined = format!("{} {} {}", json_str(t, "title"), json_str(t, "artist"), json_str(t, "album")).to_lowercase();
+        contains_any(&combined, &ENERGY_KW)
+    }).cloned().collect();
+
+    serde_json::json!({
+        "favResults": fav_results,
+        "historyResults": history_results,
+        "allCuratedPool": all_curated,
+        "topArtistNames": top_artists,
+        "tasteCurated": taste_curated,
+        "discoverySource": discovery,
+        "replayRanked": replay_ranked,
+        "chillCuratedPool": chill_curated,
+        "chillUserPool": chill_user,
+        "energyCuratedPool": energy_curated,
+        "energyUserPool": energy_user,
+        "artistHighlight": top_artists.iter().take(2).cloned().collect::<Vec<_>>().join(" & "),
+    })
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4018,6 +4306,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             probe_audio_duration,
             dedupe_tracks,
+            dedupe_search_results,
+            matches_artist_list,
+            build_mix_pools,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,

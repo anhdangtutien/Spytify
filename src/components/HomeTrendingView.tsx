@@ -18,7 +18,7 @@ import {
 } from '../utils/artistAvatars';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 import { ArtistMixModal } from './ArtistMixModal';
-import { buildWeeklyMixAlbums, buildDailyMixAlbums, getLocalDayInfo, WeeklyMixAlbum } from '../utils/weeklyMix';
+import { buildWeeklyMixAlbums, buildDailyMixAlbums, buildWeeklyMixAlbumsNative, buildDailyMixAlbumsNative, getLocalDayInfo, WeeklyMixAlbum } from '../utils/weeklyMix';
 import { buildCombinedArtistMix, filterOutPlaylistCompilations } from '../utils/artistMixBuilder';
 
 const RADIO_CARD_PALETTES = [
@@ -1862,32 +1862,43 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     return () => window.clearInterval(timer);
   }, []);
 
-  const dailyMixAlbums: WeeklyMixAlbum[] = useMemo(
-    () =>
-      buildDailyMixAlbums({
-        history: userHistory,
-        favorites: userFavorites,
-        recentArtists,
-        curatedByCategory: CURATED_BY_CATEGORY,
-        language,
-        now: new Date(),
-      }),
-    [userHistory, userFavorites, recentArtists, language, liveDayKey]
-  );
+  const [dailyMixAlbums, setDailyMixAlbums] = useState<WeeklyMixAlbum[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    buildDailyMixAlbumsNative({
+      history: userHistory,
+      favorites: userFavorites,
+      recentArtists,
+      curatedByCategory: CURATED_BY_CATEGORY,
+      language,
+      now: new Date(),
+    }).then(result => {
+      if (!cancelled) setDailyMixAlbums(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userHistory, userFavorites, recentArtists, language, liveDayKey]);
 
-  const weeklyMixAlbums: WeeklyMixAlbum[] = useMemo(
-    () =>
-      buildWeeklyMixAlbums({
-        history: userHistory,
-        favorites: userFavorites,
-        recentArtists,
-        curatedByCategory: CURATED_BY_CATEGORY,
-        language,
-        now: new Date(),
-        userKey: currentUser?.id || currentUser?.username || 'guest',
-      }),
-    [userHistory, userFavorites, recentArtists, language, liveDayKey, currentUser?.id, currentUser?.username]
-  );
+  const [weeklyMixAlbums, setWeeklyMixAlbums] = useState<WeeklyMixAlbum[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    buildWeeklyMixAlbumsNative({
+      history: userHistory,
+      favorites: userFavorites,
+      recentArtists,
+      curatedByCategory: CURATED_BY_CATEGORY,
+      language,
+      now: new Date(),
+      userKey: currentUser?.id || currentUser?.username || 'guest',
+    }).then(result => {
+      if (!cancelled) setWeeklyMixAlbums(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userHistory, userFavorites, recentArtists, language, liveDayKey, currentUser?.id, currentUser?.username]);
+
 
   const renderEditorialMixShelf = (mixes: WeeklyMixAlbum[], seriesLabel: string) => {
     if (mixes.length === 0) return null;

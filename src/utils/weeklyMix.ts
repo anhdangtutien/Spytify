@@ -1,6 +1,7 @@
 import { ArtistMix, SearchResult, Track, TrackSource } from '../types';
 import { isTrackLiveBroadcast } from './liveTrack';
 import { LanguageCode } from '../locales/i18n';
+import { invoke } from '@tauri-apps/api/core';
 
 export interface WeeklyMixAlbum extends ArtistMix {
   id: string;
@@ -436,7 +437,7 @@ export interface BuildWeeklyMixParams {
   originDate?: Date | string | null;
 }
 
-function buildMixPools(params: BuildWeeklyMixParams) {
+export function buildMixPools(params: BuildWeeklyMixParams) {
   const { history, favorites, recentArtists, curatedByCategory } = params;
   const favResults = (Array.isArray(favorites) ? favorites : [])
     .map(trackToSearchResult)
@@ -518,10 +519,42 @@ function buildMixPools(params: BuildWeeklyMixParams) {
 }
 
 /**
+ * Native (Rust) variant of `buildMixPools` — same filtering/ranking, run in
+ * the Rust core. Falls back to the JS implementation for the web build or when
+ * the invoke fails, so mix results never disappear.
+ */
+export async function buildMixPoolsNative(
+  params: BuildWeeklyMixParams
+): Promise<ReturnType<typeof buildMixPools>> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return buildMixPools(params);
+  try {
+    return await invoke<ReturnType<typeof buildMixPools>>('build_mix_pools', {
+      history: params.history || [],
+      favorites: params.favorites || [],
+      curatedByCategory: params.curatedByCategory || {},
+      recentArtists: params.recentArtists || [],
+    });
+  } catch {
+    return buildMixPools(params);
+  }
+}
+
+export async function buildWeeklyMixAlbumsNative(params: BuildWeeklyMixParams): Promise<WeeklyMixAlbum[]> {
+  const pools = await buildMixPoolsNative(params);
+  return buildWeeklyMixAlbums(params, pools);
+}
+
+export async function buildDailyMixAlbumsNative(params: BuildWeeklyMixParams): Promise<WeeklyMixAlbum[]> {
+  const pools = await buildMixPoolsNative(params);
+  return buildDailyMixAlbums(params, pools);
+}
+
+/**
  * Builds 5 personalized Weekly Mix Albums (`01`..`05`) that stay deterministic for
  * the current ISO week and rotate automatically every Monday.
  */
-export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlbum[] {
+export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: ReturnType<typeof buildMixPools>): WeeklyMixAlbum[] {
   const { recentArtists, language, now } = params;
   const { weekKey } = getIsoWeekInfo(now);
   const displayWeekNumber = getUserWeeklyMixWeekNumber({
@@ -538,7 +571,7 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlb
     `${displayWeekNumber}주차 • 월요일 갱신`
   );
 
-  const pools = buildMixPools(params);
+  const pools = poolsParam ?? buildMixPools(params);
   const usedHeroCovers = new Set<string>();
 
   const tasteTracks = dedupeResults(
@@ -907,12 +940,12 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlb
  * Builds 5 personalized Daily Mix Albums (`01`..`05`) seeded by local calendar day (`YYYY-MM-DD`),
  * automatically rotating every midnight (`00:00`) in real-time.
  */
-export function buildDailyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlbum[] {
+export function buildDailyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: ReturnType<typeof buildMixPools>): WeeklyMixAlbum[] {
   const { recentArtists, curatedByCategory, language, now } = params;
   const { dayKey, dayLabelVi, dayLabelEn, dayLabelJa, dayLabelZh, dayLabelKo } = getLocalDayInfo(now);
   const dayLabel = pickWeeklyText(language, dayLabelVi, dayLabelEn, dayLabelJa, dayLabelZh, dayLabelKo);
 
-  const pools = buildMixPools(params);
+  const pools = poolsParam ?? buildMixPools(params);
   const usedHeroCovers = new Set<string>();
 
   // 01. Daily Mix 01 — Today's Blend
