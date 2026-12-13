@@ -64,7 +64,7 @@ import {
   clearCloudDirectMessages,
   isSupabaseConfigured,
   CloudServerInvite,
-} from '../services/supabase';
+} from '../community/cloud';
 import {
   CloudReadState,
   cloudFetchReadState,
