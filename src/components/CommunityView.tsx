@@ -105,6 +105,7 @@ import { useVoiceParticipants } from '../community/hooks/useVoiceParticipants';
 import { useChatMessages } from '../community/hooks/useChatMessages';
 import { useServersState } from '../community/hooks/useServersState';
 import { useDmCallState } from '../community/hooks/useDmCallState';
+import { CommunityPlusMenu } from '../community/components/CommunityPlusMenu';
 import { storageGet, storageSet, storageRemove } from '../community/storage';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
@@ -20394,22 +20395,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 >
                   <Plus className="w-4 h-4" />
                 </button>
-                {isDmPlusMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setIsDmPlusMenuOpen(false)} />
-                    <div className="absolute bottom-full left-0 mb-2 z-50 w-56 rounded-xl border border-white/10 bg-[#1b1b1e] py-1.5 shadow-2xl">
-                      <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); dmFileInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <Paperclip className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'attachFile')}
-                      </button>
-                      <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); dmImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ImageIcon className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'sendImage')}
-                      </button>
-                      <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); setShowDmAlbumPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ListMusic className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'shareAlbum')}
-                      </button>
-                    </div>
-                  </>
-                )}
+                <CommunityPlusMenu
+                  open={isDmPlusMenuOpen}
+                  onClose={() => setIsDmPlusMenuOpen(false)}
+                  language={language}
+                  variant="dm"
+                  onUploadFile={() => { setIsDmPlusMenuOpen(false); dmFileInputRef.current?.click(); }}
+                  onUploadImage={() => { setIsDmPlusMenuOpen(false); dmImageInputRef.current?.click(); }}
+                  onShareAlbum={() => { setIsDmPlusMenuOpen(false); setShowDmAlbumPicker(true); }}
+                />
               </div>
 
 
@@ -23687,26 +23681,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 >
                   <Plus className="w-4 h-4" />
                 </button>
-                {isPlusMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setIsPlusMenuOpen(false)} />
-                    <div className="absolute bottom-full left-0 mb-2 z-50 w-60 rounded-xl border border-white/10 bg-[#1b1b1e] py-1.5 shadow-2xl">
-                      <button type="button" onClick={() => { setIsPlusMenuOpen(false); chatFileInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <Paperclip className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'attachFile')}
-                      </button>
-                      <button type="button" onClick={() => { setIsPlusMenuOpen(false); chatImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ImageIcon className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'attachImage')}
-                      </button>
-                      <button type="button" onClick={() => { setIsPlusMenuOpen(false); setShowServerAlbumPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ListMusic className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'shareAlbum')}
-                      </button>
-                      <div className="my-1 h-px bg-white/10" />
-                      <div className="px-3 py-1.5 text-[11px] text-zinc-500">Tạo khảo sát — sắp có</div>
-                      <div className="px-3 py-1.5 text-[11px] text-zinc-500">Lên lịch tin nhắn — sắp có</div>
-                      <div className="px-3 py-1.5 text-[11px] text-zinc-500">Lưu Tin Nhắn Thoại — sắp có</div>
-                    </div>
-                  </>
-                )}
+                <CommunityPlusMenu
+                  open={isPlusMenuOpen}
+                  onClose={() => setIsPlusMenuOpen(false)}
+                  language={language}
+                  variant="server"
+                  onUploadFile={() => { setIsPlusMenuOpen(false); chatFileInputRef.current?.click(); }}
+                  onUploadImage={() => { setIsPlusMenuOpen(false); chatImageInputRef.current?.click(); }}
+                  onShareAlbum={() => { setIsPlusMenuOpen(false); setShowServerAlbumPicker(true); }}
+                />
               </div>
 
 
