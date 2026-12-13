@@ -98,6 +98,7 @@ import { SpyJamIcon } from './Icons';
 import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
 import { MemberRow } from './MemberRow';
+import { communityLabel } from '../community/labels';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
 import { startIncomingRingtone, stopIncomingRingtone } from '../utils/ringtone';
@@ -20538,13 +20539,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     <div className="fixed inset-0 z-40" onClick={() => setIsDmPlusMenuOpen(false)} />
                     <div className="absolute bottom-full left-0 mb-2 z-50 w-56 rounded-xl border border-white/10 bg-[#1b1b1e] py-1.5 shadow-2xl">
                       <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); dmFileInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <Paperclip className="w-4 h-4 text-zinc-400" /> Tải Lên Tệp
+                        <Paperclip className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'attachFile')}
                       </button>
                       <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); dmImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ImageIcon className="w-4 h-4 text-zinc-400" /> Gửi Ảnh
+                        <ImageIcon className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'sendImage')}
                       </button>
                       <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); setShowDmAlbumPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ListMusic className="w-4 h-4 text-zinc-400" /> Chia sẻ Album
+                        <ListMusic className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'shareAlbum')}
                       </button>
                     </div>
                   </>
@@ -23831,13 +23832,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     <div className="fixed inset-0 z-40" onClick={() => setIsPlusMenuOpen(false)} />
                     <div className="absolute bottom-full left-0 mb-2 z-50 w-60 rounded-xl border border-white/10 bg-[#1b1b1e] py-1.5 shadow-2xl">
                       <button type="button" onClick={() => { setIsPlusMenuOpen(false); chatFileInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <Paperclip className="w-4 h-4 text-zinc-400" /> Tải Lên Tệp
+                        <Paperclip className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'attachFile')}
                       </button>
                       <button type="button" onClick={() => { setIsPlusMenuOpen(false); chatImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ImageIcon className="w-4 h-4 text-zinc-400" /> Tải Lên Ảnh
+                        <ImageIcon className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'attachImage')}
                       </button>
                       <button type="button" onClick={() => { setIsPlusMenuOpen(false); setShowServerAlbumPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
-                        <ListMusic className="w-4 h-4 text-zinc-400" /> Chia sẻ Album
+                        <ListMusic className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'shareAlbum')}
                       </button>
                       <div className="my-1 h-px bg-white/10" />
                       <div className="px-3 py-1.5 text-[11px] text-zinc-500">Tạo khảo sát — sắp có</div>
