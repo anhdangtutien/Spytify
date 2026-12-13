@@ -1,4 +1,4 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.5.1 Update · Obsidian & Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.5.2 Update · Obsidian & Christmas Edition)
 
 <div align="center">
 
@@ -9,7 +9,7 @@
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.1 Update.**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.2 Update.**
 
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
 
@@ -25,13 +25,19 @@
 - **Tách LiveKit (thoại/video Spy Jam) khỏi bundle khởi động:** `livekit-client` không còn được nạp khi mở app; chỉ tải khi người dùng thực sự vào kênh thoại/video Spy Jam → khởi động nhẹ và nhanh hơn.
 - Bundle khởi động: **1.747 KB / 453 KB gzip** (trước 1.765 KB / 457 KB gzip), tách riêng các chunk theo nhu cầu.
 - Giữ nguyên toàn bộ tính năng v1.5.0 (Obsidian UI, Spy Jam, timeline, Spytify Artist).
+## ⚡ v1.5.2 — Chuyển lõi xử lý sang Rust & Home mượt hơn
+
+- **Rust core mở rộng (8 command):** đọc duration (`symphonia`), xử lý ảnh (`image`: crop/resize/encode cho avatar–banner–chat), dedupe track & search results, ghép pool mix Daily/Weekly, matching playlist import.
+- **Home/Smart DJ:** phần lọc–gộp–xếp hạng mix chạy trong Rust; hero carousel giảm tần suất re-render (6s, tự dừng khi ẩn cửa sổ) → Home mượt hơn rõ rệt.
+- **Smart DJ:** `React.memo` + handler ổn định, không còn re-render theo tick phát nhạc.
+- **Sửa lỗi:** modal Tạo Album đóng khi chạm ra ngoài.
 ## ⬇️ Tải xuống / Downloads
 
-| Nền tảng | Bản mới nhất (v1.5.1) | Bản ổn định trước (v1.4.7) |
+| Nền tảng | Bản mới nhất (v1.5.2) | Bản ổn định trước (v1.4.7) |
 | :--- | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.1/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.1/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.1/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.1) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.2/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.2/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.2/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.2) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
 
 > Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
 

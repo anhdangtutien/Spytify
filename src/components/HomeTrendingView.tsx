@@ -1330,8 +1330,9 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   useEffect(() => {
     if (heroArtists.length <= 1 || isHeroPaused) return;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       setHeroIndex(prev => (prev + 1) % heroArtists.length);
-    }, 2600);
+    }, 6000);
     return () => clearInterval(timer);
   }, [heroArtists.length, isHeroPaused]);
 
