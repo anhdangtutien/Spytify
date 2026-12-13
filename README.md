@@ -33,11 +33,12 @@
 - **Sửa lỗi:** modal Tạo Album đóng khi chạm ra ngoài.
 ## ⚡ v1.5.3 — Home nhẹ hơn 65%, 14 lệnh Rust & Spy Jam composer mới
 
-- **Home giảm mạnh code**: `HomeTrendingView` **3.490 → 1.223 dòng**, tách 9 module (`homeData`, `HeroCarousel`, `ArtistShelf`, `TopMixShelf`, `DailyWeeklyMixShelf`, `CreatorShelf`, `Top10Shelf`, `CreatorVideoOverlay`, `ShelfArrows`); handler ổn định để các shelf `React.memo` không re-render lây; hero auto-slide 12s.
-- **Rust core 14 lệnh**: duration, image pipeline, dedupe, ghép pool mix, matching playlist, lọc relevance, sort/merge tin nhắn, artist previews, seeded shuffle, **split_member_sections**.
+- **Home giảm mạnh code**: `HomeTrendingView` **3.490 → 1.223 dòng**, tách 9 module (`homeData`, `HeroCarousel`, `ArtistShelf`, `TopMixShelf`, `DailyWeeklyMixShelf`, `CreatorShelf`, `Top10Shelf`, `CreatorVideoOverlay`, `ShelfArrows`); handler ổn định + `React.memo` cho toàn bộ shelf, lazy ảnh dưới màn hình, blur nhẹ hơn, hero auto-slide 12s.
+- **Rust core mở rộng** (15 lệnh native mới, 13 unit test): `build_artist_previews`, `seeded_shuffle`, `split_member_sections`, `merge_read_states`, `find_advanced_read_targets`, `compute_recap`, `compact_message_cache`, `sanitize_cloud_server`, `decode_message_envelope`, `sanitize_cloud_message_row`, `sanitize_realtime_community_message`, `parse_lrc`, `score_related_tracks` — đều có fallback JS khi chạy web.
 - **Spy Jam composer kiểu Discord**: nút **"+" nằm trong thanh nhập** (Tải Lên Tệp / Ảnh / Chia sẻ Album), **bỏ nút Send** (Enter để gửi), server và private chat dùng **cùng layout** — nền nhẹ, không viền.
-- **Community**: tách `CommunityShared` (1.156 dòng), `CommunityMessageUtils`, `MemberRow`, `MemberSectionHeader`; member list chia nhóm chạy bằng Rust.
-- **Test**: 300/300 pass.
+- **Community**: tách `CommunityShared` (1.156 dòng), `CommunityMessageUtils`, `MemberRow`, `MemberSectionHeader`, `MembersRail`, `ServerMessageItem`, `DmMessageItem`, `DmComposer`, `CommunityPlusMenu`; 6 hook miền (`useChatMessages`, `useServersState`, `useMemberSections`, ...); member list chia nhóm chạy bằng Rust.
+- **Chống spam OTP email**: endpoint `api/otp.js` giới hạn theo IP (3/phút) và email (1/30s, 5/giờ) + cooldown 30s phía client (giữ qua reload).
+- **Test**: **300/300** frontend + **13/13** Rust unit test (`cargo test`).
 ## ⬇️ Tải xuống / Downloads
 
 | Nền tảng | Bản mới nhất (v1.5.3) | Bản ổn định trước (v1.4.7) |
