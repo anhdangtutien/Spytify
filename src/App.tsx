@@ -45,7 +45,7 @@ import {
   setVocalCutEnabled,
   setAudioReverbMix,
 } from './services/equalizer';
-import { livekitVoice } from './services/livekit';
+import { livekitSetPreferredScreenFps, livekitSetRemoteVideoReceivingEnabled } from './services/livekitLazy';
 import {
   clearSpytifyApiToken,
   getStoredSpytifyApiToken,
@@ -357,7 +357,7 @@ export default function App() {
     try {
       const saved = localStorage.getItem('spytify_screenshare_fps');
       const val = saved === '30' ? 30 : 60;
-      livekitVoice.setPreferredScreenFps(val);
+      livekitSetPreferredScreenFps(val);
       return val;
     } catch {
       return 60;
@@ -365,7 +365,7 @@ export default function App() {
   });
   const handleUpdateScreenShareFps = (fps: 30 | 60) => {
     setScreenShareFps(fps);
-    livekitVoice.setPreferredScreenFps(fps);
+    livekitSetPreferredScreenFps(fps);
     try {
       localStorage.setItem('spytify_screenshare_fps', String(fps));
     } catch {}
@@ -9667,7 +9667,7 @@ export default function App() {
     const enterTrayLowMemoryMode = () => {
       isTrayModeRef.current = true;
       setIsTrayMode(true);
-      livekitVoice.setRemoteVideoReceivingEnabled(false);
+      livekitSetRemoteVideoReceivingEnabled(false);
       document.documentElement.classList.add('app-minimized');
       invoke('trim_memory').catch(() => {});
     };
@@ -9675,7 +9675,7 @@ export default function App() {
     const exitTrayLowMemoryMode = () => {
       isTrayModeRef.current = false;
       setIsTrayMode(false);
-      livekitVoice.setRemoteVideoReceivingEnabled(true);
+      livekitSetRemoteVideoReceivingEnabled(true);
       document.documentElement.classList.remove('app-minimized');
       syncPlaybackStateNow();
     };

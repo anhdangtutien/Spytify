@@ -1,4 +1,4 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.5.0 Update · Obsidian & Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.5.1 Update · Obsidian & Christmas Edition)
 
 <div align="center">
 
@@ -9,7 +9,7 @@
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.0 Update.**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.1 Update.**
 
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
 
@@ -20,13 +20,18 @@
 - **Tìm kiếm & Khám phá nâng cấp:** đưa **Lịch sử tìm kiếm** lên dropdown của thanh Searchbar phía trên, đóng tìm kiếm quay lại đúng trang cuối cùng, thêm nút **bộ lọc Spytify**, bỏ khung viền thừa ở kết quả tìm kiếm / danh sách phát / Trang chủ, thêm **Daily Mix 06–07 & Weekly Mix 06–07**, hỗ trợ **+ Thêm kênh YouTuber/Streamer** và hiện video/live gần đây.
 - **Tua timeline & Video mượt hơn:** kéo tua trực tiếp bằng `Pointer Capture` loại bỏ lỗi nhảy vị trí khi tua video YouTube dài, sửa lỗi kéo cửa sổ xuyên từ `CustomTitleBar` làm kẹt `TUA NHANH`, thanh tiêu đề video tự đổi màu Light/Dark và hỗ trợ kéo trực tiếp trên tên bài hát; giữ phiên API Spytify Artist lâu hơn kèm cache 60s chống load trùng.
 
+## ⚡ v1.5.1 — Tối ưu khởi động & giảm bundle ban đầu
+
+- **Tách LiveKit (thoại/video Spy Jam) khỏi bundle khởi động:** `livekit-client` không còn được nạp khi mở app; chỉ tải khi người dùng thực sự vào kênh thoại/video Spy Jam → khởi động nhẹ và nhanh hơn.
+- Bundle khởi động: **1.747 KB / 453 KB gzip** (trước 1.765 KB / 457 KB gzip), tách riêng các chunk theo nhu cầu.
+- Giữ nguyên toàn bộ tính năng v1.5.0 (Obsidian UI, Spy Jam, timeline, Spytify Artist).
 ## ⬇️ Tải xuống / Downloads
 
-| Nền tảng | Bản mới nhất (v1.5.0) | Bản ổn định trước (v1.4.7) |
+| Nền tảng | Bản mới nhất (v1.5.1) | Bản ổn định trước (v1.4.7) |
 | :--- | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.0/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.0/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.0/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.0) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.1/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.1/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.1/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.1) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
 
 > Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
 
