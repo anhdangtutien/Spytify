@@ -5242,3 +5242,98 @@ mod tests {
         assert!(validate_json_file_path("").is_err());
     }
 }
+
+#[cfg(test)]
+mod native_core_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn iso_roundtrip_matches_javascript() {
+        assert_eq!(format_iso_ms(0), "");
+        let iso = "2026-12-13T21:16:47.000Z";
+        let ms = parse_epoch_ms(Some(iso));
+        assert!(ms > 0);
+        assert_eq!(format_iso_ms(ms), iso);
+    }
+
+    #[test]
+    fn epoch_seconds_and_ms_are_handled() {
+        let ms = parse_epoch_ms(Some("1700000000"));
+        assert_eq!(ms, 1_700_000_000_000);
+        let ms2 = parse_epoch_ms(Some("1700000000123"));
+        assert_eq!(ms2, 1_700_000_000_123);
+    }
+
+    #[test]
+    fn merge_read_states_never_regresses() {
+        let local = json!({
+            "dmReadAt": { "a": "2026-01-01T10:00:00.000Z", "b": "2026-01-02T10:00:00.000Z" },
+            "channelReadAt": { "c": "2026-01-01T00:00:00.000Z" },
+            "updatedAt": "2026-01-01T00:00:00.000Z"
+        });
+        let remote = json!({
+            "dmReadAt": { "a": "2026-01-03T10:00:00.000Z" },
+            "channelReadAt": { "d": "2026-01-04T00:00:00.000Z" },
+            "updatedAt": "2026-01-05T00:00:00.000Z"
+        });
+        let merged = merge_read_states(local, remote);
+        assert_eq!(
+            merged["dmReadAt"]["a"].as_str().unwrap(),
+            "2026-01-03T10:00:00.000Z"
+        );
+        assert_eq!(
+            merged["dmReadAt"]["b"].as_str().unwrap(),
+            "2026-01-02T10:00:00.000Z"
+        );
+        assert_eq!(
+            merged["channelReadAt"]["d"].as_str().unwrap(),
+            "2026-01-04T00:00:00.000Z"
+        );
+        assert_eq!(
+            merged["updatedAt"].as_str().unwrap(),
+            "2026-01-05T00:00:00.000Z"
+        );
+    }
+
+    #[test]
+    fn advanced_read_targets_only_lists_newer_keys() {
+        let prev = json!({ "a": "2026-01-01T00:00:00.000Z", "b": "2026-01-02T00:00:00.000Z" });
+        let next = json!({ "a": "2026-01-02T00:00:00.000Z", "b": "2026-01-02T00:00:00.000Z", "c": "2026-01-03T00:00:00.000Z" });
+        let advanced = find_advanced_read_targets(prev, next);
+        assert_eq!(advanced, vec!["a".to_string(), "c".to_string()]);
+    }
+
+    #[test]
+    fn seeded_shuffle_is_deterministic() {
+        let items: Vec<serde_json::Value> = (0..12).map(|i| json!(i)).collect();
+        let first = seeded_shuffle(items.clone(), "2026-W51".to_string());
+        let second = seeded_shuffle(items.clone(), "2026-W51".to_string());
+        assert_eq!(first, second);
+        let other = seeded_shuffle(items.clone(), "2026-W52".to_string());
+        assert_ne!(first, other);
+        let mut sorted: Vec<i64> = first.iter().map(|v| v.as_i64().unwrap()).collect();
+        sorted.sort();
+        assert_eq!(sorted, (0..12).collect::<Vec<i64>>());
+    }
+
+    #[test]
+    fn recap_aggregates_history_like_javascript() {
+        let history = vec![
+            json!({ "track_id": "t1", "track_title": "Song A", "artist": "Artist A", "duration_secs": 200, "listened_at": "2026-05-01T21:30:00.000Z" }),
+            json!({ "track_id": "t1", "track_title": "Song A", "artist": "Artist A", "duration_secs": 200, "listened_at": "2026-05-01T22:30:00.000Z" }),
+            json!({ "track_id": "t2", "track_title": "Song B", "artist": "Artist B", "duration_secs": 100, "listened_at": "2026-05-01T09:00:00.000Z" }),
+        ];
+        let recap = compute_recap(history, 3, None, 0, 0, 0, Some(2026), 0);
+        assert_eq!(recap["year"].as_i64().unwrap(), 2026);
+        assert_eq!(recap["totalPlays"].as_i64().unwrap(), 3);
+        assert_eq!(recap["topTracks"][0]["id"].as_str().unwrap(), "t1");
+        assert_eq!(recap["topTracks"][0]["plays"].as_i64().unwrap(), 2);
+        assert_eq!(recap["topArtists"][0]["name"].as_str().unwrap(), "Artist A");
+        assert_eq!(recap["topArtists"][0]["plays"].as_i64().unwrap(), 2);
+        // JS picks the earliest hour when counts tie (strict `>` comparison).
+        assert_eq!(recap["peakHour"].as_i64().unwrap(), 9);
+        assert_eq!(recap["vibeKey"].as_str().unwrap(), "early_bird");
+        assert!(recap["estimatedMinutes"].as_i64().unwrap() > 0);
+    }
+}
