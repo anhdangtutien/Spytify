@@ -59,7 +59,7 @@ const CreatorShelfInner: React.FC<CreatorShelfProps> = ({
               className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[#202020] ring-1 ring-white/15 shadow-md"
             >
               {currentUser?.avatar ? (
-                <img
+                <img loading="lazy" decoding="async"
                   src={currentUser.avatar}
                   alt={currentUser.display_name || currentUser.username}
                   referrerPolicy="no-referrer"

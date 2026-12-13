@@ -52,7 +52,7 @@ const CreatorVideoOverlayInner: React.FC<CreatorVideoOverlayProps> = ({
               {/* Ambient Header Banner */}
               <div className="relative overflow-hidden border-b border-white/[0.08] px-5 py-5 sm:px-7 sm:py-6 shrink-0">
                 {creatorAvatars[activeCreator.handle] && (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={optimizeCreatorAvatar(creatorAvatars[activeCreator.handle])}
                     alt=""
                     aria-hidden="true"
@@ -77,7 +77,7 @@ const CreatorVideoOverlayInner: React.FC<CreatorVideoOverlayProps> = ({
                         {activeCreator.name.slice(0, 1).toUpperCase()}
                       </span>
                       {creatorAvatars[activeCreator.handle] && (
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={optimizeCreatorAvatar(creatorAvatars[activeCreator.handle])}
                           alt={activeCreator.name}
                           referrerPolicy="no-referrer"
@@ -227,7 +227,7 @@ const CreatorVideoOverlayInner: React.FC<CreatorVideoOverlayProps> = ({
                     className="group flex w-full items-center gap-4 rounded-2xl border border-[#ff0033]/35 bg-gradient-to-r from-[#ff0033]/[0.12] via-[#ff0033]/[0.05] to-white/[0.02] p-3 text-left transition-all hover:border-[#ff0033]/60 hover:bg-[#ff0033]/[0.14] cursor-pointer"
                   >
                     <div className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-xl bg-black ring-1 ring-white/10 sm:w-56">
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={creatorLive.thumbnail}
                         alt={creatorLive.title}
                         referrerPolicy="no-referrer"

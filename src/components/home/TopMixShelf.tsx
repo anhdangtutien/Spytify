@@ -102,7 +102,7 @@ const TopMixShelfInner: React.FC<TopMixShelfProps> = ({
                     {/* Center 3-Circle Overlapping Artist Portraits */}
                     <div className="relative flex-1 flex items-center justify-center my-1">
                       <div className="absolute -left-5 w-[50%] aspect-square rounded-full overflow-hidden shadow-md ring-2 ring-black/15 brightness-90">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={companionLeft.avatar}
                           alt={companionLeft.artist}
                           referrerPolicy="no-referrer"
@@ -116,7 +116,7 @@ const TopMixShelfInner: React.FC<TopMixShelfProps> = ({
                       </div>
 
                       <div className="absolute -right-5 w-[50%] aspect-square rounded-full overflow-hidden shadow-md ring-2 ring-black/15 brightness-90">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={companionRight.avatar}
                           alt={companionRight.artist}
                           referrerPolicy="no-referrer"
@@ -130,7 +130,7 @@ const TopMixShelfInner: React.FC<TopMixShelfProps> = ({
                       </div>
 
                       <div className="relative z-10 w-[62%] aspect-square rounded-full overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.42)] ring-2 ring-black/20 group-hover:scale-105 transition-transform duration-300">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={artistItem.avatar}
                           alt={artistItem.artist}
                           referrerPolicy="no-referrer"
