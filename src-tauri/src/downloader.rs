@@ -368,56 +368,71 @@ impl Downloader {
         }
     }
 
-    pub fn find_ytdlp_bin() -> Option<PathBuf> {
-        // 1. Check APPDATA or HOME
-        #[cfg(target_os = "windows")]
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            let p = PathBuf::from(appdata).join("snutify").join("bin").join("yt-dlp.exe");
-            if p.exists() {
-                return Some(p);
-            }
+pub fn find_ytdlp_bin() -> Option<PathBuf> {
+    // Prefer the Spytify-branded helper so Task Manager shows "Spytify-dl"
+    // instead of a third-party "yt-dlp" process.
+    #[cfg(target_os = "windows")]
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let dir = PathBuf::from(appdata).join("snutify").join("bin");
+        let branded = dir.join("Spytify-dl.exe");
+        if branded.exists() {
+            return Some(branded);
         }
-        #[cfg(not(target_os = "windows"))]
-        if let Ok(home) = std::env::var("HOME") {
-            let home_path = PathBuf::from(&home);
-            let p = home_path.join(".local").join("bin").join("yt-dlp");
-            if p.exists() {
-                return Some(p);
+        let legacy = dir.join("yt-dlp.exe");
+        if legacy.exists() {
+            if fs::copy(&legacy, &branded).is_ok() && branded.exists() {
+                return Some(branded);
             }
-            let p2 = home_path.join(".spytify").join("bin").join("yt-dlp");
-            if p2.exists() {
-                return Some(p2);
-            }
+            return Some(legacy);
         }
-
-        // 2. Common macOS Homebrew / Linux locations
-        #[cfg(not(target_os = "windows"))]
-        for p in &["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/usr/bin/yt-dlp"] {
-            let pb = PathBuf::from(p);
-            if pb.exists() {
-                return Some(pb);
-            }
+    }
+    #[cfg(not(target_os = "windows"))]
+    if let Ok(home) = std::env::var("HOME") {
+        let home_path = PathBuf::from(&home);
+        let spytify_dir = home_path.join(".spytify").join("bin");
+        let branded = spytify_dir.join("spytify-dl");
+        if branded.exists() {
+            return Some(branded);
         }
+        let legacy_managed = spytify_dir.join("yt-dlp");
+        if legacy_managed.exists() {
+            if fs::copy(&legacy_managed, &branded).is_ok() && branded.exists() {
+                return Some(branded);
+            }
+            return Some(legacy_managed);
+        }
+        let p = home_path.join(".local").join("bin").join("yt-dlp");
+        if p.exists() {
+            return Some(p);
+        }
+    }
 
-        // 3. Check system PATH
-        #[cfg(target_os = "windows")]
-        let cmd = "where";
-        #[cfg(not(target_os = "windows"))]
-        let cmd = "which";
+    #[cfg(not(target_os = "windows"))]
+    for p in &["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/usr/bin/yt-dlp"] {
+        let pb = PathBuf::from(p);
+        if pb.exists() {
+            return Some(pb);
+        }
+    }
 
-        if let Ok(output) = SyncCommand::new(cmd).arg("yt-dlp").output() {
-            if output.status.success() {
-                let s = String::from_utf8_lossy(&output.stdout);
-                if let Some(line) = s.lines().next() {
-                    let p = PathBuf::from(line.trim());
-                    if p.exists() {
-                        return Some(p);
-                    }
+    #[cfg(target_os = "windows")]
+    let cmd = "where";
+    #[cfg(not(target_os = "windows"))]
+    let cmd = "which";
+
+    if let Ok(output) = SyncCommand::new(cmd).arg("yt-dlp").output() {
+        if output.status.success() {
+            let s = String::from_utf8_lossy(&output.stdout);
+            if let Some(line) = s.lines().next() {
+                let p = PathBuf::from(line.trim());
+                if p.exists() {
+                    return Some(p);
                 }
             }
         }
-        None
     }
+    None
+}
 
     pub async fn ensure_ytdlp_available() -> Result<PathBuf, String> {
         if let Some(existing) = Self::find_ytdlp_bin() {
@@ -432,8 +447,8 @@ impl Downloader {
             let dir = appdata.join("snutify").join("bin");
             (
                 dir.clone(),
-                dir.join("yt-dlp.exe"),
-                dir.join("yt-dlp.exe.tmp"),
+dir.join("Spytify-dl.exe"),
+dir.join("Spytify-dl.exe.tmp"),
                 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
                 "yt-dlp.exe",
             )
@@ -447,8 +462,8 @@ impl Downloader {
             let dir = home.join(".spytify").join("bin");
             (
                 dir.clone(),
-                dir.join("yt-dlp"),
-                dir.join("yt-dlp.tmp"),
+                dir.join("spytify-dl"),
+                dir.join("spytify-dl.tmp"),
                 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
                 "yt-dlp_macos",
             )
@@ -462,8 +477,8 @@ impl Downloader {
             let dir = home.join(".spytify").join("bin");
             (
                 dir.clone(),
-                dir.join("yt-dlp"),
-                dir.join("yt-dlp.tmp"),
+                dir.join("spytify-dl"),
+                dir.join("spytify-dl.tmp"),
                 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
                 "yt-dlp",
             )
