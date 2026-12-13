@@ -13740,9 +13740,10 @@ export default function App() {
         <PlayerBar
           language={language}
           isCompact={true}
-          isMinimized={isPlayerBarMinimized}
+                      isMinimized={isPlayerBarMinimized || !currentTrack}
           onToggleMinimize={() => {
-            const nextState = applyManualPlayerBarToggle(
+              if (!currentTrack) return;
+              const nextState = applyManualPlayerBarToggle(
               {
                 isMinimized: isPlayerBarMinimizedRef.current,
                 autoMinimizeInSpyJam: spyJamAutoMinimizeRef.current,
