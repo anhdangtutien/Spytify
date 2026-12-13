@@ -20480,7 +20480,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   />
                 )}
 
-                <form onSubmit={handleSendDmMessage} className={`flex items-center gap-1.5 rounded-2xl border px-2 py-1.5 ${isLight ? 'bg-transparent border-[#cbd5e1]' : 'bg-transparent border-[#222232]'}`}>
+                <form onSubmit={handleSendDmMessage} className={`flex items-center gap-1.5 rounded-xl px-3 py-2 ${isLight ? 'bg-[#ebedef]' : 'bg-[#1e1f22]'}`}>
                   <input
                     ref={dmImageInputRef}
                     type="file"
@@ -23773,7 +23773,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 </div>
               )}
 
-              <form onSubmit={handleSendMessage} className={`flex items-end gap-1.5 rounded-2xl border px-2 py-1.5 ${isLight ? 'bg-transparent border-[#cbd5e1]' : 'bg-transparent border-[#222232]'}`}>
+              <form onSubmit={handleSendMessage} className={`flex items-end gap-1.5 rounded-xl px-3 py-2 ${isLight ? 'bg-[#ebedef]' : 'bg-[#1e1f22]'}`}>
                 <input
                   ref={chatImageInputRef}
                   type="file"
