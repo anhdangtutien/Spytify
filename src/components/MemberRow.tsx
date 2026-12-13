@@ -5,7 +5,7 @@ import { MarqueeText } from './MarqueeText';
 import { getTranslation } from '../locales/i18n';
 
 // Extracted from CommunityView: one member row in the right member rail.
-export const MemberRow: React.FC<any> = (props) => {
+const MemberRowInner: React.FC<any> = (props) => {
   const { mem, isLight, language, selectedServer, currentUser, myBio, myUserThought, myParticipantIdRef, hoverTimeoutRef, realtimeUserPresences, registeredUsers, resolveMemberTags, setHoveredProfile, setMemberMenu, renderAvatarContent, resolveUserAvatar, renderStatusDot, isMemberServerOwner, isMemberModerator, openUserProfileById } = props;
   return (
                         <div
@@ -123,3 +123,5 @@ export const MemberRow: React.FC<any> = (props) => {
   );
 };
 
+export const MemberRow = React.memo(MemberRowInner);
+MemberRow.displayName = 'MemberRow';

@@ -1049,31 +1049,45 @@ export const loadUserServersFromStorage = (userId?: string | null): CommunitySer
   return [];
 };
 
-export const AVATAR_PERSISTENT_CACHE = new Map<string, string>();
+export const AVATAR_CACHE_MAX_ENTRIES = 120;
+const AVATAR_CACHE_MAX_VALUE_LEN = 400_000;
 
-// Pre-hydrate persistent avatar cache from localStorage to permanently eliminate avatar flickering
+// Hydrated from localStorage; bounded so a long session cannot grow it forever.
+export const AVATAR_PERSISTENT_CACHE = new Map<string, string>();
 try {
   const stored = localStorage.getItem('spytify_avatar_cache');
   if (stored) {
-    const parsed = JSON.parse(stored);
+    const parsed = JSON.parse(stored) as Record<string, unknown>;
     Object.entries(parsed).forEach(([k, v]) => {
-      if (typeof v === 'string' && v.trim()) {
+      if (typeof v === 'string' && v.trim() && v.length <= AVATAR_CACHE_MAX_VALUE_LEN) {
         AVATAR_PERSISTENT_CACHE.set(k.toLowerCase(), v);
       }
     });
+    while (AVATAR_PERSISTENT_CACHE.size > AVATAR_CACHE_MAX_ENTRIES) {
+      const oldest = AVATAR_PERSISTENT_CACHE.keys().next().value;
+      if (oldest === undefined) break;
+      AVATAR_PERSISTENT_CACHE.delete(oldest);
+    }
   }
 } catch {}
 
 export const saveAvatarToPersistentCache = (key?: string | null, avatar?: string | null) => {
   if (!key || !avatar || typeof avatar !== 'string' || !avatar.trim()) return;
+  if (avatar.length > AVATAR_CACHE_MAX_VALUE_LEN) return;
   const normKey = key.toLowerCase();
   if (AVATAR_PERSISTENT_CACHE.get(normKey) === avatar) return;
+  // Touch the entry so it becomes the most recently used one.
+  AVATAR_PERSISTENT_CACHE.delete(normKey);
   AVATAR_PERSISTENT_CACHE.set(normKey, avatar);
+  while (AVATAR_PERSISTENT_CACHE.size > AVATAR_CACHE_MAX_ENTRIES) {
+    const oldest = AVATAR_PERSISTENT_CACHE.keys().next().value;
+    if (oldest === undefined) break;
+    AVATAR_PERSISTENT_CACHE.delete(oldest);
+  }
   try {
     const obj: Record<string, string> = {};
-    let count = 0;
     AVATAR_PERSISTENT_CACHE.forEach((v, k) => {
-      if (count++ < 250) obj[k] = v;
+      obj[k] = v;
     });
     localStorage.setItem('spytify_avatar_cache', JSON.stringify(obj));
   } catch {}

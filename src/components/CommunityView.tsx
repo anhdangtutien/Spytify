@@ -5150,6 +5150,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         !PROFILE_MEDIA_SESSION_CHECKED.has(found.id)
       ) {
         PROFILE_MEDIA_SESSION_CHECKED.add(found.id);
+      while (PROFILE_MEDIA_SESSION_CHECKED.size > 500) {
+        const oldest = PROFILE_MEDIA_SESSION_CHECKED.values().next().value;
+        if (oldest === undefined) break;
+        PROFILE_MEDIA_SESSION_CHECKED.delete(oldest);
+      }
         fetchCloudProfileMediaByIds([found.id])
           .then(mediaList => {
             const media = mediaList[0];
@@ -16881,6 +16886,56 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     </>
   );
 
+  // Stable handler facade for memoised chat rows: identities never change and
+  // calls always hit the latest closure, so composer typing no longer re-renders
+  // every visible message row.
+  const CHAT_HANDLER_KEYS = [
+    'buildReplyRef',     'getMsgMenuStyle',     'getPreferredServerChannel',     'handleDeleteServerMessage',     'handleDownloadChatFile',     'handleEditServerMessage',     'handlePlaySharedAlbum',     'handleSaveChatImage',     'handleTogglePinServerMessage',     'handleToggleServerReaction',     'handleDeleteDmMessage',     'handleDownloadDmFile',     'handleSaveEditDmMessage',     'handleToggleDmReaction',     'handleTogglePinDmMessage',     'joinServerAndWelcome',     'jumpToMessageById',     'onActiveServerChange',     'onAddToAlbum',     'onPlayTrack',     'onSaveSharedAlbum',     'openUserProfileById',     'renderAvatarContent',     'renderChatMessageContent',     'resolveUserAvatar',     'resolveUserDisplayName',     'resolveUserUsername',     'showVoiceToast',
+  ] as const;
+  const chatHandlersRef = useRef<Record<string, (...args: any[]) => any>>({});
+  const chatHandlers = useMemo(() => {
+    const facade: Record<string, (...args: any[]) => any> = {};
+    for (const key of CHAT_HANDLER_KEYS) {
+      facade[key] = (...args: any[]) => chatHandlersRef.current[key]?.(...args);
+    }
+    return facade;
+  }, []);
+  chatHandlersRef.current = {
+    buildReplyRef,     getMsgMenuStyle,     getPreferredServerChannel,     handleDeleteServerMessage,     handleDownloadChatFile,     handleEditServerMessage,     handlePlaySharedAlbum,     handleSaveChatImage,     handleTogglePinServerMessage,     handleToggleServerReaction,     handleDeleteDmMessage,     handleDownloadDmFile,     handleSaveEditDmMessage,     handleToggleDmReaction,     handleTogglePinDmMessage,     joinServerAndWelcome,     jumpToMessageById,     onActiveServerChange,     onAddToAlbum,     onPlayTrack,     onSaveSharedAlbum,     openUserProfileById,     renderAvatarContent,     renderChatMessageContent,     resolveUserAvatar,     resolveUserDisplayName,     resolveUserUsername,     showVoiceToast,
+  } as unknown as Record<string, (...args: any[]) => any>;
+
+  // Derived chat lists are memoised: composer typing no longer re-filters and
+  // re-sorts every visible message on each keystroke.
+  const visibleServerMessages = useMemo(
+    () =>
+      dedupeSystemNoticeMessages(
+        messages.filter(
+          msg =>
+            (!msg.server_id || msg.server_id === selectedServer.id) &&
+            (!msg.channel_id || msg.channel_id === selectedChannel.id) &&
+            (!selectedServer.auto_delete_hours ||
+              Date.now() - parseMsgTimestamp(msg.created_at, msg.id) <=
+                selectedServer.auto_delete_hours * 3600 * 1000)
+        )
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [messages, selectedServer.id, selectedChannel.id, selectedServer.auto_delete_hours]
+  );
+
+  const visibleDmMessages = useMemo(
+    () =>
+      dmMessages
+        .filter(msg => {
+          if (currentDmAutoDeleteHours === 0) return true;
+          const durationMs =
+            currentDmAutoDeleteHours === -1 ? 30 * 1000 : currentDmAutoDeleteHours * 3600 * 1000;
+          return Date.now() - parseMsgTimestamp(msg.created_at, msg.id) <= durationMs;
+        })
+        .sort((a, b) => parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dmMessages, currentDmAutoDeleteHours]
+  );
+
   return (
     <div
       ref={communityRootRef}
@@ -19588,13 +19643,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     </p>
                   </div>
                 ) : (
-                  dmMessages
-                    .filter(msg => {
-                      if (currentDmAutoDeleteHours === 0) return true;
-                      const durationMs = currentDmAutoDeleteHours === -1 ? 30 * 1000 : currentDmAutoDeleteHours * 3600 * 1000;
-                      return Date.now() - parseMsgTimestamp(msg.created_at, msg.id) <= durationMs;
-                    })
-                    .sort((a, b) => parseMsgTimestamp(a.created_at, a.id) - parseMsgTimestamp(b.created_at, b.id))
+                  visibleDmMessages
                     .map((msg, msgIndex, msgArr) => {
                     const callLog = parseDmCallLogContent(msg.content);
                     if (callLog) {
@@ -19644,7 +19693,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     const displayServerName = targetInvitedServer?.name || serverNameFromMsg || (invitedSrvId ? `Máy chủ ${invitedSrvId.replace(/^srv_custom_|^srv_/, '')}` : 'Máy chủ');
 
                     return (
-                      <DmMessageItem {...{ accentColor, activeMessageMenuId, buildReplyRef, canEdit, currentDmAutoDeleteHours, currentDmRoomId, currentUser, displayServerName, editingMessageId, editingMessageText, formatPublishedRealTime, getMsgMenuStyle, getPreferredServerChannel, handleDeleteDmMessage, handleDownloadDmFile, handlePlaySharedAlbum, handleSaveChatImage, handleSaveEditDmMessage, handleToggleDmReaction, handleTogglePinDmMessage, highlightedMessageId, invitedSrvId, isInviteExpired, isLight, isPureInviteLink, joiningServerIds, joinServerAndWelcome, jumpToMessageById, language, msg, msgMenuAnchorRectRef, onActiveServerChange, onPlayTrack, onSaveSharedAlbum, openUserProfileById, reactionPickerMsgId, renderAvatarContent, renderChatMessageContent, resolveUserAvatar, resolveUserDisplayName, resolveUserUsername, setActiveMessageMenuId, setEditingMessageId, setEditingMessageText, setHistoryModalMessage, setIsFriendsTabActive, setLightboxImageUrl, setReactionPickerMsgId, setReplyingToDmMsg, setSelectedChannel, setSelectedServer, showVoiceToast, targetInvitedServer, themeMode }} />
+                      <DmMessageItem {...{ accentColor, activeMessageMenuId, buildReplyRef: chatHandlers.buildReplyRef, canEdit, currentDmAutoDeleteHours, currentDmRoomId, currentUser, displayServerName, editingMessageId, editingMessageText, formatPublishedRealTime, getMsgMenuStyle: chatHandlers.getMsgMenuStyle, getPreferredServerChannel: chatHandlers.getPreferredServerChannel, handleDeleteDmMessage: chatHandlers.handleDeleteDmMessage, handleDownloadDmFile: chatHandlers.handleDownloadDmFile, handlePlaySharedAlbum: chatHandlers.handlePlaySharedAlbum, handleSaveChatImage: chatHandlers.handleSaveChatImage, handleSaveEditDmMessage: chatHandlers.handleSaveEditDmMessage, handleToggleDmReaction: chatHandlers.handleToggleDmReaction, handleTogglePinDmMessage: chatHandlers.handleTogglePinDmMessage, highlightedMessageId, invitedSrvId, isInviteExpired, isLight, isPureInviteLink, joiningServerIds, joinServerAndWelcome: chatHandlers.joinServerAndWelcome, jumpToMessageById: chatHandlers.jumpToMessageById, language, msg, msgMenuAnchorRectRef, onActiveServerChange: chatHandlers.onActiveServerChange, onPlayTrack: chatHandlers.onPlayTrack, onSaveSharedAlbum: chatHandlers.onSaveSharedAlbum, openUserProfileById: chatHandlers.openUserProfileById, reactionPickerMsgId, renderAvatarContent: chatHandlers.renderAvatarContent, renderChatMessageContent: chatHandlers.renderChatMessageContent, resolveUserAvatar: chatHandlers.resolveUserAvatar, resolveUserDisplayName: chatHandlers.resolveUserDisplayName, resolveUserUsername: chatHandlers.resolveUserUsername, setActiveMessageMenuId, setEditingMessageId, setEditingMessageText, setHistoryModalMessage, setIsFriendsTabActive, setLightboxImageUrl, setReactionPickerMsgId, setReplyingToDmMsg, setSelectedChannel, setSelectedServer, showVoiceToast: chatHandlers.showVoiceToast, targetInvitedServer, themeMode }} />
                     );
                   })
                 )}
@@ -21820,16 +21869,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 </div>
                 );
               })()}
-              {dedupeSystemNoticeMessages(
-                messages.filter(
-                  msg =>
-                    (!msg.server_id || msg.server_id === selectedServer.id) &&
-                    (!msg.channel_id || msg.channel_id === selectedChannel.id) &&
-                    (!selectedServer.auto_delete_hours ||
-                      Date.now() - parseMsgTimestamp(msg.created_at, msg.id) <=
-                        selectedServer.auto_delete_hours * 3600 * 1000)
-                )
-              )
+              {visibleServerMessages
                 .map((msg, srvMsgIdx, srvMsgArr) => {
                   const isWelcomeMsg = msg.id.startsWith('msg_welcome_');
                   const isLeaveMsg = msg.id.startsWith('msg_leave_');
@@ -21857,7 +21897,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           <span className="h-px flex-1 bg-red-500" />
                         </div>
                       )}
-                      <ServerMessageItem {...{ accentColor, activeServerMsgMenuId, buildReplyRef, canManageServer, currentUser, editingServerMessageId, editingServerMessageText, formatPublishedRealTime, getMsgMenuStyle, getPreferredServerChannel, handleDeleteServerMessage, handleDownloadChatFile, handleEditServerMessage, handlePlaySharedAlbum, handleSaveChatImage, handleTogglePinServerMessage, handleToggleServerReaction, highlightedMessageId, isLight, joiningServerIds, joinServerAndWelcome, jumpToMessageById, language, msg, msgMenuAnchorRectRef, onActiveServerChange, onAddToAlbum, onPlayTrack, onSaveSharedAlbum, openUserProfileById, reactionPickerMsgId, renderAvatarContent, renderChatMessageContent, resolveUserAvatar, resolveUserDisplayName, resolveUserUsername, selectedServer, setActiveServerMsgMenuId, setEditingServerMessageId, setEditingServerMessageText, setHistoryModalMessage, setIsFriendsTabActive, setLightboxImageUrl, setReactionPickerMsgId, setReplyingToServerMsg, setSelectedChannel, setSelectedServer, showVoiceToast, themeMode, displayServerName, invitedSrvId, isEveryoneMention, isInviteExpired, isLeaveMsg, isMentioned, isPureInviteLink, isWelcomeMsg, targetInvitedServer }} />
+                      <ServerMessageItem {...{ accentColor, activeServerMsgMenuId, buildReplyRef: chatHandlers.buildReplyRef, canManageServer, currentUser, editingServerMessageId, editingServerMessageText, formatPublishedRealTime, getMsgMenuStyle: chatHandlers.getMsgMenuStyle, getPreferredServerChannel: chatHandlers.getPreferredServerChannel, handleDeleteServerMessage: chatHandlers.handleDeleteServerMessage, handleDownloadChatFile: chatHandlers.handleDownloadChatFile, handleEditServerMessage: chatHandlers.handleEditServerMessage, handlePlaySharedAlbum: chatHandlers.handlePlaySharedAlbum, handleSaveChatImage: chatHandlers.handleSaveChatImage, handleTogglePinServerMessage: chatHandlers.handleTogglePinServerMessage, handleToggleServerReaction: chatHandlers.handleToggleServerReaction, highlightedMessageId, isLight, joiningServerIds, joinServerAndWelcome: chatHandlers.joinServerAndWelcome, jumpToMessageById: chatHandlers.jumpToMessageById, language, msg, msgMenuAnchorRectRef, onActiveServerChange: chatHandlers.onActiveServerChange, onAddToAlbum: chatHandlers.onAddToAlbum, onPlayTrack: chatHandlers.onPlayTrack, onSaveSharedAlbum: chatHandlers.onSaveSharedAlbum, openUserProfileById: chatHandlers.openUserProfileById, reactionPickerMsgId, renderAvatarContent: chatHandlers.renderAvatarContent, renderChatMessageContent: chatHandlers.renderChatMessageContent, resolveUserAvatar: chatHandlers.resolveUserAvatar, resolveUserDisplayName: chatHandlers.resolveUserDisplayName, resolveUserUsername: chatHandlers.resolveUserUsername, selectedServer, setActiveServerMsgMenuId, setEditingServerMessageId, setEditingServerMessageText, setHistoryModalMessage, setIsFriendsTabActive, setLightboxImageUrl, setReactionPickerMsgId, setReplyingToServerMsg, setSelectedChannel, setSelectedServer, showVoiceToast: chatHandlers.showVoiceToast, themeMode, displayServerName, invitedSrvId, isEveryoneMention, isInviteExpired, isLeaveMsg, isMentioned, isPureInviteLink, isWelcomeMsg, targetInvitedServer }} />
                     </React.Fragment>
                   );
                 })}
@@ -22575,7 +22615,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           onClick={toggleMemberList}
         />
       )}
-            <MembersRail {...{ hasActiveServer, isMemberListVisible, toggleMemberList, language, isLight, selectedServer, onlineMembers, botMembers, humanOnlineMembers, humanOfflineMembers, hoverTimeoutRef, isMemberModerator, isMemberServerOwner, myBio, myParticipantIdRef, myUserThought, openUserProfileById, realtimeUserPresences, registeredUsers, renderAvatarContent, renderStatusDot, resolveMemberTags, resolveUserAvatar, setHoveredProfile, setMemberMenu, currentUser }} />
+            <MembersRail {...{ hasActiveServer, isMemberListVisible, toggleMemberList: chatHandlers.toggleMemberList, language, isLight, selectedServer, onlineMembers, botMembers, humanOnlineMembers, humanOfflineMembers, hoverTimeoutRef, isMemberModerator: chatHandlers.isMemberModerator, isMemberServerOwner: chatHandlers.isMemberServerOwner, myBio, myParticipantIdRef, myUserThought, openUserProfileById: chatHandlers.openUserProfileById, realtimeUserPresences, registeredUsers, renderAvatarContent: chatHandlers.renderAvatarContent, renderStatusDot: chatHandlers.renderStatusDot, resolveMemberTags: chatHandlers.resolveMemberTags, resolveUserAvatar: chatHandlers.resolveUserAvatar, setHoveredProfile, setMemberMenu, currentUser }} />
 
       {/* ──────────────── MEMBER CONTEXT MENU (CHUỘT PHẢI ĐỂ MỜI DJ VÀO CHAT) ──────────────── */}
       {memberMenu && typeof document !== 'undefined' && createPortal((() => {

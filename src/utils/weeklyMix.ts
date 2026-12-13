@@ -540,21 +540,61 @@ export async function buildMixPoolsNative(
   }
 }
 
+
+export interface MixSelectionPlanEntry {
+  tracks: SearchResult[];
+  heroCover: string | null;
+  mosaicCovers: string[];
+}
+
+export interface MixSelectionPlan {
+  mixes: MixSelectionPlanEntry[];
+}
+
+/**
+ * One native pass that shuffles/dedupes the weekly or daily mix pools and picks
+ * hero/mosaic covers in Rust. JS keeps the localized text templates.
+ */
+export async function buildMixPlanNative(
+  params: BuildWeeklyMixParams,
+  pools: ReturnType<typeof buildMixPools>,
+  series: 'weekly' | 'daily'
+): Promise<MixSelectionPlan | null> {
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return null;
+  try {
+    const seedBase =
+      series === 'daily' ? getLocalDayInfo(params.now ?? new Date()).dayKey : getIsoWeekInfo(params.now ?? new Date()).weekKey;
+    const plan = await invoke<MixSelectionPlan>('build_mix_plan', {
+      pools,
+      series,
+      seedBase,
+      curatedByCategory: params.curatedByCategory || {},
+      recentAvatars: (params.recentArtists || []).slice(0, 7).map(artist => artist?.avatar ?? null),
+    });
+    if (!plan || !Array.isArray(plan.mixes) || plan.mixes.length < 7) return null;
+    return plan;
+  } catch {
+    return null;
+  }
+}
 export async function buildWeeklyMixAlbumsNative(params: BuildWeeklyMixParams): Promise<WeeklyMixAlbum[]> {
   const pools = await buildMixPoolsNative(params);
-  return buildWeeklyMixAlbums(params, pools);
+  const plan = await buildMixPlanNative(params, pools, 'weekly');
+  return buildWeeklyMixAlbums(params, pools, plan);
 }
 
 export async function buildDailyMixAlbumsNative(params: BuildWeeklyMixParams): Promise<WeeklyMixAlbum[]> {
   const pools = await buildMixPoolsNative(params);
-  return buildDailyMixAlbums(params, pools);
+  const plan = await buildMixPlanNative(params, pools, 'daily');
+  return buildDailyMixAlbums(params, pools, plan);
 }
 
 /**
  * Builds 5 personalized Weekly Mix Albums (`01`..`05`) that stay deterministic for
  * the current ISO week and rotate automatically every Monday.
  */
-export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: ReturnType<typeof buildMixPools>): WeeklyMixAlbum[] {
+export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: ReturnType<typeof buildMixPools>, plan?: MixSelectionPlan | null): WeeklyMixAlbum[] {
   const { recentArtists, language, now } = params;
   const { weekKey } = getIsoWeekInfo(now);
   const displayWeekNumber = getUserWeeklyMixWeekNumber({
@@ -572,37 +612,70 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: 
   );
 
   const pools = poolsParam ?? buildMixPools(params);
-  const usedHeroCovers = new Set<string>();
+const usedHeroCovers = new Set<string>();
 
-  const tasteTracks = dedupeResults(
+let tasteTracks: SearchResult[] = [];
+let tasteCovers: string[] = [];
+let tasteHero: string | null = null;
+let discoveryTracks: SearchResult[] = [];
+let discoveryCovers: string[] = [];
+let discoveryHero: string | null = null;
+let replayTracks: SearchResult[] = [];
+let replayCovers: string[] = [];
+let replayHero: string | null = null;
+let chillTracks: SearchResult[] = [];
+let chillCovers: string[] = [];
+let chillHero: string | null = null;
+let energyTracks: SearchResult[] = [];
+let energyCovers: string[] = [];
+let energyHero: string | null = null;
+let weeklyGlobalTracks: SearchResult[] = [];
+let weeklyGlobalCovers: string[] = [];
+let weeklyGlobalHero: string | null = null;
+let weeklyLateTracks: SearchResult[] = [];
+let weeklyLateCovers: string[] = [];
+let weeklyLateHero: string | null = null;
+
+if (plan && plan.mixes.length >= 7) {
+  const p = plan.mixes;
+  tasteTracks = p[0].tracks; tasteCovers = p[0].mosaicCovers; tasteHero = p[0].heroCover;
+  discoveryTracks = p[1].tracks; discoveryCovers = p[1].mosaicCovers; discoveryHero = p[1].heroCover;
+  replayTracks = p[2].tracks; replayCovers = p[2].mosaicCovers; replayHero = p[2].heroCover;
+  chillTracks = p[3].tracks; chillCovers = p[3].mosaicCovers; chillHero = p[3].heroCover;
+  energyTracks = p[4].tracks; energyCovers = p[4].mosaicCovers; energyHero = p[4].heroCover;
+  weeklyGlobalTracks = p[5].tracks; weeklyGlobalCovers = p[5].mosaicCovers; weeklyGlobalHero = p[5].heroCover;
+  weeklyLateTracks = p[6].tracks; weeklyLateCovers = p[6].mosaicCovers; weeklyLateHero = p[6].heroCover;
+} else {
+
+  tasteTracks = dedupeResults(
     [
       ...seededShuffle([...pools.tasteCurated, ...pools.favResults], `${weekKey}:mix01:primary`).slice(0, 10),
       ...seededShuffle(pools.allCuratedPool, `${weekKey}:mix01:fill`),
     ],
     14
   );
-  const tasteCovers = collectMosaicCovers(tasteTracks);
-  const tasteHero = pickDistinctHeroCover(tasteTracks, usedHeroCovers, [recentArtists[0]?.avatar]);
+  tasteCovers = collectMosaicCovers(tasteTracks);
+  tasteHero = pickDistinctHeroCover(tasteTracks, usedHeroCovers, [recentArtists[0]?.avatar]);
 
-  const discoveryTracks = dedupeResults(
+  discoveryTracks = dedupeResults(
     seededShuffle(pools.discoverySource, `${weekKey}:mix02:discovery`),
     14
   );
-  const discoveryCovers = collectMosaicCovers(discoveryTracks);
-  const discoveryHero = pickDistinctHeroCover(discoveryTracks, usedHeroCovers, [recentArtists[1]?.avatar]);
+  discoveryCovers = collectMosaicCovers(discoveryTracks);
+  discoveryHero = pickDistinctHeroCover(discoveryTracks, usedHeroCovers, [recentArtists[1]?.avatar]);
 
   const replaySeeded = dedupeResults([...pools.replayRanked, ...pools.favResults], 14);
-  const replayTracks =
+  replayTracks =
     replaySeeded.length >= 8
       ? replaySeeded
       : dedupeResults(
           [...replaySeeded, ...seededShuffle(pools.allCuratedPool, `${weekKey}:mix03:fill`)],
           14
         );
-  const replayCovers = collectMosaicCovers(replayTracks);
-  const replayHero = pickDistinctHeroCover(replayTracks, usedHeroCovers, [recentArtists[2]?.avatar]);
+  replayCovers = collectMosaicCovers(replayTracks);
+  replayHero = pickDistinctHeroCover(replayTracks, usedHeroCovers, [recentArtists[2]?.avatar]);
 
-  const chillTracks = dedupeResults(
+  chillTracks = dedupeResults(
     [
       ...seededShuffle(pools.chillUserPool, `${weekKey}:mix04:user`).slice(0, 6),
       ...seededShuffle(
@@ -612,10 +685,10 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: 
     ],
     14
   );
-  const chillCovers = collectMosaicCovers(chillTracks);
-  const chillHero = pickDistinctHeroCover(chillTracks, usedHeroCovers, [recentArtists[3]?.avatar]);
+  chillCovers = collectMosaicCovers(chillTracks);
+  chillHero = pickDistinctHeroCover(chillTracks, usedHeroCovers, [recentArtists[3]?.avatar]);
 
-  const energyTracks = dedupeResults(
+  energyTracks = dedupeResults(
     [
       ...seededShuffle(pools.energyUserPool, `${weekKey}:mix05:user`).slice(0, 6),
       ...seededShuffle(
@@ -625,24 +698,24 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: 
     ],
     14
   );
-  const energyCovers = collectMosaicCovers(energyTracks);
-  const energyHero = pickDistinctHeroCover(energyTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
+  energyCovers = collectMosaicCovers(energyTracks);
+  energyHero = pickDistinctHeroCover(energyTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
 
   const weeklyGlobalCats = ['vpop', 'kpop', 'jpop', 'usuk']
     .flatMap((c) => params.curatedByCategory?.[c] || [])
     .filter(isMusicOnlyMixItem);
   const weeklyGlobalPool = weeklyGlobalCats.length >= 8 ? dedupeResults(weeklyGlobalCats, 60) : pools.allCuratedPool;
-  const weeklyGlobalTracks = dedupeResults(
+  weeklyGlobalTracks = dedupeResults(
     seededShuffle(weeklyGlobalPool, `${weekKey}:mix06:global`),
     14
   );
-  const weeklyGlobalCovers = collectMosaicCovers(weeklyGlobalTracks);
-  const weeklyGlobalHero = pickDistinctHeroCover(weeklyGlobalTracks, usedHeroCovers, [recentArtists[5]?.avatar]);
+  weeklyGlobalCovers = collectMosaicCovers(weeklyGlobalTracks);
+  weeklyGlobalHero = pickDistinctHeroCover(weeklyGlobalTracks, usedHeroCovers, [recentArtists[5]?.avatar]);
 
   const lateNightCats = ['nightdrive', 'working', 'cortisol', 'lofi']
     .flatMap((c) => params.curatedByCategory?.[c] || [])
     .filter(isMusicOnlyMixItem);
-  const weeklyLateTracks = dedupeResults(
+  weeklyLateTracks = dedupeResults(
     [
       ...seededShuffle([...pools.favResults, ...pools.historyResults], `${weekKey}:mix07:user`).slice(0, 5),
       ...seededShuffle(
@@ -652,8 +725,9 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: 
     ],
     14
   );
-  const weeklyLateCovers = collectMosaicCovers(weeklyLateTracks);
-  const weeklyLateHero = pickDistinctHeroCover(weeklyLateTracks, usedHeroCovers, [recentArtists[6]?.avatar]);
+  weeklyLateCovers = collectMosaicCovers(weeklyLateTracks);
+  weeklyLateHero = pickDistinctHeroCover(weeklyLateTracks, usedHeroCovers, [recentArtists[6]?.avatar]);
+}
 
   const artistHighlight = pools.artistHighlight;
 
@@ -940,35 +1014,68 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: 
  * Builds 5 personalized Daily Mix Albums (`01`..`05`) seeded by local calendar day (`YYYY-MM-DD`),
  * automatically rotating every midnight (`00:00`) in real-time.
  */
-export function buildDailyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: ReturnType<typeof buildMixPools>): WeeklyMixAlbum[] {
+export function buildDailyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: ReturnType<typeof buildMixPools>, plan?: MixSelectionPlan | null): WeeklyMixAlbum[] {
   const { recentArtists, curatedByCategory, language, now } = params;
   const { dayKey, dayLabelVi, dayLabelEn, dayLabelJa, dayLabelZh, dayLabelKo } = getLocalDayInfo(now);
   const dayLabel = pickWeeklyText(language, dayLabelVi, dayLabelEn, dayLabelJa, dayLabelZh, dayLabelKo);
 
   const pools = poolsParam ?? buildMixPools(params);
-  const usedHeroCovers = new Set<string>();
+const usedHeroCovers = new Set<string>();
+
+let todayTracks: SearchResult[] = [];
+let todayCovers: string[] = [];
+let todayHero: string | null = null;
+let freshTracks: SearchResult[] = [];
+let freshCovers: string[] = [];
+let freshHero: string | null = null;
+let chillTracks: SearchResult[] = [];
+let chillCovers: string[] = [];
+let chillHero: string | null = null;
+let energyTracks: SearchResult[] = [];
+let energyCovers: string[] = [];
+let energyHero: string | null = null;
+let globalTracks: SearchResult[] = [];
+let globalCovers: string[] = [];
+let globalHero: string | null = null;
+let dailyReplayTracks: SearchResult[] = [];
+let dailyReplayCovers: string[] = [];
+let dailyReplayHero: string | null = null;
+let dailyNightTracks: SearchResult[] = [];
+let dailyNightCovers: string[] = [];
+let dailyNightHero: string | null = null;
+
+if (plan && plan.mixes.length >= 7) {
+  const p = plan.mixes;
+  todayTracks = p[0].tracks; todayCovers = p[0].mosaicCovers; todayHero = p[0].heroCover;
+  freshTracks = p[1].tracks; freshCovers = p[1].mosaicCovers; freshHero = p[1].heroCover;
+  chillTracks = p[2].tracks; chillCovers = p[2].mosaicCovers; chillHero = p[2].heroCover;
+  energyTracks = p[3].tracks; energyCovers = p[3].mosaicCovers; energyHero = p[3].heroCover;
+  globalTracks = p[4].tracks; globalCovers = p[4].mosaicCovers; globalHero = p[4].heroCover;
+  dailyReplayTracks = p[5].tracks; dailyReplayCovers = p[5].mosaicCovers; dailyReplayHero = p[5].heroCover;
+  dailyNightTracks = p[6].tracks; dailyNightCovers = p[6].mosaicCovers; dailyNightHero = p[6].heroCover;
+} else {
 
   // 01. Daily Mix 01 — Today's Blend
-  const todayTracks = dedupeResults(
+  todayTracks = dedupeResults(
     [
       ...seededShuffle([...pools.favResults, ...pools.tasteCurated], `daily:${dayKey}:01:primary`).slice(0, 8),
       ...seededShuffle(pools.allCuratedPool, `daily:${dayKey}:01:fill`),
     ],
     14
   );
-  const todayCovers = collectMosaicCovers(todayTracks);
-  const todayHero = pickDistinctHeroCover(todayTracks, usedHeroCovers, [recentArtists[0]?.avatar]);
+  todayCovers = collectMosaicCovers(todayTracks);
+  todayHero = pickDistinctHeroCover(todayTracks, usedHeroCovers, [recentArtists[0]?.avatar]);
 
   // 02. Daily Mix 02 — Daily Discovery
-  const freshTracks = dedupeResults(
+  freshTracks = dedupeResults(
     seededShuffle(pools.discoverySource, `daily:${dayKey}:02:discovery`),
     14
   );
-  const freshCovers = collectMosaicCovers(freshTracks);
-  const freshHero = pickDistinctHeroCover(freshTracks, usedHeroCovers, [recentArtists[1]?.avatar]);
+  freshCovers = collectMosaicCovers(freshTracks);
+  freshHero = pickDistinctHeroCover(freshTracks, usedHeroCovers, [recentArtists[1]?.avatar]);
 
   // 03. Daily Mix 03 — Daily Chill
-  const chillTracks = dedupeResults(
+  chillTracks = dedupeResults(
     [
       ...seededShuffle(pools.chillUserPool, `daily:${dayKey}:03:user`).slice(0, 5),
       ...seededShuffle(
@@ -978,11 +1085,11 @@ export function buildDailyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: R
     ],
     14
   );
-  const chillCovers = collectMosaicCovers(chillTracks);
-  const chillHero = pickDistinctHeroCover(chillTracks, usedHeroCovers, [recentArtists[2]?.avatar]);
+  chillCovers = collectMosaicCovers(chillTracks);
+  chillHero = pickDistinctHeroCover(chillTracks, usedHeroCovers, [recentArtists[2]?.avatar]);
 
   // 04. Daily Mix 04 — Daily Energy
-  const energyTracks = dedupeResults(
+  energyTracks = dedupeResults(
     [
       ...seededShuffle(pools.energyUserPool, `daily:${dayKey}:04:user`).slice(0, 5),
       ...seededShuffle(
@@ -992,45 +1099,46 @@ export function buildDailyMixAlbums(params: BuildWeeklyMixParams, poolsParam?: R
     ],
     14
   );
-  const energyCovers = collectMosaicCovers(energyTracks);
-  const energyHero = pickDistinctHeroCover(energyTracks, usedHeroCovers, [recentArtists[3]?.avatar]);
+  energyCovers = collectMosaicCovers(energyTracks);
+  energyHero = pickDistinctHeroCover(energyTracks, usedHeroCovers, [recentArtists[3]?.avatar]);
 
   // 05. Daily Mix 05 — Daily Asia & Global
   const globalCats = ['vpop', 'kpop', 'jpop', 'usuk']
     .flatMap((c) => curatedByCategory?.[c] || []);
   const globalPool = globalCats.length >= 8 ? dedupeResults(globalCats, 60) : pools.allCuratedPool;
-  const globalTracks = dedupeResults(
+  globalTracks = dedupeResults(
     seededShuffle(globalPool, `daily:${dayKey}:05:global`),
     14
   );
-  const globalCovers = collectMosaicCovers(globalTracks);
-  const globalHero = pickDistinctHeroCover(globalTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
+  globalCovers = collectMosaicCovers(globalTracks);
+  globalHero = pickDistinctHeroCover(globalTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
 
   // 06. Daily Mix 06 — Daily Replay
   const dailyReplaySeeded = dedupeResults([...pools.replayRanked, ...pools.favResults], 14);
-  const dailyReplayTracks =
+  dailyReplayTracks =
     dailyReplaySeeded.length >= 8
       ? dailyReplaySeeded
       : dedupeResults(
           [...dailyReplaySeeded, ...seededShuffle(pools.allCuratedPool, `daily:${dayKey}:06:replay`)],
           14
         );
-  const dailyReplayCovers = collectMosaicCovers(dailyReplayTracks);
-  const dailyReplayHero = pickDistinctHeroCover(dailyReplayTracks, usedHeroCovers, [recentArtists[5]?.avatar]);
+  dailyReplayCovers = collectMosaicCovers(dailyReplayTracks);
+  dailyReplayHero = pickDistinctHeroCover(dailyReplayTracks, usedHeroCovers, [recentArtists[5]?.avatar]);
 
   // 07. Daily Mix 07 — Late Night Drive
   const dailyNightCats = ['nightdrive', 'lofi', 'working', 'cortisol']
     .flatMap((c) => curatedByCategory?.[c] || [])
     .filter(isMusicOnlyMixItem);
-  const dailyNightTracks = dedupeResults(
+  dailyNightTracks = dedupeResults(
     seededShuffle(
       dailyNightCats.length >= 8 ? dailyNightCats : pools.allCuratedPool,
       `daily:${dayKey}:07:night`
     ),
     14
   );
-  const dailyNightCovers = collectMosaicCovers(dailyNightTracks);
-  const dailyNightHero = pickDistinctHeroCover(dailyNightTracks, usedHeroCovers, [recentArtists[6]?.avatar]);
+  dailyNightCovers = collectMosaicCovers(dailyNightTracks);
+  dailyNightHero = pickDistinctHeroCover(dailyNightTracks, usedHeroCovers, [recentArtists[6]?.avatar]);
+}
 
   const artistHighlight = pools.artistHighlight;
 

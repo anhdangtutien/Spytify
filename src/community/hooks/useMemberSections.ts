@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { splitMemberSectionsNative } from '../../components/CommunityShared';
 
 export interface MemberLike {
@@ -66,7 +66,7 @@ export function useMemberSections<T extends MemberLike>(
     return { bots, online, offline };
   };
 
-  const fallback = jsSplit();
+  const fallback = useMemo(jsSplit, [members, demandBotIds.join('|')]);
   return {
     bots: nativeSplit?.bots ?? fallback.bots,
     online: nativeSplit?.online ?? fallback.online,

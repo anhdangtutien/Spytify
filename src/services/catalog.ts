@@ -78,6 +78,17 @@ const DEFAULT_CATALOG_API_ENDPOINT = `${DEFAULT_API_ORIGIN}/api/catalog`;
 // ponytail: module-level TTL cache; upgrade to per-resource ETag when catalog scales beyond ~5k tracks
 const CATALOG_CACHE_TTL_MS = 60_000;
 const catalogCache = new Map<string, { expiresAt: number; result: CatalogFetchResult }>();
+const CATALOG_CACHE_MAX = 80;
+
+function cacheCatalogResult(key: string, value: { expiresAt: number; result: CatalogFetchResult }): void {
+  catalogCache.delete(key);
+  catalogCache.set(key, value);
+  while (catalogCache.size > CATALOG_CACHE_MAX) {
+    const oldest = catalogCache.keys().next().value;
+    if (oldest === undefined) break;
+    catalogCache.delete(oldest);
+  }
+}
 const catalogInFlight = new Map<string, Promise<CatalogFetchResult>>();
 
 export function invalidateCatalogCache(): void {
@@ -186,7 +197,7 @@ export async function fetchCatalogDetailed(
       status: res.status,
       error: null,
     };
-    catalogCache.set(cacheKey, { expiresAt: Date.now() + CATALOG_CACHE_TTL_MS, result });
+    cacheCatalogResult(cacheKey, { expiresAt: Date.now() + CATALOG_CACHE_TTL_MS, result });
     return result;
   })();
 

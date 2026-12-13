@@ -5,7 +5,7 @@ import { MemberRow } from '../../components/MemberRow';
 import { MemberSectionHeader } from '../../components/MemberSectionHeader';
 
 // Extracted from CommunityView: right-rail member list (header + bots / online / offline).
-export const MembersRail: React.FC<any> = (props) => {
+const MembersRailInner: React.FC<any> = (props) => {
   const { hasActiveServer, isMemberListVisible, toggleMemberList, language, isLight, selectedServer, onlineMembers, botMembers, humanOnlineMembers, humanOfflineMembers, hoverTimeoutRef, isMemberModerator, isMemberServerOwner, myBio, myParticipantIdRef, myUserThought, openUserProfileById, realtimeUserPresences, registeredUsers, renderAvatarContent, renderStatusDot, resolveMemberTags, resolveUserAvatar, setHoveredProfile, setMemberMenu, currentUser } = props;
   return (
     <>
@@ -87,3 +87,5 @@ export const MembersRail: React.FC<any> = (props) => {
   );
 };
 
+export const MembersRail = React.memo(MembersRailInner);
+MembersRail.displayName = 'MembersRail';

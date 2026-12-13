@@ -188,223 +188,219 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       freqDataRef.current = new Uint8Array(analyser.frequencyBinCount);
     }
 
-    const CSS_WIDTH = 224;
-    const CSS_HEIGHT = 24;
+const CSS_WIDTH = 224;
+const CSS_HEIGHT = 24;
+const POINTS = 72;
+const step = CSS_WIDTH / (POINTS - 1);
+// Static per-point tables keep the hot loop free of trigonometry on constants.
+const normXs = new Float32Array(POINTS);
+const edges = new Float32Array(POINTS);
+const mainY = new Float32Array(POINTS);
+const ghostY = new Float32Array(POINTS);
+const w1Arr = new Float32Array(POINTS);
+const w2Arr = new Float32Array(POINTS);
+const w3Arr = new Float32Array(POINTS);
+for (let i = 0; i < POINTS; i++) {
+  const normX = i / (POINTS - 1);
+  normXs[i] = normX;
+  edges[i] = Math.sin(normX * Math.PI);
+}
+let cachedGradientKey = '';
+let cachedGradient: CanvasGradient | null = null;
 
-    let animationId = 0;
-    let lastTime = performance.now();
-    let frameFps = getPerformanceProfile().visualizerFps;
-    let frameInterval = frameFps > 0 ? 1000 / frameFps : Number.POSITIVE_INFINITY;
-    let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
-    // The low tier keeps drawing at its own FPS floor (45fps); only stop when
-    // the window is hidden/minimized or the profile disables the visualizer.
-    const isPaused = () =>
-      frameFps <= 0 ||
-      document.hidden ||
-      isWindowBlurred ||
-      document.documentElement.classList.contains('app-minimized') ||
-      // The MV covers the whole layout (theater/fullscreen): the canvas is
-      // invisible behind the video, so stop burning GPU frames on it.
-      document.documentElement.classList.contains('video-covers-layout');
+let animationId = 0;
+let lastTime = performance.now();
+let frameFps = getPerformanceProfile().visualizerFps;
+let frameInterval = frameFps > 0 ? 1000 / frameFps : Number.POSITIVE_INFINITY;
+let isWindowBlurred = typeof document !== 'undefined' ? !document.hasFocus() : false;
+let isOffscreen = false;
+// The low tier keeps drawing at its own FPS floor (45fps); only stop when
+// the window is hidden/minimized, the canvas is offscreen, or the profile
+// disables the visualizer.
+const isPaused = () =>
+  frameFps <= 0 ||
+  document.hidden ||
+  isWindowBlurred ||
+  isOffscreen ||
+  document.documentElement.classList.contains('app-minimized') ||
+  // The MV covers the whole layout (theater/fullscreen): the canvas is
+  // invisible behind the video, so stop burning GPU frames on it.
+  document.documentElement.classList.contains('video-covers-layout');
 
-    const renderLoop = (now: number) => {
-      animationId = 0;
-      if (isPaused()) return;
-      if (now - lastTime < frameInterval) {
-        animationId = requestAnimationFrame(renderLoop);
-        return;
+const renderLoop = (now: number) => {
+  animationId = 0;
+  if (isPaused()) return;
+  if (now - lastTime < frameInterval) {
+    animationId = requestAnimationFrame(renderLoop);
+    return;
+  }
+  const dt = Math.min((now - lastTime) / 1000, 0.1);
+  lastTime = now;
+
+  const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 2);
+  const targetBufW = Math.round(CSS_WIDTH * dpr);
+  const targetBufH = Math.round(CSS_HEIGHT * dpr);
+  if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
+    canvas.width = targetBufW;
+    canvas.height = targetBufH;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const width = CSS_WIDTH;
+  const height = CSS_HEIGHT;
+  const midY = height / 2;
+
+  ctx.clearRect(0, 0, width, height);
+
+  // Subtle studio oscilloscope horizon line
+  ctx.save();
+  ctx.strokeStyle = isLight ? 'rgba(31, 36, 45, 0.10)' : 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, midY);
+  ctx.lineTo(width, midY);
+  ctx.stroke();
+  ctx.restore();
+
+  // Audio Data or Synthesis Sampling
+  let targetEnergy = 0.08; // Idle breathing baseline
+  let targetBass = 0.05;
+  let targetTreble = 0.05;
+
+  if (isPlayingRef.current) {
+    let hasRealFreq = false;
+    if (analyser && freqDataRef.current) {
+      analyser.getByteFrequencyData(freqDataRef.current as any);
+      let sum = 0;
+      let bSum = 0;
+      let tSum = 0;
+      const len = Math.min(64, freqDataRef.current.length);
+      for (let i = 0; i < len; i++) {
+        const val = freqDataRef.current[i];
+        sum += val;
+        if (i < 8) bSum += val;
+        if (i > 24) tSum += val;
       }
-      const dt = Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
-
-      const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 2);
-      const targetBufW = Math.round(CSS_WIDTH * dpr);
-      const targetBufH = Math.round(CSS_HEIGHT * dpr);
-      if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
-        canvas.width = targetBufW;
-        canvas.height = targetBufH;
+      if (sum > 20) {
+        hasRealFreq = true;
+        targetEnergy = Math.min(1.0, (sum / len) / 180);
+        targetBass = Math.min(1.0, (bSum / 8) / 190);
+        targetTreble = Math.min(1.0, (tSum / (len - 24)) / 160);
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
 
-      const width = CSS_WIDTH;
-      const height = CSS_HEIGHT;
-      const midY = height / 2;
+    if (!hasRealFreq) {
+      // Acoustic rhythm synthesis (124 BPM)
+      const timeSecs = currentTimeRef.current > 0 ? currentTimeRef.current : now / 1000;
+      const beatPhase = (timeSecs * 2.06) % 1.0;
+      const kick = Math.pow(Math.max(0, 1 - beatPhase * 3.5), 2.2);
+      const snarePhase = (timeSecs * 2.06 + 0.5) % 1.0;
+      const snare = Math.pow(Math.max(0, 1 - snarePhase * 4.0), 2.0);
+      const flutter = Math.sin(timeSecs * 14) * 0.2 + 0.2;
 
-      ctx.clearRect(0, 0, width, height);
+      targetBass = 0.25 + kick * 0.65;
+      targetTreble = 0.2 + snare * 0.5 + flutter * 0.3;
+      targetEnergy = Math.min(1.0, targetBass * 0.6 + targetTreble * 0.4);
+    }
+  }
 
-      // Subtle studio oscilloscope horizon line
-      ctx.save();
-      ctx.strokeStyle = isLight ? 'rgba(31, 36, 45, 0.10)' : 'rgba(255, 255, 255, 0.08)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, midY);
-      ctx.lineTo(width, midY);
-      ctx.stroke();
-      ctx.restore();
+  // Smooth Exponential Decay / Ballistics
+  const attackSpeed = 0.35;
+  const decaySpeed = isPlayingRef.current ? 0.08 : 0.035;
+  energyRef.current += (targetEnergy - energyRef.current) * (targetEnergy > energyRef.current ? attackSpeed : decaySpeed);
+  bassRef.current += (targetBass - bassRef.current) * (targetBass > bassRef.current ? attackSpeed : decaySpeed);
+  trebleRef.current += (targetTreble - trebleRef.current) * (targetTreble > trebleRef.current ? attackSpeed : decaySpeed);
 
-      // ─── Audio Data or Synthesis Sampling ───
-      let targetEnergy = 0.08; // Idle breathing baseline
-      let targetBass = 0.05;
-      let targetTreble = 0.05;
+  const speedMult = isPlayingRef.current ? (1.8 + energyRef.current * 2.5) : 0.85;
+  phaseRef.current += dt * speedMult;
+  const phase = phaseRef.current;
+  const amp = energyRef.current * (height * 0.42);
+  const ghostAmp = amp * 0.7;
 
-      if (isPlayingRef.current) {
-        let hasRealFreq = false;
-        if (analyser && freqDataRef.current) {
-          analyser.getByteFrequencyData(freqDataRef.current as any);
-          let sum = 0;
-          let bSum = 0;
-          let tSum = 0;
-          const len = Math.min(64, freqDataRef.current.length);
-          for (let i = 0; i < len; i++) {
-            const val = freqDataRef.current[i];
-            sum += val;
-            if (i < 8) bSum += val;
-            if (i > 24) tSum += val;
-          }
-          if (sum > 20) {
-            hasRealFreq = true;
-            targetEnergy = Math.min(1.0, (sum / len) / 180);
-            targetBass = Math.min(1.0, (bSum / 8) / 190);
-            targetTreble = Math.min(1.0, (tSum / (len - 24)) / 160);
-          }
-        }
+  // One pass computes every wave sample; all four layers reuse the results.
+  for (let i = 0; i < POINTS; i++) {
+    const normX = normXs[i];
+    const w1 = Math.sin(normX * 9.0 - phase * 3.2);
+    const w2 = Math.cos(normX * 17.0 + phase * 2.1) * (0.35 + trebleRef.current * 0.45);
+    const w3 = Math.sin(normX * 4.0 - phase * 1.5) * (0.5 + bassRef.current * 0.6);
+    w1Arr[i] = w1;
+    w2Arr[i] = w2;
+    w3Arr[i] = w3;
+    mainY[i] = midY + (w1 * 0.5 + w2 * 0.3 + w3 * 0.4) * amp * edges[i];
+    const ghost = Math.sin(normX * 13.0 + phase * 2.6) * Math.cos(normX * 5.0 - phase);
+    ghostY[i] = midY + ghost * ghostAmp * edges[i];
+  }
 
-        if (!hasRealFreq) {
-          // Acoustic rhythm synthesis (124 BPM)
-          const timeSecs = currentTimeRef.current > 0 ? currentTimeRef.current : now / 1000;
-          const beatPhase = (timeSecs * 2.06) % 1.0;
-          const kick = Math.pow(Math.max(0, 1 - beatPhase * 3.5), 2.2);
-          const snarePhase = (timeSecs * 2.06 + 0.5) % 1.0;
-          const snare = Math.pow(Math.max(0, 1 - snarePhase * 4.0), 2.0);
-          const flutter = Math.sin(timeSecs * 14) * 0.2 + 0.2;
+  // Layer 1: Ambient Under-Glow Translucent Area Fill
+  const gradientKey = `${effectiveAccent}|${isLight ? 1 : 0}`;
+  if (!cachedGradient || cachedGradientKey !== gradientKey) {
+    const gradient = ctx.createLinearGradient(0, isLight ? midY - height * 0.4 : 0, 0, height);
+    gradient.addColorStop(0, `${effectiveAccent}${isLight ? '16' : '30'}`);
+    gradient.addColorStop(0.5, `${effectiveAccent}${isLight ? '05' : '12'}`);
+    gradient.addColorStop(1, `${effectiveAccent}00`);
+    cachedGradient = gradient;
+    cachedGradientKey = gradientKey;
+  }
+  ctx.beginPath();
+  ctx.moveTo(0, height);
+  for (let i = 0; i < POINTS; i++) ctx.lineTo(i * step, mainY[i]);
+  ctx.lineTo(width, height);
+  ctx.closePath();
+  ctx.fillStyle = cachedGradient;
+  ctx.fill();
 
-          targetBass = 0.25 + kick * 0.65;
-          targetTreble = 0.2 + snare * 0.5 + flutter * 0.3;
-          targetEnergy = Math.min(1.0, targetBass * 0.6 + targetTreble * 0.4);
-        }
-      }
+  // Layer 2: Secondary Harmonic Wave (Ghost wave with subtle opacity)
+  ctx.save();
+  ctx.beginPath();
+  ctx.strokeStyle = `${effectiveAccent}${isLight ? '45' : '55'}`;
+  ctx.lineWidth = isLight ? 1.0 : 1.2;
+  for (let i = 0; i < POINTS; i++) {
+    const x = i * step;
+    if (i === 0) ctx.moveTo(x, ghostY[i]);
+    else ctx.lineTo(x, ghostY[i]);
+  }
+  ctx.stroke();
+  ctx.restore();
 
-      // ─── Smooth Exponential Decay / Ballistics ───
-      // When stopping, energy gently decays into the relaxing idle wave (never cuts abruptly)
-      const attackSpeed = 0.35;
-      const decaySpeed = isPlayingRef.current ? 0.08 : 0.035; // gentle, graceful falloff when stopped
+  // Layer 3: Primary Crest Wave
+  ctx.save();
+  ctx.shadowColor = isLight ? 'transparent' : effectiveAccent;
+  ctx.shadowBlur = isLight ? 0 : isPlayingRef.current ? 4 : 0;
+  ctx.strokeStyle = effectiveAccent;
+  ctx.lineWidth = isLight ? 1.85 : 2.0;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < POINTS; i++) {
+    const x = i * step;
+    if (i === 0) ctx.moveTo(x, mainY[i]);
+    else ctx.lineTo(x, mainY[i]);
+  }
+  ctx.stroke();
+  ctx.restore();
 
-      energyRef.current += (targetEnergy - energyRef.current) * (targetEnergy > energyRef.current ? attackSpeed : decaySpeed);
-      bassRef.current += (targetBass - bassRef.current) * (targetBass > bassRef.current ? attackSpeed : decaySpeed);
-      trebleRef.current += (targetTreble - trebleRef.current) * (targetTreble > trebleRef.current ? attackSpeed : decaySpeed);
+  // Layer 4: Bright Peak Center Accent
+  if (isPlayingRef.current && energyRef.current > 0.4) {
+    const from = Math.floor(POINTS * 0.3);
+    const to = Math.floor(POINTS * 0.7);
+    ctx.save();
+    ctx.strokeStyle = isLight ? effectiveAccent : '#ffffff';
+    ctx.lineWidth = isLight ? 1.1 : 1.0;
+    ctx.beginPath();
+    for (let i = from; i <= to; i++) {
+      const x = i * step;
+      const y = midY + (w1Arr[i] * 0.5 + w2Arr[i] * 0.3) * amp * edges[i];
+      if (i === from) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 
-      const speedMult = isPlayingRef.current ? (1.8 + energyRef.current * 2.5) : 0.85;
-      phaseRef.current += dt * speedMult;
-      const phase = phaseRef.current;
-      const amp = energyRef.current * (height * 0.42);
-
-      // ─── Multi-Layer Fluid Waveform Rendering ───
-      const points = 72;
-      const step = width / (points - 1);
-
-      // Layer 1: Ambient Under-Glow Translucent Area Fill
-      const bgGrad = ctx.createLinearGradient(0, isLight ? midY - height * 0.4 : 0, 0, height);
-      bgGrad.addColorStop(0, `${effectiveAccent}${isLight ? '16' : '30'}`);
-      bgGrad.addColorStop(0.5, `${effectiveAccent}${isLight ? '05' : '12'}`);
-      bgGrad.addColorStop(1, `${effectiveAccent}00`);
-
-      ctx.beginPath();
-      ctx.moveTo(0, height);
-
-      for (let i = 0; i < points; i++) {
-        const x = i * step;
-        const normX = i / (points - 1);
-        // Window function so ends smoothly taper to zero at edges
-        const edgeWindow = Math.sin(normX * Math.PI);
-
-        const w1 = Math.sin(normX * 9.0 - phase * 3.2);
-        const w2 = Math.cos(normX * 17.0 + phase * 2.1) * (0.35 + trebleRef.current * 0.45);
-        const w3 = Math.sin(normX * 4.0 - phase * 1.5) * (0.5 + bassRef.current * 0.6);
-
-        const yOffset = (w1 * 0.5 + w2 * 0.3 + w3 * 0.4) * amp * edgeWindow;
-        const y = midY + yOffset;
-
-        if (i === 0) {
-          ctx.lineTo(x, y);
-        } else {
-          ctx.lineTo(x, y);
-        }
-      }
-
-      ctx.lineTo(width, height);
-      ctx.closePath();
-      ctx.fillStyle = bgGrad;
-      ctx.fill();
-
-      // Layer 2: Secondary Harmonic Wave (Ghost wave with subtle opacity)
-      ctx.save();
-      ctx.beginPath();
-      ctx.strokeStyle = `${effectiveAccent}${isLight ? '45' : '55'}`;
-      ctx.lineWidth = isLight ? 1.0 : 1.2;
-      for (let i = 0; i < points; i++) {
-        const x = i * step;
-        const normX = i / (points - 1);
-        const edgeWindow = Math.sin(normX * Math.PI);
-        const waveGhost = Math.sin(normX * 13.0 + phase * 2.6) * Math.cos(normX * 5.0 - phase);
-        const y = midY + waveGhost * (amp * 0.7) * edgeWindow;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.restore();
-
-      // Layer 3: Primary Crest Wave
-      ctx.save();
-      ctx.shadowColor = isLight ? 'transparent' : effectiveAccent;
-      ctx.shadowBlur = isLight ? 0 : (isPlayingRef.current ? 4 : 0);
-      ctx.strokeStyle = effectiveAccent;
-      ctx.lineWidth = isLight ? 1.85 : 2.0;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      ctx.beginPath();
-      for (let i = 0; i < points; i++) {
-        const x = i * step;
-        const normX = i / (points - 1);
-        const edgeWindow = Math.sin(normX * Math.PI);
-
-        const w1 = Math.sin(normX * 9.0 - phase * 3.2);
-        const w2 = Math.cos(normX * 17.0 + phase * 2.1) * (0.35 + trebleRef.current * 0.45);
-        const w3 = Math.sin(normX * 4.0 - phase * 1.5) * (0.5 + bassRef.current * 0.6);
-
-        const yOffset = (w1 * 0.5 + w2 * 0.3 + w3 * 0.4) * amp * edgeWindow;
-        const y = midY + yOffset;
-
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.restore();
-
-      // Layer 4: Bright Peak Center Accent
-      if (isPlayingRef.current && energyRef.current > 0.4) {
-        ctx.save();
-        ctx.strokeStyle = isLight ? effectiveAccent : '#ffffff';
-        ctx.lineWidth = isLight ? 1.1 : 1.0;
-        ctx.beginPath();
-        for (let i = Math.floor(points * 0.3); i <= Math.floor(points * 0.7); i++) {
-          const x = i * step;
-          const normX = i / (points - 1);
-          const edgeWindow = Math.sin(normX * Math.PI);
-          const w1 = Math.sin(normX * 9.0 - phase * 3.2);
-          const w2 = Math.cos(normX * 17.0 + phase * 2.1) * (0.35 + trebleRef.current * 0.45);
-          const y = midY + (w1 * 0.5 + w2 * 0.3) * amp * edgeWindow;
-          if (i === Math.floor(points * 0.3)) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      if (isPlayingRef.current || energyRef.current > 0.085) {
-        animationId = requestAnimationFrame(renderLoop);
-      }
-    };
+  if (isPlayingRef.current || energyRef.current > 0.085) {
+    animationId = requestAnimationFrame(renderLoop);
+  }
+};
 
     const startLoop = () => {
       if (animationId || isPaused()) return;
@@ -448,6 +444,17 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       });
     }
 
+let intersectionObserver: IntersectionObserver | null = null;
+if (typeof IntersectionObserver !== 'undefined') {
+  intersectionObserver = new IntersectionObserver(entries => {
+    const entry = entries[entries.length - 1];
+    if (!entry) return;
+    isOffscreen = !entry.isIntersecting;
+    handleVisibilityChange();
+  });
+  intersectionObserver.observe(canvas);
+}
+
     wakeLoopRef.current = startLoop;
     startLoop();
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -458,6 +465,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
     return () => {
       if (animationId) cancelAnimationFrame(animationId);
       classObserver?.disconnect();
+intersectionObserver?.disconnect();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('focus', handleFocus);

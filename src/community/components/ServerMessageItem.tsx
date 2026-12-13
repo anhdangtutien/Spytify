@@ -10,7 +10,7 @@ import { AlbumShareCard } from '../../components/community/AlbumShareCard';
 import { MessageReactionsBar, ReplyQuotePreview } from '../../components/community/MessageReactionsBar';
 
 // Extracted from CommunityView: one server chat message row.
-export const ServerMessageItem: React.FC<any> = (props) => {
+const ServerMessageItemInner: React.FC<any> = (props) => {
   const { accentColor, activeServerMsgMenuId, buildReplyRef, canManageServer, currentUser, editingServerMessageId, editingServerMessageText, formatPublishedRealTime, getMsgMenuStyle, getPreferredServerChannel, handleDeleteServerMessage, handleDownloadChatFile, handleEditServerMessage, handlePlaySharedAlbum, handleSaveChatImage, handleTogglePinServerMessage, handleToggleServerReaction, highlightedMessageId, isLight, joiningServerIds, joinServerAndWelcome, jumpToMessageById, language, msg, msgMenuAnchorRectRef, onActiveServerChange, onAddToAlbum, onPlayTrack, onSaveSharedAlbum, openUserProfileById, reactionPickerMsgId, renderAvatarContent, renderChatMessageContent, resolveUserAvatar, resolveUserDisplayName, resolveUserUsername, selectedServer, setActiveServerMsgMenuId, setEditingServerMessageId, setEditingServerMessageText, setHistoryModalMessage, setIsFriendsTabActive, setLightboxImageUrl, setReactionPickerMsgId, setReplyingToServerMsg, setSelectedChannel, setSelectedServer, showVoiceToast, themeMode, displayServerName, invitedSrvId, isEveryoneMention, isInviteExpired, isLeaveMsg, isMentioned, isPureInviteLink, isWelcomeMsg, targetInvitedServer } = props;
   return (
     <div
@@ -607,3 +607,6 @@ export const ServerMessageItem: React.FC<any> = (props) => {
                       </div>
   );
 };
+
+export const ServerMessageItem = React.memo(ServerMessageItemInner);
+ServerMessageItem.displayName = 'ServerMessageItem';

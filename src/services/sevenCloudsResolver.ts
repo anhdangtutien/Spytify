@@ -6,6 +6,17 @@ import { getApiAuthToken, getClientAttestationHeaders, resolveApiEndpoint, DEFAU
 const sevenCloudsCache = new Map<string, string>();
 // In-memory cache for unblocked alternative video IDs (Topic / 7clouds / Lyric channels)
 const unblockedAudioCache = new Map<string, string>();
+const UNBLOCKED_AUDIO_CACHE_MAX = 200;
+
+function setUnblockedAudioCache(key: string, value: string): void {
+  unblockedAudioCache.delete(key);
+  setUnblockedAudioCache(key, value);
+  while (unblockedAudioCache.size > UNBLOCKED_AUDIO_CACHE_MAX) {
+    const oldest = unblockedAudioCache.keys().next().value;
+    if (oldest === undefined) break;
+    unblockedAudioCache.delete(oldest);
+  }
+}
 
 /**
  * Clears in-memory and sessionStorage cache of unblocked video alternatives.
@@ -292,7 +303,7 @@ export function setCachedUnblockedVideoId(title: string, artist: string, videoId
   const cleanVid = extractCleanYtId(videoId) || videoId.trim();
   if (!cleanVid) return;
   const unblockKey = `${cleanT.toLowerCase()}___${cleanA.toLowerCase()}`;
-  unblockedAudioCache.set(unblockKey, cleanVid);
+  setUnblockedAudioCache(unblockKey, cleanVid);
   try {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, cleanVid);
@@ -357,7 +368,7 @@ export function getCachedUnblockedVideoId(
         if (!isSonTung && SONTUNG_SAMPLE_IDS.has(stored)) {
           sessionStorage.removeItem(`spytify_unblocked_${unblockKey}`);
         } else if (!excluded.has(stored)) {
-          unblockedAudioCache.set(unblockKey, stored);
+          setUnblockedAudioCache(unblockKey, stored);
           return stored;
         }
       }
@@ -414,7 +425,7 @@ export async function resolveUnblockedAudioVideoId(
     if (typeof sessionStorage !== 'undefined') {
       const stored = sessionStorage.getItem(`spytify_unblocked_${unblockKey}`);
       if (stored && !excluded.has(stored)) {
-        unblockedAudioCache.set(unblockKey, stored);
+        setUnblockedAudioCache(unblockKey, stored);
         return stored;
       }
     }
@@ -436,7 +447,7 @@ export async function resolveUnblockedAudioVideoId(
 
     if (poolHit?.videoId) {
       const found = extractCleanYtId(poolHit.videoId) || poolHit.videoId;
-      unblockedAudioCache.set(unblockKey, found);
+      setUnblockedAudioCache(unblockKey, found);
       try { sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, found); } catch {}
       return found;
     }
@@ -455,7 +466,7 @@ export async function resolveUnblockedAudioVideoId(
   });
   if (topicHit?.videoId) {
     const found = extractCleanYtId(topicHit.videoId) || topicHit.videoId;
-    unblockedAudioCache.set(unblockKey, found);
+    setUnblockedAudioCache(unblockKey, found);
     try { sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, found); } catch {}
     return found;
   }
@@ -471,7 +482,7 @@ export async function resolveUnblockedAudioVideoId(
   });
   if (sevenCloudsHit?.videoId) {
     const found = extractCleanYtId(sevenCloudsHit.videoId) || sevenCloudsHit.videoId;
-    unblockedAudioCache.set(unblockKey, found);
+    setUnblockedAudioCache(unblockKey, found);
     try { sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, found); } catch {}
     return found;
   }
@@ -486,7 +497,7 @@ export async function resolveUnblockedAudioVideoId(
   });
   if (recognizedLyricHit?.videoId) {
     const found = extractCleanYtId(recognizedLyricHit.videoId) || recognizedLyricHit.videoId;
-    unblockedAudioCache.set(unblockKey, found);
+    setUnblockedAudioCache(unblockKey, found);
     try { sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, found); } catch {}
     return found;
   }
@@ -501,7 +512,7 @@ export async function resolveUnblockedAudioVideoId(
   });
   if (anyAudioHit?.videoId) {
     const found = extractCleanYtId(anyAudioHit.videoId) || anyAudioHit.videoId;
-    unblockedAudioCache.set(unblockKey, found);
+    setUnblockedAudioCache(unblockKey, found);
     try { sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, found); } catch {}
     return found;
   }
@@ -513,7 +524,7 @@ export async function resolveUnblockedAudioVideoId(
   });
   if (anyAlternateHit?.videoId) {
     const found = extractCleanYtId(anyAlternateHit.videoId) || anyAlternateHit.videoId;
-    unblockedAudioCache.set(unblockKey, found);
+    setUnblockedAudioCache(unblockKey, found);
     try { sessionStorage.setItem(`spytify_unblocked_${unblockKey}`, found); } catch {}
     return found;
   }

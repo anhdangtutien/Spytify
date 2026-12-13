@@ -32,7 +32,7 @@ interface CustomTitleBarProps {
   onOpenWhatsNew?: () => void;
 }
 
-export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
+const CustomTitleBarInner: React.FC<CustomTitleBarProps> = ({
   currentView,
   onNavigateView,
   canGoBack,
@@ -795,3 +795,6 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
     </header>
   );
 };
+
+export const CustomTitleBar = React.memo(CustomTitleBarInner);
+CustomTitleBar.displayName = 'CustomTitleBar';

@@ -6083,19 +6083,373 @@ fn score_related_tracks(
     scored.sort_by(|a, b| b.1.cmp(&a.1));
     scored.into_iter().map(|(item, _)| item).collect()
 }
+// ---------------------------------------------------------------------------
+// Hardware acceleration preference (WebView2 GPU on/off)
+// ---------------------------------------------------------------------------
+
+fn gpu_pref_file() -> std::path::PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var("APPDATA")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        return base.join("snutify").join("hardware-acceleration");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let base = std::env::var("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        base.join(".spytify").join("hardware-acceleration")
+    }
+}
+
+pub fn is_gpu_acceleration_enabled() -> bool {
+    match std::fs::read_to_string(gpu_pref_file()) {
+        Ok(raw) => raw.trim() != "0",
+        Err(_) => true,
+    }
+}
+
+fn set_gpu_acceleration_enabled(enabled: bool) -> Result<(), String> {
+    let path = gpu_pref_file();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, if enabled { "1" } else { "0" }).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_gpu_acceleration_pref() -> bool {
+    is_gpu_acceleration_enabled()
+}
+
+#[tauri::command]
+fn set_gpu_acceleration_pref(enabled: bool) -> Result<bool, String> {
+    set_gpu_acceleration_enabled(enabled)?;
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).spawn();
+    }
+    app.exit(0);
+}
+
+/// Args appended when the user disables hardware acceleration.
+pub fn gpu_accel_disable_args() -> &'static str {
+    "--disable-gpu --disable-gpu-compositing --disable-gpu-rasterization --disable-accelerated-2d-canvas --disable-accelerated-video-decode"
+}
+/// Base WebView2 arguments (kept in Rust so the in-app Hardware acceleration
+/// toggle can add/remove GPU flags before the webview is created).
+pub fn webview_base_args() -> &'static str {
+    "--autoplay-policy=no-user-gesture-required --hide-media-capture-notification --disable-features=Translate,OptimizationHints,MediaRouter,TabCaptureNotification,msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-features=CanvasOopRasterization --disk-cache-size=67108864 --media-cache-size=67108864 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --js-flags=--max-old-space-size=512 --disable-extensions --disable-speech-api --disable-breakpad --renderer-process-limit=2 --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-video-decode --enable-accelerated-2d-canvas --enable-gpu-compositing --ignore-gpu-blocklist"
+}
+pub fn compute_webview_args() -> String {
+    let mut args = webview_base_args().to_string();
+    if !args.contains("AllowWgcWindowCapturer") {
+        args.push(' ');
+        args.push_str("--enable-features=AllowWgcWindowCapturer,AllowWgcDesktopCapturer");
+    }
+    if !is_gpu_acceleration_enabled() && !args.contains("--disable-gpu ") {
+        args.push(' ');
+        args.push_str(gpu_accel_disable_args());
+    }
+    args
+}
+// ---------------------------------------------------------------------------
+// Daily/Weekly mix selection plan (shuffle + dedupe + hero/mosaic covers).
+// Text templates stay in JS; the heavy pool scanning runs here.
+// ---------------------------------------------------------------------------
+
+fn norm_mix_key(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ").trim().to_lowercase()
+}
+
+fn dedupe_selection(items: &[serde_json::Value], limit: usize) -> Vec<serde_json::Value> {
+    use std::collections::HashSet;
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_titles: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let url = item.get("url_or_id").and_then(|v| v.as_str()).unwrap_or("");
+        let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        if url.is_empty() || title.is_empty() {
+            continue;
+        }
+        let artist = item.get("artist").and_then(|v| v.as_str()).unwrap_or("");
+        let id_key = norm_mix_key(url);
+        let title_key = format!("{}::{}", norm_mix_key(title), norm_mix_key(artist));
+        if seen_ids.contains(&id_key) || seen_titles.contains(&title_key) {
+            continue;
+        }
+        seen_ids.insert(id_key);
+        seen_titles.insert(title_key);
+        out.push(item.clone());
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+fn mosaic_covers(tracks: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    use std::collections::HashSet;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut covers = Vec::new();
+    for track in tracks {
+        let thumb = track
+            .get("thumbnail")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if thumb.is_empty() || seen.contains(&thumb) {
+            continue;
+        }
+        seen.insert(thumb.clone());
+        covers.push(serde_json::Value::String(thumb));
+        if covers.len() >= 4 {
+            break;
+        }
+    }
+    covers
+}
+
+fn hero_cover(
+    tracks: &[serde_json::Value],
+    used: &mut std::collections::HashSet<String>,
+    fallbacks: &[Option<String>],
+) -> Option<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    for track in tracks {
+        let thumb = track
+            .get("thumbnail")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !thumb.is_empty() {
+            candidates.push(thumb);
+        }
+    }
+    for extra in fallbacks {
+        if let Some(url) = extra {
+            let trimmed = url.trim().to_string();
+            if !trimmed.is_empty() {
+                candidates.push(trimmed);
+            }
+        }
+    }
+    for candidate in &candidates {
+        if !used.contains(candidate) {
+            used.insert(candidate.clone());
+            return Some(candidate.clone());
+        }
+    }
+    candidates.first().cloned()
+}
+
+fn json_array(pool: &serde_json::Value, key: &str) -> Vec<serde_json::Value> {
+    pool.get(key)
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn mix_selection(
+    tracks: Vec<serde_json::Value>,
+    used: &mut std::collections::HashSet<String>,
+    fallback: Option<String>,
+) -> serde_json::Value {
+    let covers = mosaic_covers(&tracks);
+    let hero = hero_cover(&tracks, used, &[fallback]);
+    serde_json::json!({ "tracks": tracks, "heroCover": hero, "mosaicCovers": covers })
+}
+
+fn curated_flat(curated: &serde_json::Value, cats: &[&str]) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for cat in cats {
+        if let Some(arr) = curated.get(*cat).and_then(|v| v.as_array()) {
+            out.extend(arr.iter().cloned());
+        }
+    }
+    out
+}
+
+/// Builds the Daily/Weekly mix track selections (7 mixes) in one native pass.
+#[tauri::command]
+fn build_mix_plan(
+    pools: serde_json::Value,
+    series: String,
+    seed_base: String,
+    curated_by_category: serde_json::Value,
+    recent_avatars: Vec<Option<String>>,
+) -> serde_json::Value {
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let avatar = |idx: usize| recent_avatars.get(idx).cloned().flatten();
+    let daily = series == "daily";
+    let seed = |suffix: &str| -> String {
+        if daily {
+            format!("daily:{}:{}", seed_base, suffix)
+        } else {
+            format!("{}:{}", seed_base, suffix)
+        }
+    };
+
+    let fav = json_array(&pools, "favResults");
+    let history = json_array(&pools, "historyResults");
+    let all_curated = json_array(&pools, "allCuratedPool");
+    let taste_curated = json_array(&pools, "tasteCurated");
+    let discovery = json_array(&pools, "discoverySource");
+    let replay_ranked = json_array(&pools, "replayRanked");
+    let chill_curated = json_array(&pools, "chillCuratedPool");
+    let chill_user = json_array(&pools, "chillUserPool");
+    let energy_curated = json_array(&pools, "energyCuratedPool");
+    let energy_user = json_array(&pools, "energyUserPool");
+
+    let mut mixes: Vec<serde_json::Value> = Vec::new();
+
+    if daily {
+        // 01 Today's blend
+        let mut items: Vec<serde_json::Value> = Vec::new();
+        let primary_pool: Vec<serde_json::Value> = fav.iter().chain(taste_curated.iter()).cloned().collect();
+        let primary = seeded_shuffle(primary_pool, seed("01:primary"));
+        items.extend(primary.into_iter().take(8));
+        items.extend(seeded_shuffle(all_curated.clone(), seed("01:fill")));
+        mixes.push(mix_selection(dedupe_selection(&items, 14), &mut used, avatar(0)));
+
+        // 02 Discovery
+        let fresh = dedupe_selection(&seeded_shuffle(discovery.clone(), seed("02:discovery")), 14);
+        mixes.push(mix_selection(fresh, &mut used, avatar(1)));
+
+        // 03 Chill
+        let mut chill_items: Vec<serde_json::Value> = Vec::new();
+        chill_items.extend(seeded_shuffle(chill_user.clone(), seed("03:user")).into_iter().take(5));
+        let chill_pool = if chill_curated.is_empty() { all_curated.clone() } else { chill_curated.clone() };
+        chill_items.extend(seeded_shuffle(chill_pool, seed("03:pool")));
+        mixes.push(mix_selection(dedupe_selection(&chill_items, 14), &mut used, avatar(2)));
+
+        // 04 Energy
+        let mut energy_items: Vec<serde_json::Value> = Vec::new();
+        energy_items.extend(seeded_shuffle(energy_user.clone(), seed("04:user")).into_iter().take(5));
+        let energy_pool = if energy_curated.is_empty() { all_curated.clone() } else { energy_curated.clone() };
+        energy_items.extend(seeded_shuffle(energy_pool, seed("04:pool")));
+        mixes.push(mix_selection(dedupe_selection(&energy_items, 14), &mut used, avatar(3)));
+
+        // 05 Asia & Global
+        let global_cats = curated_flat(&curated_by_category, &["vpop", "kpop", "jpop", "usuk"]);
+        let global_pool = if global_cats.len() >= 8 { dedupe_selection(&global_cats, 60) } else { all_curated.clone() };
+        let global_tracks = dedupe_selection(&seeded_shuffle(global_pool, seed("05:global")), 14);
+        mixes.push(mix_selection(global_tracks, &mut used, avatar(4)));
+
+        // 06 Replay
+        let mut replay_items: Vec<serde_json::Value> = replay_ranked.clone();
+        replay_items.extend(fav.clone());
+        let replay_seeded = dedupe_selection(&replay_items, 14);
+        let replay_tracks = if replay_seeded.len() >= 8 {
+            replay_seeded.clone()
+        } else {
+            let mut items = replay_seeded.clone();
+            items.extend(seeded_shuffle(all_curated.clone(), seed("06:replay")));
+            dedupe_selection(&items, 14)
+        };
+        mixes.push(mix_selection(replay_tracks, &mut used, avatar(5)));
+
+        // 07 Late night
+        let night_cats: Vec<serde_json::Value> = curated_flat(
+            &curated_by_category,
+            &["nightdrive", "lofi", "working", "cortisol"],
+        )
+        .into_iter()
+        .filter(is_music_only)
+        .collect();
+        let night_pool = if night_cats.len() >= 8 { night_cats } else { all_curated.clone() };
+        let night_tracks = dedupe_selection(&seeded_shuffle(night_pool, seed("07:night")), 14);
+        mixes.push(mix_selection(night_tracks, &mut used, avatar(6)));
+    } else {
+        // 01 Taste blend
+        let mut items: Vec<serde_json::Value> = Vec::new();
+        let primary_pool: Vec<serde_json::Value> = taste_curated.iter().chain(fav.iter()).cloned().collect();
+        items.extend(seeded_shuffle(primary_pool, seed("mix01:primary")).into_iter().take(10));
+        items.extend(seeded_shuffle(all_curated.clone(), seed("mix01:fill")));
+        mixes.push(mix_selection(dedupe_selection(&items, 14), &mut used, avatar(0)));
+
+        // 02 Discovery
+        let discovery_tracks = dedupe_selection(&seeded_shuffle(discovery.clone(), seed("mix02:discovery")), 14);
+        mixes.push(mix_selection(discovery_tracks, &mut used, avatar(1)));
+
+        // 03 Replay
+        let mut replay_items: Vec<serde_json::Value> = replay_ranked.clone();
+        replay_items.extend(fav.clone());
+        let replay_seeded = dedupe_selection(&replay_items, 14);
+        let replay_tracks = if replay_seeded.len() >= 8 {
+            replay_seeded.clone()
+        } else {
+            let mut items = replay_seeded.clone();
+            items.extend(seeded_shuffle(all_curated.clone(), seed("mix03:fill")));
+            dedupe_selection(&items, 14)
+        };
+        mixes.push(mix_selection(replay_tracks, &mut used, avatar(2)));
+
+        // 04 Chill
+        let mut chill_items: Vec<serde_json::Value> = Vec::new();
+        chill_items.extend(seeded_shuffle(chill_user.clone(), seed("mix04:user")).into_iter().take(6));
+        let chill_pool = if chill_curated.is_empty() { all_curated.clone() } else { chill_curated.clone() };
+        chill_items.extend(seeded_shuffle(chill_pool, seed("mix04:pool")));
+        mixes.push(mix_selection(dedupe_selection(&chill_items, 14), &mut used, avatar(3)));
+
+        // 05 Energy
+        let mut energy_items: Vec<serde_json::Value> = Vec::new();
+        energy_items.extend(seeded_shuffle(energy_user.clone(), seed("mix05:user")).into_iter().take(6));
+        let energy_pool = if energy_curated.is_empty() { all_curated.clone() } else { energy_curated.clone() };
+        energy_items.extend(seeded_shuffle(energy_pool, seed("mix05:pool")));
+        mixes.push(mix_selection(dedupe_selection(&energy_items, 14), &mut used, avatar(4)));
+
+        // 06 Asia & Global
+        let weekly_global: Vec<serde_json::Value> = curated_flat(&curated_by_category, &["vpop", "kpop", "jpop", "usuk"])
+            .into_iter()
+            .filter(is_music_only)
+            .collect();
+        let global_pool = if weekly_global.len() >= 8 { dedupe_selection(&weekly_global, 60) } else { all_curated.clone() };
+        let global_tracks = dedupe_selection(&seeded_shuffle(global_pool, seed("mix06:global")), 14);
+        mixes.push(mix_selection(global_tracks, &mut used, avatar(5)));
+
+        // 07 Late night
+        let late_cats: Vec<serde_json::Value> = curated_flat(
+            &curated_by_category,
+            &["nightdrive", "working", "cortisol", "lofi"],
+        )
+        .into_iter()
+        .filter(is_music_only)
+        .collect();
+        let mut late_items: Vec<serde_json::Value> = Vec::new();
+        let late_user: Vec<serde_json::Value> = fav.iter().chain(history.iter()).cloned().collect();
+        late_items.extend(seeded_shuffle(late_user, seed("mix07:user")).into_iter().take(5));
+        let late_pool = if late_cats.len() >= 6 { late_cats } else { all_curated.clone() };
+        late_items.extend(seeded_shuffle(late_pool, seed("mix07:pool")));
+        mixes.push(mix_selection(dedupe_selection(&late_items, 14), &mut used, avatar(6)));
+    }
+
+    serde_json::json!({ "mixes": mixes })
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
         // Fix Windows WebView2 screen/window capture quadrant clipping & high-DPI scaling bug (capturing top-left 1/4 with rest black)
-        let current_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
-        let wgc_flags = "--enable-features=AllowWgcWindowCapturer,AllowWgcDesktopCapturer";
-        let combined = if current_args.is_empty() {
-            wgc_flags.to_string()
-        } else if !current_args.contains("AllowWgcWindowCapturer") {
-            format!("{} {}", current_args, wgc_flags)
-        } else {
-            current_args
-        };
+        let mut combined = webview_base_args().to_string();
+        if !combined.contains("AllowWgcWindowCapturer") {
+            combined.push(' ');
+            combined.push_str("--enable-features=AllowWgcWindowCapturer,AllowWgcDesktopCapturer");
+        }
+        // Honour the in-app "Hardware acceleration" toggle (read before the
+        // WebView2 environment is created).
+        if !is_gpu_acceleration_enabled() && !combined.contains("--disable-gpu ") {
+            combined.push(' ');
+            combined.push_str(gpu_accel_disable_args());
+        }
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", combined);
     }
 
@@ -6130,6 +6484,19 @@ pub fn run() {
             }
         }))
         .setup(|app| {
+    // The main window is created here (instead of tauri.conf) so the WebView2
+    // arguments can follow the in-app Hardware acceleration toggle.
+    let main_window_args = compute_webview_args();
+    let _main_window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+      .title("Spytify")
+      .inner_size(1280.0, 820.0)
+      .min_inner_size(1040.0, 640.0)
+      .decorations(false)
+      .background_color(tauri::window::Color(6, 6, 8, 255))
+      .theme(Some(tauri::Theme::Dark))
+      .additional_browser_args(&main_window_args)
+      .build()
+      .expect("failed to create main window");
             register_spytify_url_protocol();
             if let Some(url) = extract_deep_link_arg(std::env::args().skip(1)) {
                 if let Ok(mut pending) = app.state::<PendingDeepLinkState>().0.lock() {
@@ -6278,6 +6645,10 @@ pub fn run() {
             sanitize_realtime_community_message,
             parse_lrc,
             score_related_tracks,
+            build_mix_plan,
+            get_gpu_acceleration_pref,
+            set_gpu_acceleration_pref,
+            restart_app,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,

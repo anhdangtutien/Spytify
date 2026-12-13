@@ -36,8 +36,6 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
 
   useEffect(() => {
     checkOverflow();
-    const handleResize = () => checkOverflow();
-    window.addEventListener('resize', handleResize);
 
     // Font load handler
     if (typeof document !== 'undefined' && (document as any).fonts) {
@@ -54,7 +52,6 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
 
     return () => {
       clearTimeout(t);
-      window.removeEventListener('resize', handleResize);
       ro?.disconnect();
     };
   }, [text, checkOverflow]);

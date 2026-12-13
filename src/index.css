@@ -1614,6 +1614,7 @@ html.low-power-mode .spytify-liquid-backdrop,
   display: none !important;
 }
 
+
 /* Chế độ nhẹ (Low-Power): tắt backdrop-filter & hiệu ứng nặng để giảm GPU/RAM */
 html.low-power-mode *,
 html.low-power-mode *::before,
@@ -1743,4 +1744,23 @@ button.spy-badge[aria-pressed="true"] {
 .spytify-home-cv > * {
   content-visibility: auto;
   contain-intrinsic-size: auto 380px;
+}
+/* ── Theater/MV mode: the opaque video covers the whole layout, so every
+      backdrop blur and decorative animation behind it is pure waste. ── */
+html.video-covers-layout [class*="backdrop-blur"],
+html.video-covers-layout .spytify-liquid-backdrop,
+html.video-covers-layout .spytify-liquid-orb,
+html.video-covers-layout aside[data-tour="sidebar-nav"],
+html.video-covers-layout footer[data-tour="playerbar"],
+html.video-covers-layout header {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.video-covers-layout .spytify-liquid-orb {
+  animation-play-state: paused !important;
+}
+
+html.video-covers-layout .spytify-liquid-backdrop {
+  display: none !important;
 }

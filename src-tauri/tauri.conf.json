@@ -20,10 +20,10 @@
         "minWidth": 1040,
         "minHeight": 640,
         "decorations": false,
+        "create": false,
         "transparent": false,
         "backgroundColor": "#060608",
-        "theme": "Dark",
-        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required --hide-media-capture-notification --disable-features=Translate,OptimizationHints,MediaRouter,TabCaptureNotification --disk-cache-size=67108864 --media-cache-size=67108864 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --js-flags=--max-old-space-size=512 --disable-extensions --disable-speech-api --disable-breakpad --renderer-process-limit=2 --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-video-decode"
+        "theme": "Dark"
       }
     ],
     "security": {

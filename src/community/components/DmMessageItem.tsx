@@ -10,7 +10,7 @@ import { OFFICIAL_COMMUNITY_WELCOME_MESSAGE_ID } from '../../services/officialCo
 import { MessageReactionsBar, ReplyQuotePreview } from '../../components/community/MessageReactionsBar';
 
 // Extracted from CommunityView: one direct-message chat row.
-export const DmMessageItem: React.FC<any> = (props) => {
+const DmMessageItemInner: React.FC<any> = (props) => {
   const { accentColor, activeMessageMenuId, buildReplyRef, canEdit, currentDmAutoDeleteHours, currentDmRoomId, currentUser, displayServerName, editingMessageId, editingMessageText, formatPublishedRealTime, getMsgMenuStyle, getPreferredServerChannel, handleDeleteDmMessage, handleDownloadDmFile, handlePlaySharedAlbum, handleSaveChatImage, handleSaveEditDmMessage, handleToggleDmReaction, handleTogglePinDmMessage, highlightedMessageId, invitedSrvId, isInviteExpired, isLight, isPureInviteLink, joiningServerIds, joinServerAndWelcome, jumpToMessageById, language, msg, msgMenuAnchorRectRef, onActiveServerChange, onPlayTrack, onSaveSharedAlbum, openUserProfileById, reactionPickerMsgId, renderAvatarContent, renderChatMessageContent, resolveUserAvatar, resolveUserDisplayName, resolveUserUsername, setActiveMessageMenuId, setEditingMessageId, setEditingMessageText, setHistoryModalMessage, setIsFriendsTabActive, setLightboxImageUrl, setReactionPickerMsgId, setReplyingToDmMsg, setSelectedChannel, setSelectedServer, showVoiceToast, targetInvitedServer, themeMode } = props;
   return (
     <div
@@ -572,3 +572,6 @@ export const DmMessageItem: React.FC<any> = (props) => {
                       </div>
   );
 };
+
+export const DmMessageItem = React.memo(DmMessageItemInner);
+DmMessageItem.displayName = 'DmMessageItem';

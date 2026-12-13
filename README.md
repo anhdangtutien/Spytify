@@ -47,9 +47,12 @@
 - **Chat private mượt hơn**: state soạn tin chuyển vào DmComposer (draft ref + reset key) — gõ tin nhắn không còn re-render CommunityView 28k dòng.
 - **Test**: **301/301** frontend + **13/13** Rust unit test.
 
-## ⬇️ Tải xuống / Downloads
 
-| Nền tảng | Bản mới nhất (v1.5.4) |
+> **v1.5.4 là bản ổn định (stable)** được giữ lại trên GitHub làm bản dự phòng cho Windows/macOS/Linux.
+
+## ⬇️ Tải xuống / Downloads (Stable · v1.5.4)
+
+| Nền tảng | Bản ổn định (Stable · v1.5.4) |
 | :--- | :--- |
 | **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.4/Spytify_1.5.4_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.4/Spytify_1.5.4_x64_en-US.msi) |
 | **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.4/Spytify_1.5.4_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_universal.app.tar.gz) |

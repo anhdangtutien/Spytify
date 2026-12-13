@@ -4358,6 +4358,7 @@ export default function App() {
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+
   }, []);
 
   // Expose the real player-bar height to CSS so the theater video area always
@@ -11668,6 +11669,26 @@ export default function App() {
     []
   );
 
+  // Stable callbacks so the memoised title bar skips App re-renders unless its
+  // own data changes (playback ticks, menus, chat state, ...).
+  const titlebarActionsRef = useRef({
+    navigate: handleNavigateView,
+    updateLanguage: handleUpdateLanguage,
+  });
+  titlebarActionsRef.current.navigate = handleNavigateView;
+  titlebarActionsRef.current.updateLanguage = handleUpdateLanguage;
+  const stableTitlebarActions = useMemo(
+    () => ({
+      onOpenAuth: () => setIsAuthModalOpen(true),
+      onOpenProfile: () => titlebarActionsRef.current.navigate('profile'),
+      onOpenConnectModal: () => setIsConnectModalOpen(true),
+      onOpenWebsite: () => openWebsite(),
+      onOpenWhatsNew: () => setIsWhatsNewOpen(true),
+      onLanguageChange: (lang: LanguageCode) => titlebarActionsRef.current.updateLanguage(lang),
+    }),
+    []
+  );
+
   return (
     <div className="relative spytify-app-shell flex flex-col h-full w-full bg-[#060608] text-[#a0a0a0] overflow-hidden select-none font-sans pt-[env(safe-area-inset-top,0px)]">
       {liquidGlass && seasonalTheme !== 'christmas' && (
@@ -11774,18 +11795,18 @@ export default function App() {
           searchQuery={topSearchQuery}
           onSearchChange={handleTopSearchChange}
           currentUser={currentUser}
-          onOpenAuth={() => setIsAuthModalOpen(true)}
-          onOpenProfile={() => handleNavigateView('profile')}
-          onOpenConnectModal={() => setIsConnectModalOpen(true)}
+          onOpenAuth={stableTitlebarActions.onOpenAuth}
+          onOpenProfile={stableTitlebarActions.onOpenProfile}
+          onOpenConnectModal={stableTitlebarActions.onOpenConnectModal}
           isConnectHostActive={isConnectHostActive}
           isConnectClientActive={isConnectClientActive}
           language={language}
-          onLanguageChange={handleUpdateLanguage}
+          onLanguageChange={stableTitlebarActions.onLanguageChange}
           themeMode={themeMode}
           isTauriApp={isTauriApp}
-          onOpenWebsite={() => openWebsite()}
+          onOpenWebsite={stableTitlebarActions.onOpenWebsite}
           accentColor={activeAccentColor}
-          onOpenWhatsNew={isTauriApp ? () => setIsWhatsNewOpen(true) : undefined}
+          onOpenWhatsNew={isTauriApp ? stableTitlebarActions.onOpenWhatsNew : undefined}
         />
       )}
 
@@ -13120,7 +13141,7 @@ export default function App() {
               favoritesCount={favorites.size}
               albumCount={albums.length}
               currentUser={currentUser}
-              onOpenAuth={() => setIsAuthModalOpen(true)}
+              onOpenAuth={stableTitlebarActions.onOpenAuth}
               accentColor={activeAccentColor}
               themeMode={themeMode}
               language={language}
@@ -13246,7 +13267,7 @@ export default function App() {
                     isPlaying={isPlaying}
                     onPlayTrack={handlePlayTrack}
                     onPauseTrack={handlePauseTrack}
-                    onOpenAuth={() => setIsAuthModalOpen(true)}
+                    onOpenAuth={stableTitlebarActions.onOpenAuth}
                     onUpdateBio={handleUpdateBio}
                     onUpdateThought={handleUpdateThought}
                     onUpdateDisplayName={handleUpdateDisplayName}
@@ -13263,7 +13284,7 @@ export default function App() {
                     isStandaloneDiscordMode={isWebSpyJamOnly}
                     onLogout={handleLogout}
                     onToggleTheme={handleToggleThemeMode}
-                    onLanguageChange={handleUpdateLanguage}
+                    onLanguageChange={stableTitlebarActions.onLanguageChange}
                     onOpenProfileSettings={() => setIsWebProfileSettingsOpen(true)}
                     onOpenRemote={() => {
                       setIsWebRemoteOpen(true);
@@ -13468,7 +13489,7 @@ export default function App() {
                   onUpdateDisplayName={handleUpdateDisplayName}
                   onUpdateBio={handleUpdateBio}
                   onLogout={handleLogout}
-                  onOpenAuth={() => setIsAuthModalOpen(true)}
+                  onOpenAuth={stableTitlebarActions.onOpenAuth}
                   onPlayTrack={handlePlayTrack}
                   screenShareFps={screenShareFps}
                   onScreenShareFpsChange={handleUpdateScreenShareFps}

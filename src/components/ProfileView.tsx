@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState, useRef } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useRef, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { User, UserStats, HistoryItem, Track, UserAlbum } from '../types';
@@ -157,6 +157,7 @@ import {
   getPerformanceMode,
   setPerformanceMode,
 } from '../utils/performanceMode';
+import { detectGpuInfo, shortGpuName } from '../utils/gpuInfo';
 import {
   DiscordRpcStatus,
   clearDiscordRpcPresence,
@@ -349,6 +350,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     isDiscordRpcEnabled()
   );
   const [perfMode, setPerfMode] = useState<PerformanceMode>(() => getPerformanceMode());
+  const gpuInfo = useMemo(() => detectGpuInfo(), []);
+
+  const [gpuAccelEnabled, setGpuAccelEnabled] = useState(true);
+  const [gpuRestartNeeded, setGpuRestartNeeded] = useState(false);
+  const [gpuDetailsOpen, setGpuDetailsOpen] = useState(false);
+
+  useEffect(() => {
+    const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (!canInvoke) {
+      try {
+        const saved = localStorage.getItem('spytify_hardware_acceleration');
+        if (saved === '0' || saved === '1') setGpuAccelEnabled(saved === '1');
+      } catch {}
+      return;
+    }
+    invoke<boolean>('get_gpu_acceleration_pref')
+      .then(enabled => setGpuAccelEnabled(Boolean(enabled)))
+      .catch(() => {});
+  }, []);
+
+  const handleToggleGpuAcceleration = () => {
+    const next = !gpuAccelEnabled;
+    setGpuAccelEnabled(next);
+    try {
+      localStorage.setItem('spytify_hardware_acceleration', next ? '1' : '0');
+    } catch {}
+    const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (!canInvoke) return;
+    invoke('set_gpu_acceleration_pref', { enabled: next })
+      .then(() => setGpuRestartNeeded(true))
+      .catch(() => setGpuRestartNeeded(false));
+  };
   const [discordRpcStatus, setDiscordRpcStatus] = useState<DiscordRpcStatus>(() =>
     getDiscordRpcStatus()
   );
@@ -3877,7 +3910,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 <div className="p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
@@ -4179,7 +4212,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {/* Master Music Volume Slider */}
               {onVolumeChange !== undefined && (
                 <div className="p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Volume2 className="w-4 h-4 text-zinc-400" />
                       <span className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
@@ -4424,7 +4457,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             <div className={`${cardCls} p-4 space-y-4`}>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <Cloud className="w-4 h-4 text-zinc-400 shrink-0" />
@@ -4974,7 +5007,72 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Version updater */}
+      {/* Hardware acceleration (GPU) toggle */}
+      <div className={`px-4 py-2.5 space-y-1 border-t ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className={`text-xs font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              {pickLang(language, {
+                vi: 'Tăng tốc phần cứng (GPU)',
+                en: 'Hardware acceleration (GPU)',
+                ja: 'ハードウェア アクセラレーション (GPU)',
+                zh: '硬件加速 (GPU)',
+                ko: '하드웨어 가속 (GPU)',
+              })}
+            </p>
+            <div className="flex items-center gap-2 min-w-0">
+              <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`} title={gpuInfo.renderer || ''}>
+                {gpuInfo.renderer ? shortGpuName(gpuInfo) : gpuAccelEnabled ? 'GPU' : 'CPU'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setGpuDetailsOpen(prev => !prev)}
+                className={`shrink-0 text-[11px] font-medium leading-none cursor-pointer ${isLight ? 'text-slate-500 hover:text-slate-800' : 'text-zinc-400 hover:text-white'}`}
+              >
+                {gpuDetailsOpen
+                  ? pickLang(language, { vi: 'Thu gọn ▴', en: 'Hide ▴', ja: '閉じる ▴', zh: '收起 ▴', ko: '닫기 ▴' })
+                  : pickLang(language, { vi: 'Chi tiết ▾', en: 'Details ▾', ja: '詳細 ▾', zh: '详情 ▾', ko: '세부정보 ▾' })}
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={gpuAccelEnabled}
+            onClick={handleToggleGpuAcceleration}
+            className={`relative h-6 w-11 rounded-full transition-colors cursor-pointer shrink-0 ${gpuAccelEnabled ? 'bg-emerald-500' : isLight ? 'bg-slate-300' : 'bg-zinc-600'}`}
+            title={gpuAccelEnabled ? 'GPU on' : 'GPU off'}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${gpuAccelEnabled ? 'left-[22px]' : 'left-0.5'}`}
+            />
+          </button>
+        </div>
+
+        {gpuRestartNeeded && (
+          <div className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${isLight ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-amber-400/30 bg-amber-500/10 text-amber-300'}`}>
+            <span>{pickLang(language, { vi: 'Cần khởi động lại để áp dụng.', en: 'Restart required to apply.', ja: '適用には再起動が必要です。', zh: '需要重启才能生效。', ko: '적용하려면 재시작이 필요합니다.' })}</span>
+            <button
+              type="button"
+              onClick={() => { void invoke('restart_app').catch(() => {}); }}
+              className={`px-2 py-0.5 rounded border font-semibold cursor-pointer whitespace-nowrap ${isLight ? 'border-amber-300 hover:bg-amber-100' : 'border-amber-400/40 hover:bg-amber-500/15'}`}
+            >
+              {pickLang(language, { vi: 'Khởi động lại', en: 'Restart', ja: '再起動', zh: '重启', ko: '다시 시작' })}
+            </button>
+          </div>
+        )}
+
+
+        {gpuDetailsOpen && (
+          <ul className={`text-[11px] leading-relaxed space-y-1 ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+            <li>• {pickLang(language, { vi: 'Bật GPU scheduling trong Windows → Settings → Display → Graphics.', en: 'Enable GPU scheduling in Windows → Settings → Display → Graphics.', ja: 'Windows の設定 → ディスプレイ → グラフィックス で GPU スケジューリングを有効にします。', zh: '在 Windows 设置 → 显示 → 图形 中启用 GPU 调度。', ko: 'Windows 설정 → 디스플레이 → 그래픽에서 GPU 스케줄링을 켜세요.' })}</li>
+            <li>• {pickLang(language, { vi: 'MV 1080p mà GPU “Video Decode” = 0% thì đang decode mềm (VP9/AV1) — thử 720p.', en: 'If GPU “Video Decode” stays 0% on 1080p MV, it is software decoding (VP9/AV1) — try 720p.', ja: '1080p MV で GPU の「ビデオ デコード」が 0% のままならソフトウェア デコードです — 720p をお試しください。', zh: '1080p MV 时 GPU“视频解码”为 0% 说明是软解码（VP9/AV1）——可尝试 720p。', ko: '1080p MV에서 GPU "비디오 디코드"가 0%라면 소프트웨어 디코딩입니다 — 720p를 사용해 보세요.' })}</li>
+            <li>• {pickLang(language, { vi: 'RDP/VM không có GPU → tắt tăng tốc để tránh lỗi hiển thị.', en: 'RDP/VM has no GPU → disable acceleration to avoid rendering glitches.', ja: 'RDP/VM には GPU がないため、表示不具合を避けるには無効にしてください。', zh: 'RDP/VM 无 GPU → 关闭加速以避免显示异常。', ko: 'RDP/VM에는 GPU가 없으므로 표시 문제를 피하려면 끄세요.' })}</li>
+          </ul>
+        )}
+      </div>
+
+{/* Version updater */}
                   <div className="p-4 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -6514,7 +6612,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   : 'bg-white/[0.03] border-white/[0.08]'
               }`}
             >
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`w-12 h-12 rounded-full overflow-hidden shrink-0 ring-2 flex items-center justify-center text-white font-bold text-lg ${

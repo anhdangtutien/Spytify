@@ -526,7 +526,7 @@ jobs:
 
             // Keep the previous stable 1.4.7 build on GitHub on purpose.
 
-            const PROTECTED_TAGS = new Set(['v1.4.7']);
+            const PROTECTED_TAGS = new Set(['v1.5.4']);
 
             const toDelete = releases.filter((r) => {
 

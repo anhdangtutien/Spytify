@@ -89,7 +89,7 @@ jobs:
             }
 
             // Keep the previous stable 1.4.7 build on GitHub on purpose.
-            const PROTECTED_TAGS = new Set(['v1.4.7']);
+            const PROTECTED_TAGS = new Set(['v1.5.4']);
             const kept = published.slice(0, keepCount);
             const oldPublished = published.slice(keepCount).filter(
               (r) => !PROTECTED_TAGS.has(String(r.tag_name || '').trim())

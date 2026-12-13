@@ -12,6 +12,17 @@ export interface LyricsData {
 }
 
 const lyricsCache = new Map<string, LyricsData | null>();
+const LYRICS_CACHE_MAX = 80;
+
+function cacheLyrics(key: string, value: LyricsData | null): void {
+  lyricsCache.delete(key);
+  lyricsCache.set(key, value);
+  while (lyricsCache.size > LYRICS_CACHE_MAX) {
+    const oldest = lyricsCache.keys().next().value;
+    if (oldest === undefined) break;
+    lyricsCache.delete(oldest);
+  }
+}
 
 /**
  * Sanitizes messy titles from YouTube/SoundCloud (e.g. "[Official MV]", "(Lyrics)", "ft. ...")
@@ -129,7 +140,7 @@ export async function fetchLyrics(
           plainText: exactData.plainLyrics,
           source: 'LRCLIB',
         };
-        lyricsCache.set(cacheKey, result);
+        cacheLyrics(cacheKey, result);
         return result;
       } else if (exactData.plainLyrics) {
         const result: LyricsData = {
@@ -138,7 +149,7 @@ export async function fetchLyrics(
           plainText: exactData.plainLyrics,
           source: 'LRCLIB',
         };
-        lyricsCache.set(cacheKey, result);
+        cacheLyrics(cacheKey, result);
         return result;
       }
     }
@@ -177,7 +188,7 @@ export async function fetchLyrics(
               plainText: chosen.plainLyrics,
               source: 'LRCLIB',
             };
-            lyricsCache.set(cacheKey, result);
+            cacheLyrics(cacheKey, result);
             return result;
           }
 
@@ -196,7 +207,7 @@ export async function fetchLyrics(
               plainText: chosen.plainLyrics,
               source: 'LRCLIB',
             };
-            lyricsCache.set(cacheKey, result);
+            cacheLyrics(cacheKey, result);
             return result;
           }
         }
@@ -204,7 +215,7 @@ export async function fetchLyrics(
     }
 
     // Cache negative lookup
-    lyricsCache.set(cacheKey, null);
+    cacheLyrics(cacheKey, null);
     return null;
   } catch (err) {
     console.warn('[Lyrics] Fetch failed:', err);
