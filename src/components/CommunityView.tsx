@@ -98,6 +98,7 @@ import { SpyJamIcon } from './Icons';
 import { livekitVoice } from '../services/livekit';
 import { MarqueeText } from './MarqueeText';
 import { MemberRow } from './MemberRow';
+import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
 import { startIncomingRingtone, stopIncomingRingtone } from '../utils/ringtone';
 import {
@@ -24075,9 +24076,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           {/* 1. SECTION: BOT PHÁT NHẠC */}
           {botMembers.length > 0 && (
             <div className="mb-3">
-              <div className={`px-2 pt-1.5 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
-                {language === 'vi' ? 'Bot phát nhạc' : 'Music Bots'} · {botMembers.length}
-              </div>
+          <MemberSectionHeader label={language === 'vi' ? 'Bot phát nhạc' : 'Music Bots'} count={botMembers.length} className={`px-2 pt-1.5 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-500' : 'text-zinc-500'}`} />
               <div className="space-y-0.5">
                 {botMembers.map(mem => {
                   return (
@@ -24169,9 +24168,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           {/* 2. SECTION: THÀNH VIÊN TRỰC TUYẾN */}
           {humanOnlineMembers.length > 0 && (
             <div className="mb-3">
-              <div className={`px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-500' : 'text-zinc-500'}`}>
-                {language === 'vi' ? 'Trực tuyến' : 'Online'} · {humanOnlineMembers.length}
-              </div>
+          <MemberSectionHeader label={language === 'vi' ? 'Trực tuyến' : 'Online'} count={humanOnlineMembers.length} className={`px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-500' : 'text-zinc-500'}`} />
               <div className="space-y-0.5">
                 {humanOnlineMembers.map(mem => {
                   return (
@@ -24185,9 +24182,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           {/* 3. SECTION: THÀNH VIÊN NGOẠI TUYẾN */}
           {humanOfflineMembers.length > 0 && (
             <div>
-              <div className={`px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-400' : 'text-zinc-500'}`}>
-                {language === 'vi' ? 'Ngoại tuyến' : 'Offline'} · {humanOfflineMembers.length}
-              </div>
+          <MemberSectionHeader label={language === 'vi' ? 'Ngoại tuyến' : 'Offline'} count={humanOfflineMembers.length} className={`px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider tabular-nums ${isLight ? 'text-slate-400' : 'text-zinc-500'}`} />
               <div className="space-y-0.5">
                 {humanOfflineMembers.map(mem => {
                   return (
