@@ -1034,6 +1034,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [inputText, setInputText] = useState('');
   const [attachCurrentTrack, setAttachCurrentTrack] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
+  const [isDmPlusMenuOpen, setIsDmPlusMenuOpen] = useState(false);
 
   // ──────── TẠO PHÒNG CHAT / PHÒNG THOẠI MỚI TRONG SERVER (RIÊNG BIỆT TỪNG SERVER) ────────
   const [creatingChannelState, setCreatingChannelState] = useState<{
@@ -20493,53 +20494,29 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     onChange={handleSelectDmFile}
                     className="hidden"
                   />
-                  <button
-                    type="button"
-                    onClick={() => dmImageInputRef.current?.click()}
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                      pendingDmImage
-                        ? isLight
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-white/[0.14] text-white'
-                        : isLight
-                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
-                    }`}
-                    title={pickLang(language, { vi: 'Gửi ảnh', en: 'Send image', ja: '画像を送信', zh: '发送图片', ko: '이미지 보내기' })}
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => dmFileInputRef.current?.click()}
-                    disabled={isUploadingDmFile}
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0 ${
-                      pendingDmFile
-                        ? isLight
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-white/[0.14] text-white'
-                        : isLight
-                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
-                    }`}
-                    title={pickLang(language, {
-                      vi: 'Đính kèm tệp (tối đa 1 MiB)',
-                      en: 'Attach file (max 1 MiB)',
-                      ja: 'ファイルを添付（最大 1 MiB）',
-                      zh: '添加附件（最大 1 MiB）',
-                      ko: '파일 첨부 (최대 1 MiB)',
-                    })}
-                    aria-label={pickLang(language, {
-                      vi: 'Đính kèm tệp (tối đa 1 MiB)',
-                      en: 'Attach file (max 1 MiB)',
-                      ja: 'ファイルを添付（最大 1 MiB）',
-                      zh: '添加附件（最大 1 MiB）',
-                      ko: '파일 첨부 (최대 1 MiB)',
-                    })}
-                  >
-                    <Paperclip className="w-4 h-4" />
-                  </button>
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDmPlusMenuOpen(v => !v)}
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${isDmPlusMenuOpen ? (isLight ? 'bg-slate-200 text-slate-900' : 'bg-white/[0.14] text-white') : isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'}`}
+                  title={pickLang(language, { vi: 'Đính kèm', en: 'Attach', ja: '添付', zh: '附件', ko: '첨부' })}
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                {isDmPlusMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setIsDmPlusMenuOpen(false)} />
+                    <div className="absolute bottom-full left-0 mb-2 z-50 w-56 rounded-xl border border-white/10 bg-[#1b1b1e] py-1.5 shadow-2xl">
+                      <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); dmFileInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
+                        <Paperclip className="w-4 h-4 text-zinc-400" /> Tải Lên Tệp
+                      </button>
+                      <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); dmImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
+                        <ImageIcon className="w-4 h-4 text-zinc-400" /> Gửi Ảnh
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
 
                   <button
                     type="button"
