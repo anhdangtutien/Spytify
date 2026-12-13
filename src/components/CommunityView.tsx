@@ -101,6 +101,7 @@ import { MemberRow } from './MemberRow';
 import { communityLabel } from '../community/labels';
 import { useMemberSections } from '../community/hooks/useMemberSections';
 import { useMemberListVisibility } from '../community/hooks/useMemberListVisibility';
+import { useVoiceParticipants } from '../community/hooks/useVoiceParticipants';
 import { storageGet, storageSet, storageRemove } from '../community/storage';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
@@ -2043,9 +2044,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   );
 
   // Voice call participants in current channel (Synced in Realtime via Supabase & Invites!)
-  const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);
-  const voiceParticipantsRef = useRef<VoiceParticipant[]>([]);
-  voiceParticipantsRef.current = voiceParticipants;
+  const { voiceParticipants, setVoiceParticipants, voiceParticipantsRef } = useVoiceParticipants();
 
   // Floating Mini Profile Card on hover for members & bots
   const [hoveredProfile, setHoveredProfile] = useState<{
