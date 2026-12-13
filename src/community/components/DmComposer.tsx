@@ -46,7 +46,13 @@ export const DmComposer: React.FC<DmComposerProps> = ({
 }) => (
   <form
     onSubmit={onSubmit}
-    className={`flex items-center gap-1.5 rounded-xl px-3 py-2 ${isLight ? 'bg-[#ebedef]' : 'bg-[#1e1f22]'}`}
+    className={`flex items-end gap-1.5 rounded-xl px-2.5 py-1.5 border transition-colors ${
+      autoDeleteMode
+        ? 'border-amber-500/40 bg-amber-500/[0.06] focus-within:border-amber-400'
+        : isLight
+          ? 'bg-[#f1f5f9] border-slate-200 focus-within:border-slate-400'
+          : 'bg-[#161616] border-white/[0.08] focus-within:border-white/20'
+    }`}
   >
     <input ref={dmImageInputRef} type="file" accept="image/*" onChange={handleSelectDmImage} className="hidden" />
     <input ref={dmFileInputRef} type="file" onChange={handleSelectDmFile} className="hidden" />
@@ -54,24 +60,25 @@ export const DmComposer: React.FC<DmComposerProps> = ({
       <button
         type="button"
         onClick={() => setIsDmPlusMenuOpen(v => !v)}
-        className={`p-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
+        className={`w-8 h-8 my-0.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 ${
           isDmPlusMenuOpen
             ? isLight
-              ? 'bg-slate-200 border-slate-300 text-slate-900'
-              : 'bg-white/[0.12] border-white/25 text-white'
+              ? 'bg-slate-200 text-slate-900'
+              : 'bg-white/[0.12] text-white'
             : isLight
-              ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-              : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
+              ? 'bg-transparent text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+              : 'bg-transparent text-zinc-400 hover:text-white hover:bg-white/[0.08]'
         }`}
         title={pickLang(language, { vi: 'Đính kèm', en: 'Attach', ja: '添付', zh: '附件', ko: '첨부' })}
       >
-        <Plus className="w-4 h-4" />
+        <Plus className={`w-5 h-5 transition-transform duration-150 ${isDmPlusMenuOpen ? 'rotate-45' : ''}`} />
       </button>
       <CommunityPlusMenu
         open={isDmPlusMenuOpen}
         onClose={() => setIsDmPlusMenuOpen(false)}
         language={language}
         variant="dm"
+        isLight={isLight}
         onUploadFile={() => {
           setIsDmPlusMenuOpen(false);
           dmFileInputRef.current?.click();
@@ -114,19 +121,19 @@ export const DmComposer: React.FC<DmComposerProps> = ({
               ko: `@${friendUsername}님에게 30초 사라지는 메시지...`,
             })
           : pickLang(language, {
-              vi: `Nhắn tin riêng cho @${friendUsername}...`,
-              en: `Message @${friendUsername}...`,
-              ja: `@${friendUsername} へメッセージを送信...`,
-              zh: `发消息给 @${friendUsername}...`,
-              ko: `@${friendUsername}님에게 메시지 보내기...`,
+              vi: `Nhắn @${friendUsername}`,
+              en: `Message @${friendUsername}`,
+              ja: `@${friendUsername} へメッセージ`,
+              zh: `发消息给 @${friendUsername}`,
+              ko: `@${friendUsername}에게 메시지`,
             })
       }
-      className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs bg-transparent outline-none transition-colors font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
+      className={`flex-1 px-1.5 py-2 text-xs bg-transparent border-0 outline-none font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
         autoDeleteMode
-          ? 'border-amber-500/40 bg-amber-500/[0.05] text-white placeholder-amber-300/60 focus:border-amber-400'
+          ? 'text-white placeholder-amber-300/60'
           : isLight
-            ? 'bg-slate-100/80 text-slate-900 border-slate-200 placeholder-slate-400 focus:border-slate-400'
-            : 'bg-white/[0.04] text-white border-white/[0.08] placeholder-zinc-500 focus:border-white/25'
+            ? 'text-slate-900 placeholder-slate-400'
+            : 'text-white placeholder-zinc-500'
       }`}
     />
   </form>

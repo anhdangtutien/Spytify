@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image as ImageIcon, ListMusic, Paperclip } from 'lucide-react';
+import { Image as ImageIcon, ListMusic, Paperclip, Share2 } from 'lucide-react';
 import { communityLabel } from '../labels';
 
 interface CommunityPlusMenuProps {
@@ -7,50 +7,72 @@ interface CommunityPlusMenuProps {
   onClose: () => void;
   language: string;
   variant: 'server' | 'dm';
+  isLight?: boolean;
   onUploadFile: () => void;
   onUploadImage: () => void;
   onShareAlbum: () => void;
+  onAttachCurrentTrack?: () => void;
+  attachCurrentTrackActive?: boolean;
+  attachCurrentTrackLabel?: string;
 }
 
 /**
  * Discord-style "+" attachment menu shared by the server and DM composers.
- * The server variant also shows the "coming soon" placeholders.
  */
 export const CommunityPlusMenu: React.FC<CommunityPlusMenuProps> = ({
   open,
   onClose,
   language,
   variant,
+  isLight = false,
   onUploadFile,
   onUploadImage,
   onShareAlbum,
+  onAttachCurrentTrack,
+  attachCurrentTrackActive = false,
+  attachCurrentTrackLabel,
 }) => {
   if (!open) return null;
-  const itemClass =
-    'w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer';
+  const itemClass = `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[12px] font-medium cursor-pointer transition-colors ${
+    isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-zinc-200'
+  }`;
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div
-        className={`absolute bottom-full left-0 mb-2 z-50 ${variant === 'server' ? 'w-60' : 'w-56'} rounded-xl border border-white/10 bg-[#1b1b1e] py-1.5 shadow-2xl`}
+        className={`absolute bottom-full left-0 mb-2 z-50 w-56 rounded-xl border p-1.5 shadow-2xl space-y-0.5 ${
+          isLight
+            ? 'bg-white border-slate-200 text-slate-800'
+            : 'bg-[#141414] border-white/[0.08] text-zinc-200'
+        }`}
       >
         <button type="button" onClick={onUploadFile} className={itemClass}>
-          <Paperclip className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'attachFile')}
+          <Paperclip className="w-4 h-4 text-zinc-400 shrink-0" /> {communityLabel(language, 'attachFile')}
         </button>
         <button type="button" onClick={onUploadImage} className={itemClass}>
-          <ImageIcon className="w-4 h-4 text-zinc-400" />{' '}
+          <ImageIcon className="w-4 h-4 text-zinc-400 shrink-0" />{' '}
           {communityLabel(language, variant === 'server' ? 'attachImage' : 'sendImage')}
         </button>
         <button type="button" onClick={onShareAlbum} className={itemClass}>
-          <ListMusic className="w-4 h-4 text-zinc-400" /> {communityLabel(language, 'shareAlbum')}
+          <ListMusic className="w-4 h-4 text-zinc-400 shrink-0" /> {communityLabel(language, 'shareAlbum')}
         </button>
-        {variant === 'server' && (
-          <>
-            <div className="my-1 h-px bg-white/10" />
-            <div className="px-3 py-1.5 text-[11px] text-zinc-500">{communityLabel(language, 'comingSoonPoll')}</div>
-            <div className="px-3 py-1.5 text-[11px] text-zinc-500">{communityLabel(language, 'comingSoonSchedule')}</div>
-            <div className="px-3 py-1.5 text-[11px] text-zinc-500">{communityLabel(language, 'comingSoonVoiceNote')}</div>
-          </>
+        {onAttachCurrentTrack && attachCurrentTrackLabel && (
+          <button
+            type="button"
+            onClick={onAttachCurrentTrack}
+            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[12px] font-medium cursor-pointer transition-colors ${
+              attachCurrentTrackActive
+                ? isLight
+                  ? 'bg-slate-100 text-slate-900 font-semibold'
+                  : 'bg-white/[0.1] text-white font-semibold'
+                : isLight
+                  ? 'hover:bg-slate-100 text-slate-800'
+                  : 'hover:bg-white/[0.07] text-zinc-200'
+            }`}
+          >
+            <Share2 className="w-4 h-4 text-zinc-400 shrink-0" />
+            <span className="truncate">{attachCurrentTrackLabel}</span>
+          </button>
         )}
       </div>
     </>
