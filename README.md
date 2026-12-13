@@ -41,13 +41,11 @@
 - **Test**: **300/300** frontend + **13/13** Rust unit test (`cargo test`).
 ## ⬇️ Tải xuống / Downloads
 
-| Nền tảng | Bản mới nhất (v1.5.3) | Bản ổn định trước (v1.4.7) |
-| :--- | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.3) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
-
-> Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
+| Nền tảng | Bản mới nhất (v1.5.3) |
+| :--- | :--- |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.3_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.3_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.3_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_universal.app.tar.gz) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.3) (assets trong release) |
 
 ## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
 
