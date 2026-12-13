@@ -20506,7 +20506,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     }`}
                     title={pickLang(language, { vi: 'Gửi ảnh', en: 'Send image', ja: '画像を送信', zh: '发送图片', ko: '이미지 보내기' })}
                   >
-                    <ImageIcon className="w-4 h-4" />
+                    <Plus className="w-4 h-4" />
                   </button>
 
                   <button
@@ -20606,17 +20606,6 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     }`}
                   />
 
-                  <button
-                    type="submit"
-                    disabled={isUploadingDmFile || (!dmInputText.trim() && !pendingDmImage && !pendingDmFile)}
-                    className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 shrink-0 ${
-                      isLight
-                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                        : 'bg-white hover:bg-zinc-200 text-zinc-950'
-                    }`}
-                  >
-                    {isUploadingDmFile ? <span className="text-[10px] font-mono">...</span> : <Send className="w-4 h-4" />}
-                  </button>
                 </form>
               </div>
             </div>
@@ -23851,7 +23840,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   }`}
                   title="Gửi file ảnh lên kênh chat"
                 >
-                  <ImageIcon className="w-4 h-4" />
+                  <Plus className="w-4 h-4" />
                 </button>
 
                 <button
@@ -24074,13 +24063,6 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   }`}
                 />
 
-                <button
-                  type="submit"
-                  disabled={isUploadingChatFile || (!inputText.trim() && !attachCurrentTrack && !pendingChatImage && !pendingChatFile)}
-                  className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-semibold flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 disabled:hover:bg-white"
-                >
-                  {isUploadingChatFile ? <span className="text-[10px] font-mono">...</span> : <Send className="w-4 h-4" />}
-                </button>
               </form>
             </div>
           </>
