@@ -3747,6 +3747,103 @@ fn clear_app_cache() -> Result<u64, String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[tauri::command]
+async fn probe_audio_duration(path: String) -> Result<f64, String> {
+    tokio::task::spawn_blocking(move || -> Result<f64, String> {
+        use symphonia::core::formats::FormatOptions;
+        use symphonia::core::io::MediaSourceStream;
+        use symphonia::core::meta::MetadataOptions;
+        use symphonia::core::probe::Hint;
+
+        let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut hint = Hint::new();
+        if let Some(ext) = std::path::Path::new(&path).extension().and_then(|e| e.to_str()) {
+            hint.with_extension(ext);
+        }
+        let probed = symphonia::default::get_probe()
+            .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+            .map_err(|e| e.to_string())?;
+        let format = probed.format;
+        let track = format
+            .tracks()
+            .iter()
+            .find(|t| t.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
+            .ok_or_else(|| "no audio track".to_string())?;
+        let params = track.codec_params.clone();
+        let time_base = params.time_base.ok_or_else(|| "no time base".to_string())?;
+        let n_frames = params.n_frames.ok_or_else(|| "no duration".to_string())?;
+        let t = time_base.calc_time(n_frames);
+        Ok(t.seconds as f64 + t.frac)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn compress_image(data: Vec<u8>, max_size: u32, quality: u8) -> Result<Vec<u8>, String> {
+    tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        use image::ImageFormat;
+
+        let img = image::load_from_memory(&data).map_err(|e| e.to_string())?;
+        let resized = if img.width() > max_size || img.height() > max_size {
+            img.thumbnail(max_size, max_size)
+        } else {
+            img
+        };
+        let is_png = data.starts_with(&[0x89, b'P', b'N', b'G']);
+        let mut out = std::io::Cursor::new(Vec::new());
+        if is_png {
+            resized.write_to(&mut out, ImageFormat::Png).map_err(|e| e.to_string())?;
+        } else {
+            let rgb = resized.to_rgb8();
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
+                &mut out,
+                quality.clamp(1, 100),
+            );
+            encoder.encode_image(&rgb).map_err(|e| e.to_string())?;
+        }
+        Ok(out.into_inner())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+fn dedupe_key(title: &str, artist: &str) -> String {
+    let clean = |s: &str| -> String {
+        s.to_lowercase()
+            .replace(|c: char| !c.is_alphanumeric() && !c.is_whitespace(), " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    format!("{}|{}", clean(title), clean(artist))
+}
+
+/// Rust-native equivalent of `deduplicateTracks` in `trackUtils.ts`.
+/// Keeps the first occurrence of every (title, artist) pair and can prefer a
+/// downloaded local file over the same song coming from a stream source.
+#[tauri::command]
+fn dedupe_tracks(tracks: Vec<models::Track>, prefer_local: bool) -> Vec<models::Track> {
+    use std::collections::HashMap;
+
+    let mut by_key: HashMap<String, usize> = HashMap::new();
+    let mut out: Vec<models::Track> = Vec::with_capacity(tracks.len());
+    for track in tracks {
+        let key = dedupe_key(&track.title, &track.artist);
+        if let Some(&idx) = by_key.get(&key) {
+            if prefer_local
+                && matches!(track.source, models::TrackSource::Local)
+                && !matches!(out[idx].source, models::TrackSource::Local)
+            {
+                out[idx] = track;
+            }
+            continue;
+        }
+        by_key.insert(key, out.len());
+        out.push(track);
+    }
+    out
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -3919,6 +4016,9 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            probe_audio_duration,
+            dedupe_tracks,
+            compress_image,
             set_close_to_tray,
             get_close_to_tray,
             set_tray_tooltip,

@@ -191,7 +191,7 @@ const getTimeOfDayVibe = (lang: LanguageCode): TimeVibe => {
   }
 };
 
-export const AiMixView: React.FC<AiMixViewProps> = ({
+const AiMixViewInner: React.FC<AiMixViewProps> = ({
   currentUser,
   allTracks,
   onPlayTrack,
@@ -1074,3 +1074,6 @@ export const AiMixView: React.FC<AiMixViewProps> = ({
     </div>
   );
 };
+
+export const AiMixView = React.memo(AiMixViewInner);
+AiMixView.displayName = 'AiMixView';

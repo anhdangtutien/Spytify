@@ -190,7 +190,19 @@ function artistStatusLabel(status: string | undefined, language: LanguageCode): 
   }
 }
 
-function readAudioDuration(file: File): Promise<number> {
+function readAudioDuration(file: File, nativePath?: string | null): Promise<number> {
+  // Native builds can probe the file header directly in Rust (symphonia) —
+  // no HTMLAudioElement decode, no blob URL. Falls back to the <audio> path
+  // for the web build or when the file has no usable path.
+  if (nativePath) {
+    return invoke<number>('probe_audio_duration', { path: nativePath })
+      .then(secs => (Number.isFinite(secs) && secs > 0 ? Math.round(secs) : 0))
+      .catch(() => readAudioDurationFromElement(file));
+  }
+  return readAudioDurationFromElement(file);
+}
+
+function readAudioDurationFromElement(file: File): Promise<number> {
   return new Promise(resolve => {
     const url = URL.createObjectURL(file);
     const audio = document.createElement('audio');
@@ -1326,7 +1338,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
     setOptimizingFile(true);
     try {
       const picked = await readPickedDesktopFile(selected);
-      const durationSecs = await readAudioDuration(picked.file);
+      const durationSecs = await readAudioDuration(picked.file, selected);
       setForm(prev => ({
         ...prev,
         file: picked.file,

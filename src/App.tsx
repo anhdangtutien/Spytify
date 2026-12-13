@@ -11531,12 +11531,33 @@ export default function App() {
     displayedTracks,
   };
   // Album/library views need the merged catalogue list; dedupe is expensive, so
-  // only recompute it when one of the sources actually changes.
-  const combinedAvailableTracks = useMemo(
-    () => deduplicateTracks([...tracks, ...playedOnlineTracks, ...displayedTracks]),
-    [tracks, playedOnlineTracks, displayedTracks]
-  );
+  // only recompute it when one of the sources actually changes. In the native
+  // build the merge runs in Rust (models::Track) and falls back to the JS
+  // implementation for the web build.
+  const [combinedAvailableTracks, setCombinedAvailableTracks] = useState<Track[]>([]);
+  useEffect(() => {
+    const raw = [...tracks, ...playedOnlineTracks, ...displayedTracks];
+    const runJsFallback = () => setCombinedAvailableTracks(deduplicateTracks(raw));
+    const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (!canInvoke) {
+      runJsFallback();
+      return;
+    }
+    let cancelled = false;
+    invoke<Track[]>('dedupe_tracks', { tracks: raw, preferLocal: false })
+      .then(result => {
+        if (!cancelled) setCombinedAvailableTracks(result);
+      })
+      .catch(() => {
+        if (!cancelled) runJsFallback();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tracks, playedOnlineTracks, displayedTracks]);
 
+  const stableOpenAuth = useCallback(() => setIsAuthModalOpen(true), []);
+  const stableToggleSmartDj = useCallback(() => setSmartDjEnabled(p => !p), []);
   const stableHomeHandlers = useMemo(
     () => ({
       onPlaySearchResult: (result: SearchResult, allResults?: SearchResult[]) =>
@@ -13313,21 +13334,16 @@ export default function App() {
                   currentUser={currentUser}
                   allTracks={tracks}
                   onPlayTrack={handlePlayTrack}
-                  onOpenAuth={() => setIsAuthModalOpen(true)}
+                  onOpenAuth={stableOpenAuth}
                   smartDjEnabled={smartDjEnabled}
-                  onToggleSmartDj={() => setSmartDjEnabled(p => !p)}
+                  onToggleSmartDj={stableToggleSmartDj}
                   accentColor={activeAccentColor}
                   language={language}
                   onPlaySearchResult={handlePlaySearchResult}
                   currentTrack={currentTrack}
                   isPlaying={isPlaying}
                   favorites={favorites}
-                  onToggleFavorite={(id) => {
-                    const t = displayedTracks.find(x => x.id === id) || {
-                      id, title: 'Bài hát', artist: 'Nghệ sĩ', album: 'Spytify', duration_secs: 180, path_or_url: '', source: 'youtube'
-                    };
-                    handleToggleFavorite(t);
-                  }}
+                  onToggleFavorite={stableHomeHandlers.onToggleFavorite}
                 />
               </Suspense>
             ) : currentView === 'profile' ? (
