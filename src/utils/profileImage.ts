@@ -388,9 +388,6 @@ export async function normalizeProfileImage(file: File, kind: ProfileImageKind):
 export const normalizeAvatarImage = (file: File): Promise<string> =>
   normalizeProfileImage(file, 'avatar');
 
-export const normalizeBannerImage = (file: File): Promise<string> =>
-  normalizeProfileImage(file, 'banner');
-
 async function decodeImageUrlSource(
   url: string
 ): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> {

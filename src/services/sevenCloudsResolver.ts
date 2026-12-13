@@ -370,93 +370,11 @@ export function getCachedUnblockedVideoId(
  * Synchronously retrieves a cached 7clouds video ID if available in memory or sessionStorage.
  * This guarantees 0ms lookup without breaking user gesture / mobile autoplay.
  */
-export function getCached7CloudsVideoId(title: string, artist: string): string | null {
-  if (!title) return null;
-  const cleanT = cleanQueryTerm(title);
-  const cleanA = cleanQueryTerm(artist);
-  if (!cleanT) return null;
-  const isSonTung = cleanA.includes('sơn tùng') || cleanA.includes('son tung') || cleanA.includes('m-tp');
-  const cacheKey = `${cleanT.toLowerCase()}___${cleanA.toLowerCase()}`;
-  if (sevenCloudsCache.has(cacheKey)) {
-    const hit = sevenCloudsCache.get(cacheKey)!;
-    if (!isSonTung && SONTUNG_SAMPLE_IDS.has(hit)) {
-      sevenCloudsCache.delete(cacheKey);
-    } else {
-      return hit;
-    }
-  }
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      const stored = sessionStorage.getItem(`spytify_7c_${cacheKey}`);
-      if (stored) {
-        if (!isSonTung && SONTUNG_SAMPLE_IDS.has(stored)) {
-          sessionStorage.removeItem(`spytify_7c_${cacheKey}`);
-        } else {
-          sevenCloudsCache.set(cacheKey, stored);
-          return stored;
-        }
-      }
-    }
-  } catch {}
-  return null;
-}
-
 /**
  * Resolves a YouTube track to its 7clouds / 7clouds rap version if available.
  * If found, returns the 7clouds video ID (providing clean playback without intro/outro pauses).
  * If not found, falls back to the original video ID.
  */
-export async function resolve7CloudsVideoId(
-  title: string,
-  artist: string,
-  fallbackVideoId: string
-): Promise<string> {
-  const cleanFallback = extractCleanYtId(fallbackVideoId) || fallbackVideoId.trim();
-  if (!title || title.trim().length === 0) return cleanFallback;
-
-  const cleanT = cleanQueryTerm(title);
-  const cleanA = cleanQueryTerm(artist);
-  if (!cleanT) return cleanFallback;
-
-  const cacheKey = `${cleanT.toLowerCase()}___${cleanA.toLowerCase()}`;
-  if (sevenCloudsCache.has(cacheKey)) {
-    return sevenCloudsCache.get(cacheKey)!;
-  }
-
-  // Also check sessionStorage if available
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      const stored = sessionStorage.getItem(`spytify_7c_${cacheKey}`);
-      if (stored) {
-        sevenCloudsCache.set(cacheKey, stored);
-        return stored;
-      }
-    }
-  } catch {}
-
-  const query = `${cleanT} ${cleanA} 7clouds rap`.trim();
-  const items = await queryYtSearch(query);
-
-  // 1. First priority: exact 7clouds Rap or 7clouds channel that matches the song
-  const sevenCloudsItem = items.find(
-    i => is7CloudsMatch(i) && isSongRelevantMatch(i, title, artist) && i.videoId
-  );
-
-  if (sevenCloudsItem?.videoId) {
-    const foundVid = extractCleanYtId(sevenCloudsItem.videoId) || sevenCloudsItem.videoId;
-    sevenCloudsCache.set(cacheKey, foundVid);
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem(`spytify_7c_${cacheKey}`, foundVid);
-      }
-    } catch {}
-    return foundVid;
-  }
-
-  // Not found on 7clouds: return fallback (do not cache fallback to allow unblocked resolution)
-  return cleanFallback;
-}
-
 /**
  * Resolves an unblocked alternative video when a YouTube song is embed-restricted (code 101/150)
  * or unavailable. Searches in order of priority:

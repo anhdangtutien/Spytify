@@ -1492,50 +1492,6 @@ export async function cloudLoginOrLinkGoogleUser(params: {
 /**
  * Updates username for a newly created Google OAuth2 user (checks uniqueness in Supabase + updates SQLite).
  */
-export async function cloudUpdateGoogleUsername(user: User, rawUsername: string): Promise<User> {
-  const cleanUsername = sanitizeUsernameInput(rawUsername);
-  const usernameErr = validateUsername(cleanUsername, 'vi', user.email);
-  if (usernameErr) {
-    throw new Error(usernameErr);
-  }
-
-  const client = getSupabaseClient();
-  if (client) {
-    const { data: existing } = await client
-      .from('spytify_profiles')
-      .select('id')
-      .ilike('username', cleanUsername)
-      .neq('id', user.id)
-      .limit(1)
-      .maybeSingle();
-
-    if (existing) {
-      throw new Error('Username này đã có người sử dụng. Vui lòng chọn tên khác.');
-    }
-
-    const { error } = await client
-      .from('spytify_profiles')
-      .update({ username: cleanUsername })
-      .eq('id', user.id);
-
-    if (error) {
-      throw new Error(error.message || 'Không thể cập nhật username lên cloud');
-    }
-  }
-
-  const updated = await invoke<User>('auth_import_user', {
-    id: user.id,
-    username: cleanUsername,
-    email: user.email || null,
-    passwordHash: 'GOOGLE_OAUTH',
-    salt: 'GOOGLE_OAUTH',
-    displayName: user.display_name || cleanUsername,
-    avatar: user.avatar || null,
-  });
-
-  return { ...user, ...updated, username: cleanUsername };
-}
-
 /**
  * Completes mandatory Username + Password setup on Supabase Cloud & returns updated User.
  */

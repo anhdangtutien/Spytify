@@ -41,11 +41,6 @@ function emitHostGuestCount() {
   }
 }
 
-export function getActiveHostGuestCount(): number {
-  pruneExpiredGuests();
-  return activeGuests.size;
-}
-
 let guestChannel: RealtimeChannel | null = null;
 let guestRoomId: string | null = null;
 let currentGuestId: string | null = null;
@@ -250,6 +245,3 @@ export function leaveListenRoom(): void {
   }
 }
 
-export function getActiveGuestRoomId(): string | null {
-  return guestRoomId;
-}

@@ -172,14 +172,3 @@ export const SpytifyArtistIcon: React.FC<{
   </span>
 );
 
-export const SpyJamBrandLogo: React.FC<{
-  className?: string;
-  alt?: string;
-}> = ({ className = 'w-11 h-11 rounded-2xl', alt = 'Spy Jam' }) => (
-  <img
-    src={spyJamBrandLogoUrl}
-    alt={alt}
-    draggable={false}
-    className={`object-cover select-none flex-shrink-0 ${className}`}
-  />
-);

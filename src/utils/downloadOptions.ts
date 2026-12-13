@@ -10,8 +10,6 @@ export const DOWNLOAD_FORMAT_STORAGE_KEY = 'spytify_download_format_mode';
 export const DOWNLOAD_VIDEO_QUALITY_STORAGE_KEY = 'spytify_download_video_quality';
 
 /** Highest resolution used for "auto" (keeps 8K downloads out of the library). */
-export const DOWNLOAD_AUTO_MAX_HEIGHT = 2160;
-
 export interface DownloadVideoQualityOption {
   value: DownloadVideoQuality;
   /** Max height passed to yt-dlp; null for the automatic choice. */

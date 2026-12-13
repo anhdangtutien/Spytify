@@ -200,11 +200,6 @@ export async function fetchCatalogDetailed(
   }
 }
 
-export async function fetchCatalog(includeDrafts = false): Promise<CatalogData | null> {
-  const result = await fetchCatalogDetailed(includeDrafts);
-  return result.data;
-}
-
 export async function submitArtistProfile(input: {
   stageName: string;
   bio?: string;
@@ -251,15 +246,6 @@ export async function reviewCatalogTrack(
   return res.status === 200 && res.data?.ok && res.data.track
     ? (res.data.track as CatalogTrack)
     : null;
-}
-
-export async function ensureCatalogAlbum(
-  title: string,
-  artist: string,
-  coverUrl?: string | null
-): Promise<CatalogAlbum | null> {
-  const res = await callCatalogApi('ensure_album', { title, artist, coverUrl });
-  return res.status === 200 && res.data?.ok ? (res.data.album as CatalogAlbum) : null;
 }
 
 export async function createCatalogTrack(input: {

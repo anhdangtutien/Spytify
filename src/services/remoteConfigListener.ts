@@ -46,14 +46,6 @@ let lastBroadcastSignature = '';
 let lastReleaseSignature = '';
 let pollIntervalId: ReturnType<typeof setInterval> | null = null;
 
-export function getActiveBroadcast(): RemoteBroadcastNotification | null {
-  return activeBroadcast;
-}
-
-export function getMaintenanceStatus() {
-  return { isMaintenanceActive, maintenanceMessage };
-}
-
 export function getLatestRemoteConfig(): RemoteConfigPayload | null {
   return currentRemoteConfig;
 }

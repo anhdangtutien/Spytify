@@ -70,12 +70,6 @@ export function getDiscordRpcClientId(): string {
   return DEFAULT_DISCORD_RPC_CLIENT_ID;
 }
 
-export function setDiscordRpcClientId(_clientId: string): void {
-  try {
-    localStorage.removeItem(DISCORD_RPC_CLIENT_ID_KEY);
-  } catch {}
-}
-
 export async function clearDiscordRpcPresence(): Promise<void> {
   if (!isDesktopTauriRuntime()) return;
   try {

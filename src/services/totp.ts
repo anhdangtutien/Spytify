@@ -75,11 +75,6 @@ async function generateTotpForCounter(secret: string, counter: number): Promise<
 /**
  * Generate current 6-digit code for a secret
  */
-export async function getCurrentTotp(secret: string): Promise<string> {
-  const timeStep = Math.floor(Date.now() / 1000 / 30);
-  return generateTotpForCounter(secret, timeStep);
-}
-
 /**
  * Verify a 6-digit token against a secret with time window drift tolerance (+/- 1 step = 90s)
  */

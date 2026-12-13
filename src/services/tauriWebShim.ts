@@ -14,12 +14,6 @@ import { getApiAuthToken, getClientAttestationHeaders, resolveApiEndpoint, DEFAU
 import { validateUsername, evaluatePasswordStrength } from '../utils/authValidation';
 import { isLikelyMusicTrack, isLongFormMusicTrack } from '../utils/trackUtils';
 
-export const isTauriEnvironment = (): boolean => {
-  if (typeof window === 'undefined') return false;
-  const w = window as any;
-  return Boolean(w.__TAURI_INTERNALS__ && !w.__TAURI_WEB_SHIM__);
-};
-
 interface StoredWebUser extends User {
   password_hash: string;
   salt: string;
