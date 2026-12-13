@@ -6,6 +6,7 @@ import {
   saveSpytifyApiToken,
 } from './apiAuth';
 import {
+  catalogTrackToTrack,
   deleteCatalogTrack,
   fetchCatalogDetailed,
   invalidateCatalogCache,
@@ -111,5 +112,33 @@ describe('catalog caching & session persistence', () => {
     const res = await fetchCatalogDetailed(false);
     expect(res.status).toBe(200);
     expect(seenAuthHeaders).toEqual(['Bearer stale-supabase-jwt', `Bearer ${longToken}`]);
+  });
+
+  it('uses the album cover for catalog tracks that have no cover of their own', () => {
+    const baseTrack = {
+      id: 'trk_1',
+      album_id: 'alb_1',
+      track_no: 1,
+      title: 'Sea',
+      artist: 'tyrise',
+      album: 'Seasons',
+      duration_secs: 200,
+      cover_url: null,
+      status: 'published',
+    };
+
+    const inherited = catalogTrackToTrack(baseTrack, 'https://cdn.example/sea.mp3', null, 'https://cdn.example/album-cover.jpg');
+    expect(inherited.cover_art).toBe('https://cdn.example/album-cover.jpg');
+
+    const ownCover = catalogTrackToTrack(
+      { ...baseTrack, cover_url: 'https://cdn.example/track-cover.jpg' },
+      'https://cdn.example/sea.mp3',
+      null,
+      'https://cdn.example/album-cover.jpg'
+    );
+    expect(ownCover.cover_art).toBe('https://cdn.example/track-cover.jpg');
+
+    const noCover = catalogTrackToTrack(baseTrack, 'https://cdn.example/sea.mp3');
+    expect(noCover.cover_art).toBeNull();
   });
 });

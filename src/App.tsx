@@ -666,9 +666,25 @@ export default function App() {
     fetchCatalogDetailed(false)
       .then(result => {
         if (cancelled || !result.data) return;
+        const albumCoverById = new Map<string, string>();
+        result.data.albums.forEach(album => {
+          if (album.cover_url && album.id) albumCoverById.set(album.id, album.cover_url);
+        });
         setSpytifyCatalogArtists(result.data.artists);
         setSpytifyCatalogTracks(
-          result.data.tracks.filter(track => track.status === 'published')
+          result.data.tracks
+            .filter(track => track.status === 'published')
+            .map(track =>
+              track.cover_url
+                ? track
+                : {
+                    ...track,
+                    cover_url:
+                      (track.album_id ? albumCoverById.get(track.album_id) : null) ||
+                      track.cover_url ||
+                      null,
+                  }
+            )
         );
       })
       .catch(() => {});

@@ -396,7 +396,8 @@ export async function getCatalogStreamUrl(trackId: string): Promise<string | nul
 export function catalogTrackToTrack(
   track: CatalogTrack,
   streamUrl: string,
-  videoUrl?: string | null
+  videoUrl?: string | null,
+  albumCoverUrl?: string | null
 ): {
   id: string;
   title: string;
@@ -416,7 +417,7 @@ export function catalogTrackToTrack(
     album: track.album || '',
     duration_secs: track.duration_secs || 0,
     path_or_url: streamUrl,
-    cover_art: track.cover_url || null,
+    cover_art: track.cover_url || albumCoverUrl || null,
     source: 'catalog',
     is_downloaded: false,
     video_url: videoUrl || null,

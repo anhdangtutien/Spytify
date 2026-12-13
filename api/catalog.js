@@ -329,6 +329,20 @@ export default async function handler(req, res) {
               Boolean(myArtistRow && album.artist_id === myArtistRow.id)
           );
 
+      // Tracks created without their own cover inherit the album cover so the
+      // player, queue and offline downloads can show artwork for catalog tracks.
+      const albumCoverById = new Map();
+      albums.forEach((album) => {
+        if (album.id && album.cover_url) albumCoverById.set(album.id, album.cover_url);
+      });
+      const visibleTracksWithCover = visibleTracks.map((track) => ({
+        ...track,
+        cover_url:
+          track.cover_url ||
+          (track.album_id ? albumCoverById.get(track.album_id) : null) ||
+          null,
+      }));
+
       const publicArtistsRes = await supabaseServiceFetch(
         'catalog_artists?select=*&status=eq.approved&order=stage_name.asc&limit=500'
       );
@@ -358,7 +372,7 @@ export default async function handler(req, res) {
         artistSubmissions,
         artists,
         albums,
-        tracks: visibleTracks,
+        tracks: visibleTracksWithCover,
       });
     }
 

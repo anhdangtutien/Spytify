@@ -613,7 +613,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         return;
       }
       const videoUrl = track.has_video ? await getCatalogVideoUrl(track.id) : null;
-      onPlayTrack(catalogTrackToTrack(track, url, videoUrl) as Track);
+      const albumCover = track.album_id ? albumById.get(track.album_id)?.cover_url || null : null;
+      onPlayTrack(catalogTrackToTrack(track, url, videoUrl, albumCover) as Track);
     } finally {
       setBusyTrackId(null);
     }
