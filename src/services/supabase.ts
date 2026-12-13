@@ -296,7 +296,18 @@ registerSupabaseTokenProvider(async () => {
     const client = getSupabaseClient();
     if (!client) return null;
     const { data } = await client.auth.getSession();
-    return data?.session?.access_token?.trim() || null;
+    let session = data?.session ?? null;
+    if (!session?.access_token) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof session.expires_at === 'number' && session.expires_at <= nowSec + 60) {
+      const refreshed = await client.auth.refreshSession().catch(() => null);
+      session = refreshed?.data?.session ?? null;
+      if (!session?.access_token) return null;
+      if (typeof session.expires_at === 'number' && session.expires_at <= nowSec) {
+        return null;
+      }
+    }
+    return session.access_token.trim() || null;
   } catch {
     return null;
   }

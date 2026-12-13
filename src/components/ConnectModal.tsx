@@ -54,7 +54,7 @@ export const ConnectModal: React.FC<ConnectModalProps> = ({
         className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl border ${
           isLight
             ? 'bg-white text-slate-900 border-slate-200'
-            : 'bg-[#111115] text-white border-white/[0.08]'
+            : 'bg-[#111111] text-white border-white/[0.08]'
         }`}
         onClick={(e) => e.stopPropagation()}
       >

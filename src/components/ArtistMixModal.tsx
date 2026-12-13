@@ -220,7 +220,7 @@ export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
               ) : mix.card_palette_hex ? (
                 <div
                   data-keep-dark="true"
-                  className="relative w-full h-full overflow-hidden bg-[#14141c]"
+                  className="relative w-full h-full overflow-hidden bg-[#141414]"
                 >
                   <img
                     src={mix.cover_art || DEFAULT_COVER_FALLBACK}

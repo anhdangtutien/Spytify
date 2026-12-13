@@ -6622,6 +6622,33 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
   const activeDmChannelRef = useRef<any>(null);
   const dmMessagesEndRef = useRef<HTMLDivElement>(null);
+  const dmMessagesContainerRef = useRef<HTMLDivElement>(null);
+  const isDmAtBottomRef = useRef<boolean>(true);
+  const lastRestoredDmKeyRef = useRef<string | null>(null);
+  const lastRestoredChannelKeyRef = useRef<string | null>(null);
+  const chatScrollPositionsRef = useRef<Record<string, { scrollTop: number; atBottom: boolean }>>((() => {
+    try {
+      const raw = sessionStorage.getItem('spytify_chat_scroll_pos_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  })());
+
+  const saveChatScrollPosition = (key: string, container: HTMLDivElement | null) => {
+    if (!container || !key) return;
+    if (container.clientHeight <= 0) return;
+    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80;
+    chatScrollPositionsRef.current[key] = {
+      scrollTop: Math.max(0, Math.round(container.scrollTop)),
+      atBottom,
+    };
+    try {
+      sessionStorage.setItem('spytify_chat_scroll_pos_v1', JSON.stringify(chatScrollPositionsRef.current));
+    } catch {}
+  };
 
   // ──────── THÔNG BÁO TIN NHẮN MỚI CHƯA ĐỌC (KÝ HIỆU SỐ MÀU ĐỎ) ────────
   const [unreadDmCounts, setUnreadDmCounts] = useState<Record<string, number>>(() => {
@@ -11561,6 +11588,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     isChatAtBottomRef.current = atBottom;
     shouldAutoScrollMessagesRef.current = atBottom;
     setIsChatScrolledFromBottom(!atBottom);
+    saveChatScrollPosition(`ch:${selectedServer.id}:${selectedChannel.id}`, container);
     if (
       atBottom &&
       !isFriendsTabActive &&
@@ -11584,6 +11612,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       isChatAtBottomRef.current = true;
       shouldAutoScrollMessagesRef.current = true;
       setIsChatScrolledFromBottom(false);
+      saveChatScrollPosition(`ch:${selectedServer.id}:${selectedChannel.id}`, container);
     };
 
     scrollToPresent();
@@ -11591,8 +11620,42 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   };
 
   useEffect(() => {
+    if (!isCommunityVisible) {
+      lastRestoredChannelKeyRef.current = null;
+      return;
+    }
+    if (isFriendsTabActive || selectedChannel.type === 'voice') {
+      lastRestoredChannelKeyRef.current = null;
+      return;
+    }
+    const key = `ch:${selectedServer.id}:${selectedChannel.id}`;
+    const isSwitchingThread = lastRestoredChannelKeyRef.current !== key;
+    const saved = chatScrollPositionsRef.current[key];
+
+    if (isSwitchingThread) {
+      lastRestoredChannelKeyRef.current = key;
+      const restore = () => {
+        const container = chatMessagesContainerRef.current;
+        if (!container) return;
+        if (saved && !saved.atBottom) {
+          container.scrollTop = Math.min(saved.scrollTop, Math.max(0, container.scrollHeight - container.clientHeight));
+          isChatAtBottomRef.current = false;
+          shouldAutoScrollMessagesRef.current = false;
+          setIsChatScrolledFromBottom(true);
+        } else {
+          container.scrollTop = container.scrollHeight;
+          isChatAtBottomRef.current = true;
+          shouldAutoScrollMessagesRef.current = true;
+          setIsChatScrolledFromBottom(false);
+        }
+      };
+      restore();
+      const raf = requestAnimationFrame(() => requestAnimationFrame(restore));
+      return () => cancelAnimationFrame(raf);
+    }
+
     if (shouldAutoScrollMessagesRef.current) scrollToBottom('auto');
-  }, [messages, selectedServer.id, selectedChannel.id]);
+  }, [messages, selectedServer.id, selectedChannel.id, selectedChannel.type, isFriendsTabActive, isCommunityVisible]);
 
   // Nếu kênh chữ đang mở hiển thị vừa khung hình (không có thanh cuộn) -> tự đánh dấu đã đọc sau 900ms
   useEffect(() => {
@@ -16205,9 +16268,47 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     };
   }, [currentUser?.id, activeDmFriend?.id, currentDmRoomId]);
 
+  const handleDmMessagesScroll = () => {
+    const container = dmMessagesContainerRef.current;
+    if (!container || !activeDmFriend?.id) return;
+    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80;
+    isDmAtBottomRef.current = atBottom;
+    saveChatScrollPosition(`dm:${activeDmFriend.id}`, container);
+  };
+
   useEffect(() => {
-    dmMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [dmMessages]);
+    if (!isCommunityVisible || !isFriendsTabActive || !activeDmFriend?.id) {
+      lastRestoredDmKeyRef.current = null;
+      return;
+    }
+    const key = `dm:${activeDmFriend.id}`;
+    const isSwitchingDm = lastRestoredDmKeyRef.current !== key;
+    const saved = chatScrollPositionsRef.current[key];
+
+    if (isSwitchingDm) {
+      lastRestoredDmKeyRef.current = key;
+      const restore = () => {
+        const container = dmMessagesContainerRef.current;
+        if (!container) return;
+        if (saved && !saved.atBottom) {
+          container.scrollTop = Math.min(saved.scrollTop, Math.max(0, container.scrollHeight - container.clientHeight));
+          isDmAtBottomRef.current = false;
+        } else {
+          container.scrollTop = container.scrollHeight;
+          isDmAtBottomRef.current = true;
+        }
+      };
+      restore();
+      const raf = requestAnimationFrame(() => requestAnimationFrame(restore));
+      return () => cancelAnimationFrame(raf);
+    }
+
+    const lastMsg = dmMessages[dmMessages.length - 1];
+    const isMyLatest = Boolean(lastMsg && currentUser?.id && lastMsg.user_id === currentUser.id);
+    if (isDmAtBottomRef.current || isMyLatest) {
+      dmMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [dmMessages, activeDmFriend?.id, isFriendsTabActive, isCommunityVisible, currentUser?.id]);
 
   const handleCloseDmConversation = (friendId: string) => {
     setHiddenDmUserIds(prev => {
@@ -16497,7 +16598,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         className={`absolute right-0 top-full mt-2 w-80 sm:w-96 max-h-[65vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150 ${
           isLight
             ? 'bg-white border-slate-200 text-slate-900'
-            : 'bg-[#101016]/98 backdrop-blur-xl border-white/[0.1] text-zinc-100'
+            : 'bg-[#101010]/98 backdrop-blur-xl border-white/[0.1] text-zinc-100'
         }`}
       >
         <div
@@ -17906,8 +18007,64 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     <div
       ref={communityRootRef}
       data-tour="spyjam-root"
-      className={`flex-1 flex h-full select-none overflow-hidden spyjam-font relative ${isLight ? 'bg-[#f8fafc] text-[#0f172a]' : 'bg-[#07070a] text-white'}`}
+      className={`flex-1 flex flex-col h-full select-none overflow-hidden spyjam-font relative ${isLight ? 'bg-[#e6ebf2] text-[#0f172a]' : 'bg-[#000000] text-white'}`}
     >
+      {/* ──────────────── DISCORD-STYLE TOP LOCATION BAR ──────────────── */}
+      <div className={`hidden md:flex h-7 w-full items-center justify-center px-3 flex-shrink-0 text-[11px] font-medium select-none ${
+        isLight ? 'bg-[#e6ebf2] text-slate-600' : 'bg-[#000000] text-zinc-400'
+      }`}>
+        <div className="flex items-center gap-1.5 min-w-0 max-w-[60%]">
+          {isFriendsTabActive ? (
+            activeDmFriend ? (
+              <>
+                <span className="w-4 h-4 rounded-full overflow-hidden flex items-center justify-center bg-white/10 text-[9px] font-bold flex-shrink-0">
+                  {renderAvatarContent(
+                    activeDmFriend.display_name,
+                    resolveUserAvatar(activeDmFriend.id, activeDmFriend.avatar)
+                  )}
+                </span>
+                <span className={`truncate font-semibold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                  {activeDmFriend.display_name}
+                </span>
+              </>
+            ) : (
+              <>
+                <Users className="w-3.5 h-3.5 opacity-80 flex-shrink-0" />
+                <span className={`truncate font-semibold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                  {language === 'vi' ? 'Bạn bè' : 'Friends'}
+                </span>
+              </>
+            )
+          ) : (
+            <>
+              <span className="w-4 h-4 rounded-md overflow-hidden flex items-center justify-center bg-white/10 text-[9px] font-bold flex-shrink-0">
+                {selectedServer.icon && (selectedServer.icon.startsWith('http') || selectedServer.icon.startsWith('data:') || selectedServer.icon.startsWith('/')) ? (
+                  <img
+                    src={selectedServer.icon}
+                    alt={selectedServer.name}
+                    className="w-full h-full object-cover"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                  />
+                ) : (
+                  selectedServer.icon || selectedServer.name.charAt(0).toUpperCase()
+                )}
+              </span>
+              <span className={`truncate font-semibold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                {selectedServer.name}
+              </span>
+              {selectedChannel?.name && (
+                <>
+                  <span className="opacity-40">·</span>
+                  <span className="truncate opacity-75">#{getChannelName(selectedChannel)}</span>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Main Workspace Row below top bar */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
       {/* Mobile Backdrop when Server/Channel Drawer is open */}
       {mobileNavDrawerOpen && (
         <div
@@ -17925,8 +18082,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         } h-full flex-shrink-0`}
       >
       {/* ──────────────── 1. DISCORD-STYLE SERVER RAIL (FAR LEFT) ──────────────── */}
-      <div data-tour="spyjam-rail" className={`w-16 flex flex-col items-center py-3 gap-2 flex-shrink-0 z-20 border-r ${isLight ? 'bg-[#f1f5f9] border-[#e2e8f0]' : 'bg-zinc-950 border-white/5'}`}>
-        {/* Top: Discord Direct Messages / Friends Button */}
+      <div data-tour="spyjam-rail" className={`w-16 flex flex-col items-center pt-[1px] pb-[72px] flex-shrink-0 z-10 ${isLight ? 'bg-[#e6ebf2]' : 'bg-[#000000]'}`}>
+        {/* Top: Discord Direct Messages / Friends Button — aligned to h-12 sidebar header */}
+        <div className="h-[47px] w-full flex items-center justify-center flex-shrink-0">
         {(() => {
           const totalUnreadDms = Object.values(unreadDmCounts).reduce((acc, c) => acc + (c || 0), 0);
           const totalFriendsBadge =
@@ -17935,12 +18093,12 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             <button
               data-tour="spyjam-friends-btn"
               onClick={() => setIsFriendsTabActive(true)}
-              className={`w-11 h-11 flex items-center justify-center cursor-pointer transition-all shadow-md group relative ${
+              className={`w-10 h-10 flex items-center justify-center cursor-pointer transition-all shadow-md group relative ${
                 isFriendsTabActive
                   ? 'rounded-xl border'
                   : isLight
                   ? 'rounded-2xl hover:rounded-xl bg-[#ffffff] border border-[#cbd5e1] text-[#334155] hover:text-[#0f172a]'
-                  : 'rounded-2xl hover:rounded-xl bg-[#111115] border border-[#222230] text-white hover:border-white/40'
+                  : 'rounded-2xl hover:rounded-xl bg-[#111111] border border-[#222230] text-white hover:border-white/40'
               }`}
               style={{
                 backgroundColor: isFriendsTabActive ? `${accentColor}25` : undefined,
@@ -17949,26 +18107,27 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
               }}
               title="Spy Jam - Bạn bè & Tin nhắn trực tiếp (Friends & DMs)"
             >
-              <SpyJamIcon className="w-6 h-6 group-hover:scale-110 transition-transform" />
+              <SpyJamIcon className="w-5 h-5 group-hover:scale-110 transition-transform" />
               {totalFriendsBadge > 0 && (
                 <span className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-mono font-black flex items-center justify-center border-2 ${isLight ? 'border-[#e5e1d8]' : 'border-[#09090b]'} shadow-md animate-bounce`}>
                   {totalFriendsBadge > 99 ? '99+' : totalFriendsBadge}
                 </span>
               )}
               <span 
-                className={`absolute -left-1 w-1 rounded-r-full transition-all duration-200 ${
-                  isFriendsTabActive ? 'h-8 opacity-100' : 'h-2 opacity-0 group-hover:opacity-100'
+                className={`absolute -left-1.5 w-1 rounded-r-full transition-all duration-200 ${
+                  isFriendsTabActive ? 'h-7 opacity-100' : 'h-2 opacity-0 group-hover:opacity-100'
                 }`} 
                 style={{ backgroundColor: accentColor }}
               />
             </button>
           );
         })()}
+        </div>
 
-        <div className={`w-8 h-[1px] my-0.5 ${isLight ? 'bg-[#e2e8f0]' : 'bg-[#1a1a24]'}`} />
+        <div className={`w-8 h-[1px] flex-shrink-0 ${isLight ? 'bg-black/[0.08]' : 'bg-white/[0.06]'}`} />
 
         {/* Server Icons List (Kéo thả để sắp xếp vị trí Server) */}
-        <div className="flex-1 w-full flex flex-col items-center gap-2 overflow-y-auto no-scrollbar py-1">
+        <div className="flex-1 w-full flex flex-col items-center gap-2 overflow-y-auto no-scrollbar pt-2.5 pb-1">
           {servers.map(srv => {
             const isSelected = !isFriendsTabActive && selectedServer.id === srv.id;
             const isAutoDeleteServer = Boolean(srv.auto_delete_hours && srv.auto_delete_hours > 0);
@@ -18041,7 +18200,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       ? 'rounded-xl border' 
                       : isLight 
                       ? 'rounded-3xl hover:rounded-xl bg-[#ffffff] border border-[#cbd5e1] text-[#334155] hover:text-[#0f172a]'
-                      : 'rounded-3xl hover:rounded-xl bg-[#0e0e14] border border-[#1e1e28] hover:border-white/30 text-zinc-300 hover:text-white'
+                      : 'rounded-3xl hover:rounded-xl bg-[#0e0e0e] border border-[#1e1e28] hover:border-white/30 text-zinc-300 hover:text-white'
                   } ${isDropTarget ? 'ring-2 ring-cyan-400/70' : ''}`}
                   style={{
                     backgroundColor: isSelected ? `${accentColor}25` : undefined,
@@ -18154,7 +18313,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             className={`w-11 h-11 rounded-3xl hover:rounded-xl border flex items-center justify-center transition-all cursor-pointer mt-1 group ${
               isLight 
                 ? 'bg-[#ffffff] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a] hover:border-emerald-500'
-                : 'bg-[#0e0e14] hover:bg-emerald-950/40 border-[#20202a] hover:border-emerald-500/50 text-[#666] hover:text-emerald-400'
+                : 'bg-[#0e0e0e] hover:bg-emerald-950/40 border-[#20202a] hover:border-emerald-500/50 text-[#666] hover:text-emerald-400'
             }`}
             title={getTranslation(language, 'community.createServer')}
           >
@@ -18184,7 +18343,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/25'
                     : isLight
                     ? 'bg-[#ffffff] border-[#cbd5e1] text-[#475569] hover:text-[#0f172a]'
-                    : 'bg-[#0e0e14] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
+                    : 'bg-[#0e0e0e] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
                 }`}
               >
                 <Laptop className="w-5 h-5" />
@@ -18212,7 +18371,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 className={`w-11 h-11 rounded-3xl hover:rounded-xl border flex items-center justify-center transition-all cursor-pointer group ${
                   isLight
                     ? 'bg-[#ffffff] border-[#cbd5e1] text-[#475569] hover:text-[#0f172a]'
-                    : 'bg-[#0e0e14] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
+                    : 'bg-[#0e0e0e] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
                 }`}
               >
                 <Settings className="w-5 h-5 group-hover:rotate-45 transition-transform duration-200" />
@@ -18229,7 +18388,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
               className={`w-11 h-11 rounded-3xl hover:rounded-xl border flex items-center justify-center transition-all cursor-pointer group ${
                 isLight
                   ? 'bg-[#ffffff] border-[#cbd5e1] text-[#475569] hover:text-[#0f172a]'
-                  : 'bg-[#0e0e14] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
+                  : 'bg-[#0e0e0e] hover:bg-[#1a1a26] border-[#20202a] hover:border-white/30 text-zinc-400 hover:text-white'
               }`}
             >
               <Home className="w-5 h-5" />
@@ -18239,11 +18398,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       </div>
 
       {/* ──────────────── 2. CHANNELS LIST OR FRIENDS NAVIGATION COLUMN ──────────────── */}
-      <div data-tour="spyjam-channels" className={`w-52 lg:w-56 flex flex-col flex-shrink-0 z-10 border-r ${isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090e] border-[rgba(255,255,255,0.08)]'}`}>
+      <div data-tour="spyjam-channels" className={`relative w-52 lg:w-56 flex flex-col flex-shrink-0 pb-[68px] z-20 md:rounded-tl-xl md:border-t md:border-l ${isLight ? 'bg-[#f1f5f9] md:border-black/[0.06]' : 'bg-[#080808] md:border-white/[0.06]'}`}>
         {isFriendsTabActive ? (
           <>
             {/* Friends Navigation Header */}
-            <div className={`px-3.5 py-3 border-b flex items-center justify-between ${isLight ? 'border-[#e2e8f0]' : 'border-white/[0.07]'}`}>
+            <div className={`h-12 px-3.5 flex-shrink-0 border-b flex items-center justify-between ${isLight ? 'border-black/[0.06]' : 'border-white/[0.05]'}`}>
               <span className={`text-xs font-semibold tracking-tight ${isLight ? 'text-[#0f172a]' : 'text-zinc-100'}`}>
                 {language === 'vi' ? 'Bạn bè' : 'Friends'}
               </span>
@@ -18453,25 +18612,6 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleStartPrivateCall(fr);
-                          }}
-                          title={
-                            language === 'vi'
-                              ? `Gọi thoại riêng với ${fr.display_name}`
-                              : `Voice call ${fr.display_name}`
-                          }
-                          className={`p-1.5 rounded-lg transition-all cursor-pointer flex-shrink-0 ${
-                            isCallingThisFriend
-                              ? 'bg-emerald-500/20 text-emerald-400 opacity-100'
-                              : 'opacity-0 group-hover/dm:opacity-100 text-[#888] hover:text-emerald-400 hover:bg-emerald-500/10'
-                          }`}
-                        >
-                          <PhoneCall className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
                             handleCloseDmConversation(fr.id);
                           }}
                           title={language === 'vi' ? 'Đóng cuộc trò chuyện (Tạm ẩn khỏi danh sách)' : 'Close conversation'}
@@ -18490,7 +18630,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         ) : (
           <>
             {/* Server Header */}
-            <div className={`px-3 py-2.5 border-b flex items-center justify-between gap-1.5 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
+            <div className={`h-12 px-3 flex-shrink-0 border-b flex items-center justify-between gap-1.5 ${isLight ? 'border-black/[0.06]' : 'border-white/[0.05]'}`}>
               <div className="min-w-0 flex-1 overflow-hidden flex flex-col justify-center gap-0.5">
                 <MarqueeText
                   text={selectedServer.name}
@@ -18668,7 +18808,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           ? isLight ? 'bg-[#e2e8f0] text-[#0f172a] font-semibold' : 'bg-[#151520] text-white font-semibold'
                           : chUnread > 0
                           ? isLight ? 'bg-red-50 text-[#0f172a] font-bold' : 'bg-red-950/20 text-white font-bold'
-                          : isLight ? 'text-[#64748b] hover:text-[#0f172a] hover:bg-[#edf2f7]' : 'text-[#888899] hover:text-white hover:bg-[#0e0e14]'
+                          : isLight ? 'text-[#64748b] hover:text-[#0f172a] hover:bg-[#edf2f7]' : 'text-[#888899] hover:text-white hover:bg-[#0e0e0e]'
                       } ${canManageServer ? 'cursor-grab active:cursor-grabbing' : ''} ${
                         draggedChannelId === channel.id ? 'opacity-40' : ''
                       } ${dragOverChannelId === channel.id ? 'ring-1 ring-cyan-400/70' : ''}`}
@@ -19145,7 +19285,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                                 <div className="relative flex-shrink-0">
                                   <span 
                                     className={`w-4 h-4 rounded-full overflow-hidden border text-[9px] font-bold flex items-center justify-center transition-all ${
-                                      isLight ? 'bg-[#e2e8f0] text-[#0f172a]' : 'bg-[#161622] text-white'
+                                      isLight ? 'bg-[#e2e8f0] text-[#0f172a]' : 'bg-[#161616] text-white'
                                     } ${vp.isSpeaking ? 'ring-1 ring-emerald-400/80 border-emerald-400/80' : isLight ? 'border-slate-300' : 'border-white/20'}`}
                                   >
                                     {renderAvatarContent(vp.name, resolveUserAvatar(vp.id, vp.avatar))}
@@ -19329,10 +19469,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           </div>
         )}
 
-        {/* ──────── DISCORD-STYLE USER STATUS & SERVER NICKNAME BAR ──────── */}
-        <div ref={userBarRef} className={`relative p-2 border-t flex items-center justify-between gap-2 select-none ${
-          isLight ? 'bg-[#f1f5f9] border-[#e2e8f0]' : 'bg-[#08080e] border-[#151520]'
-        }`}>
+        {/* ──────── DISCORD-STYLE FLOATING USER PROFILE DOCK (SPANS RAIL + SIDEBAR) ──────── */}
+        <div
+          ref={userBarRef}
+          className={`absolute bottom-2 -left-[56px] right-2 z-30 px-2 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 select-none backdrop-blur-md transition-colors ${
+            isLight
+              ? 'bg-white/95 border-black/[0.08] shadow-[0_8px_24px_rgba(15,23,42,0.12)]'
+              : 'bg-[#141414]/95 border-white/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.7)]'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -19341,14 +19486,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             }}
             onMouseEnter={() => setIsUserPanelHovered(true)}
             onMouseLeave={() => setIsUserPanelHovered(false)}
-            className={`flex items-center gap-2.5 p-1.5 rounded-lg flex-1 min-w-0 text-left transition-colors cursor-pointer ${
-              isLight ? 'hover:bg-[#e2e8f0]' : 'hover:bg-white/[0.06]'
+            className={`flex items-center gap-2.5 p-1 rounded-lg flex-1 min-w-0 text-left transition-colors cursor-pointer ${
+              isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.06]'
             }`}
             title={language === 'vi' ? 'Bấm để mở thẻ hồ sơ & điều chỉnh trạng thái' : 'Click to open profile card & status'}
           >
             <div className="relative flex-shrink-0">
               <div
-                className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center font-semibold text-xs overflow-hidden"
+                className="w-[34px] h-[34px] rounded-full flex items-center justify-center font-semibold text-xs overflow-hidden"
                 style={{
                   backgroundColor: `${accentColor}20`,
                   color: accentColor,
@@ -19368,18 +19513,18 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 {myServerDisplayName}
               </p>
               {/* Discord-style hover slide swap: nghỉ hiện Suy nghĩ/Trạng thái -> hover trượt lên hiện Username ID -> bỏ hover trượt xuống */}
-              <div className="h-[16px] overflow-hidden relative mt-0.5">
+              <div className="h-[15px] overflow-hidden relative mt-0.5">
                 <div
                   className="flex flex-col"
                   style={{
-                    transform: isUserPanelHovered ? 'translateY(-16px)' : 'translateY(0px)',
+                    transform: isUserPanelHovered ? 'translateY(-15px)' : 'translateY(0px)',
                     transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
                 >
-                  <span className={`h-[16px] leading-[16px] shrink-0 text-[11px] truncate block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                  <span className={`h-[15px] leading-[15px] shrink-0 text-[11px] truncate block ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
                     {myUserThought ? myUserThought : getStatusLabel(myStatus)}
                   </span>
-                  <span className={`h-[16px] leading-[16px] shrink-0 text-[11px] truncate block ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
+                  <span className={`h-[15px] leading-[15px] shrink-0 text-[11px] truncate block ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
                     {currentUser?.username || 'user'}
                   </span>
                 </div>
@@ -19387,31 +19532,63 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             </div>
           </button>
 
-          {isStandaloneDiscordMode && (
+          {/* Compact Discord-style Quick Controls: Mic, Headphones, Settings */}
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              title={isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}
+              aria-label={isMuted ? getTranslation(language, 'community.unmuteMic') : getTranslation(language, 'community.muteMic')}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isMuted
+                  ? 'bg-red-500/15 text-red-400 hover:bg-red-500/25'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+              }`}
+            >
+              {isMuted ? <MicOff className="w-[15px] h-[15px]" /> : <Mic className="w-[15px] h-[15px]" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleDeafen}
+              title={isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}
+              aria-label={isDeafened ? getTranslation(language, 'community.unmuteSpeaker') : getTranslation(language, 'community.muteSpeaker')}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isDeafened
+                  ? 'bg-red-500/15 text-red-400 hover:bg-red-500/25'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+              }`}
+            >
+              {isDeafened ? <VolumeX className="w-[15px] h-[15px]" /> : <Headphones className="w-[15px] h-[15px]" />}
+            </button>
             <button
               type="button"
               onClick={() => {
                 setMobileNavDrawerOpen(false);
-                if (onOpenProfileSettings) {
+                if (isStandaloneDiscordMode && onOpenProfileSettings) {
                   onOpenProfileSettings();
                 } else {
                   setIsAudioSettingsOpen(true);
                 }
               }}
               title={
-                onOpenProfileSettings
+                isStandaloneDiscordMode && onOpenProfileSettings
                   ? (language === 'vi' ? 'Cài đặt Hồ sơ & Giao diện' : 'Profile & Appearance Settings')
-                  : (language === 'vi' ? 'Cài đặt Mic & Loa' : 'Voice & Audio Settings')
+                  : getTranslation(language, 'community.audioSettingsTitle')
               }
-              className={`p-1.5 rounded-lg border transition-colors cursor-pointer flex-shrink-0 ${
+              aria-label={getTranslation(language, 'community.audioSettingsTitle')}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                 isLight
-                  ? 'bg-white hover:bg-[#e2e8f0] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-                  : 'bg-[#12121c] hover:bg-[#1c1c2a] border-[#242436] text-[#888899] hover:text-white'
+                  ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
               }`}
             >
-              <Settings className="w-3.5 h-3.5" />
+              <Settings className="w-[15px] h-[15px]" />
             </button>
-          )}
+          </div>
 
           {/* Discord-style User Profile Popover Card (portaled to document.body with inline fixed geometry) */}
           {isStatusMenuOpen && typeof document !== 'undefined' && (() => {
@@ -19504,7 +19681,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     maxHeight: 'calc(100vh - 32px)',
                   }}
                   className={`spyjam-font overflow-y-auto rounded-2xl border shadow-2xl ${
-                    isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+                    isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-white'
                   }`}
                 >
                   {/* Top Profile Banner with Discord-style Hover Pencil */}
@@ -19785,7 +19962,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       width: '236px',
                     }}
                     className={`spyjam-font rounded-xl border p-1.5 shadow-2xl space-y-0.5 animate-in fade-in slide-in-from-left-1 duration-150 ${
-                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/[0.08] text-white'
+                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#141414] border-white/[0.08] text-white'
                     }`}
                   >
                     <div className="absolute top-0 bottom-0 -left-3 w-3" />
@@ -19802,14 +19979,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       </div>
 
       {/* ──────────────── 3. MAIN CONTENT (CHAT / VOICE / STAGE OR FRIENDS HUB) ──────────────── */}
-      <div data-tour="spyjam-stage" className={`flex-1 flex flex-col h-full overflow-hidden min-w-0 ${isLight ? 'bg-[#ffffff]' : 'bg-[#0a0a0f]'}`}>
+      <div data-tour="spyjam-stage" className={`flex-1 flex flex-col h-full overflow-hidden min-w-0 md:border-t ${isLight ? 'bg-[#ffffff] md:border-black/[0.06]' : 'bg-[#0e0e0e] md:border-white/[0.06]'}`}>
         {isFriendsTabActive ? (
           activeDmFriend ? (
             /* ──────── 3.0 GIAO DIỆN CHAT RIÊNG (DM 1-1) & CALL RIÊNG VỚI BẠN BÈ ──────── */
             <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden">
               {/* DM Header Bar */}
-              <div className={`h-13 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 relative z-30 ${
-                isLight ? 'bg-white/95 backdrop-blur border-slate-200' : 'bg-[#0a0a0e]/90 backdrop-blur border-white/[0.07]'
+              <div className={`h-12 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 relative z-30 ${
+                isLight ? 'bg-white/95 backdrop-blur border-black/[0.06]' : 'bg-[#0e0e0e]/95 backdrop-blur border-white/[0.06]'
               }`}>
                 <div className="flex items-center gap-2 sm:gap-3 truncate">
                   <button
@@ -20260,7 +20437,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           onClick={focusWatchParty}
                           title={language === 'vi' ? 'Mở Watch Party đang phát' : 'Open active Watch Party'}
                           className={`px-2.5 py-1 rounded-full border flex items-center gap-1.5 text-xs font-medium shrink-0 cursor-pointer transition-colors ${
-                            isLight ? 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100' : 'bg-[#15151b] border-white/15 text-zinc-100 hover:bg-white/[0.08]'
+                            isLight ? 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100' : 'bg-[#141414] border-white/15 text-zinc-100 hover:bg-white/[0.08]'
                           }`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full bg-red-500 ${watchPartyState?.isPlaying ? 'animate-pulse' : ''}`} />
@@ -20303,11 +20480,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       ) : (
                       <div
                         className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 ${
-                          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/10 text-zinc-100'
+                          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#141414] border-white/10 text-zinc-100'
                         }`}
                         style={isUserSpeaking && !isMuted ? { borderColor: accentColor } : undefined}
                       >
-                        <div className="w-6 h-6 rounded-full overflow-hidden bg-[#161622] flex items-center justify-center text-[10px] font-bold shrink-0">
+                        <div className="w-6 h-6 rounded-full overflow-hidden bg-[#161616] flex items-center justify-center text-[10px] font-bold shrink-0">
                           {renderAvatarContent(dmSelfDisplayName, currentUser?.avatar)}
                         </div>
                         <span className="font-medium max-w-[110px] truncate">{dmSelfDisplayName}</span>
@@ -20354,10 +20531,10 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       ) : (
                       <div
                         className={`px-2.5 py-1 rounded-full border flex items-center gap-2 text-xs shrink-0 ${
-                          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/10 text-zinc-100'
+                          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#141414] border-white/10 text-zinc-100'
                         }`}
                       >
-                        <div className="w-6 h-6 rounded-full overflow-hidden bg-[#161622] flex items-center justify-center text-[10px] font-bold shrink-0">
+                        <div className="w-6 h-6 rounded-full overflow-hidden bg-[#161616] flex items-center justify-center text-[10px] font-bold shrink-0">
                           {renderAvatarContent(
                             activeDmFriend.display_name,
                             resolveUserAvatar(activeDmFriend.id, activeDmFriend.avatar)
@@ -20516,7 +20693,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                         />
                         <div
                           className={`relative w-full h-full rounded-full overflow-hidden flex items-center justify-center font-black text-2xl border-2 border-[#23a55a] shadow-[0_0_20px_rgba(35,165,90,0.35)] ${
-                            isLight ? 'bg-slate-200 text-slate-900' : 'bg-[#161622] text-white'
+                            isLight ? 'bg-slate-200 text-slate-900' : 'bg-[#161616] text-white'
                           }`}
                         >
                           {renderAvatarContent(
@@ -20586,7 +20763,11 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
               })}
 
               {/* Direct Messages History */}
-              <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 pb-4 space-y-2.5 custom-scrollbar relative z-10">
+              <div
+                ref={dmMessagesContainerRef}
+                onScroll={handleDmMessagesScroll}
+                className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 pb-4 space-y-2.5 custom-scrollbar relative z-10"
+              >
                 {(currentDmAutoDeleteHours > 0 || currentDmAutoDeleteHours === -1) && (
                   <div className={`flex items-center justify-center gap-2 py-1.5 px-3 rounded-full text-[11px] my-1 mx-auto max-w-sm text-center border ${
                     currentDmAutoDeleteHours === -1
@@ -20832,7 +21013,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                                 isInviteExpired
                                   ? isLight
                                     ? 'bg-slate-100 border-slate-300 opacity-60'
-                                    : 'bg-[#111115] border-white/10 opacity-60'
+                                    : 'bg-[#111111] border-white/10 opacity-60'
                                   : isLight
                                   ? 'bg-emerald-50/80 border-emerald-200'
                                   : 'bg-[#0a1416] border-emerald-500/30'
@@ -20925,7 +21106,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           {msg.track_embed && (
                             <div
                               className={`mt-2 max-w-sm p-2.5 rounded-xl border flex items-center justify-between gap-3 ${
-                                isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111115] border-[#222234]'
+                                isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#111111] border-[#222234]'
                               }`}
                             >
                               <div className="truncate flex-1">
@@ -21274,7 +21455,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
                 {pendingDmFile && (
                   <div className={`mb-2 flex max-w-sm items-center gap-2 rounded-lg border px-3 py-2 ${
-                    isLight ? 'border-slate-200 bg-slate-50 text-slate-700' : 'border-white/10 bg-[#12121a] text-zinc-300'
+                    isLight ? 'border-slate-200 bg-slate-50 text-slate-700' : 'border-white/10 bg-[#121212] text-zinc-300'
                   }`}>
                     <Paperclip className={`h-4 w-4 shrink-0 ${isLight ? 'text-slate-500' : 'text-zinc-300'}`} />
                     <span className="min-w-0 flex-1 truncate text-xs">{pendingDmFile.name}</span>
@@ -21453,13 +21634,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           ) : (
             <>
               {/* Friends Hub Header */}
-              <div className={`h-12 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 gap-2 ${isLight ? 'bg-white/90 backdrop-blur border-[#e2e8f0]' : 'bg-[#09090d]/90 backdrop-blur border-white/[0.07]'}`}>
+              <div className={`h-12 px-3 sm:px-5 border-b flex items-center justify-between flex-shrink-0 gap-2 ${isLight ? 'bg-white/95 backdrop-blur border-black/[0.06]' : 'bg-[#0e0e0e]/95 backdrop-blur border-white/[0.06]'}`}>
                 <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar w-full">
                   <button
                     type="button"
                     onClick={() => setMobileNavDrawerOpen(true)}
                     className={`md:hidden p-1.5 rounded-lg border cursor-pointer flex-shrink-0 ${
-                      isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111115] border-white/[0.08] text-zinc-300'
+                      isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111111] border-white/[0.08] text-zinc-300'
                     }`}
                     aria-label={pickLang(language, {
                       vi: 'Mở danh sách Server / Bạn bè',
@@ -22166,8 +22347,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
               </div>
 
               {/* ──────── 3.2 CỘT "ĐANG HOẠT ĐỘNG" BÊN PHẢI (ACTIVE NOW - PRO UI) ──────── */}
-              <div data-tour="spyjam-active" className={`flex w-full lg:w-56 xl:w-64 2xl:w-72 border-t lg:border-t-0 lg:border-l max-h-[38%] lg:max-h-none p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
-                isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-[#09090b] border-white/[0.07]'
+              <div data-tour="spyjam-active" className={`flex w-full lg:w-56 xl:w-64 2xl:w-72 max-h-[38%] lg:max-h-none p-4 flex-col gap-3 overflow-y-auto flex-shrink-0 ${
+                isLight ? 'bg-[#f4f7fb]' : 'bg-[#080808]'
               }`}>
                 <h3 className={`text-xs font-bold uppercase tracking-wider ${isLight ? 'text-slate-900' : 'text-zinc-200'}`}>
                   {pickLang(language, { vi: 'Đang hoạt động', en: 'Active Now', ja: 'アクティブ', zh: '当前活动', ko: '현재 활동' })}
@@ -22203,7 +22384,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   if (activeFriends.length === 0) {
                     return (
                       <div className={`p-4 rounded-2xl border text-center space-y-1.5 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-500' : 'bg-[#111115] border-white/[0.08] text-zinc-400'
+                        isLight ? 'bg-white border-slate-200 text-slate-500' : 'bg-[#111111] border-white/[0.08] text-zinc-400'
                       }`}>
                         <p className={`text-xs font-semibold ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
                           {pickLang(language, {
@@ -22240,7 +22421,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                             className={`p-3.5 rounded-2xl border space-y-2.5 transition-colors ${
                               isLight
                                 ? 'bg-white border-slate-200 hover:border-slate-300'
-                                : 'bg-[#111115] border-white/[0.08] hover:border-white/[0.14]'
+                                : 'bg-[#111111] border-white/[0.08] hover:border-white/[0.14]'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
@@ -22338,13 +22519,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         ) : (
           <>
             {/* Channel Header Bar */}
-            <div className={`h-12 px-3 sm:px-4 border-b flex items-center justify-between flex-shrink-0 ${isLight ? 'bg-[#ffffff]/80 backdrop-blur border-[#e2e8f0]' : 'bg-black/50 backdrop-blur border-[#151520]'}`}>
+            <div className={`h-12 px-3 sm:px-4 border-b flex items-center justify-between flex-shrink-0 ${isLight ? 'bg-white/95 backdrop-blur border-black/[0.06]' : 'bg-[#0e0e0e]/95 backdrop-blur border-white/[0.06]'}`}>
           <div className="flex items-center gap-2 truncate">
             <button
               type="button"
               onClick={() => setMobileNavDrawerOpen(true)}
               className={`md:hidden p-1.5 rounded-lg border cursor-pointer flex-shrink-0 ${
-                isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111115] border-[#262638] text-[#ccc]'
+                isLight ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-[#111111] border-[#262638] text-[#ccc]'
               }`}
               aria-label="Mở danh sách Server & Kênh"
             >
@@ -22578,7 +22759,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       onClick={focusWatchParty}
                       title={language === 'vi' ? 'Mở Watch Party đang phát' : 'Open active Watch Party'}
                       className={`px-2.5 py-1 rounded-full border flex items-center gap-1.5 text-xs font-medium shrink-0 cursor-pointer transition-colors ${
-                        isLight ? 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100' : 'bg-[#15151b] border-white/15 text-zinc-100 hover:bg-white/[0.08]'
+                        isLight ? 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100' : 'bg-[#141414] border-white/15 text-zinc-100 hover:bg-white/[0.08]'
                       }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full bg-red-500 ${watchPartyState?.isPlaying ? 'animate-pulse' : ''}`} />
@@ -22636,7 +22817,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   ) : (
                   <div
                     className={`px-2 py-1 rounded-full border flex items-center gap-1.5 text-xs shrink-0 ${
-                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#15151b] border-white/10 text-zinc-100'
+                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#141414] border-white/10 text-zinc-100'
                     }`}
                     style={isUserSpeaking ? { borderColor: accentColor } : undefined}
                   >
@@ -22753,7 +22934,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                         key={vp.id}
                         onContextMenu={openMemberContext}
                         className={`px-2 py-1 rounded-full border flex items-center gap-1.5 text-xs shrink-0 cursor-pointer transition-colors ${
-                          isLight ? 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50' : 'bg-[#15151b] border-white/10 text-zinc-200 hover:bg-white/[0.06]'
+                          isLight ? 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50' : 'bg-[#141414] border-white/10 text-zinc-200 hover:bg-white/[0.06]'
                         }`}
                         style={vp.isSpeaking ? { borderColor: accentColor } : undefined}
                       >
@@ -23255,7 +23436,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 : 'sticky bottom-2 sm:bottom-4 z-40 self-center w-full max-w-full flex justify-center my-1.5 sm:my-2 px-2'
             }>
               {!isConnectedToCurrentVoice ? (
-                <div className="p-3.5 px-5 sm:px-6 rounded-2xl bg-[#121216]/95 border border-white/[0.08] shadow-2xl flex flex-col items-center gap-2">
+                <div className="p-3.5 px-5 sm:px-6 rounded-2xl bg-[#121212]/95 border border-white/[0.08] shadow-2xl flex flex-col items-center gap-2">
                   <button
                     onClick={() => handleJoinVoiceCall()}
                     className="py-2.5 px-6 rounded-xl font-semibold text-xs text-black bg-white hover:bg-zinc-200 transition-colors flex items-center justify-center gap-2 cursor-pointer"
@@ -23276,7 +23457,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => setIsVoiceControlsCollapsed(false)}
-                  className="px-4 py-2 rounded-full bg-[#121216]/95 border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl flex items-center gap-2 text-xs font-medium text-zinc-200 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#121212]/95 border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl flex items-center gap-2 text-xs font-medium text-zinc-200 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
                   title="Mở rộng bảng điều khiển cuộc gọi"
                 >
                   <ChevronUp className="w-4 h-4 text-zinc-400" />
@@ -23284,7 +23465,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   {isScreenSharing && <span className="w-2 h-2 rounded-full bg-red-500" />}
                 </button>
               ) : (
-                <div className="max-w-full px-1.5 py-1.5 @[400px]:px-2 @[500px]:px-2.5 @[500px]:py-2 rounded-2xl bg-[#121216]/95 border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl flex flex-col items-center">
+                <div className="max-w-full px-1.5 py-1.5 @[400px]:px-2 @[500px]:px-2.5 @[500px]:py-2 rounded-2xl bg-[#121212]/95 border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl flex flex-col items-center">
                   {/* Mobile Collapse Grabber Handle */}
                   <button
                     type="button"
@@ -23602,7 +23783,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                             : 'bg-violet-500/10 border border-violet-500/25 shadow-[inset_0_0_18px_rgba(139,92,246,0.06)]'
                           : isLight
                           ? 'hover:bg-[#f1f5f9]'
-                          : 'hover:bg-[#101016]/40'
+                          : 'hover:bg-[#101010]/40'
                       }`}
                     >
                       {(() => {
@@ -23947,7 +24128,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                               isInviteExpired
                                 ? isLight
                                   ? 'bg-slate-100 border-slate-300 opacity-60'
-                                  : 'bg-[#111115] border-white/10 opacity-60'
+                                  : 'bg-[#111111] border-white/10 opacity-60'
                                 : isLight
                                 ? 'bg-emerald-50/80 border-emerald-200'
                                 : 'bg-[#0a1416] border-emerald-500/30'
@@ -24040,7 +24221,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                         {/* Embedded Track Card */}
                         {msg.track_embed && (
                           <div className={`mt-2 max-w-sm p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-3 shadow-md ${
-                            isLight ? 'bg-[#ffffff] border-[#cbd5e1] hover:border-[#94a3b8]' : 'bg-[#111115] border-[#222234] hover:border-white/30'
+                            isLight ? 'bg-[#ffffff] border-[#cbd5e1] hover:border-[#94a3b8]' : 'bg-[#111111] border-[#222234] hover:border-white/30'
                           }`}>
                             <div className="flex items-center gap-2.5 truncate">
                               <div className={`w-9 h-9 rounded-lg overflow-hidden flex items-center justify-center flex-shrink-0 ${
@@ -24201,7 +24382,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 const popoverShellClass = `absolute bottom-full left-3 right-3 mb-2 rounded-2xl border overflow-hidden backdrop-blur-xl z-50 transition-all ${
                   isLight
                     ? 'bg-white/95 border-slate-200 text-slate-900 shadow-[0_16px_40px_rgba(15,23,42,0.12)]'
-                    : 'bg-[#111115]/95 border-white/[0.08] text-zinc-100 shadow-[0_16px_48px_rgba(0,0,0,0.65)]'
+                    : 'bg-[#111111]/95 border-white/[0.08] text-zinc-100 shadow-[0_16px_48px_rgba(0,0,0,0.65)]'
                 }`;
                 const popoverHeaderClass = `px-3.5 py-2.5 border-b flex items-center justify-between gap-2 ${
                   isLight ? 'bg-slate-50/90 border-slate-200/80' : 'bg-white/[0.02] border-white/[0.06]'
@@ -24592,7 +24773,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
               {pendingChatFile && (
                 <div className={`mb-2 flex max-w-sm items-center gap-2 rounded-lg border px-3 py-2 ${
-                  isLight ? 'border-slate-200 bg-slate-50 text-slate-700' : 'border-white/10 bg-[#12121a] text-zinc-300'
+                  isLight ? 'border-slate-200 bg-slate-50 text-slate-700' : 'border-white/10 bg-[#121212] text-zinc-300'
                 }`}>
                   <Paperclip className={`h-4 w-4 shrink-0 ${isLight ? 'text-slate-500' : 'text-zinc-300'}`} />
                   <span className="min-w-0 flex-1 truncate text-xs">{pendingChatFile.name}</span>
@@ -24640,7 +24821,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
               {attachCurrentTrack && currentTrack && (
                 <div className={`mb-2 p-1.5 px-3 rounded-lg border text-xs font-sans flex items-center justify-between ${
-                  isLight ? 'bg-[#f8fafc] border-[#cbd5e1] text-[#334155]' : 'bg-[#12121a] border-white/[0.08] text-zinc-300'
+                  isLight ? 'bg-[#f8fafc] border-[#cbd5e1] text-[#334155]' : 'bg-[#121212] border-white/[0.08] text-zinc-300'
                 }`}>
                   <span className={`flex items-center gap-2 truncate ${isLight ? 'text-slate-700' : 'text-zinc-200'}`}>
                     <Music className="w-3.5 h-3.5 shrink-0" />
@@ -24677,7 +24858,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
                       : isLight
                       ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-                      : 'bg-[#101016] border-[#222230] text-[#777] hover:text-white'
+                      : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
                   }`}
                   title="Gửi file ảnh lên kênh chat"
                 >
@@ -24695,7 +24876,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                         : 'bg-white/[0.12] border-white/25 text-white'
                       : isLight
                       ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-                      : 'bg-[#101016] border-[#222230] text-[#777] hover:text-white'
+                      : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
                   }`}
                   title="Đính kèm tệp (tối đa 1 MiB)"
                   aria-label="Đính kèm tệp (tối đa 1 MiB)"
@@ -24713,7 +24894,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                         : 'bg-white/[0.12] border-white/25 text-white'
                       : isLight
                       ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-                      : 'bg-[#101016] border-[#222230] text-[#777] hover:text-white'
+                      : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
                   }`}
                   title={pickLang(language, {
                     vi: 'Chia sẻ Album',
@@ -24737,7 +24918,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           : 'bg-white/[0.12] border-white/25 text-white'
                         : isLight 
                         ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]' 
-                        : 'bg-[#101016] border-[#222230] text-[#777] hover:text-white'
+                        : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
                     }`}
                     title={getTranslation(language, 'community.attachTrackTooltip')}
                   >
@@ -24885,7 +25066,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans ${
                     isLight 
                       ? 'bg-[#f8fafc] text-[#0f172a] border-[#cbd5e1] placeholder-[#94a3b8] focus:border-[#64748b]' 
-                      : 'bg-[#111115] text-white border-[#222232] placeholder-[#666] focus:border-white/50'
+                      : 'bg-[#111111] text-white border-[#222232] placeholder-[#666] focus:border-white/50'
                   }`}
                 />
 
@@ -24914,15 +25095,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       {hasActiveServer && (
         <div 
           data-tour="spyjam-active"
-          className={`border-l flex flex-col overflow-y-auto no-scrollbar text-xs select-none transition-all duration-300 ease-in-out ${
-            isLight ? 'bg-[#f8fafc] border-[#e2e8f0]' : 'bg-zinc-950 border-white/5'
+          className={`flex flex-col overflow-y-auto no-scrollbar text-xs select-none transition-all duration-300 ease-in-out md:border-t ${
+            isLight ? 'bg-[#f1f5f9] md:border-black/[0.06]' : 'bg-[#080808] md:border-white/[0.06]'
           } ${
             isMemberListVisible 
-              ? 'fixed inset-y-0 right-0 z-40 lg:static w-56 lg:w-52 p-3 opacity-100 flex-shrink-0 shadow-2xl lg:shadow-none pt-[env(safe-area-inset-top,0px)] lg:pt-3 pb-[env(safe-area-inset-bottom,0px)] lg:pb-3' 
-              : 'w-0 p-0 border-l-0 opacity-0 overflow-hidden pointer-events-none'
+              ? 'fixed inset-y-0 right-0 z-40 lg:static w-56 lg:w-52 px-3 pb-3 pt-0 opacity-100 flex-shrink-0 shadow-2xl lg:shadow-none pt-[env(safe-area-inset-top,0px)] lg:pt-0 pb-[env(safe-area-inset-bottom,0px)] lg:pb-3' 
+              : 'w-0 p-0 opacity-0 overflow-hidden pointer-events-none'
           }`}
         >
-          <div className={`flex items-center justify-between mb-2 pb-1.5 border-b ${isLight ? 'border-[#e2e8f0]' : 'border-[#14141e]'}`}>
+          <div className={`h-12 -mx-3 px-3 flex-shrink-0 flex items-center justify-between mb-2 border-b ${isLight ? 'border-black/[0.06]' : 'border-white/[0.05]'}`}>
             <div className="truncate pr-1">
               <p className={`text-[10px] font-mono font-bold uppercase tracking-wider ${isLight ? 'text-[#64748b]' : 'text-[#888]'}`}>
                 {language === 'vi' ? 'THÀNH VIÊN' : 'MEMBERS'} — {onlineMembers.length}
@@ -24935,7 +25116,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
               onClick={toggleMemberList}
               title={getTranslation(language, 'community.toggleMemberList')}
               className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
-                isLight ? 'hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#0f172a]' : 'hover:bg-[#161622] text-[#666] hover:text-white'
+                isLight ? 'hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#0f172a]' : 'hover:bg-[#161616] text-[#666] hover:text-white'
               }`}
             >
               <X className="w-3.5 h-3.5" />
@@ -25275,7 +25456,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
               className={`fixed w-60 rounded-xl shadow-[0_18px_50px_rgba(0,0,0,0.75)] overflow-y-auto no-scrollbar text-xs border animate-in fade-in duration-100 ${
                 isLight
                   ? 'bg-white border-slate-200 text-slate-800'
-                  : 'bg-[#111116]/98 backdrop-blur-xl border-white/[0.09] text-zinc-200'
+                  : 'bg-[#111111]/98 backdrop-blur-xl border-white/[0.09] text-zinc-200'
               }`}
               style={{
                 zIndex: 9999,
@@ -26206,13 +26387,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         );
       })()}
 
+      </div>
+
       {/* ──────────────── FLOATING TOAST NOTIFICATION ──────────────── */}
       {voiceToast && (
         <div
           className={`fixed top-14 left-1/2 -translate-x-1/2 z-[9999] max-w-[calc(100vw-2rem)] px-4 py-2 rounded-full border text-xs font-medium flex items-center animate-in fade-in slide-in-from-top-2 backdrop-blur-xl ${
             isLight
               ? 'bg-[#f4f2ec]/95 border-[#1f242d]/15 text-[#1f242d] shadow-[0_8px_24px_rgba(15,23,42,0.10)]'
-              : 'bg-[#121216]/95 border-white/12 text-zinc-100 shadow-[0_10px_30px_rgba(0,0,0,0.55)]'
+              : 'bg-[#121212]/95 border-white/12 text-zinc-100 shadow-[0_10px_30px_rgba(0,0,0,0.55)]'
           }`}
         >
           <span className="truncate">{voiceToast}</span>
@@ -26298,7 +26481,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
           <div
             className={`w-full max-w-sm rounded-2xl border p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-4 ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e0e] border-white/[0.08] text-white'
             }`}
           >
             <div className="flex items-center gap-3">
@@ -26345,7 +26528,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       {isAudioSettingsOpen && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-150">
           <div className={`w-full max-w-3xl border rounded-xl p-5 sm:p-6 shadow-2xl relative h-[min(540px,84dvh)] max-h-[88dvh] overflow-hidden flex flex-col ${
-            isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+            isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-white'
           }`}>
             {/* Close Button */}
             <button
@@ -27000,7 +27183,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       {isServerSettingsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
           <div className={`w-full max-w-4xl border rounded-2xl shadow-2xl relative h-[680px] max-h-[92vh] flex flex-col overflow-hidden ${
-            isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+            isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-white'
           }`}>
             {/* Header */}
             <div className={`px-6 py-4 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
@@ -28373,7 +28556,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <div
             onClick={e => e.stopPropagation()}
             className={`w-full max-w-md border rounded-2xl shadow-2xl relative overflow-hidden ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111116] border-white/[0.08] text-zinc-100'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-zinc-100'
             }`}
           >
             {/* Banner (Ảnh nền hoặc màu nền hồ sơ) */}
@@ -28630,7 +28813,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <form
             onSubmit={handleSaveServerNickname}
             className={`w-full max-w-md border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e0e] border-white/[0.08] text-white'
             }`}
           >
             <button
@@ -28727,7 +28910,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <form
             onSubmit={handleSaveBio}
             className={`w-full max-w-md border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e0e] border-white/[0.08] text-white'
             }`}
           >
             <button
@@ -28829,7 +29012,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <form
             onSubmit={handleSaveThought}
             className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-white'
             }`}
           >
             <button
@@ -28943,7 +29126,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <form
             onSubmit={handleSaveDisplayName}
             className={`w-full max-w-md border rounded-2xl p-6 shadow-2xl relative ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-white'
             }`}
           >
             <button
@@ -29033,7 +29216,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveProfileEditor}
             className={`w-full max-w-3xl max-h-[90vh] border rounded-2xl shadow-2xl flex flex-col overflow-hidden ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-white'
             }`}
           >
             {/* Header */}
@@ -29261,7 +29444,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
                       {profileDraftThought.trim() && (
                         <div className={`mb-1 px-2.5 py-1 rounded-full border text-[11px] font-medium truncate max-w-[165px] ${
-                          isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-[#111115] border-white/[0.08] text-zinc-200'
+                          isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-[#111111] border-white/[0.08] text-zinc-200'
                         }`}>
                           {profileDraftThought.trim()}
                         </div>
@@ -29398,7 +29581,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <div
             onClick={e => e.stopPropagation()}
             className={`w-full max-w-md border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e0e] border-white/[0.08] text-white'
             }`}
           >
             <button
@@ -29802,7 +29985,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <div
             onClick={e => e.stopPropagation()}
             className={`w-full max-w-lg rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] border overflow-hidden flex flex-col ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e0e] border-white/[0.08] text-white'
             }`}
           >
             {/* Modal Header */}
@@ -29980,7 +30163,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             className={`spyjam-font fixed w-[292px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-24px)] overflow-y-auto z-[9985] rounded-2xl border shadow-2xl animate-in fade-in zoom-in-95 duration-150 ${
               isLight
                 ? 'bg-white border-slate-200 text-slate-900 shadow-slate-300/60'
-                : 'bg-[#111115] border-white/[0.08] text-white shadow-black/85'
+                : 'bg-[#111111] border-white/[0.08] text-white shadow-black/85'
             }`}
           >
             {/* Clean Banner Header */}
@@ -30203,7 +30386,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div
             className={`w-full max-w-md rounded-2xl shadow-2xl border p-5 flex flex-col gap-4 animate-in zoom-in-95 duration-150 ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111115] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#111111] border-white/[0.08] text-white'
             }`}
           >
             <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-slate-200' : 'border-white/[0.08]'}`}>
@@ -30404,7 +30587,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div
             className={`w-full max-w-md rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] border p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto no-scrollbar ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e0e] border-white/[0.08] text-white'
             }`}
           >
             <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
@@ -30635,7 +30818,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
           <form
             onSubmit={handleSaveChannelMetaEdit}
             className={`w-full max-w-md rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] border p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto no-scrollbar ${
-              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e12] border-white/[0.08] text-white'
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0e0e] border-white/[0.08] text-white'
             }`}
           >
             <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-slate-200' : 'border-white/[0.07]'}`}>
@@ -30991,7 +31174,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                           <div
                             key={`${entry.edited_at}_${idx}`}
                             className={`rounded-xl border p-3 ${
-                              isLight ? 'bg-white border-slate-200/80' : 'bg-[#14141b] border-white/[0.07]'
+                              isLight ? 'bg-white border-slate-200/80' : 'bg-[#141414] border-white/[0.07]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 mb-1">

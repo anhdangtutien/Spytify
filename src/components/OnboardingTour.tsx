@@ -581,7 +581,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       <div
         ref={cardRef}
         style={cardStyle}
-        className="fixed pointer-events-auto rounded-2xl bg-[#111116]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-5 text-white transition-all duration-300 ease-out"
+        className="fixed pointer-events-auto rounded-2xl bg-[#111111]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-5 text-white transition-all duration-300 ease-out"
       >
         {/* Card Header */}
         <div className="flex items-start justify-between gap-3 mb-2.5">

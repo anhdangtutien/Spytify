@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Search, Loader2, Play, Music, Disc3, Sparkles, ArrowUpRight, ArrowLeft, X, History, FolderPlus, Check, ListMusic, ListPlus, ListStart } from 'lucide-react';
 import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo } from './Icons';
 import { SearchResult, Track } from '../types';
-import { CatalogArtist, CatalogTrack } from '../services/catalog';
+import { CatalogArtist, CatalogTrack, catalogTrackToTrack, getCatalogStreamUrl, getCatalogVideoUrl } from '../services/catalog';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle } from '../utils/trackUtils';
 import { BROWSE_CATEGORIES, BrowseCategoryItem, getBrowseCategoryLabel } from '../utils/browseCategories';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
@@ -24,6 +24,7 @@ interface SearchViewProps {
   catalogTracks?: CatalogTrack[];
   catalogArtists?: CatalogArtist[];
   onPlayCatalogTrack?: (track: CatalogTrack) => void;
+  onOpenCatalogArtist?: (artist: CatalogArtist) => void;
 }
 
 const POPULAR = ['Die With A Smile', 'APT. ROSÉ', 'Sơn Tùng M-TP', 'Creepy Nuts', 'Alan Walker', 'V-Pop 2025', 'Lo-Fi Beats', 'Billie Eilish'];
@@ -115,7 +116,7 @@ const formatResultDuration = (secs?: number): string => {
   return `${m}:${s.toString().padStart(2, '0')}`;
 };
 
-type Filter = 'all' | 'youtube' | 'soundcloud' | 'audius' | 'local';
+type Filter = 'all' | 'youtube' | 'soundcloud' | 'audius' | 'spytify' | 'local';
 
 export const SearchView: React.FC<SearchViewProps> = ({ 
   onPlaySearchResult, onSearchOnline, localTracks, onTrackSelect,
@@ -130,6 +131,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   catalogTracks = [],
   catalogArtists = [],
   onPlayCatalogTrack,
+  onOpenCatalogArtist,
 }) => {
   const [queuedBadgeKey, setQueuedBadgeKey] = useState<string | null>(null);
   const queuedBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -216,6 +218,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const next = [clean, ...prev.filter(item => item.toLowerCase() !== clean.toLowerCase())].slice(0, 15);
       try {
         localStorage.setItem('spytify_search_history', JSON.stringify(next));
+        window.dispatchEvent(new Event('spytify:search-history-updated'));
       } catch {}
       return next;
     });
@@ -227,6 +230,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     try {
       localStorage.removeItem('spytify_search_history');
       localStorage.removeItem('spytify_played_history');
+      window.dispatchEvent(new Event('spytify:search-history-updated'));
     } catch {}
   };
 
@@ -352,13 +356,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
     setIsTyping(false);
     setShowSuggestions(false);
     const isUrl = isDirectUrlQuery(trimmed);
-    if (f === 'local' && !isUrl) {
+    if ((f === 'local' || f === 'spytify') && !isUrl) {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const effectiveSource = isUrl ? 'all' : (f === 'all' ? 'all' : f);
+      const effectiveSource = isUrl ? 'all' : (f === 'all' || f === 'spytify' || f === 'local' ? 'all' : f);
       const res = await onSearchOnline(trimmed, effectiveSource);
       if (reqId !== searchReqIdRef.current) return;
       // Keep raw multi-source pool up to 90 items so user can toggle source ticks cleanly without re-fetching
@@ -441,6 +445,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
   
   const handleFilterChange = (f: Filter) => { 
     setFilter(f); 
+    if (f === 'spytify') {
+      setActiveBrowseCategory(null);
+      return;
+    }
     if (query.trim()) {
       doSearch(query, f);
     } else if (activeBrowseCategory && f !== 'local') {
@@ -495,10 +503,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
     .slice(0, 10);
   const matchedCatalogTracks = catalogTracks
     .filter(track =>
-      catalogQuery &&
-      `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(catalogQuery)
+      filter === 'spytify'
+        ? !catalogQuery || `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(catalogQuery)
+        : Boolean(catalogQuery) &&
+          `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(catalogQuery)
     )
-    .slice(0, 12);
+    .slice(0, filter === 'spytify' ? 30 : 12);
 
   const onlineSourceCounts = React.useMemo(() => {
     const counts: Record<OnlineSource, number> = { youtube: 0, soundcloud: 0, audius: 0 };
@@ -536,13 +546,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
     { id: 'youtube', label: getTranslation(language, 'search.filterYoutube'), icon: <YoutubeIcon className="w-3 h-3" /> },
     { id: 'soundcloud', label: getTranslation(language, 'search.filterSoundcloud'), icon: <SoundCloudIcon className="w-3 h-3" /> },
     { id: 'audius', label: getTranslation(language, 'search.filterAudius'), icon: <AudiusIcon className="w-3 h-3" /> },
+    { id: 'spytify', label: 'Spytify', icon: <SpyJamIcon className="w-3.5 h-3.5" /> },
     { id: 'local', label: getTranslation(language, 'search.filterLocal') },
   ];
 
   return (
     <div className="flex-1 w-full pb-0">
       {/* Desktop Search Header: Trên desktop chỉ hiển thị tiêu đề và trạng thái, dùng ô search trên thanh window */}
-      <div className="hidden md:flex items-center justify-between mb-4 pb-2 border-b border-white/5">
+      <div className="hidden md:flex items-center justify-between mb-4 pb-1">
         <div className="flex items-center gap-2.5">
           <Search className="w-4 h-4 text-zinc-400" />
           <h2 className="text-base font-semibold text-white tracking-tight">
@@ -674,71 +685,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
           ))}
         </div>
 
-        {/* Quick searches & Dynamic History Suggestions */}
-        {!query && !activeBrowseCategory && (
-          <div className="mt-4 flex flex-col gap-2">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="text-[10px] text-[#888] uppercase font-mono flex items-center gap-1.5">
-                <History className="w-3 h-3" style={{ color: accentColor }} />
-                {(searchHistory.length > 0 || playedHistory.length > 0)
-                  ? pickLang(language, {
-                      vi: 'LỊCH SỬ TÌM KIẾM:',
-                      en: 'SEARCH HISTORY:',
-                      ja: '検索履歴:',
-                      zh: '搜索历史:',
-                      ko: '검색 기록:',
-                    })
-                  : getTranslation(language, 'search.quick')}
-              </span>
-              {(searchHistory.length > 0 || playedHistory.length > 0) && (
-                <button
-                  type="button"
-                  onClick={clearSearchHistory}
-                  className="text-[10px] text-zinc-500 hover:text-rose-400 transition-colors cursor-pointer font-mono"
-                  title={pickLang(language, {
-                    vi: 'Xóa gợi ý & lịch sử tìm kiếm',
-                    en: 'Clear suggestions and search history',
-                    ja: '検索履歴と候補をクリア',
-                    zh: '清除搜索建议与历史记录',
-                    ko: '검색 기록 및 추천 지우기',
-                  })}
-                >
-                  {pickLang(language, {
-                    vi: 'Xóa lịch sử',
-                    en: 'Clear history',
-                    ja: '履歴をクリア',
-                    zh: '清空历史',
-                    ko: '기록 지우기',
-                  })}
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {dynamicSuggestions.map((item, idx) => {
-                const isFromSearch = item.type === 'search';
-                const isFromPlayed = item.type === 'played_artist' || item.type === 'played_track';
-                return (
-                  <button
-                    key={`${item.text}-${idx}`}
-                    onClick={() => handleQuick(item.text)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] border transition-all cursor-pointer flex items-center gap-1.5 ${
-                      isFromSearch
-                        ? 'bg-[#14141e] hover:bg-[#1e1e2c] text-zinc-200 border-[#2a2a3a] hover:border-white/30 shadow-sm'
-                        : isFromPlayed
-                        ? 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 border-white/[0.1] hover:border-white/25 shadow-sm'
-                        : 'bg-[#101014] hover:bg-[#181820] text-[#888] hover:text-white border-[#1a1a22]'
-                    }`}
-                  >
-                    {isFromSearch && <History className="w-3 h-3 text-zinc-400 shrink-0" />}
-                    {isFromPlayed && <Music className="w-3 h-3 text-zinc-300 shrink-0" />}
-                    {item.type === 'trending' && <Sparkles className="w-3 h-3 text-amber-400/80 shrink-0" />}
-                    <span className="truncate max-w-[200px]">{item.text}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
 
       {!query.trim() && activeBrowseCategory && (
@@ -801,7 +747,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
       )}
 
       {/* Browse all (Spotify-style vibrant genre grid with tilted artwork) */}
-      {!query.trim() && !activeBrowseCategory && filter !== 'local' && (
+      {!query.trim() && !activeBrowseCategory && filter !== 'local' && filter !== 'spytify' && (
         <div className="mb-7">
           <div className="flex items-center justify-between mb-3.5">
             <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
@@ -842,7 +788,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
       )}
 
-      {(matchedCatalogArtists.length > 0 || matchedCatalogTracks.length > 0) && (
+      {(filter === 'all' || filter === 'spytify') && (matchedCatalogArtists.length > 0 || matchedCatalogTracks.length > 0) && (
         <div className="mb-7">
           <div className="flex items-center justify-between gap-2 mb-3.5">
             <h3 className="text-lg sm:text-xl font-black text-white tracking-tight flex items-center gap-2">
@@ -855,27 +801,37 @@ export const SearchView: React.FC<SearchViewProps> = ({
           </div>
 
           {matchedCatalogArtists.length > 0 && (
-            <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1 mb-3">
+            <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-1 mb-4">
               {matchedCatalogArtists.map(artist => (
                 <button
                   key={artist.id}
                   type="button"
                   onClick={() => {
-                    setQuery(artist.stage_name);
-                    void doSearch(artist.stage_name, filter);
+                    if (onOpenCatalogArtist) {
+                      onOpenCatalogArtist(artist);
+                    } else {
+                      setQuery(artist.stage_name);
+                      void doSearch(artist.stage_name, filter);
+                    }
                   }}
-                  className="w-28 shrink-0 text-left rounded-xl border border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.07] p-2 transition-colors cursor-pointer"
+                  className="group w-40 sm:w-44 shrink-0 text-center rounded-2xl bg-transparent hover:bg-white/[0.06] p-3 transition-all cursor-pointer"
                 >
-                  <div className="w-full aspect-square rounded-lg overflow-hidden mb-1.5 bg-[#09090c] border border-white/[0.08]">
+                  <div className="w-full aspect-square rounded-full overflow-hidden mb-2.5 bg-[#09090c] shadow-lg shadow-black/40">
                     {artist.avatar_url ? (
-                      <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover" onError={e => handleImageError(e, artist.stage_name)} />
+                      <img src={artist.avatar_url} alt={artist.stage_name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" onError={e => handleImageError(e, artist.stage_name)} />
                     ) : (
-                      <span className="w-full h-full flex items-center justify-center text-zinc-500"><Music className="w-5 h-5" /></span>
+                      <span className="w-full h-full flex items-center justify-center text-zinc-500"><Music className="w-7 h-7" /></span>
                     )}
                   </div>
-                  <p className="text-[11px] font-semibold truncate">{artist.stage_name}</p>
-                  <p className="text-[9px] text-zinc-500 truncate">
-                    {catalogTracks.filter(t => t.artist.trim().toLowerCase() === artist.stage_name.trim().toLowerCase()).length} {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
+                  <p className="text-sm font-bold text-white truncate">{artist.stage_name}</p>
+                  <p className="text-xs text-zinc-400 truncate mt-0.5">
+                    {catalogTracks.filter(
+                      t =>
+                        t.artist_id === artist.id ||
+                        (Boolean(artist.user_id) && t.created_by === artist.user_id) ||
+                        t.artist.trim().toLowerCase() === artist.stage_name.trim().toLowerCase()
+                    ).length}{' '}
+                    {pickLang(language, { vi: 'bài', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
                   </p>
                 </button>
               ))}
@@ -884,39 +840,125 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
           {matchedCatalogTracks.length > 0 && (
             <div className="flex flex-col space-y-1">
-              {matchedCatalogTracks.map(track => (
-                <div
-                  key={track.id}
-                  onClick={() => onPlayCatalogTrack?.(track)}
-                  className="flex items-center gap-3 px-3 py-2 rounded-xl border bg-[#09090c] hover:bg-white/[0.05] border-white/[0.05] hover:border-white/[0.12] transition-colors cursor-pointer group"
-                >
-                  <div className="w-6 flex items-center justify-center flex-shrink-0 text-[11px] font-mono text-zinc-500">
-                    <Play className="w-3.5 h-3.5 fill-current text-white" />
-                  </div>
-                  <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e] border border-white/[0.06]">
-                    {track.cover_url ? (
-                      <img src={optimizeThumbnailUrl(track.cover_url, track.id)} alt={track.title} className="w-full h-full object-cover" onError={e => handleImageError(e, track.id)} loading="lazy" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[#555]"><Music className="w-4 h-4" /></div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs sm:text-[13px] font-semibold text-white truncate">{sanitizeTrackTitle(track.title)}</p>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">{track.artist}</p>
-                  </div>
-                  <div className="flex items-center gap-2.5 flex-shrink-0">
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[10px] font-mono uppercase text-zinc-400">
-                      {sourceIcon('catalog', true)}
-                      <span className="hidden xs:inline">SPYTIFY</span>
-                    </span>
-                    {track.duration_secs > 0 && (
-                      <span className="text-[11px] font-mono text-zinc-500 w-10 text-right hidden sm:block">
-                        {formatResultDuration(track.duration_secs)}
+              {matchedCatalogTracks.map((track, idx) => {
+                const isMatchCurrent =
+                  currentTrack &&
+                  (currentTrack.id === track.id ||
+                    (currentTrack.source === 'catalog' &&
+                      currentTrack.title.toLowerCase().trim() === track.title.toLowerCase().trim()));
+                const resolveCatalogTrackForAction = async (): Promise<Track | null> => {
+                  const streamUrl = await getCatalogStreamUrl(track.id);
+                  if (!streamUrl) return null;
+                  const videoUrl = track.has_video ? await getCatalogVideoUrl(track.id) : null;
+                  return catalogTrackToTrack(track, streamUrl, videoUrl);
+                };
+                return (
+                  <div
+                    key={track.id}
+                    onClick={() => onPlayCatalogTrack?.(track)}
+                    style={
+                      isMatchCurrent
+                        ? { borderColor: `${accentColor}`, backgroundColor: `${accentColor}14` }
+                        : undefined
+                    }
+                    className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors cursor-pointer group ${
+                      isMatchCurrent
+                        ? ''
+                        : 'bg-transparent hover:bg-white/[0.05] border-transparent'
+                    }`}
+                  >
+                    {/* Index / Hover Play */}
+                    <div className="w-6 flex items-center justify-center flex-shrink-0 text-[11px] font-mono text-zinc-500">
+                      <span className="group-hover:hidden" style={isMatchCurrent ? { color: accentColor } : undefined}>
+                        {idx + 1}
                       </span>
-                    )}
+                      <Play className="w-3.5 h-3.5 hidden group-hover:block fill-current text-white" />
+                    </div>
+                    <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e]">
+                      {track.cover_url ? (
+                        <img src={optimizeThumbnailUrl(track.cover_url, track.id)} alt={track.title} className="w-full h-full object-cover" onError={e => handleImageError(e, track.id)} loading="lazy" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[#555]"><Music className="w-4 h-4" /></div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-xs sm:text-[13px] font-semibold text-white truncate transition-colors"
+                        style={isMatchCurrent ? { color: accentColor } : undefined}
+                      >
+                        {sanitizeTrackTitle(track.title)}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">{track.artist}</p>
+                    </div>
+                    <div className="flex items-center gap-2.5 flex-shrink-0">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.05] text-[10px] font-mono uppercase text-zinc-400">
+                        {sourceIcon('catalog', true)}
+                        <span className="hidden xs:inline">SPYTIFY</span>
+                      </span>
+                      {track.duration_secs > 0 && (
+                        <span className="text-[11px] font-mono text-zinc-500 w-10 text-right hidden sm:block">
+                          {formatResultDuration(track.duration_secs)}
+                        </span>
+                      )}
+                      {onPlayNext && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const resolved = await resolveCatalogTrackForAction();
+                            if (!resolved) return;
+                            onPlayNext(resolved);
+                            flashQueuedBadge(`next_catalog_${track.id}`);
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                          title={pickLang(language, { vi: 'Thêm vào đầu hàng chờ', en: 'Play next', ja: '次に再生', zh: '下一首播放', ko: '다음 곡으로 재생' })}
+                        >
+                          {queuedBadgeKey === `next_catalog_${track.id}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <ListStart className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      {onAddToQueue && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const resolved = await resolveCatalogTrackForAction();
+                            if (!resolved) return;
+                            onAddToQueue(resolved);
+                            flashQueuedBadge(`q_catalog_${track.id}`);
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                          title={pickLang(language, { vi: 'Thêm vào hàng chờ', en: 'Add to queue', ja: 'キューに追加', zh: '添加到队列', ko: '대기열에 추가' })}
+                        >
+                          {queuedBadgeKey === `q_catalog_${track.id}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <ListPlus className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      {onAddToAlbum && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const resolved = await resolveCatalogTrackForAction();
+                            if (!resolved) return;
+                            onAddToAlbum(resolved);
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                          title={pickLang(language, { vi: 'Thêm vào album', en: 'Add to album', ja: 'アルバムに追加', zh: '添加到专辑', ko: '앨범에 추가' })}
+                        >
+                          <FolderPlus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -930,9 +972,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
       )}
 
       {/* Online results — vertical list with multi-source tick filters */}
-      {filter !== 'local' && results.length > 0 && (
+      {filter !== 'local' && filter !== 'spytify' && results.length > 0 && (
         <div className="mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-white/[0.06]">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-1">
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
                 {getTranslation(language, 'search.onlineResults')} ({displayedOnlineResults.length})
@@ -1051,7 +1093,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors cursor-pointer group ${
                       isMatchCurrent
                         ? ''
-                        : 'bg-[#09090c] hover:bg-white/[0.05] border-white/[0.05] hover:border-white/[0.12]'
+                        : 'bg-transparent hover:bg-white/[0.05] border-transparent'
                     }`}
                   >
                     {/* Index / Hover Play */}
@@ -1063,7 +1105,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     </div>
 
                     {/* Artwork */}
-                    <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e] border border-white/[0.06]">
+                    <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e]">
                       {r.thumbnail ? (
                         <img
                           src={optimizeThumbnailUrl(r.thumbnail, r.url_or_id)}
@@ -1094,7 +1136,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
                     {/* Right metadata cluster */}
                     <div className="flex items-center gap-2.5 flex-shrink-0">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[10px] font-mono uppercase text-zinc-400">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.05] text-[10px] font-mono uppercase text-zinc-400">
                         {sourceIcon(r.source, true)}
                         <span className="hidden xs:inline">{r.source}</span>
                       </span>
@@ -1166,9 +1208,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
       )}
 
       {/* Local tracks matched — vertical list matching online results */}
-      {(Boolean(query.trim()) || filter === 'local') && filter !== 'youtube' && filter !== 'soundcloud' && filter !== 'audius' && filteredLocal.length > 0 && (
+      {(Boolean(query.trim()) || filter === 'local') && filter !== 'youtube' && filter !== 'soundcloud' && filter !== 'audius' && filter !== 'spytify' && filteredLocal.length > 0 && (
         <div className="mb-6">
-          <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-white/[0.06]">
+          <div className="flex items-center justify-between gap-2 mb-3 pb-1">
             <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
               {getTranslation(language, 'nav.localMusic')} ({filteredLocal.length})
             </h3>
@@ -1193,7 +1235,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors cursor-pointer group ${
                     isActive
                       ? ''
-                      : 'bg-[#09090c] hover:bg-white/[0.05] border-white/[0.05] hover:border-white/[0.12]'
+                      : 'bg-transparent hover:bg-white/[0.05] border-transparent'
                   }`}
                 >
                   {/* Index / Hover Play */}
@@ -1205,7 +1247,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   </div>
 
                   {/* Artwork */}
-                  <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e] border border-white/[0.06]">
+                  <div className="relative w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-[#16161e]">
                     {t.cover_art ? (
                       <img
                         src={optimizeThumbnailUrl(t.cover_art, t.path_or_url || t.id)}
@@ -1236,7 +1278,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
                   {/* Right metadata & action cluster */}
                   <div className="flex items-center gap-2.5 flex-shrink-0">
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[10px] font-mono uppercase text-zinc-400">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.05] text-[10px] font-mono uppercase text-zinc-400">
                       {sourceIcon('local', true)}
                       <span className="hidden xs:inline">LOSSLESS</span>
                     </span>

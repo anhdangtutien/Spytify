@@ -70,7 +70,7 @@ export const AddToAlbumModal: React.FC<AddToAlbumModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[9999] flex items-center justify-center p-4 select-none animate-in fade-in duration-150">
-      <div className="w-full max-w-sm bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white">
+      <div className="w-full max-w-sm bg-[#0e0e0e] border border-white/[0.08] rounded-2xl p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"

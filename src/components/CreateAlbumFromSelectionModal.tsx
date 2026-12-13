@@ -95,7 +95,7 @@ export const CreateAlbumFromSelectionModal: React.FC<CreateAlbumFromSelectionMod
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-[#0e0e12] border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col max-h-[90vh] overflow-hidden text-white"
+        className="w-full max-w-xl bg-[#0e0e0e] border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col max-h-[90vh] overflow-hidden text-white"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}

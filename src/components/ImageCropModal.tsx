@@ -193,7 +193,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       onClick={() => !isApplying && onCancel()}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-[#0e0e14] border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.92)] overflow-hidden text-white"
+        className="w-full max-w-md rounded-2xl bg-[#0e0e0e] border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.92)] overflow-hidden text-white"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

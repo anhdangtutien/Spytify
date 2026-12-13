@@ -519,7 +519,8 @@ fn is_strict_track_match(
     true
 }
 
-/// Fast Innertube WEB playability check to detect embed-blocked videos (101/150) without mounting an iframe (works minimized/background).
+/// Fast YouTube oEmbed check to detect embed-disabled videos (HTTP 401/403)
+/// without triggering Innertube WEB PO-token false negatives.
 pub async fn check_youtube_embeddable(video_id: &str) -> Result<bool, String> {
     let clean_vid = extract_clean_video_id(video_id);
     if clean_vid.is_empty() {
@@ -529,34 +530,19 @@ pub async fn check_youtube_embeddable(video_id: &str) -> Result<bool, String> {
         .timeout(std::time::Duration::from_secs(5))
         .build()
         .map_err(|e| e.to_string())?;
-    let payload = serde_json::json!({
-        "videoId": clean_vid,
-        "context": {
-            "client": {
-                "clientName": "WEB",
-                "clientVersion": "2.20260101.00.00",
-                "hl": "vi",
-                "gl": "VN"
-            }
-        }
-    });
-    let res = client
-        .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-        .header("Content-Type", "application/json")
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let val = res.json::<Value>().await.map_err(|e| e.to_string())?;
-    let status = val
-        .pointer("/playabilityStatus/status")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let embeddable = val
-        .pointer("/playabilityStatus/playableInEmbed")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    Ok(status == "OK" && embeddable)
+    let url = format!(
+        "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={}&format=json",
+        clean_vid
+    );
+    let res = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let code = res.status().as_u16();
+    if code == 200 {
+        return Ok(true);
+    }
+    if matches!(code, 400 | 401 | 403 | 404) {
+        return Ok(false);
+    }
+    Err(format!("YouTube oEmbed HTTP {}", code))
 }
 
 /// Resolves a direct playable audio stream URL (`audio/mp4` / `audio/webm`) using YouTube Music (`WEB_REMIX`) + Innertube (`VISIONOS`)

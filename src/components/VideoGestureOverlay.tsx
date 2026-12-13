@@ -84,12 +84,28 @@ export const VideoGestureOverlay: React.FC<VideoGestureOverlayProps> = ({
   }, []);
 
   useEffect(() => {
+    const abortActiveHold = () => {
+      if (activePointerIdRef.current === null && !holdActiveRef.current && !holdIntervalRef.current) return;
+      const wasHold = holdActiveRef.current;
+      activePointerIdRef.current = null;
+      downPosRef.current = null;
+      holdActiveRef.current = false;
+      handledAsDoubleTapRef.current = false;
+      clearHoldTimers();
+      if (wasHold) scheduleHudHide(300);
+    };
+    window.addEventListener('blur', abortActiveHold);
+    window.addEventListener('pointerup', abortActiveHold);
+    window.addEventListener('pointercancel', abortActiveHold);
     return () => {
+      window.removeEventListener('blur', abortActiveHold);
+      window.removeEventListener('pointerup', abortActiveHold);
+      window.removeEventListener('pointercancel', abortActiveHold);
       clearTimer(singleTapTimerRef);
       clearTimer(hudHideTimerRef);
       clearHoldTimers();
     };
-  }, [clearHoldTimers]);
+  }, [clearHoldTimers, scheduleHudHide]);
 
   const applySeekDelta = useCallback(
     (side: Side, fastHold: boolean) => {
@@ -260,9 +276,12 @@ export const VideoGestureOverlay: React.FC<VideoGestureOverlayProps> = ({
   return (
     <div
       data-video-gesture-overlay="true"
+      data-no-drag="true"
+      style={{ WebkitAppRegion: 'no-drag' } as any}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => finishPointer(e, false)}
+      onLostPointerCapture={(e) => finishPointer(e, true)}
       onPointerCancel={(e) => finishPointer(e, true)}
       onContextMenu={(e) => e.preventDefault()}
       className={`absolute inset-0 z-[6] select-none touch-none cursor-pointer ${className}`}

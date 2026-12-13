@@ -109,21 +109,60 @@ export const SpytifyBrandLogo: React.FC<{
   );
 };
 
+export const SpyJamNavIcon: React.FC<{ className?: string; style?: React.CSSProperties }> = ({
+  className = 'w-4 h-4',
+  style,
+}) => (
+  <span
+    aria-hidden="true"
+    className={`relative inline-flex items-start justify-start shrink-0 ${className}`}
+    style={style}
+  >
+    <SpyJamIcon className="w-[82%] h-[82%]" />
+    <svg
+      viewBox="0 0 12 12"
+      fill="none"
+      className="absolute -right-[2px] -bottom-[2px] w-[50%] h-[50%] drop-shadow-[0_0_2px_rgba(0,0,0,0.85)]"
+    >
+      <path
+        d="M2.5 7.8V4.6M5.8 9.6V2.4M9.1 7.8V4.6"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+    </svg>
+  </span>
+);
+
 export const SpytifyArtistIcon: React.FC<{
   className?: string;
   color?: string;
+  style?: React.CSSProperties;
 }> = ({
   className = 'w-4 h-4',
   color,
+  style,
 }) => (
   <span
-    className={`relative inline-flex items-center justify-center shrink-0 ${className}`}
-    style={color ? { color } : undefined}
+    aria-hidden="true"
+    className={`relative inline-flex items-start justify-start shrink-0 ${className}`}
+    style={color ? { color, ...style } : style}
   >
-    <SpyJamIcon className="w-full h-full" />
-    <span className="absolute -right-1 -bottom-1 text-[9px] font-black leading-none">
-      ♪
-    </span>
+    <SpyJamIcon className="w-[80%] h-[80%]" />
+    <svg
+      viewBox="0 0 14 14"
+      fill="none"
+      className="absolute -right-[2px] -bottom-[2px] w-[54%] h-[54%] drop-shadow-[0_0_2.5px_rgba(0,0,0,0.92)]"
+    >
+      <circle cx="7" cy="7" r="5.5" stroke="currentColor" strokeWidth="1.75" />
+      <path
+        d="M4.6 5.2C5.2 4.35 6.1 3.9 7.15 3.9"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
+      <circle cx="7" cy="7" r="1.65" fill="currentColor" />
+    </svg>
   </span>
 );
 

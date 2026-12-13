@@ -228,7 +228,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
               className={`flex items-center gap-0.5 border rounded-full px-2 py-0.5 text-xs ${
                 isLight
                   ? 'bg-[#ebe7df] border-[#cfc9bc] shadow-[inset_0_1px_2px_rgba(31,36,45,0.06)]'
-                  : 'bg-[#12121a] border-white/15 shadow-inner'
+                  : 'bg-[#121212] border-white/15 shadow-inner'
               }`}
               title={language === 'vi' ? 'Hiệu chỉnh độ lệch thời gian lời bài hát (Nhanh/Chậm)' : 'Adjust lyrics synchronization offset'}
             >
@@ -417,7 +417,7 @@ export const KaraokeModal: React.FC<KaraokeModalProps> = ({
         <div className={`flex items-center justify-between backdrop-blur-xl border rounded-2xl p-2.5 ${
           isLight
             ? 'bg-[#f4f2ec]/95 border-[#d8d3c8] shadow-[0_8px_24px_rgba(31,36,45,0.12)]'
-            : 'bg-[#0e0e16]/95 border-white/10 shadow-2xl'
+            : 'bg-[#0e0e0e]/95 border-white/10 shadow-2xl'
         }`}>
           <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
             {currentTrack?.cover_art && (

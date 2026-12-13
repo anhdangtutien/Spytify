@@ -88,26 +88,61 @@ export function registerSupabaseTokenProvider(provider: () => Promise<string | n
   supabaseTokenProvider = provider;
 }
 
-export function getStoredSpytifyApiToken(): string | null {
-  if (inMemoryApiToken) return inMemoryApiToken;
+function decodeSpytifyTokenPayload(token: string | null): { sub?: string; exp?: number } | null {
+  if (!token || !token.startsWith('spytify_v1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
   try {
-    const raw = localStorage.getItem(SPYTIFY_API_TOKEN_STORAGE_KEY);
-    return raw ? raw.trim() || null : null;
+    const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const json = atob(padded + '='.repeat(padLen));
+    const parsed = JSON.parse(json);
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
     return null;
   }
 }
 
+export function isSpytifyApiTokenValid(
+  token: string | null,
+  minRemainingSec = 60,
+  expectedUserId?: string | null
+): boolean {
+  const payload = decodeSpytifyTokenPayload(token);
+  if (!payload || typeof payload.exp !== 'number') return false;
+  if (expectedUserId && payload.sub !== expectedUserId) return false;
+  return payload.exp > Math.floor(Date.now() / 1000) + minRemainingSec;
+}
+
+export function getStoredSpytifyApiToken(): string | null {
+  let token = inMemoryApiToken;
+  if (!token) {
+    try {
+      const raw = localStorage.getItem(SPYTIFY_API_TOKEN_STORAGE_KEY);
+      token = raw ? raw.trim() || null : null;
+    } catch {
+      return null;
+    }
+  }
+  if (token && token.startsWith('spytify_v1.') && !isSpytifyApiTokenValid(token, 0)) {
+    return null;
+  }
+  return token;
+}
+
 export function saveSpytifyApiToken(token: string): void {
   const clean = token.trim();
   if (!clean) return;
+  const previous = getStoredSpytifyApiToken();
   inMemoryApiToken = clean;
   try {
     localStorage.setItem(SPYTIFY_API_TOKEN_STORAGE_KEY, clean);
   } catch {}
-  try {
-    window.dispatchEvent(new Event('spytify:api-session-updated'));
-  } catch {}
+  if (clean !== previous) {
+    try {
+      window.dispatchEvent(new Event('spytify:api-session-updated'));
+    } catch {}
+  }
 }
 
 export function clearSpytifyApiToken(): void {

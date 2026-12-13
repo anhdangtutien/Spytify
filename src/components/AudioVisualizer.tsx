@@ -517,38 +517,6 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       </div>
 
       <div ref={popoverRef} className="relative flex items-center gap-2.5 shrink-0 pl-2">
-        <div className="hidden sm:flex items-center gap-1 pr-1 shrink-0">
-          {QUICK_EQ_BANDS.map(band => {
-            const avgDb = getBandGroupAvg(eqState.gains, band.indices);
-            const hasActiveBoost = eqState.enabled && avgDb !== 0;
-            const isBandOpen = openBand === band.key;
-            return (
-              <button
-                key={band.key}
-                type="button"
-                onClick={() => handleBandButtonClick(band.key)}
-                title={isVi ? `Nhấn để chỉnh nhanh ${band.label} (${band.range})` : `Quick adjust ${band.label} (${band.range})`}
-                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1 ${
-                  isBandOpen || hasActiveBoost
-                    ? isLight
-                      ? 'text-slate-900 bg-slate-200 border-slate-300'
-                      : 'text-white bg-white/[0.08] border-white/15'
-                    : isLight
-                    ? `text-[#64748b] border-transparent hover:bg-slate-100 ${band.hoverClass}`
-                    : `text-[#71717a] border-transparent hover:bg-white/[0.05] ${band.hoverClass}`
-                }`}
-              >
-                <span>{band.label}</span>
-                {hasActiveBoost && (
-                  <span className="text-[8px] font-semibold opacity-90 tabular-nums">
-                    {formatDbShort(avgDb)}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         <div
           className={`relative rounded-lg px-2 py-0.5 border overflow-hidden shrink-0 flex items-center justify-center transition-colors ${
             isLight

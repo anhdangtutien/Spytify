@@ -440,8 +440,8 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-3 p-3 rounded-2xl border border-white/10 bg-zinc-900/40 shadow-sm">
-                <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-white/10 bg-zinc-950">
+              <div className="flex items-center gap-3 p-3 rounded-2xl bg-white/[0.04]">
+                <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-zinc-950">
                   {currentTrack.cover_art ? (
                     <img src={currentTrack.cover_art} alt="" className="w-full h-full object-cover" />
                   ) : (
@@ -587,7 +587,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                           ? 'border-white/20 border-t-2 border-t-white bg-white/10'
                           : isDropBelow
                           ? 'border-white/20 border-b-2 border-b-white bg-white/10'
-                          : 'border-white/5 bg-zinc-900/40 hover:bg-zinc-800/60 hover:border-white/10'
+                          : 'border-transparent bg-transparent hover:bg-white/[0.05]'
                       }`}
                     >
                       {/* Drag Handle & Reorder Controls */}
@@ -639,7 +639,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                           if (suppressNextClickRef.current) return;
                           onPlayTrack(track);
                         }}
-                        className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-950 cursor-pointer group/thumb"
+                        className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-zinc-950 cursor-pointer group/thumb"
                       >
                         {track.cover_art ? (
                           <img src={track.cover_art} alt="" className="w-full h-full object-cover" />
@@ -748,9 +748,9 @@ export const QueueModal: React.FC<QueueModalProps> = ({
 
             {/* Featured AI Top Pick */}
             {smartDjTrack && (
-              <div className="p-3 rounded-2xl border border-white/10 bg-zinc-900/50 space-y-2.5">
+              <div className="p-3 rounded-2xl bg-white/[0.04] space-y-2.5">
                 <div className="flex items-center gap-3">
-                  <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-white/10 bg-zinc-950 group">
+                  <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-zinc-950 group">
                     {smartDjTrack.cover_art ? (
                       <img src={smartDjTrack.cover_art} alt="" className="w-full h-full object-cover" />
                     ) : (
@@ -829,11 +829,11 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                     return (
                       <div
                         key={recTrack.id}
-                        className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-900/30 hover:bg-zinc-800/50 border border-white/5 transition-colors group"
+                        className="flex items-center gap-2.5 p-2 rounded-xl bg-transparent hover:bg-white/[0.05] transition-colors group"
                       >
                         <div 
                           onClick={() => onPlayTrack(recTrack)}
-                          className="relative w-8 h-8 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-950 cursor-pointer group/rec"
+                          className="relative w-8 h-8 rounded-lg overflow-hidden shrink-0 bg-zinc-950 cursor-pointer group/rec"
                         >
                           {recTrack.cover_art ? (
                             <img src={recTrack.cover_art} alt="" className="w-full h-full object-cover" />

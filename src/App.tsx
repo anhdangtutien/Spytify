@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, laz
 import { createPortal } from 'react-dom';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
 import { Sidebar } from './components/Sidebar';
@@ -47,6 +48,8 @@ import {
 import { livekitVoice } from './services/livekit';
 import {
   clearSpytifyApiToken,
+  getStoredSpytifyApiToken,
+  isSpytifyApiTokenValid,
   mintSpytifyApiSession,
 } from './services/apiAuth';
 import {
@@ -144,6 +147,7 @@ import {
   fetchCatalogDetailed,
   getCatalogStreamUrl,
   getCatalogVideoUrl,
+  invalidateCatalogCache,
 } from './services/catalog';
 import { isAdminUser } from './services/adminAuth';
 import { cloudGetAccountPauseStatus, cloudSetAccountPaused } from './services/accountLifecycle';
@@ -372,7 +376,7 @@ export default function App() {
     const safeSecs = Number.isFinite(nextSecs) && nextSecs >= 0 ? nextSecs : 0;
     if (force) {
       lastCommittedTimeRef.current = safeSecs;
-      startTransition(() => setCurrentTime(safeSecs));
+      setCurrentTime(safeSecs);
       return;
     }
     const prev = lastCommittedTimeRef.current;
@@ -592,9 +596,14 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [spytifyCatalogTracks, setSpytifyCatalogTracks] = useState<CatalogTrack[]>([]);
   const [spytifyCatalogArtists, setSpytifyCatalogArtists] = useState<CatalogArtist[]>([]);
+  const [pendingCatalogArtistId, setPendingCatalogArtistId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!currentUser) return;
+    // Skip re-minting while the stored 30-day session token still has > 24h left.
+    if (isSpytifyApiTokenValid(getStoredSpytifyApiToken(), 24 * 3600, currentUser.id)) {
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -608,7 +617,7 @@ export default function App() {
             )
           : null;
         const password = typeof match?.savedPassword === 'string' ? match.savedPassword.trim() : '';
-        if (!password) return;
+        if (!password || cancelled) return;
         await mintSpytifyApiSession(
           match.username || match.email || currentUser.username || currentUser.email || currentUser.id,
           password
@@ -626,7 +635,7 @@ export default function App() {
       setSpytifyCatalogArtists([]);
       return;
     }
-    if (currentView !== 'search' && currentView !== 'music_catalog') return;
+    if (currentView !== 'search') return;
     let cancelled = false;
     fetchCatalogDetailed(false)
       .then(result => {
@@ -2412,6 +2421,7 @@ export default function App() {
   });
   const [ytDragPos, setYtDragPos] = useState<{ x: number; y: number } | null>(null);
   const [showYtHelp, setShowYtHelp] = useState(false);
+  const ytHelpAnchorRef = useRef<DOMRect | null>(null);
   const [ytQuality, setYtQuality] = useState(() => {
     try {
       return localStorage.getItem('spytify_yt_quality') || 'default';
@@ -3657,6 +3667,7 @@ export default function App() {
     localStorage.removeItem('spytify_active_user_id');
     localStorage.removeItem('soundify_active_user_id');
     clearSpytifyApiToken();
+    invalidateCatalogCache();
     getSupabaseClient()?.auth.signOut().catch(() => {});
     showNotification(getTranslation(language, 'toast.loggedOut'));
     setCurrentView(isWebSpyJamOnly ? 'community' : 'library');
@@ -4273,10 +4284,22 @@ export default function App() {
   const handleYtWindowDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     setShowYtHelp(false);
-    if (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') return;
-    // Let inputs/selects/links handle their own pointer interactions; the
-    // rest of the floating window (header AND video surface) is draggable.
-    if ((e.target as HTMLElement).closest('button, select, input, textarea, a, [data-no-drag]')) return;
+    // Only allow dragging from the video header bar (never from buttons/selects or inside the video gesture surface)
+    const targetEl = e.target as HTMLElement;
+    if (targetEl.closest('button, select, input, textarea, a, [data-no-drag], [data-video-gesture-overlay="true"]')) return;
+    if (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') {
+      if (!targetEl.closest('[data-yt-drag-header="true"]')) return;
+      const isNativeTauri =
+        typeof window !== 'undefined' &&
+        Boolean((window as any).__TAURI_INTERNALS__) &&
+        !(window as any).__TAURI_WEB_SHIM__;
+      if (e.detail < 2 && isNativeTauri) {
+        try {
+          getCurrentWindow().startDragging().catch(() => {});
+        } catch {}
+      }
+      return;
+    }
     const container = e.currentTarget.closest('[data-yt-floating-window]') as HTMLElement | null;
     if (!container) return;
 
@@ -4369,10 +4392,10 @@ export default function App() {
         ? localVideoAspect
         : 16 / 9;
     const containerAspect =
-      typeof window !== 'undefined' && window.innerHeight > 0
-        ? window.innerWidth / window.innerHeight
+      typeof window !== 'undefined' && window.innerHeight > 76
+        ? window.innerWidth / (window.innerHeight - 76)
         : 16 / 9;
-    if (Math.abs(videoAspect - containerAspect) < 0.08) return null;
+    if (Math.abs(videoAspect - containerAspect) < 0.015) return null;
     return (
       <div aria-hidden="true" className="absolute inset-0 z-0 overflow-hidden pointer-events-none rounded-[inherit]">
         {currentTrack?.cover_art ? (
@@ -4395,11 +4418,24 @@ export default function App() {
     );
   };
 
-  const renderDesktopYtHeader = (variant: 'youtube' | 'local-lossless' | 'catalog-spytify' = 'youtube') => (
+  const renderDesktopYtHeader = (variant: 'youtube' | 'local-lossless' | 'catalog-spytify' = 'youtube') => {
+    const isLightHeader = themeMode === 'light';
+    const headerBtnClass = isLightHeader
+      ? 'p-1 rounded-full bg-slate-900/[0.06] hover:bg-slate-900/[0.14] text-slate-700 hover:text-slate-950 transition-colors cursor-pointer border border-slate-900/10'
+      : 'p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10';
+    const optionClass = isLightHeader ? 'bg-white text-slate-900' : 'bg-[#111111] text-white';
+
+    return (
     <div
+      data-yt-drag-header="true"
       onPointerDown={handleYtWindowDragStart}
       data-tauri-drag-region={ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen' ? true : undefined}
-      style={{ transform: 'translateZ(0)', willChange: 'transform', isolation: 'isolate' }}
+      style={{
+        transform: 'translateZ(0)',
+        willChange: 'transform',
+        isolation: 'isolate',
+        WebkitAppRegion: ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen' ? 'drag' : 'no-drag',
+      } as any}
       title={
         ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen'
           ? language === 'vi'
@@ -4409,14 +4445,18 @@ export default function App() {
           ? 'Kéo để di chuyển sang 4 góc màn hình'
           : 'Drag to move to any corner'
       }
-      className={`hidden md:flex absolute top-0 inset-x-0 px-2.5 py-1.5 bg-black/85 backdrop-blur-md border-b border-white/10 items-center justify-between gap-2 z-20 pointer-events-auto shadow-md ${
+      className={`hidden md:flex absolute top-0 inset-x-0 px-2.5 py-1.5 backdrop-blur-md border-b items-center justify-between gap-2 z-20 pointer-events-auto shadow-md ${
+        isLightHeader
+          ? 'bg-white/95 border-slate-200/90 text-slate-900'
+          : 'bg-black/85 border-white/10 text-white'
+      } ${
         ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen'
           ? 'cursor-default'
           : 'cursor-grab active:cursor-grabbing'
       } select-none`}
     >
-      <div className="flex items-center gap-1.5 min-w-0 flex-1">
-        <GripHorizontal className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+      <div className="flex items-center gap-1.5 min-w-0 flex-1 pointer-events-none">
+        <GripHorizontal className={`w-3.5 h-3.5 flex-shrink-0 ${isLightHeader ? 'text-slate-400' : 'text-zinc-400'}`} />
         <span
           className={`w-2 h-2 rounded-full animate-pulse flex-shrink-0 ${
             variant === 'catalog-spytify'
@@ -4427,29 +4467,46 @@ export default function App() {
           }`}
         />
         {variant === 'local-lossless' && (
-          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[9px] font-bold font-mono tracking-wider flex-shrink-0">
+          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold font-mono tracking-wider flex-shrink-0 ${
+            isLightHeader
+              ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/35'
+              : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+          }`}>
             LOSSLESS
           </span>
         )}
         {variant === 'catalog-spytify' && (
-          <span className="px-1.5 py-0.5 rounded bg-[#ff7a95]/20 text-[#ffc2d0] border border-[#ff7a95]/40 text-[9px] font-bold font-mono tracking-wider flex-shrink-0">
+          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold font-mono tracking-wider flex-shrink-0 ${
+            isLightHeader
+              ? 'bg-rose-500/15 text-rose-700 border-rose-500/35'
+              : 'bg-[#ff7a95]/20 text-[#ffc2d0] border-[#ff7a95]/40'
+          }`}>
             SPYTIFY
           </span>
         )}
-        <span className="text-[11px] font-semibold text-white truncate drop-shadow">
+        <span className={`text-[11px] font-semibold truncate ${isLightHeader ? 'text-slate-900' : 'text-white drop-shadow'}`}>
           {currentTrack?.title} • {currentTrack?.artist}
         </span>
       </div>
-      <div className="flex items-center gap-1.5 flex-shrink-0">
+      <div className="flex items-center gap-1.5 flex-shrink-0" style={{ WebkitAppRegion: 'no-drag' } as any}>
         <button
           type="button"
-          onMouseEnter={() => setShowYtHelp(true)}
+          onMouseEnter={(e) => {
+            ytHelpAnchorRef.current = e.currentTarget.getBoundingClientRect();
+            setShowYtHelp(true);
+          }}
           onMouseLeave={() => setShowYtHelp(false)}
-          onFocus={() => setShowYtHelp(true)}
+          onFocus={(e) => {
+            ytHelpAnchorRef.current = e.currentTarget.getBoundingClientRect();
+            setShowYtHelp(true);
+          }}
           onBlur={() => setShowYtHelp(false)}
-          onClick={() => setShowYtHelp(prev => !prev)}
-          className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
-          title={language === 'vi' ? 'Hướng dẫn điều khiển video' : 'Video controls help'}
+          onClick={(e) => {
+            ytHelpAnchorRef.current = e.currentTarget.getBoundingClientRect();
+            setShowYtHelp(prev => !prev);
+          }}
+          className={headerBtnClass}
+          aria-label={language === 'vi' ? 'Hướng dẫn điều khiển video' : 'Video controls help'}
         >
           <HelpCircle className="w-3.5 h-3.5" />
         </button>
@@ -4458,20 +4515,28 @@ export default function App() {
             value={ytQuality}
             onChange={e => handleYtQualityChange(e.target.value)}
             title={language === 'vi' ? 'Chọn độ phân giải' : 'Video quality'}
-            className="h-6 rounded-md border border-white/10 bg-white/10 px-1 text-[10px] text-white/90 outline-none cursor-pointer hover:bg-white/20"
+            className={`h-6 rounded-md border px-1 text-[10px] outline-none cursor-pointer transition-colors ${
+              isLightHeader
+                ? 'border-slate-900/12 bg-slate-900/[0.06] text-slate-800 hover:bg-slate-900/[0.12]'
+                : 'border-white/10 bg-white/10 text-white/90 hover:bg-white/20'
+            }`}
           >
-            <option value="default" className="bg-[#111116]">Auto</option>
-            <option value="hd2160" className="bg-[#111116]">2160p</option>
-            <option value="hd1440" className="bg-[#111116]">1440p</option>
-            <option value="hd1080" className="bg-[#111116]">1080p</option>
-            <option value="hd720" className="bg-[#111116]">720p</option>
-            <option value="large" className="bg-[#111116]">480p</option>
-            <option value="medium" className="bg-[#111116]">360p</option>
+            <option value="default" className={optionClass}>Auto</option>
+            <option value="hd2160" className={optionClass}>2160p</option>
+            <option value="hd1440" className={optionClass}>1440p</option>
+            <option value="hd1080" className={optionClass}>1080p</option>
+            <option value="hd720" className={optionClass}>720p</option>
+            <option value="large" className={optionClass}>480p</option>
+            <option value="medium" className={optionClass}>360p</option>
           </select>
         )}
         {ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && (
           <div
-            className="grid grid-cols-2 gap-[3px] p-1 rounded-md bg-white/[0.08] border border-white/10"
+            className={`grid grid-cols-2 gap-[3px] p-1 rounded-md border ${
+              isLightHeader
+                ? 'bg-slate-900/[0.05] border-slate-900/10'
+                : 'bg-white/[0.08] border-white/10'
+            }`}
             role="group"
             aria-label={language === 'vi' ? 'Chọn góc hiển thị video' : 'Select video corner'}
           >
@@ -4484,7 +4549,13 @@ export default function App() {
                   onClick={() => selectYtWindowCorner(opt.id)}
                   title={language === 'vi' ? opt.labelVi : opt.labelEn}
                   className={`w-2 h-2 rounded-[2px] transition-colors cursor-pointer ${
-                    isCornerActive ? 'bg-white' : 'bg-white/30 hover:bg-white/75'
+                    isLightHeader
+                      ? isCornerActive
+                        ? 'bg-slate-900'
+                        : 'bg-slate-900/25 hover:bg-slate-900/60'
+                      : isCornerActive
+                      ? 'bg-white'
+                      : 'bg-white/30 hover:bg-white/75'
                   }`}
                 />
               );
@@ -4494,7 +4565,7 @@ export default function App() {
         <button
           type="button"
           onClick={toggleYtVideoSizeMode}
-          className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
+          className={headerBtnClass}
           title={
             ytVideoSizeMode === 'fullscreen'
               ? language === 'vi'
@@ -4524,7 +4595,7 @@ export default function App() {
         <button
           type="button"
           onClick={handleToggleYoutubeVideo}
-          className="p-1 rounded-full bg-white/10 hover:bg-white/25 text-white/90 hover:text-white transition-colors cursor-pointer border border-white/10"
+          className={headerBtnClass}
           title={
             variant === 'local-lossless'
               ? language === 'vi'
@@ -4538,24 +4609,47 @@ export default function App() {
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
-      {showYtHelp && (
-        <div className="fixed top-14 right-3 z-[300] w-72 rounded-2xl border border-white/15 bg-[#0b0b10]/95 p-3.5 text-white shadow-2xl backdrop-blur-xl pointer-events-none">
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
-            <HelpCircle className="w-4 h-4" />
-            {language === 'vi' ? 'Điều khiển video' : 'Video controls'}
-          </div>
-          <div className="space-y-1.5 text-[11px] leading-relaxed text-zinc-300">
-            <p>{language === 'vi' ? 'Nút lưới: mở rộng layout' : 'Grid button: expand layout'}</p>
-            <p>{language === 'vi' ? 'Nút mũi tên: phóng to toàn màn hình' : 'Arrow button: fullscreen'}</p>
-            <p>{language === 'vi' ? 'Escape: thu nhỏ về ban đầu' : 'Escape: reset to original layout'}</p>
-            <p>{language === 'vi' ? 'Space: dừng / phát' : 'Space: pause / play'}</p>
-            <p>{language === 'vi' ? '← / →: tua 5 giây, giữ để tua nhanh' : '← / →: seek 5s, hold to seek fast'}</p>
-            <p>{language === 'vi' ? 'Kéo thanh tiêu đề video để di chuyển cửa sổ' : 'Drag the video title bar to move the window'}</p>
-          </div>
-        </div>
-      )}
+      {showYtHelp && typeof document !== 'undefined' && (() => {
+        const rect = ytHelpAnchorRef.current;
+        const popW = 288;
+        const left = rect
+          ? Math.max(12, Math.min(Math.round(rect.right - popW), window.innerWidth - popW - 12))
+          : Math.max(12, window.innerWidth - popW - 12);
+        const openAbove = rect ? rect.bottom + 215 > window.innerHeight : false;
+        const posStyle: React.CSSProperties = rect
+          ? openAbove
+            ? { left, bottom: Math.max(12, Math.round(window.innerHeight - rect.top + 8)) }
+            : { left, top: Math.max(12, Math.round(rect.bottom + 8)) }
+          : { top: 56, right: 12 };
+
+        return createPortal(
+          <div
+            style={posStyle}
+            className={`fixed z-[300] w-72 rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl pointer-events-none ${
+              isLightHeader
+                ? 'border-slate-200 bg-white/95 text-slate-900'
+                : 'border-white/15 bg-[#0a0a0a]/95 text-white'
+            }`}
+          >
+            <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
+              <HelpCircle className="w-4 h-4" />
+              {language === 'vi' ? 'Điều khiển video' : 'Video controls'}
+            </div>
+            <div className={`space-y-1.5 text-[11px] leading-relaxed ${isLightHeader ? 'text-slate-600' : 'text-zinc-300'}`}>
+              <p>{language === 'vi' ? 'Nút lưới: mở rộng layout' : 'Grid button: expand layout'}</p>
+              <p>{language === 'vi' ? 'Nút mũi tên: phóng to toàn màn hình' : 'Arrow button: fullscreen'}</p>
+              <p>{language === 'vi' ? 'Escape: thu nhỏ về ban đầu' : 'Escape: reset to original layout'}</p>
+              <p>{language === 'vi' ? 'Space: dừng / phát' : 'Space: pause / play'}</p>
+              <p>{language === 'vi' ? '← / →: tua 5 giây, giữ để tua nhanh' : '← / →: seek 5s, hold to seek fast'}</p>
+              <p>{language === 'vi' ? 'Kéo thanh tiêu đề video để di chuyển cửa sổ' : 'Drag the video title bar to move the window'}</p>
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
     </div>
-  );
+    );
+  };
 
   // ─── WALL-CLOCK TIME TICKER (IMMUNE TO BACKGROUND TAB THROTTLING) ────────
   useEffect(() => {
@@ -4618,6 +4712,12 @@ export default function App() {
             : scHasStartedPlayingRef.current;
         if (!hasStreamStarted) {
           curTime = currentTimeRef.current || 0;
+        } else if (desktopSeekCooldownRef.current && Date.now() < desktopSeekCooldownRef.current.expiresAt) {
+          // Hold target position while YouTube/SoundCloud finishes buffering the seek
+          curTime = desktopSeekCooldownRef.current.targetTime;
+          currentTimeRef.current = curTime;
+          accumulatedTimeRef.current = curTime;
+          if (isPlayingRef.current) playStartTimestampRef.current = Date.now();
         } else {
           if (!playStartTimestampRef.current && isPlayingRef.current) {
             playStartTimestampRef.current = Date.now();
@@ -5494,6 +5594,12 @@ export default function App() {
           currentTrackRef.current?.source === 'local' ||
           (currentTrackRef.current?.source === 'youtube' && ytMusicFallbackActiveRef.current)
         ) {
+          if (desktopSeekCooldownRef.current && Date.now() < desktopSeekCooldownRef.current.expiresAt) {
+            if (Math.abs(audio.currentTime - desktopSeekCooldownRef.current.targetTime) > 2.0) {
+              return;
+            }
+            desktopSeekCooldownRef.current = null;
+          }
           currentTimeRef.current = audio.currentTime;
           if (!isTrayModeRef.current) {
             commitDisplayTime(audio.currentTime);
@@ -5624,6 +5730,12 @@ export default function App() {
       }
       try {
         const status = await invoke<PlaybackStatus>('get_playback_status');
+        if (desktopSeekCooldownRef.current && Date.now() < desktopSeekCooldownRef.current.expiresAt) {
+          if (Math.abs(status.current_time_secs - desktopSeekCooldownRef.current.targetTime) > 2.0) {
+            return;
+          }
+          desktopSeekCooldownRef.current = null;
+        }
         const prevPlaying = isPlayingRef.current;
         const prevDur = durationRef.current;
         isPlayingRef.current = status.is_playing;
@@ -10924,13 +11036,55 @@ export default function App() {
     }
   };
 
-  const handleDownloadTrack = (track: Track) => {
+  const handleDownloadTrack = async (track: Track) => {
     const isWeb = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
+    if (downloadingTrackIdsRef.current.has(track.id)) return;
     if (!isWeb && track.source === 'local') {
-      showNotification(getTranslation(language, 'download.alreadyLocal'));
+      if (getTrackLocalDownloadState(track, tracks).hasLocalVideo) {
+        showNotification(getTranslation(language, 'download.alreadyLocal'));
+        return;
+      }
+      const normTitle = (track.title || '').trim().toLowerCase();
+      const normArtist = (track.artist || '').trim().toLowerCase();
+      let ytMatch: Track | null = null;
+      for (const alb of albums) {
+        const hit = (alb.tracks || []).find(
+          t =>
+            t.source === 'youtube' &&
+            (t.title || '').trim().toLowerCase() === normTitle &&
+            (!normArtist || (t.artist || '').trim().toLowerCase() === normArtist)
+        );
+        if (hit) {
+          ytMatch = hit;
+          break;
+        }
+      }
+      if (!ytMatch) {
+        const query = [track.title, track.artist].filter(Boolean).join(' ').trim();
+        const found = query
+          ? await invoke<SearchResult[]>('search_online', { query, source: 'youtube' }).catch(() => [] as SearchResult[])
+          : [];
+        const first = Array.isArray(found) ? found[0] : null;
+        if (first?.url_or_id) {
+          ytMatch = {
+            id: first.url_or_id,
+            title: track.title,
+            artist: track.artist || first.artist,
+            album: track.album || first.album || 'YouTube',
+            duration_secs: track.duration_secs || first.duration_secs || 0,
+            path_or_url: first.url_or_id,
+            cover_art: track.cover_art || first.thumbnail || null,
+            source: 'youtube',
+          };
+        }
+      }
+      if (!ytMatch) {
+        showNotification(getTranslation(language, 'download.alreadyLocal'));
+        return;
+      }
+      setPendingDownloadTarget({ kind: 'track', track: ytMatch });
       return;
     }
-    if (downloadingTrackIdsRef.current.has(track.id)) return;
     setPendingDownloadTarget({ kind: 'track', track });
   };
 
@@ -11338,7 +11492,7 @@ export default function App() {
         />
       )}
       {listenTogetherGuest && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-3 px-4 py-2 rounded-full bg-[#12121a]/95 border border-white/15 shadow-2xl backdrop-blur-md text-xs text-zinc-100">
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-3 px-4 py-2 rounded-full bg-[#121212]/95 border border-white/15 shadow-2xl backdrop-blur-md text-xs text-zinc-100">
           <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           <span className="font-medium truncate max-w-[240px]">
             {language === 'vi'
@@ -11358,7 +11512,7 @@ export default function App() {
         </div>
       )}
       {!listenTogetherGuest && listenTogetherHostGuestCount > 0 && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#12121a]/95 border border-emerald-500/30 shadow-2xl backdrop-blur-md text-xs text-zinc-100">
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#121212]/95 border border-emerald-500/30 shadow-2xl backdrop-blur-md text-xs text-zinc-100">
           <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           <span className="font-medium">
             {language === 'vi'
@@ -11583,7 +11737,7 @@ export default function App() {
               </div>
 
               {/* Shimmer Skeleton Placeholder */}
-              <div className="space-y-2 p-2 rounded-xl bg-[#12121a]/60 border border-[#1e1e2c]">
+              <div className="space-y-2 p-2 rounded-xl bg-[#121212]/60 border border-[#1e1e2c]">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-[#20202e] animate-pulse flex-shrink-0" />
                   <div className="flex-1 space-y-1.5">
@@ -11630,7 +11784,7 @@ export default function App() {
               </div>
 
               {/* Main Next Track Card */}
-              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-[#14141c] border border-[#222230]">
+              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-[#141414] border border-[#222230]">
                 <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#181824] flex-shrink-0 border border-[#2a2a38]">
                   {nextTrackPopup.thumbnail ? (
                     <img 
@@ -11692,9 +11846,9 @@ export default function App() {
                         onClick={() => {
                           playTrackInternal(alt);
                         }}
-                        className="p-1.5 rounded-lg bg-[#0e0e16] hover:bg-[#181824] border border-[#1a1a26] hover:border-[#2e2e42] transition-colors flex items-center gap-2 cursor-pointer group"
+                        className="p-1.5 rounded-lg bg-[#0e0e0e] hover:bg-[#181824] border border-[#1a1a26] hover:border-[#2e2e42] transition-colors flex items-center gap-2 cursor-pointer group"
                       >
-                        <div className="w-7 h-7 rounded overflow-hidden bg-[#161620] flex-shrink-0 relative">
+                        <div className="w-7 h-7 rounded overflow-hidden bg-[#161616] flex-shrink-0 relative">
                           {alt.cover_art ? (
                             <img 
                               src={optimizeThumbnailUrl(alt.cover_art, alt.path_or_url || alt.id)} 
@@ -11800,7 +11954,7 @@ export default function App() {
                 className={`w-full max-w-md rounded-2xl border p-5 shadow-2xl ${
                   themeMode === 'light'
                     ? 'bg-[#faf9f5] border-slate-200 text-slate-900'
-                    : 'bg-[#0e0e12] border-white/[0.08] text-white'
+                    : 'bg-[#0e0e0e] border-white/[0.08] text-white'
                 }`}
               >
                 <div className="flex items-center justify-between gap-3 mb-4">
@@ -12286,30 +12440,15 @@ export default function App() {
       )}
 
       {/* YouTube iframe Channel 1 — mounts over mobile cover art slot or desktop cinema theater */}
-      {/* Ambient cover glow behind the floating video window */}
-      {!isMobilePlayerOpen && !effectiveIsMiniBar && showYoutubeVideo && ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && getPerformanceMode() !== 'low' && (currentTrack?.source === 'youtube' || ((currentTrack?.source === 'local' || currentTrack?.source === 'catalog') && hasLocalMp4Video)) && (
-        <div
-          aria-hidden="true"
-          className={`hidden md:block fixed pointer-events-none z-[55] rounded-[32px] ${ytFloatingPositionClass} ${ytVideoWindowSizeClass(ytVideoSizeMode)}`}
-          style={{
-            ...getDesktopYtWindowStyle(ytVideoSizeMode),
-            backgroundImage: currentTrack?.cover_art
-              ? `url("${currentTrack.cover_art}")`
-              : `radial-gradient(circle at 50% 40%, ${activeAccentColor}66, transparent 70%)`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            filter: 'blur(30px) saturate(1.35)',
-            opacity: 0.55,
-            transform: 'scale(1.06)',
-            boxShadow: `0 0 80px ${activeAccentColor}55`,
-          }}
-        />
-      )}
 
       {/* Opaque theater backdrop: the app page must never peek through the
           video area (e.g. when the mini player bar shifts height). */}
       {showYoutubeVideo && (ytVideoSizeMode === 'full' || ytVideoSizeMode === 'fullscreen') && (
-        <div aria-hidden="true" className="hidden md:block fixed inset-0 z-[79] bg-[#050507]" />
+        <div
+          aria-hidden="true"
+          style={{ WebkitAppRegion: 'no-drag' } as any}
+          className="hidden md:block fixed inset-0 z-[79] bg-[#050507]"
+        />
       )}
 
       {/* Full-layout header bar: rendered outside the video rectangle so the
@@ -12438,7 +12577,7 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc1}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(1)}
             title="YouTube Player 1"
-            className={`relative z-[1] w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
+            className="absolute inset-x-0 -top-[68px] z-[1] w-full h-[calc(100%+136px)] border-0 pointer-events-none"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
         </div>
@@ -12557,7 +12696,7 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc2}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(2)}
             title="YouTube Player 2"
-            className={`relative z-[1] w-full h-full border-0 object-cover ${ytDragPos ? 'pointer-events-none' : ''}`}
+            className="absolute inset-x-0 -top-[68px] z-[1] w-full h-[calc(100%+136px)] border-0 pointer-events-none"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
         </div>
@@ -12989,9 +13128,9 @@ export default function App() {
                 viewScrollTopsRef.current[activeScrollKey] = e.currentTarget.scrollTop;
               }
             }}
-            className={`flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 md:px-7 md:py-5 ${currentView !== 'community' ? '' : 'hidden'}`}
+            className={`relative flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 md:px-7 md:py-5 ${currentView !== 'community' ? '' : 'hidden'}`}
           >
-            {showVisualizer && currentView !== 'profile' && currentView !== 'ai_mix' && currentView !== 'community' && (
+            {showVisualizer && !showSpyJamSplash && currentView !== 'profile' && currentView !== 'ai_mix' && currentView !== 'community' && (
               <AudioVisualizer 
                 isPlaying={isPlaying} 
                 language={language} 
@@ -13008,7 +13147,17 @@ export default function App() {
             )}
 
             {currentView === 'music_catalog' ? (
-              <Suspense fallback={null}>
+              <Suspense
+                fallback={
+                  <SpyJamLoadingScreen
+                    themeMode={themeMode}
+                    seasonalTheme={seasonalTheme}
+                    accentColor={activeAccentColor}
+                    overlay
+                    title="Spytify Artist"
+                  />
+                }
+              >
                 <MusicCatalogView
                   language={language}
                   accentColor={activeAccentColor}
@@ -13018,6 +13167,8 @@ export default function App() {
                   onPlayTrack={handlePlayTrack}
                   showNotification={showNotification}
                   onApiAuthRequired={() => setIsAuthModalOpen(true)}
+                  initialArtistFilter={pendingCatalogArtistId}
+                  onConsumeInitialArtistFilter={() => setPendingCatalogArtistId(null)}
                 />
               </Suspense>
             ) : currentView === 'albums' ? (
@@ -13158,6 +13309,10 @@ export default function App() {
                   }}
                   catalogTracks={spytifyCatalogTracks}
                   catalogArtists={spytifyCatalogArtists}
+                  onOpenCatalogArtist={(artist) => {
+                    setPendingCatalogArtistId(artist.id);
+                    handleNavigateView('music_catalog');
+                  }}
                   onPlayCatalogTrack={async (catalogTrack) => {
                     const streamUrl = await getCatalogStreamUrl(catalogTrack.id);
                     if (!streamUrl) {
@@ -13414,7 +13569,7 @@ export default function App() {
           </div>
 
           {/* Right: Pro UI Monochrome Voice Controls */}
-          <div className="flex items-center gap-1.5 flex-shrink-0">
+          <div className="flex items-center gap-1.5 flex-shrink-0" style={{ WebkitAppRegion: 'no-drag' } as any}>
             <button
               type="button"
               onClick={() => communityVoiceActionsRef.current?.toggleMute()}
@@ -13719,7 +13874,7 @@ export default function App() {
             className={`fixed top-14 right-4 z-[132] w-72 max-w-[calc(100vw-2rem)] rounded-2xl backdrop-blur-xl border p-3 cursor-pointer transition-all animate-in fade-in slide-in-from-top-2 duration-200 ${
               themeMode === 'light'
                 ? 'bg-[#f4f2ec]/95 border-[#1f242d]/15 hover:border-[#1f242d]/30 text-[#1f242d] shadow-[0_10px_28px_rgba(15,23,42,0.12)]'
-                : 'bg-[#121216]/95 border-white/12 hover:border-white/25 text-zinc-100 shadow-[0_14px_36px_rgba(0,0,0,0.65)]'
+                : 'bg-[#121212]/95 border-white/12 hover:border-white/25 text-zinc-100 shadow-[0_14px_36px_rgba(0,0,0,0.65)]'
             }`}
             title="Bấm để mở Spy Jam"
           >

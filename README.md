@@ -1,17 +1,34 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.4.9 Update · Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.5.0 Update · Obsidian & Christmas Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.4.8_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.5.0_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_&_CHRISTMAS-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-AUDIO_&_MP4_VIDEO-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.4.9 Update (Christmas Edition).**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.0 Update.**
 
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
+
+## 🚀 v1.5.0 — Pure Obsidian Redesign, Discord-style Spy Jam & Silky Timeline
+
+- **Spy Jam chuẩn Discord & Obsidian thuần:** phân tách cột bằng bậc màu Obsidian trung tính (`#000000` → `#080808` → `#0e0e0e`), thêm thanh vị trí hiện tại trên cùng (`h-7`), thanh hồ sơ nổi (floating profile dock) trải ngang 2 cột kèm nút Mic/Tai nghe/Cài đặt, và **lưu vị trí cuộn (`scrollTop`) riêng từng kênh & đoạn chat DM**.
+- **Obsidian đồng bộ toàn bộ app & Popup:** chuyển toàn bộ modal/popup, Spytify Artist và màn hình loading Spy Jam / Spytify Artist sang Obsidian thuần; tự ẩn thanh sóng (`AudioVisualizer`) khi đang loading; đồng bộ nền ambient Light/Dark cho chi tiết Album Spytify Artist và đưa Spytify Artist vào mục Thư viện trên Sidebar.
+- **Tìm kiếm & Khám phá nâng cấp:** đưa **Lịch sử tìm kiếm** lên dropdown của thanh Searchbar phía trên, đóng tìm kiếm quay lại đúng trang cuối cùng, thêm nút **bộ lọc Spytify**, bỏ khung viền thừa ở kết quả tìm kiếm / danh sách phát / Trang chủ, thêm **Daily Mix 06–07 & Weekly Mix 06–07**, hỗ trợ **+ Thêm kênh YouTuber/Streamer** và hiện video/live gần đây.
+- **Tua timeline & Video mượt hơn:** kéo tua trực tiếp bằng `Pointer Capture` loại bỏ lỗi nhảy vị trí khi tua video YouTube dài, sửa lỗi kéo cửa sổ xuyên từ `CustomTitleBar` làm kẹt `TUA NHANH`, thanh tiêu đề video tự đổi màu Light/Dark và hỗ trợ kéo trực tiếp trên tên bài hát; giữ phiên API Spytify Artist lâu hơn kèm cache 60s chống load trùng.
+
+## ⬇️ Tải xuống / Downloads
+
+| Nền tảng | Bản mới nhất (v1.5.0) | Bản ổn định trước (v1.4.7) |
+| :--- | :--- | :--- |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.0/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.0/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.0/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.0) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
+
+> Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
 
 ## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
 
@@ -19,15 +36,6 @@
 - **Album detail inline:** tiêu đề "Album Nghệ sĩ Spytify", mô tả, số bài, tổng thời lượng, số bài published; nút **Play · Xáo · Thêm bài hát (folder) · Sửa · Xoá** dạng icon không màu (hover theo accent theme); bìa album có hiệu ứng **mở folder + đĩa than xoay** như album người dùng.
 - **Tải nhạc từ R2:** track Spytify Catalog giờ **tải được** (lưu `.m4a` kèm cover) thay vì bị chặn.
 - **Fix:** lỗi encoding tiếng Việt (mojibake) trong notification/catalog, thẻ card Home đồng kích thước, mix Daily/Weekly/Top **không chứa live/stream**, MP4 chọn độ phân giải + tải lại, thanh tiêu đề + mini bar luôn hiện khi xem MV.
-## ⬇️ Tải xuống / Downloads
-
-| Nền tảng | Bản mới nhất (v1.4.8) | Bản ổn định trước (v1.4.7) |
-| :--- | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.9/Spytify_1.4.8_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.9/Spytify_1.4.8_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.9/Spytify_1.4.8_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.4.9) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
-
-> Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
 
 ## 🚀 v1.4.8 — Theater Video, MP4 Quality & Live Streams
 

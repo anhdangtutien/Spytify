@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Play, Pause, Clock3, Heart, Music, HardDrive, FolderPlus, Download, Loader2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, GripVertical, AudioLines, Pencil } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpytifyBrandLogo } from './Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon } from './Icons';
 import { SourceBadge } from './SourceBadge';
 import { isTrackLiveBroadcast } from '../utils/liveTrack';
 import { Track } from '../types';
@@ -379,13 +379,7 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
           <SourceBadge
             kind="spytify"
             label="SPYTIFY"
-            icon={
-              <SpytifyBrandLogo
-                className="w-3 h-3 rounded-[3px]"
-                iconClassName="w-full h-full"
-                accentColor={accentColor}
-              />
-            }
+            icon={<SpyJamIcon className="w-3.5 h-3.5 shrink-0" />}
           />
         );
       default:

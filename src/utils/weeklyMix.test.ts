@@ -121,14 +121,14 @@ describe('buildWeeklyMixAlbums', () => {
       now: fixedDate,
     });
 
-    expect(mixesA).toHaveLength(5);
-    expect(mixesA.map((m) => m.mixNumber)).toEqual(['01', '02', '03', '04', '05']);
+    expect(mixesA).toHaveLength(7);
+    expect(mixesA.map((m) => m.mixNumber)).toEqual(['01', '02', '03', '04', '05', '06', '07']);
     expect(mixesA.map((m) => m.tracks.map((t) => t.url_or_id))).toEqual(
       mixesB.map((m) => m.tracks.map((t) => t.url_or_id))
     );
 
     const heroCovers = mixesA.map((m) => m.heroCover).filter(Boolean);
-    expect(new Set(heroCovers).size).toBe(5);
+    expect(new Set(heroCovers).size).toBe(7);
 
     for (const mix of mixesA) {
       expect(mix.tracks.length).toBeGreaterThanOrEqual(8);
@@ -170,9 +170,9 @@ describe('buildWeeklyMixAlbums', () => {
       now: day2,
     });
 
-    expect(daily1).toHaveLength(5);
-    expect(daily1.map((m) => m.mixNumber)).toEqual(['01', '02', '03', '04', '05']);
-    expect(new Set(daily1.map((m) => m.heroCover).filter(Boolean)).size).toBe(5);
+    expect(daily1).toHaveLength(7);
+    expect(daily1.map((m) => m.mixNumber)).toEqual(['01', '02', '03', '04', '05', '06', '07']);
+    expect(new Set(daily1.map((m) => m.heroCover).filter(Boolean)).size).toBe(7);
     for (const mix of daily1) {
       expect(mix.tracks.length).toBeGreaterThanOrEqual(8);
       const ids = mix.tracks.map((t) => t.url_or_id);
@@ -469,7 +469,7 @@ describe('HomeTrendingView & Sidebar layout, branding & icon redesign', () => {
   });
 
   it('replaces native browser/OS alert() dialogs with smoky obsidian FeatureNoticeModal across 5 languages', () => {
-    expect(featureNoticeModalSource).toContain('bg-[#0b0b10]/92 backdrop-blur-2xl');
+    expect(featureNoticeModalSource).toContain('bg-[#0a0a0a]/92 backdrop-blur-2xl');
     expect(featureNoticeModalSource).toContain("coming_soon'");
     expect(featureNoticeModalSource).toContain('createPortal');
     expect(featureNoticeModalSource).toContain('pickLang');

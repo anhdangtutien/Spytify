@@ -1234,7 +1234,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             {/* 10 Tall Vertical Faders — fills the console gracefully with zero dead void */}
             <div
               className={`flex-1 flex flex-col justify-center p-3 sm:p-4 rounded-xl border ${
-                isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-[#0e0e14] border-white/[0.07]'
+                isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-[#0e0e0e] border-white/[0.07]'
               }`}
             >
               <div className="grid grid-cols-10 gap-1 sm:gap-2">

@@ -828,6 +828,7 @@ struct YoutubeChannelVideo {
     thumbnail: String,
     published: String,
     url: String,
+    is_live: bool,
 }
 
 fn decode_xml_entities(value: &str) -> String {
@@ -890,6 +891,144 @@ async fn fetch_youtube_channel_avatar(channel: String) -> Result<String, String>
     avatar.ok_or_else(|| "Không tìm thấy ảnh đại diện kênh.".to_string())
 }
 
+fn extract_yt_initial_data(html: &str) -> Option<serde_json::Value> {
+    const MARKERS: [&str; 3] = [
+        "var ytInitialData = ",
+        "window[\"ytInitialData\"] = ",
+        "ytInitialData = ",
+    ];
+    for marker in MARKERS {
+        if let Some(idx) = html.find(marker) {
+            let rest = &html[idx + marker.len()..];
+            let mut stream = serde_json::Deserializer::from_str(rest).into_iter::<serde_json::Value>();
+            if let Some(Ok(val)) = stream.next() {
+                return Some(val);
+            }
+        }
+    }
+    None
+}
+
+fn collect_yt_videos_from_value(
+    val: &serde_json::Value,
+    fallback_author: &str,
+    out: &mut Vec<YoutubeChannelVideo>,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    if out.len() >= 24 {
+        return;
+    }
+    match val {
+        serde_json::Value::Object(map) => {
+            if let Some(lockup) = map.get("lockupViewModel").and_then(|v| v.as_object()) {
+                let video_id = lockup
+                    .get("contentId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if video_id.len() == 11 && seen.insert(video_id.to_string()) {
+                    let meta = lockup
+                        .get("metadata")
+                        .and_then(|v| v.get("lockupMetadataViewModel"));
+                    let title = meta
+                        .and_then(|m| m.get("title"))
+                        .and_then(|t| t.get("content"))
+                        .and_then(|c| c.as_str())
+                        .unwrap_or("YouTube video")
+                        .trim()
+                        .to_string();
+                    let raw_block = serde_json::to_string(lockup).unwrap_or_default();
+                    let is_live = raw_block.contains("THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE")
+                        || raw_block.contains("\"imageName\":\"LIVE\"")
+                        || raw_block.contains("\"text\":\"LIVE\"");
+                    let published = meta
+                        .and_then(|m| m.get("metadata"))
+                        .and_then(|m| m.get("contentMetadataViewModel"))
+                        .and_then(|m| m.get("metadataRows"))
+                        .and_then(|r| r.as_array())
+                        .and_then(|rows| {
+                            rows.iter()
+                                .flat_map(|r| r.get("metadataParts").and_then(|p| p.as_array()).into_iter().flatten())
+                                .filter_map(|p| p.get("text").and_then(|t| t.get("content")).and_then(|c| c.as_str()))
+                                .last()
+                        })
+                        .unwrap_or("")
+                        .to_string();
+                    out.push(YoutubeChannelVideo {
+                        url: format!("https://www.youtube.com/watch?v={}", video_id),
+                        thumbnail: format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id),
+                        video_id: video_id.to_string(),
+                        title,
+                        author: fallback_author.to_string(),
+                        published,
+                        is_live,
+                    });
+                }
+                return;
+            }
+            if let Some(vr) = map.get("videoRenderer").and_then(|v| v.as_object()) {
+                let video_id = vr
+                    .get("videoId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if video_id.len() == 11 && seen.insert(video_id.to_string()) {
+                    let title = vr
+                        .get("title")
+                        .and_then(|t| t.get("runs"))
+                        .and_then(|r| r.as_array())
+                        .and_then(|arr| arr.first())
+                        .and_then(|x| x.get("text"))
+                        .and_then(|s| s.as_str())
+                        .or_else(|| vr.get("title").and_then(|t| t.get("simpleText")).and_then(|s| s.as_str()))
+                        .unwrap_or("YouTube video")
+                        .trim()
+                        .to_string();
+                    let raw_block = serde_json::to_string(vr).unwrap_or_default();
+                    let is_live = raw_block.contains("\"style\":\"LIVE\"")
+                        || raw_block.contains("\"overlayStyle\":\"LIVE\"")
+                        || raw_block.contains("\"isLive\":true");
+                    let published = vr
+                        .get("publishedTimeText")
+                        .and_then(|p| p.get("simpleText"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    out.push(YoutubeChannelVideo {
+                        url: format!("https://www.youtube.com/watch?v={}", video_id),
+                        thumbnail: format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id),
+                        video_id: video_id.to_string(),
+                        title,
+                        author: fallback_author.to_string(),
+                        published,
+                        is_live,
+                    });
+                }
+                return;
+            }
+            for child in map.values() {
+                collect_yt_videos_from_value(child, fallback_author, out, seen);
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for item in arr {
+                collect_yt_videos_from_value(item, fallback_author, out, seen);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn extract_yt_channel_videos_from_html(html: &str, fallback_author: &str) -> Vec<YoutubeChannelVideo> {
+    let Some(root) = extract_yt_initial_data(html) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    collect_yt_videos_from_value(&root, fallback_author, &mut out, &mut seen);
+    out
+}
+
 #[tauri::command]
 async fn fetch_youtube_channel_videos(channel: String) -> Result<Vec<YoutubeChannelVideo>, String> {
     let client = reqwest::Client::builder()
@@ -903,22 +1042,69 @@ async fn fetch_youtube_channel_videos(channel: String) -> Result<Vec<YoutubeChan
         return Err("Thiếu kênh YouTube.".to_string());
     }
 
+    let base_url = if raw.starts_with("UC") && raw.len() == 24 {
+        format!("https://www.youtube.com/channel/{}", raw)
+    } else {
+        let handle = if raw.starts_with('@') {
+            raw.clone()
+        } else {
+            format!("@{}", raw)
+        };
+        format!("https://www.youtube.com/{}", handle)
+    };
+    let fallback_author = raw.trim_start_matches('@').to_string();
+
+    // Fetch /streams and /videos in parallel so live-first channels (e.g. Lofi Girl)
+    // and regular upload channels both work even when YouTube's legacy RSS returns 503.
+    let streams_url = format!("{}/streams", base_url);
+    let videos_url = format!("{}/videos", base_url);
+    let (streams_html, videos_html) = tokio::join!(
+        fetch_youtube_page(&client, &streams_url),
+        fetch_youtube_page(&client, &videos_url),
+    );
+
+    let mut merged: Vec<YoutubeChannelVideo> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    if let Some(html) = streams_html.as_deref() {
+        for item in extract_yt_channel_videos_from_html(html, &fallback_author) {
+            if item.is_live && seen.insert(item.video_id.clone()) {
+                merged.push(item);
+            }
+        }
+    }
+    if let Some(html) = videos_html.as_deref() {
+        for item in extract_yt_channel_videos_from_html(html, &fallback_author) {
+            if seen.insert(item.video_id.clone()) {
+                merged.push(item);
+            }
+            if merged.len() >= 20 {
+                break;
+            }
+        }
+    }
+    if merged.len() < 12 {
+        if let Some(html) = streams_html.as_deref() {
+            for item in extract_yt_channel_videos_from_html(html, &fallback_author) {
+                if seen.insert(item.video_id.clone()) {
+                    merged.push(item);
+                }
+                if merged.len() >= 20 {
+                    break;
+                }
+            }
+        }
+    }
+    if !merged.is_empty() {
+        return Ok(merged);
+    }
+
+    // Fallback to YouTube Atom RSS if HTML scraping yields nothing.
     let mut channel_id = raw.clone();
     if !(channel_id.starts_with("UC") && channel_id.len() == 24) {
-        let handle = if channel_id.starts_with('@') {
-            channel_id.clone()
-        } else {
-            format!("@{}", channel_id)
-        };
-        let page = client
-            .get(format!("https://www.youtube.com/{}", handle))
-            .header("Accept-Language", "en-US,en;q=0.9")
-            .send()
-            .await
-            .map_err(|e| format!("Không mở được kênh YouTube: {}", e))?
-            .text()
-            .await
-            .map_err(|e| format!("Không đọc được trang kênh: {}", e))?;
+        let page = videos_html
+            .or(streams_html)
+            .unwrap_or_default();
         channel_id = page
             .split("\"externalId\":\"")
             .nth(1)
@@ -956,7 +1142,7 @@ async fn fetch_youtube_channel_videos(channel: String) -> Result<Vec<YoutubeChan
         }
         let title = xml_tag_text(entry, "title").unwrap_or_else(|| "YouTube video".to_string());
         let published = xml_tag_text(entry, "published").unwrap_or_default();
-        let author = xml_tag_text(entry, "name").unwrap_or_else(|| raw.trim_start_matches('@').to_string());
+        let author = xml_tag_text(entry, "name").unwrap_or_else(|| fallback_author.clone());
         let thumbnail = entry
             .split("<media:thumbnail")
             .nth(1)
@@ -971,6 +1157,7 @@ async fn fetch_youtube_channel_videos(channel: String) -> Result<Vec<YoutubeChan
             author,
             thumbnail,
             published,
+            is_live: false,
         });
         if videos.len() >= 15 {
             break;
@@ -1015,7 +1202,7 @@ async fn fetch_youtube_channel_live(channel: String) -> Result<Option<YoutubeCha
             format!("@{}", raw)
         };
         (
-            format!("https://www.youtube.com{}/live", handle),
+            format!("https://www.youtube.com/{}/live", handle),
             format!("https://www.youtube.com/{}", handle),
         )
     };
@@ -1112,6 +1299,7 @@ fn find_live_marked_video_id(html: &str) -> Option<String> {
             let looks_live = ctx.contains("\"style\":\"LIVE\"")
                 || ctx.contains("\"isLive\":true")
                 || ctx.contains("\"overlayStyle\":\"LIVE\"")
+                || ctx.contains("THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE")
                 || ctx.contains("LIVE NOW");
             if looks_live {
                 return Some(id);

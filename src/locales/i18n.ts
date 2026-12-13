@@ -402,7 +402,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'view.dbSyncedCount': '{count} bài hát • Đồng bộ cơ sở dữ liệu',
 
     // Trending
-    'trending.title': 'Top Bài Hát Thịnh Hành',
+    'trending.title': 'Top Trending',
     'trending.top10': '10 Bài Hát Hot Nhất',
     'trending.collections': 'Bộ sưu tập thịnh hành',
     'trending.tagUsuk': 'Billboard US/UK Hot 100',
@@ -430,7 +430,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.discoverMore': 'Khám phá thêm',
     'home.discoverMusic': 'Khám phá âm nhạc hôm nay',
     'home.curatedFor': 'Dành riêng cho',
-    'home.recentArtists': 'Đề xuất theo nghệ sĩ hay nghe',
+    'home.recentArtists': 'Your Top Artists',
     'home.plays': 'lượt nghe',
     'home.suggested': 'Gợi ý',
     'home.tasteRecommendations': 'Đề xuất theo gu nhạc',
@@ -1029,7 +1029,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'view.dbSyncedCount': '{count} tracks • Database synchronized',
 
     // Trending
-    'trending.title': 'Top Trending Songs',
+    'trending.title': 'Top Trending',
     'trending.top10': 'Top 10 Hottest Tracks',
     'trending.collections': 'Trending Collections',
     'trending.tagUsuk': 'Billboard US/UK Hot 100',
@@ -1057,7 +1057,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
     'trending.discoverMore': 'Discover More',
     'home.discoverMusic': 'Discover Music Today',
     'home.curatedFor': 'Curated for',
-    'home.recentArtists': 'Recently Listened Artists',
+    'home.recentArtists': 'Your Top Artists',
     'home.plays': 'plays',
     'home.suggested': 'Suggested',
     'home.tasteRecommendations': 'Taste recommendations',

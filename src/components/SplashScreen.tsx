@@ -27,6 +27,22 @@ function resolveSplashPalette(
   const isLight = themeMode === 'light';
   const isChristmas = seasonalTheme === 'christmas';
 
+  if (variant === 'spyjam') {
+    return {
+      isLight,
+      isChristmas: false,
+      bgColor: isLight ? '#f8fafc' : '#050505',
+      bgImage: undefined,
+      haloBg: undefined,
+      titleColor: isLight ? '#0f172a' : '#f4f4f5',
+      subtitleColor: isLight ? '#64748b' : '#71717a',
+      trackColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.08)',
+      barBackground: accentColor,
+      dotPrimary: 'transparent',
+      dotWarm: 'transparent',
+    };
+  }
+
   if (isChristmas && isLight) {
     return {
       isLight,
@@ -66,10 +82,10 @@ function resolveSplashPalette(
   return {
     isLight,
     isChristmas: false,
-    bgColor: isLight ? (variant === 'spyjam' ? '#f8fafc' : '#ffffff') : '#09090d',
+    bgColor: isLight ? '#ffffff' : '#09090d',
     bgImage: undefined,
     haloBg: undefined,
-    titleColor: isLight ? '#0f172a' : variant === 'spyjam' ? '#f4f4f5' : '#ffffff',
+    titleColor: isLight ? '#0f172a' : '#ffffff',
     subtitleColor: isLight ? '#64748b' : '#94a3b8',
     trackColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.08)',
     barBackground: accentColor,
@@ -227,35 +243,22 @@ interface SpyJamLoadingScreenProps {
   fadingOut?: boolean;
   ready?: boolean;
   overlay?: boolean;
+  title?: string;
 }
 
 /**
- * Branded loading screen shown while Spy Jam lazily loads or mounts for the first time.
+ * Branded loading screen shown while Spy Jam or Spytify Artist lazily loads or mounts.
  */
 export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
   themeMode = 'dark',
   seasonalTheme,
   accentColor = '#ff2a55',
   fadingOut = false,
-  ready = false,
   overlay = false,
+  title = 'Spy Jam',
 }) => {
   const effectiveSeasonal = readStoredSeasonalTheme(seasonalTheme);
   const palette = resolveSplashPalette(themeMode, effectiveSeasonal, accentColor, 'spyjam');
-  const [progress, setProgress] = useState<number>(0.08);
-
-  useEffect(() => {
-    if (ready || fadingOut) {
-      setProgress(1);
-      return;
-    }
-    const rafId = requestAnimationFrame(() => {
-      setProgress((prev) => (prev < 0.78 ? 0.78 : prev));
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [ready, fadingOut]);
-
-  const effectiveProgress = ready || fadingOut ? 1 : progress;
 
   return (
     <div
@@ -302,26 +305,8 @@ export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
         style={{ color: palette.titleColor }}
         className="relative mt-3.5 text-base font-sans font-bold tracking-tight"
       >
-        Spy Jam
+        {title}
       </h2>
-
-      <div
-        style={{ backgroundColor: palette.trackColor }}
-        className="relative mt-3 w-28 h-[2px] rounded-full overflow-hidden"
-      >
-        <div
-          className="w-full h-full rounded-full"
-          style={{
-            background: palette.barBackground,
-            transform: `scaleX(${effectiveProgress})`,
-            transformOrigin: 'left center',
-            transition:
-              ready || fadingOut
-                ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
-                : 'transform 550ms cubic-bezier(0.16, 1, 0.3, 1)',
-          }}
-        />
-      </div>
     </div>
   );
 };

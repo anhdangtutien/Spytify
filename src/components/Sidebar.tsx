@@ -3,7 +3,7 @@ import {
   Search, FolderPlus, HardDrive, Heart, Sparkles, User as UserIcon, LogIn, Home, Layers,
   PanelLeftClose, PanelLeftOpen, Wand2, Zap, AudioLines, UsersRound, Disc3
 } from 'lucide-react';
-import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpytifyBrandLogo, SpytifyArtistIcon, ModernHomeIcon } from './Icons';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, SpyJamIcon, SpyJamNavIcon, SpytifyBrandLogo, SpytifyArtistIcon, ModernHomeIcon } from './Icons';
 import { ViewType, User } from '../types';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { CURRENT_VERSION } from '../services/updater';
@@ -206,27 +206,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {navItem(
           'community',
           getTranslation(language, 'nav.community'),
-          <span className="relative inline-flex">
-            <SpyJamIcon className="w-4 h-4" />
-            <UsersRound className="absolute -bottom-1 -right-1 w-2.5 h-2.5" />
-          </span>,
-
-
-
+          <SpyJamNavIcon className="w-[18px] h-[18px]" />,
           communityUnreadCount > 0 ? (
             <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
               {communityUnreadCount > 99 ? '99+' : communityUnreadCount}
             </span>
           ) : undefined,
           communityUnreadCount
-        )}
-        {currentUser && navItem(
-          'music_catalog',
-          'Spytify Artist',
-          <span className="relative inline-flex">
-            <SpyJamIcon className="w-4 h-4" />
-            <Disc3 className="absolute -bottom-1.5 -right-1.5 w-3 h-3"  />
-          </span>
         )}
       </div>
 
@@ -253,6 +239,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         )}
         {navItem('local', getTranslation(language, 'nav.localMusic'), <HardDrive className="w-4 h-4" />,
           <span className="text-[10px] text-[#666] font-mono">{localTrackCount}</span>
+        )}
+        {currentUser && navItem(
+          'music_catalog',
+          'Spytify Artist',
+          <SpytifyArtistIcon className="w-[18px] h-[18px]" />
         )}
         {navItem('youtube', 'YouTube', <YoutubeIcon className="w-4 h-4" />)}
         {navItem('soundcloud', 'SoundCloud', <SoundCloudIcon className="w-4 h-4" />)}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { 
-  MoreHorizontal, ChevronLeft, ChevronRight, Home, Search, 
+  MoreHorizontal, ChevronLeft, ChevronRight, Home, Search, History,
   Minus, Square, Copy, X, Globe, User as UserIcon, Radio,
   Sparkles, Settings, ExternalLink, LogOut, Check, Layers, AudioLines
 } from 'lucide-react';
@@ -60,15 +60,77 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
+  const [isHistoryDropdownOpen, setIsHistoryDropdownOpen] = useState(false);
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('spytify_search_history');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  });
   const menuRef = useRef<HTMLDivElement>(null);
   const langRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchWrapperRef = useRef<HTMLDivElement>(null);
 
-  // Auto-collapse search when user navigates away from search view with empty query
+  const readSearchHistory = () => {
+    try {
+      const raw = localStorage.getItem('spytify_search_history');
+      const parsed = raw ? JSON.parse(raw) : [];
+      setSearchHistory(
+        Array.isArray(parsed)
+          ? parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+          : []
+      );
+    } catch {
+      setSearchHistory([]);
+    }
+  };
+
   useEffect(() => {
-    if (currentView !== 'search' && !searchQuery.trim()) {
-      setIsSearchExpanded(false);
+    const onSync = () => readSearchHistory();
+    window.addEventListener('spytify:search-history-updated', onSync);
+    window.addEventListener('storage', onSync);
+    return () => {
+      window.removeEventListener('spytify:search-history-updated', onSync);
+      window.removeEventListener('storage', onSync);
+    };
+  }, []);
+
+  const persistSearchHistory = (next: string[]) => {
+    setSearchHistory(next);
+    try {
+      if (next.length === 0) {
+        localStorage.removeItem('spytify_search_history');
+      } else {
+        localStorage.setItem('spytify_search_history', JSON.stringify(next));
+      }
+      window.dispatchEvent(new Event('spytify:search-history-updated'));
+    } catch {}
+  };
+
+  const removeHistoryItem = (term: string) => {
+    persistSearchHistory(searchHistory.filter(item => item.toLowerCase() !== term.toLowerCase()));
+  };
+
+  const clearAllHistory = () => {
+    persistSearchHistory([]);
+  };
+
+  const lastNonSearchViewRef = useRef<ViewType>(currentView !== 'search' ? currentView : 'library');
+
+  // Track last non-search view & auto-collapse search when navigating away with empty query
+  useEffect(() => {
+    if (currentView !== 'search') {
+      lastNonSearchViewRef.current = currentView;
+      if (!searchQuery.trim()) {
+        setIsSearchExpanded(false);
+      }
     }
   }, [currentView, searchQuery]);
 
@@ -76,9 +138,10 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (
-        searchContainerRef.current && 
-        !searchContainerRef.current.contains(e.target as Node)
+        searchWrapperRef.current &&
+        !searchWrapperRef.current.contains(e.target as Node)
       ) {
+        setIsHistoryDropdownOpen(false);
         if (!searchQuery.trim() && currentView !== 'search') {
           setIsSearchExpanded(false);
         }
@@ -175,6 +238,8 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
   const handleSearchFocus = () => {
     setIsSearchExpanded(true);
+    readSearchHistory();
+    setIsHistoryDropdownOpen(true);
     if (currentView !== 'search') {
       onNavigateView('search');
     }
@@ -182,12 +247,13 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
   const handleCollapseSearch = () => {
     setIsSearchExpanded(false);
+    setIsHistoryDropdownOpen(false);
     searchInputRef.current?.blur();
     if (searchQuery) {
       onSearchChange('');
     }
     if (currentView === 'search') {
-      onNavigateView('library');
+      onNavigateView(lastNonSearchViewRef.current || 'library');
     }
   };
 
@@ -245,7 +311,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           </button>
 
           {isMenuOpen && (
-            <div className="absolute top-10 left-0 w-56 rounded-xl bg-[#14141c] border border-white/10 shadow-2xl py-1.5 z-50 text-xs font-medium text-zinc-300 animate-fadeIn">
+            <div className="absolute top-10 left-0 w-56 rounded-xl bg-[#141414] border border-white/10 shadow-2xl py-1.5 z-50 text-xs font-medium text-zinc-300 animate-fadeIn">
               <button
                 type="button"
                 onClick={() => {
@@ -377,7 +443,8 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
         {/* Smooth Carpet Unroll / Roll-up Search Pill */}
         <div
-          className="flex-1 min-w-0 max-w-[500px] h-8 flex items-center justify-start"
+          ref={searchWrapperRef}
+          className="relative flex-1 min-w-0 max-w-[500px] h-8 flex items-center justify-start"
         >
           <div 
             ref={searchContainerRef}
@@ -439,11 +506,29 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               ref={searchInputRef}
               type="text"
               value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
+              onChange={(e) => {
+                onSearchChange(e.target.value);
+                setIsHistoryDropdownOpen(true);
+              }}
               onFocus={handleSearchFocus}
+              onClick={() => {
+                readSearchHistory();
+                setIsHistoryDropdownOpen(true);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
-                  handleCollapseSearch();
+                  if (isHistoryDropdownOpen) {
+                    setIsHistoryDropdownOpen(false);
+                  } else {
+                    handleCollapseSearch();
+                  }
+                } else if (e.key === 'Enter') {
+                  const clean = searchQuery.trim();
+                  if (clean.length >= 2) {
+                    const next = [clean, ...searchHistory.filter(i => i.toLowerCase() !== clean.toLowerCase())].slice(0, 15);
+                    persistSearchHistory(next);
+                  }
+                  setIsHistoryDropdownOpen(false);
                 }
               }}
               placeholder={language === 'vi' ? 'Bạn muốn nghe gì?' : 'What do you want to play?'}
@@ -506,6 +591,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
                   e.stopPropagation();
                   onNavigateView('library');
                   setIsSearchExpanded(false);
+                  setIsHistoryDropdownOpen(false);
                 }}
                 className={`p-1 rounded-full cursor-pointer transition-colors ${
                   isLight
@@ -518,6 +604,70 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               </button>
             </div>
           </div>
+
+          {isSearchActive && isHistoryDropdownOpen && searchHistory.length > 0 && (() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filtered = q
+              ? searchHistory.filter(item => item.toLowerCase().includes(q))
+              : searchHistory;
+            if (filtered.length === 0) return null;
+            return (
+              <div
+                onMouseDown={(e) => e.preventDefault()}
+                className={`absolute top-10 left-0 right-0 rounded-2xl border shadow-2xl py-2 z-[80] no-drag ${
+                  isLight
+                    ? 'bg-white border-slate-200 text-slate-800'
+                    : 'bg-[#141414] border-white/[0.08] text-zinc-200'
+                }`}
+                style={{ WebkitAppRegion: 'no-drag' } as any}
+              >
+                <div className="flex items-center justify-between px-3.5 pb-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                    {language === 'vi' ? 'Tìm kiếm gần đây' : 'Recent searches'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearAllHistory}
+                    className="text-[11px] text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer"
+                  >
+                    {language === 'vi' ? 'Xóa lịch sử' : 'Clear'}
+                  </button>
+                </div>
+                <div className="max-h-64 overflow-y-auto px-1.5 space-y-0.5">
+                  {filtered.slice(0, 10).map((term) => (
+                    <div
+                      key={term}
+                      className={`group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer ${
+                        isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.06]'
+                      }`}
+                      onClick={() => {
+                        onSearchChange(term);
+                        onNavigateView('search');
+                        setIsHistoryDropdownOpen(false);
+                      }}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <History className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <span className="text-xs font-medium truncate">{term}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeHistoryItem(term);
+                        }}
+                        className="p-1 rounded-full text-zinc-500 hover:text-white hover:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0"
+                        title={language === 'vi' ? 'Xóa mục này' : 'Remove'}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -565,7 +715,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           </button>
 
           {isLangOpen && (
-            <div className="absolute top-10 right-0 w-40 rounded-xl bg-[#14141c] border border-white/10 shadow-2xl py-1 z-50 text-xs font-medium text-zinc-300 animate-fadeIn">
+            <div className="absolute top-10 right-0 w-40 rounded-xl bg-[#141414] border border-white/10 shadow-2xl py-1 z-50 text-xs font-medium text-zinc-300 animate-fadeIn">
               {languages.map((l) => (
                 <button
                   key={l.code}

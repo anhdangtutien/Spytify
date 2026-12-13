@@ -224,7 +224,7 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
       <div
         className={`w-full ${
           isAlbum ? 'max-w-xl' : 'max-w-md'
-        } bg-[#0e0e12] border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col max-h-[90vh] overflow-hidden text-white`}
+        } bg-[#0e0e0e] border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col max-h-[90vh] overflow-hidden text-white`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -664,7 +664,7 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
                           {isChecked && <Check className="w-3 h-3 stroke-[3]" style={{ color: ctaTextColor }} />}
                         </button>
 
-                        <div className="w-8 h-8 rounded-md overflow-hidden bg-[#14141c] shrink-0 border border-white/[0.06]">
+                        <div className="w-8 h-8 rounded-md overflow-hidden bg-[#141414] shrink-0 border border-white/[0.06]">
                           <img
                             src={optimizeThumbnailUrl(track.cover_art || undefined, track.path_or_url || track.id)}
                             alt={track.title}

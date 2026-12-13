@@ -218,7 +218,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
         className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl border overflow-hidden flex flex-col max-h-[90dvh] ${
           isLight
             ? 'bg-white text-slate-900 border-slate-200'
-            : 'bg-[#0b0c12] text-white border-white/10'
+            : 'bg-[#0a0a0a] text-white border-white/10'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -289,7 +289,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
         {canShowTabs && (
           <div
             className={`px-4 py-2 border-b flex items-center gap-1.5 shrink-0 ${
-              isLight ? 'border-slate-200 bg-slate-50/60' : 'border-white/10 bg-[#090a10]'
+              isLight ? 'border-slate-200 bg-slate-50/60' : 'border-white/10 bg-[#0a0a0a]'
             }`}
           >
             {[
@@ -721,7 +721,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                     className={`w-full pl-9 pr-8 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
                       isLight
                         ? 'bg-slate-50 border-slate-300 text-slate-900 focus:border-slate-500'
-                        : 'bg-[#12131c] border-white/10 text-white placeholder-zinc-500 focus:border-white/30'
+                        : 'bg-[#121212] border-white/10 text-white placeholder-zinc-500 focus:border-white/30'
                     }`}
                   />
                   {searchQuery && (
@@ -1067,7 +1067,7 @@ export const SpytifyRemoteModal: React.FC<SpytifyRemoteModalProps> = ({
                           className={`flex-1 px-3 py-2 rounded-xl border text-xs outline-none ${
                             isLight
                               ? 'bg-slate-50 border-slate-300 text-slate-900'
-                              : 'bg-[#12131c] border-white/15 text-white placeholder-zinc-500'
+                              : 'bg-[#121212] border-white/15 text-white placeholder-zinc-500'
                           }`}
                         />
                         <button

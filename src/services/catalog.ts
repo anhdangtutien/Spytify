@@ -3,6 +3,7 @@ import { getSupabaseClient } from './supabase';
 import {
   getApiAuthToken,
   getClientAttestationHeaders,
+  getStoredSpytifyApiToken,
   resolveApiEndpoint,
   DEFAULT_API_ORIGIN,
 } from './apiAuth';
@@ -74,18 +75,25 @@ export interface CatalogUploadTicket {
 }
 
 const DEFAULT_CATALOG_API_ENDPOINT = `${DEFAULT_API_ORIGIN}/api/catalog`;
+// ponytail: module-level TTL cache; upgrade to per-resource ETag when catalog scales beyond ~5k tracks
+const CATALOG_CACHE_TTL_MS = 60_000;
+const catalogCache = new Map<string, { expiresAt: number; result: CatalogFetchResult }>();
+const catalogInFlight = new Map<string, Promise<CatalogFetchResult>>();
 
-async function callCatalogApi(
+export function invalidateCatalogCache(): void {
+  catalogCache.clear();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('spytify:api-session-updated', invalidateCatalogCache);
+}
+
+async function sendCatalogRequest(
+  endpoint: string,
+  token: string,
   action: string,
-  payload: Record<string, unknown> = {}
+  payload: Record<string, unknown>
 ): Promise<{ status: number; data: any }> {
-  const endpoint = resolveApiEndpoint(
-    import.meta.env?.VITE_CATALOG_API_URL,
-    '/api/catalog',
-    DEFAULT_CATALOG_API_ENDPOINT
-  );
-  const token = await getApiAuthToken().catch(() => null);
-  if (!token) return { status: 401, data: null };
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller ? setTimeout(() => controller.abort(), 15_000) : null;
   try {
@@ -109,33 +117,87 @@ async function callCatalogApi(
   }
 }
 
+const READ_ONLY_CATALOG_ACTIONS = new Set(['list_catalog', 'get_stream_url', 'get_video_url']);
+
+async function callCatalogApi(
+  action: string,
+  payload: Record<string, unknown> = {}
+): Promise<{ status: number; data: any }> {
+  const endpoint = resolveApiEndpoint(
+    import.meta.env?.VITE_CATALOG_API_URL,
+    '/api/catalog',
+    DEFAULT_CATALOG_API_ENDPOINT
+  );
+  const token = await getApiAuthToken().catch(() => null);
+  if (!token) return { status: 401, data: null };
+  let res = await sendCatalogRequest(endpoint, token, action, payload);
+  if (res.status === 401) {
+    const fallback = getStoredSpytifyApiToken();
+    if (fallback && fallback !== token) {
+      res = await sendCatalogRequest(endpoint, fallback, action, payload);
+    }
+  }
+  if (res.status === 200 && res.data?.ok && !READ_ONLY_CATALOG_ACTIONS.has(action)) {
+    invalidateCatalogCache();
+  }
+  return res;
+}
+
 export interface CatalogFetchResult {
   data: CatalogData | null;
   status: number;
   error: string | null;
 }
 
-export async function fetchCatalogDetailed(includeDrafts = false): Promise<CatalogFetchResult> {
-  const res = await callCatalogApi('list_catalog', { includeDrafts });
-  if (res.status !== 200 || !res.data?.ok) {
-    return {
-      data: null,
-      status: res.status,
-      error: typeof res.data?.error === 'string' ? res.data.error : null,
-    };
+export async function fetchCatalogDetailed(
+  includeDrafts = false,
+  options?: { force?: boolean }
+): Promise<CatalogFetchResult> {
+  const cacheKey = includeDrafts ? 'drafts' : 'published';
+  if (!options?.force) {
+    const cached = catalogCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
+    const existing = catalogInFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
   }
-  return {
-    data: {
-      albums: Array.isArray(res.data.albums) ? res.data.albums : [],
-      tracks: Array.isArray(res.data.tracks) ? res.data.tracks : [],
-      isAdmin: Boolean(res.data.isAdmin),
-      myArtist: res.data.myArtist || null,
-      artistSubmissions: Array.isArray(res.data.artistSubmissions) ? res.data.artistSubmissions : [],
-      artists: Array.isArray(res.data.artists) ? res.data.artists : [],
-    },
-    status: res.status,
-    error: null,
-  };
+
+  const promise = (async (): Promise<CatalogFetchResult> => {
+    const res = await callCatalogApi('list_catalog', { includeDrafts });
+    if (res.status !== 200 || !res.data?.ok) {
+      return {
+        data: null,
+        status: res.status,
+        error: typeof res.data?.error === 'string' ? res.data.error : null,
+      };
+    }
+    const result: CatalogFetchResult = {
+      data: {
+        albums: Array.isArray(res.data.albums) ? res.data.albums : [],
+        tracks: Array.isArray(res.data.tracks) ? res.data.tracks : [],
+        isAdmin: Boolean(res.data.isAdmin),
+        myArtist: res.data.myArtist || null,
+        artistSubmissions: Array.isArray(res.data.artistSubmissions) ? res.data.artistSubmissions : [],
+        artists: Array.isArray(res.data.artists) ? res.data.artists : [],
+      },
+      status: res.status,
+      error: null,
+    };
+    catalogCache.set(cacheKey, { expiresAt: Date.now() + CATALOG_CACHE_TTL_MS, result });
+    return result;
+  })();
+
+  catalogInFlight.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (catalogInFlight.get(cacheKey) === promise) {
+      catalogInFlight.delete(cacheKey);
+    }
+  }
 }
 
 export async function fetchCatalog(includeDrafts = false): Promise<CatalogData | null> {

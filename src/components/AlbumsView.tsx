@@ -13,6 +13,7 @@ import {
   pickBestYoutubeMatchForImportedTrack,
 } from '../utils/playlistImportMatch';
 import { LanguageCode, getTranslation } from '../locales/i18n';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon } from './Icons';
 
 interface AlbumsViewProps {
   albums: UserAlbum[];
@@ -698,7 +699,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
       {/* ─── MODAL TẠO ALBUM MỚI ────────────────────────────────────────── */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white">
+          <div className="w-full max-w-md bg-[#0e0e0e] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white">
             <button
               onClick={() => setIsCreateModalOpen(false)}
               className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
@@ -780,7 +781,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white"
+            className="w-full max-w-lg bg-[#0e0e0e] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white"
           >
             <button
               type="button"
@@ -981,7 +982,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
       {/* ─── MODAL CHỈNH SỬA ALBUM (TITLE, DESCRIPTION, COVER ART) ──────── */}
       {isEditModalOpen && selectedAlbum && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-lg bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative max-h-[90vh] overflow-y-auto no-scrollbar text-white">
+          <div className="w-full max-w-lg bg-[#0e0e0e] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative max-h-[90vh] overflow-y-auto no-scrollbar text-white">
             <button
               onClick={() => setIsEditModalOpen(false)}
               className="absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
@@ -1119,7 +1120,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
           onClick={() => setIsAddTracksModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-[#0e0e12] border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col max-h-[85vh] overflow-hidden text-white"
+            className="w-full max-w-lg bg-[#0e0e0e] border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col max-h-[85vh] overflow-hidden text-white"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.07] shrink-0">
@@ -1260,7 +1261,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
           onClick={() => setAlbumToDelete(null)}
         >
           <div
-            className="w-full max-w-md bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white"
+            className="w-full max-w-md bg-[#0e0e0e] border border-white/[0.08] rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -1530,7 +1531,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 </div>
 
                 {/* Layer 1 (Front Square Outer Sleeve) */}
-                <div className="absolute inset-0 rounded-2xl overflow-hidden bg-[#0e0e14] border border-white/[0.14] z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:translate-y-0.5 group-hover/cover:scale-[1.01] flex items-center justify-center">
+                <div className="absolute inset-0 rounded-2xl overflow-hidden bg-[#0e0e0e] border border-white/[0.14] z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:translate-y-0.5 group-hover/cover:scale-[1.01] flex items-center justify-center">
                   {heroCoverUrl ? (
                     <img
                       src={heroCoverUrl}
@@ -2351,8 +2352,11 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   }
                 >
                   <Link2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                  <span>
-                    {language === 'vi' ? 'Nhập YT / Spotify / SoundCloud' : 'Import YT / Spotify / SC'}
+                  <span>{language === 'vi' ? 'Nhập' : 'Import'}</span>
+                  <span className="inline-flex items-center gap-1.5 opacity-90">
+                    <YoutubeIcon className="w-3.5 h-3.5" />
+                    <SoundCloudIcon className="w-3.5 h-3.5" />
+                    <AudiusIcon className="w-3.5 h-3.5" />
                   </span>
                 </button>
               )}
@@ -2392,7 +2396,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                     ? 'bg-white border-slate-900/10'
                     : isChristmasDark
                     ? 'bg-[#10261d] border-[#1e4232]'
-                    : 'bg-[#14141c] border-[#222]'
+                    : 'bg-[#141414] border-[#222]'
                 }`}
                 style={{ color: accentColor }}
               >
@@ -2434,14 +2438,14 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <div
                     key={album.id}
                     onClick={() => setSelectedAlbumId(album.id)}
-                    className={`relative hover:z-30 p-4 rounded-2xl border transition-all duration-300 flex flex-col group cursor-pointer ${
+                    className={`relative hover:z-30 p-4 rounded-2xl transition-all duration-300 flex flex-col group cursor-pointer ${
                       isChristmasLight
-                        ? 'bg-[#f7fafd]/95 hover:bg-white border-[#ccd9e7] hover:border-[#b3c7dc] shadow-sm hover:shadow-md'
+                        ? 'bg-transparent hover:bg-white/90 hover:shadow-md'
                         : isLight
-                        ? 'bg-[#f6f4ef]/90 hover:bg-white border-slate-900/[0.08] hover:border-slate-900/[0.16] shadow-sm hover:shadow-md'
+                        ? 'bg-transparent hover:bg-white/90 hover:shadow-md'
                         : isChristmasDark
-                        ? 'bg-[#0c1e17]/85 hover:bg-[#122b21] border-[#183428] hover:border-[#244c3b]'
-                        : 'bg-[#08080c]/70 hover:bg-[#101016]/85 backdrop-blur-xl border-white/[0.06] hover:border-white/[0.14]'
+                        ? 'bg-transparent hover:bg-[#122b21]/80'
+                        : 'bg-transparent hover:bg-white/[0.06]'
                     }`}
                   >
                     {/* Clean Square Cover at rest -> Tilted 3-Layer Obsidian Fan + Rising Vinyl Disc on hover */}
@@ -2531,7 +2535,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                       </div>
 
                       {/* Layer 1 (Front Square Cover) */}
-                      <div className="absolute inset-0 z-10 rounded-2xl overflow-hidden bg-[#0e0e14] border border-white/[0.14] shadow-[0_10px_24px_rgba(0,0,0,0.48)] transition-all duration-300 ease-out group-hover:-translate-x-1 group-hover:translate-y-0.5 group-hover:scale-[1.01] group-hover:shadow-[0_18px_36px_rgba(0,0,0,0.68)]">
+                      <div className="absolute inset-0 z-10 rounded-2xl overflow-hidden bg-[#0e0e0e] border border-white/[0.14] shadow-[0_10px_24px_rgba(0,0,0,0.48)] transition-all duration-300 ease-out group-hover:-translate-x-1 group-hover:translate-y-0.5 group-hover:scale-[1.01] group-hover:shadow-[0_18px_36px_rgba(0,0,0,0.68)]">
                         {primaryCover ? (
                           <img
                             src={primaryCover}

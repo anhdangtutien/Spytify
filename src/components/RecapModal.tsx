@@ -260,7 +260,7 @@ export const RecapModal: React.FC<RecapModalProps> = ({
         className={`relative w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${
           isLight
             ? 'bg-white border-slate-200 text-slate-900'
-            : 'bg-[#0b0d12] border-white/[0.1] text-zinc-100'
+            : 'bg-[#0a0a0a] border-white/[0.1] text-zinc-100'
         }`}
         onClick={e => e.stopPropagation()}
       >

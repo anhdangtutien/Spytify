@@ -330,7 +330,7 @@ export const VoiceInviteDeck: React.FC<VoiceInviteDeckProps> = ({
               className={`relative z-30 rounded-2xl border p-3.5 backdrop-blur-xl transition-all duration-200 ease-out ${
                 isLight
                   ? 'bg-white/[0.98] border-slate-300 text-slate-900'
-                  : 'bg-[#11121e]/[0.98] border-[#31324a] text-white'
+                  : 'bg-[#111111]/[0.98] border-[#31324a] text-white'
               } ${
                 isTopAnchor
                   ? 'animate-in fade-in slide-in-from-top-2 duration-200'

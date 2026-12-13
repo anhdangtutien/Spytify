@@ -595,6 +595,33 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlb
   const energyCovers = collectMosaicCovers(energyTracks);
   const energyHero = pickDistinctHeroCover(energyTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
 
+  const weeklyGlobalCats = ['vpop', 'kpop', 'jpop', 'usuk']
+    .flatMap((c) => params.curatedByCategory?.[c] || [])
+    .filter(isMusicOnlyMixItem);
+  const weeklyGlobalPool = weeklyGlobalCats.length >= 8 ? dedupeResults(weeklyGlobalCats, 60) : pools.allCuratedPool;
+  const weeklyGlobalTracks = dedupeResults(
+    seededShuffle(weeklyGlobalPool, `${weekKey}:mix06:global`),
+    14
+  );
+  const weeklyGlobalCovers = collectMosaicCovers(weeklyGlobalTracks);
+  const weeklyGlobalHero = pickDistinctHeroCover(weeklyGlobalTracks, usedHeroCovers, [recentArtists[5]?.avatar]);
+
+  const lateNightCats = ['nightdrive', 'working', 'cortisol', 'lofi']
+    .flatMap((c) => params.curatedByCategory?.[c] || [])
+    .filter(isMusicOnlyMixItem);
+  const weeklyLateTracks = dedupeResults(
+    [
+      ...seededShuffle([...pools.favResults, ...pools.historyResults], `${weekKey}:mix07:user`).slice(0, 5),
+      ...seededShuffle(
+        lateNightCats.length >= 6 ? lateNightCats : pools.allCuratedPool,
+        `${weekKey}:mix07:pool`
+      ),
+    ],
+    14
+  );
+  const weeklyLateCovers = collectMosaicCovers(weeklyLateTracks);
+  const weeklyLateHero = pickDistinctHeroCover(weeklyLateTracks, usedHeroCovers, [recentArtists[6]?.avatar]);
+
   const artistHighlight = pools.artistHighlight;
 
   return [
@@ -797,6 +824,82 @@ export function buildWeeklyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlb
       track_count: energyTracks.length,
       tracks: energyTracks,
     },
+    {
+      id: `weekly_mix_06_${weekKey}`,
+      mixNumber: '06',
+      artist: 'Weekly Mix 06',
+      title: pickWeeklyText(
+        language,
+        'Weekly Mix 06 — Tuyển chọn Á - Âu',
+        'Weekly Mix 06 — Asia & Global',
+        'Weekly Mix 06 — アジア＆グローバル',
+        'Weekly Mix 06 — 亚欧美精选',
+        'Weekly Mix 06 — 글로벌 믹스'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Bản phối đa sắc màu giữa V-Pop, K-Pop, J-Pop và các hit US/UK tuần này',
+        'Cross-genre mix uniting V-Pop, K-Pop, J-Pop, and US/UK hits this week',
+        'V-Pop・K-Pop・J-PopとUS/UKヒットが交差する今週の選曲',
+        '融合 V-Pop、K-Pop、J-Pop 与欧美热门的本周跨界混音',
+        'V-Pop, K-Pop, J-Pop과 US/UK 히트곡이 어우러진 주간 믹스'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Tuyển chọn Á - Âu',
+        'Asia & Global',
+        'アジア＆グローバル',
+        '亚欧美精选',
+        '글로벌 히트'
+      ),
+      artistsCaption: formatArtistsCaption(weeklyGlobalTracks, language),
+      badge: 'WEEKLY MIX 06',
+      weekLabel,
+      accentHex: '#60a5fa',
+      cover_art: weeklyGlobalHero || weeklyGlobalCovers[0] || null,
+      heroCover: weeklyGlobalHero,
+      mosaicCovers: weeklyGlobalCovers,
+      track_count: weeklyGlobalTracks.length,
+      tracks: weeklyGlobalTracks,
+    },
+    {
+      id: `weekly_mix_07_${weekKey}`,
+      mixNumber: '07',
+      artist: 'Weekly Mix 07',
+      title: pickWeeklyText(
+        language,
+        'Weekly Mix 07 — Đêm muộn & Sâu lắng',
+        'Weekly Mix 07 — Midnight Mood',
+        'Weekly Mix 07 — ミッドナイト・ムード',
+        'Weekly Mix 07 — 深夜氛围',
+        'Weekly Mix 07 — 미드나잇 무드'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Những giai điệu sâu lắng, mượt mà cho khoảnh khắc thư giãn cuối ngày',
+        'Smooth, atmospheric late-night tracks to unwind after a long day',
+        '一日の終わりに心地よく響く、メロウな深夜セレクト',
+        '伴随深夜思绪的温柔氛围与舒缓旋律',
+        '하루를 마무리하는 잔잔하고 감성적인 심야 트랙'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Đêm muộn & Sâu lắng',
+        'Midnight Mood',
+        'ミッドナイト・ムード',
+        '深夜氛围',
+        '미드나잇 무드'
+      ),
+      artistsCaption: formatArtistsCaption(weeklyLateTracks, language),
+      badge: 'WEEKLY MIX 07',
+      weekLabel,
+      accentHex: '#34d399',
+      cover_art: weeklyLateHero || weeklyLateCovers[0] || null,
+      heroCover: weeklyLateHero,
+      mosaicCovers: weeklyLateCovers,
+      track_count: weeklyLateTracks.length,
+      tracks: weeklyLateTracks,
+    },
   ];
 }
 
@@ -869,6 +972,32 @@ export function buildDailyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlbu
   );
   const globalCovers = collectMosaicCovers(globalTracks);
   const globalHero = pickDistinctHeroCover(globalTracks, usedHeroCovers, [recentArtists[4]?.avatar]);
+
+  // 06. Daily Mix 06 — Daily Replay
+  const dailyReplaySeeded = dedupeResults([...pools.replayRanked, ...pools.favResults], 14);
+  const dailyReplayTracks =
+    dailyReplaySeeded.length >= 8
+      ? dailyReplaySeeded
+      : dedupeResults(
+          [...dailyReplaySeeded, ...seededShuffle(pools.allCuratedPool, `daily:${dayKey}:06:replay`)],
+          14
+        );
+  const dailyReplayCovers = collectMosaicCovers(dailyReplayTracks);
+  const dailyReplayHero = pickDistinctHeroCover(dailyReplayTracks, usedHeroCovers, [recentArtists[5]?.avatar]);
+
+  // 07. Daily Mix 07 — Late Night Drive
+  const dailyNightCats = ['nightdrive', 'lofi', 'working', 'cortisol']
+    .flatMap((c) => curatedByCategory?.[c] || [])
+    .filter(isMusicOnlyMixItem);
+  const dailyNightTracks = dedupeResults(
+    seededShuffle(
+      dailyNightCats.length >= 8 ? dailyNightCats : pools.allCuratedPool,
+      `daily:${dayKey}:07:night`
+    ),
+    14
+  );
+  const dailyNightCovers = collectMosaicCovers(dailyNightTracks);
+  const dailyNightHero = pickDistinctHeroCover(dailyNightTracks, usedHeroCovers, [recentArtists[6]?.avatar]);
 
   const artistHighlight = pools.artistHighlight;
 
@@ -1071,6 +1200,82 @@ export function buildDailyMixAlbums(params: BuildWeeklyMixParams): WeeklyMixAlbu
       mosaicCovers: globalCovers,
       track_count: globalTracks.length,
       tracks: globalTracks,
+    },
+    {
+      id: `daily_mix_06_${dayKey}`,
+      mixNumber: '06',
+      artist: 'Daily Mix 06',
+      title: pickWeeklyText(
+        language,
+        'Daily Mix 06 — Nghe lại cực cuốn',
+        'Daily Mix 06 — Daily Replay',
+        'Daily Mix 06 — デイリーリプレイ',
+        'Daily Mix 06 — 每日循环',
+        'Daily Mix 06 — 데일리 리플레이'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Những giai điệu quen thuộc bạn nghe nhiều nhất và yêu thích gần đây',
+        'Your most-replayed favorites blended fresh for today',
+        'よく聴くお気に入り曲を中心にまとめた今日のミックス',
+        '精选你近期最常循环与红心收藏的曲目',
+        '최근 자주 들은 애청곡을 오늘에 맞게 엮었어요'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Nghe lại yêu thích',
+        'Daily Replay',
+        'デイリーリプレイ',
+        '每日循环',
+        '데일리 리플레이'
+      ),
+      artistsCaption: formatArtistsCaption(dailyReplayTracks, language),
+      badge: 'DAILY MIX 06',
+      weekLabel: dayLabel,
+      accentHex: '#fb923c',
+      cover_art: dailyReplayHero || dailyReplayCovers[0] || null,
+      heroCover: dailyReplayHero,
+      mosaicCovers: dailyReplayCovers,
+      track_count: dailyReplayTracks.length,
+      tracks: dailyReplayTracks,
+    },
+    {
+      id: `daily_mix_07_${dayKey}`,
+      mixNumber: '07',
+      artist: 'Daily Mix 07',
+      title: pickWeeklyText(
+        language,
+        'Daily Mix 07 — Lái xe đêm',
+        'Daily Mix 07 — Late Night Drive',
+        'Daily Mix 07 — レイトナイト・ドライブ',
+        'Daily Mix 07 — 深夜兜风',
+        'Daily Mix 07 — 심야 드라이브'
+      ),
+      description: pickWeeklyText(
+        language,
+        'Giai điệu êm ái, synth và nhịp chill cho những chuyến đi đêm',
+        'Atmospheric synth and mellow midnight beats for late night rides',
+        '夜のドライブにぴったりな心地よいシンセ＆チルビート',
+        '适合深夜出行与放空的迷人合成器与舒缓节拍',
+        '밤 드라이브에 어울리는 몽환적이고 부드러운 심야 비트'
+      ),
+      subtitle: pickWeeklyText(
+        language,
+        'Lái xe đêm',
+        'Late Night Drive',
+        'レイトナイト',
+        '深夜兜风',
+        '심야 드라이브'
+      ),
+      artistsCaption: formatArtistsCaption(dailyNightTracks, language),
+      badge: 'DAILY MIX 07',
+      weekLabel: dayLabel,
+      accentHex: '#a3e635',
+      cover_art: dailyNightHero || dailyNightCovers[0] || null,
+      heroCover: dailyNightHero,
+      mosaicCovers: dailyNightCovers,
+      track_count: dailyNightTracks.length,
+      tracks: dailyNightTracks,
     },
   ];
 }

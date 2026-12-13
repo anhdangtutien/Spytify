@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
@@ -1686,7 +1686,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[135] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-[420px] bg-[#0e0e12] border border-white/[0.08] rounded-2xl p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative transition-all duration-200 max-h-[92vh] overflow-y-auto no-scrollbar">
+      <div className="w-full max-w-[420px] bg-[#0e0e0e] border border-white/[0.08] rounded-2xl p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative transition-all duration-200 max-h-[92vh] overflow-y-auto no-scrollbar">
         {/* Close Button (hidden when mandatory setup/Google link is active) */}
         {!pendingCredentialUser && !pendingLinkGoogleUser && (
           <button
@@ -1728,7 +1728,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           return (
             <div className="space-y-3 animate-in fade-in duration-200">
-              <div className="p-2.5 bg-[#111115] rounded-xl border border-white/[0.08] space-y-2">
+              <div className="p-2.5 bg-[#111111] rounded-xl border border-white/[0.08] space-y-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-8 h-8 rounded-full overflow-hidden bg-zinc-800 border border-white/15 flex items-center justify-center text-zinc-200 text-xs font-bold shrink-0 relative">
                     <span>{(pendingCredentialUser.display_name || pendingCredentialUser.username || 'U').charAt(0).toUpperCase()}</span>

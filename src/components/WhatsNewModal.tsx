@@ -26,6 +26,30 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
     {
       icon: <Sparkles className="w-5 h-5 text-rose-400" />,
       tag: pickLang(language, {
+        vi: 'Obsidian Redesign & Spy Jam • v1.5.0',
+        en: 'Obsidian Redesign & Spy Jam • v1.5.0',
+        ja: 'Obsidian刷新 & Spy Jam • v1.5.0',
+        zh: 'Obsidian 焕新与 Spy Jam • v1.5.0',
+        ko: 'Obsidian 개편 & Spy Jam • v1.5.0',
+      }),
+      title: pickLang(language, {
+        vi: 'Obsidian thuần cho Spy Jam & Popup, Dock hồ sơ nổi kiểu Discord, Tua timeline mượt & Tìm kiếm nâng cấp',
+        en: 'Pure Obsidian Spy Jam & Popups, Discord-style Floating Profile Dock, Silky Scrubbing & Search Upgrades',
+        ja: 'Spy Jam・ポップアップの純Obsidian化、Discord風フローティングドック、滑らかなシーク＆検索強化',
+        zh: 'Spy Jam 与弹窗纯黑 Obsidian 统一、Discord 风格悬浮资料栏、顺滑进度条与搜索增强',
+        ko: 'Spy Jam·팝업 순수 Obsidian 통일, Discord 스타일 플로팅 프로필 독, 부드러운 탐색 및 검색 개선',
+      }),
+      desc: pickLang(language, {
+        vi: 'Thiết kế lại Spy Jam với tông Obsidian thuần, thanh vị trí trên cùng, dock profile nổi trải 2 cột, lưu vị trí cuộn từng kênh/DM; bỏ khung viền dư ở Trang chủ, Tìm kiếm và Hàng đợi; đưa lịch sử tìm kiếm lên searchbar và thêm bộ lọc Spytify; kéo tua timeline trực tiếp bằng Pointer Capture không nháy vị trí; giữ phiên API Spytify Artist lâu hơn cùng Daily/Weekly Mix 06–07 và thêm kênh YouTuber/Streamer tùy chỉnh.',
+        en: 'Redesigned Spy Jam in pure neutral Obsidian with a top location bar, 2-column floating profile dock, and per-channel/DM scroll memory; borderless Home, Search, and Queue lists; top searchbar history dropdown with a Spytify filter; pointer-captured timeline scrubbing without position jumps; persistent Spytify Artist API sessions, Daily/Weekly Mix 06–07, and custom YouTube creator discovery.',
+        ja: 'Spy Jamを純Obsidianトーンで刷新し、上部ロケーションバー、2列またぎのフローティングプロフィール、チャンネル/DM別のスクロール位置記憶を追加。検索バー履歴ドロップダウンやSpytifyフィルター、ポインターキャプチャによる滑らかなシーク、Daily/Weekly Mix 06–07にも対応しました。',
+        zh: '采用纯黑 Obsidian 重绘 Spy Jam，新增顶部位置栏、跨双列悬浮资料栏与频道/私信滚动记忆；搜索栏下拉历史与 Spytify 筛选；Pointer Capture 无跳动拖动进度条；支持 Daily/Weekly Mix 06–07 与自定义创作者频道。',
+        ko: 'Spy Jam을 순수 Obsidian 톤으로 개편하고 상단 위치 바, 2열 플로팅 프로필 독, 채널/DM별 스크롤 위치 기억을 추가했습니다. 상단 검색바 기록 드롭다운과 Spytify 필터, Pointer Capture 기반 부드러운 타임라인 탐색, Daily/Weekly Mix 06–07을 지원합니다.',
+      }),
+    },
+    {
+      icon: <Sparkles className="w-5 h-5 text-rose-400" />,
+      tag: pickLang(language, {
         vi: 'Video toàn layout & Tải MP4 • v1.4.8',
         en: 'Theater Video & MP4 Quality • v1.4.8',
         ja: '全画面ビデオ & MP4画質 • v1.4.8',
@@ -175,7 +199,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-[#090a10] border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col max-h-[85vh] animate-scaleUp text-white"
+        className="w-full max-w-lg rounded-2xl bg-[#0a0a0a] border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col max-h-[85vh] animate-scaleUp text-white"
         onClick={(e) => e.stopPropagation()}
         style={{
           boxShadow: `0 20px 60px rgba(0,0,0,0.9), 0 0 30px ${accentColor}20`,

@@ -333,6 +333,26 @@ export function handleImageError(
 }
 
 /**
+ * Automatically zooms letterboxed / 4:3 YouTube-style album covers (e.g. 480×360
+ * with baked-in black/gray bars) so the inner square artwork fills the frame.
+ * Uses CSS `transform` so it composes cleanly with Tailwind v4 `scale-*` hover utilities.
+ */
+export function applyCoverAutoZoom(e: React.SyntheticEvent<HTMLImageElement>): void {
+  const img = e.currentTarget;
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  if (!w || !h) return;
+  const ratio = w / h;
+  if (ratio >= 1.22 && ratio <= 1.45) {
+    img.style.transform = 'scale(1.38)';
+  } else if (ratio > 1.45 || ratio < 0.82) {
+    img.style.transform = 'scale(1.08)';
+  } else {
+    img.style.transform = '';
+  }
+}
+
+/**
  * Converts a linear UI volume slider value (0..1, displayed 0%..100%)
  * to a perceptual gain (0..1) for HTML5 <audio>, WebRTC, and Rust Rodio.
  * Low slider values (5%..25%) become genuinely quiet while 100% stays at full gain.

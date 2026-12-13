@@ -204,7 +204,7 @@ export const FeatureNoticeModal: React.FC<FeatureNoticeModalProps> = ({
         className={`relative w-full max-w-md rounded-2xl overflow-hidden transition-all animate-in zoom-in-95 duration-150 ${
           isLight
             ? 'bg-white/95 backdrop-blur-2xl border border-slate-900/10 shadow-2xl text-slate-900'
-            : 'bg-[#0b0b10]/92 backdrop-blur-2xl border border-white/[0.1] shadow-[0_24px_64px_rgba(0,0,0,0.75)] text-white'
+            : 'bg-[#0a0a0a]/92 backdrop-blur-2xl border border-white/[0.1] shadow-[0_24px_64px_rgba(0,0,0,0.75)] text-white'
         }`}
       >
         {/* Subtle Top Obsidian Glow Hairline */}

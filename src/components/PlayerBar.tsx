@@ -322,6 +322,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         ? hasDownloadedVideo
         : hasDownloadedAudio
       : false);
+  const canRedownloadVideo = Boolean(
+    currentTrack &&
+      !hasDownloadedVideo &&
+      !hasLocalVideo &&
+      (currentTrack.source === 'youtube' || currentTrack.source === 'local')
+  );
 
   // Effective duration: if duration is 0 or unset, fallback immediately to track metadata duration_secs!
   const effectiveDuration = (duration > 0 && duration < 86400)
@@ -332,7 +338,27 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
   // Clamp display time: never display epoch timestamps (>86400)
   const safeCurrentTime = currentTime > 86400 ? 0 : currentTime;
-  const displayTime = isDragging ? dragValue : safeCurrentTime;
+  const [pendingSeek, setPendingSeek] = useState<{ value: number; expiresAt: number } | null>(null);
+
+  useEffect(() => {
+    setPendingSeek(null);
+    setIsDragging(false);
+  }, [currentTrack?.id]);
+
+  useEffect(() => {
+    if (!pendingSeek) return;
+    if (Math.abs(safeCurrentTime - pendingSeek.value) <= 1.5) {
+      setPendingSeek(null);
+      return;
+    }
+    const remaining = Math.max(0, pendingSeek.expiresAt - Date.now());
+    const timer = window.setTimeout(() => setPendingSeek(null), remaining);
+    return () => window.clearTimeout(timer);
+  }, [pendingSeek, safeCurrentTime]);
+
+  const effectivePendingSeek =
+    pendingSeek && Date.now() < pendingSeek.expiresAt ? pendingSeek.value : null;
+  const displayTime = isDragging ? dragValue : (effectivePendingSeek ?? safeCurrentTime);
   const isBuffering = !isLive && effectiveDuration <= 0 && isPlaying;
   const safeDuration = effectiveDuration > 0 ? effectiveDuration : 100;
   const smoothProgress = useSmoothProgress({
@@ -340,19 +366,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     displayTime,
     duration: effectiveDuration,
     isPlaying,
-    isDragging,
+    isDragging: isDragging || effectivePendingSeek !== null,
     isLive,
   });
   const progressPercent = smoothProgress.percent;
 
   const lastCommitTimeRef = useRef(0);
+  const activeScrubPointerRef = useRef<number | null>(null);
   const commitSeek = (v: number) => {
     const now = Date.now();
-    if (now - lastCommitTimeRef.current < 150) return;
+    if (now - lastCommitTimeRef.current < 80) return;
     lastCommitTimeRef.current = now;
+    const clamped = Math.max(0, Math.min(safeDuration, v));
     setIsDragging(false);
-    setDragValue(v);
-    onSeek(v);
+    setDragValue(clamped);
+    setPendingSeek({ value: clamped, expiresAt: now + 1800 });
+    onSeek(clamped);
   };
 
   const handleSeekFromEvent = (
@@ -386,7 +415,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
   };
 
-  const updateTimelineHover = (e: React.MouseEvent<HTMLElement>) => {
+  const updateTimelineHover = (e: React.MouseEvent<HTMLElement> | React.PointerEvent<HTMLElement>) => {
     if (safeDuration <= 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
@@ -394,10 +423,46 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     setTimelineHover({
       percent: ratio * 100,
       time: ratio * effectiveDuration,
-      x: e.clientX,
-      y: e.clientY,
+      x: Math.max(rect.left + 20, Math.min(rect.right - 20, e.clientX)),
+      y: rect.top,
     });
   };
+
+  const scrubBarProps =
+    !isLive && effectiveDuration > 0
+      ? {
+          onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            e.preventDefault();
+            activeScrubPointerRef.current = e.pointerId;
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {}
+            handleSeekFromEvent(e, false);
+            updateTimelineHover(e);
+          },
+          onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+            updateTimelineHover(e);
+            if (activeScrubPointerRef.current !== e.pointerId) return;
+            handleSeekFromEvent(e, false);
+          },
+          onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+            if (activeScrubPointerRef.current !== e.pointerId) return;
+            activeScrubPointerRef.current = null;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {}
+            handleSeekFromEvent(e, true);
+          },
+          onPointerCancel: (e: React.PointerEvent<HTMLElement>) => {
+            if (activeScrubPointerRef.current !== e.pointerId) return;
+            activeScrubPointerRef.current = null;
+            setIsDragging(false);
+          },
+        }
+      : {
+          onPointerMove: updateTimelineHover,
+        };
 
   const getSourceBadge = (source: string) => {
     if (isLive) {
@@ -576,17 +641,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       {/* Sleek Top-Edge Progress Bar in Compact Mode */}
       {isCompact && (
         <div
-          onClick={(e) => handleSeekFromEvent(e, true)}
-          onMouseMove={updateTimelineHover}
-          onMouseLeave={() => setTimelineHover(null)}
-          className="absolute top-0 left-0 right-0 h-[3px] hover:h-[6px] transition-[height] duration-150 bg-[#181822] overflow-hidden cursor-pointer group/compact-seek z-20"
+          {...scrubBarProps}
+          onPointerLeave={() => {
+            if (activeScrubPointerRef.current === null) setTimelineHover(null);
+          }}
+          className="absolute -top-1.5 left-0 right-0 h-3.5 pt-1.5 cursor-pointer group/compact-seek z-20 touch-none select-none"
         >
           {timelineHover && (
             <div
               className="fixed -translate-x-1/2 -translate-y-full px-1.5 py-0.5 rounded-md text-[10px] font-mono pointer-events-none z-[999] whitespace-nowrap shadow-lg"
               style={{
                 left: timelineHover.x,
-                top: timelineHover.y - 8,
+                top: timelineHover.y - 4,
                 backgroundColor: themeMode === 'light' ? '#0f172a' : '#ffffff',
                 color: themeMode === 'light' ? '#ffffff' : '#0f172a',
               }}
@@ -594,33 +660,16 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               {formatTime(timelineHover.time)}
             </div>
           )}
-          <div 
-            className="h-full pointer-events-none"
-            style={{ 
-              ...smoothProgress.fillStyle,
-              backgroundColor: accentColor,
-              boxShadow: `0 0 8px ${accentColor}`
-            }}
-          />
-          {!isLive && effectiveDuration > 0 && (
-            <input
-              type="range"
-              min={0}
-              max={safeDuration}
-              step={0.25}
-              value={displayTime}
-              onMouseDown={() => setIsDragging(true)}
-              onTouchStart={() => setIsDragging(true)}
-              onChange={(e) => setDragValue(Number(e.target.value))}
-              onMouseUp={(e) => {
-                commitSeek(Number((e.target as HTMLInputElement).value));
+          <div className="w-full h-[3px] group-hover/compact-seek:h-[6px] transition-[height] duration-150 bg-[#181822] overflow-hidden">
+            <div
+              className="h-full pointer-events-none"
+              style={{
+                ...smoothProgress.fillStyle,
+                backgroundColor: accentColor,
+                boxShadow: `0 0 8px ${accentColor}`,
               }}
-              onTouchEnd={(e) => {
-                commitSeek(Number((e.target as HTMLInputElement).value));
-              }}
-              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
             />
-          )}
+          </div>
         </div>
       )}
 
@@ -691,10 +740,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               {onDownload && (
                 <button
                   onClick={() => onDownload(currentTrack)}
-                  disabled={isDownloading || isCurrentTrackDownloaded}
+                  disabled={isDownloading || (isCurrentTrackDownloaded && !canRedownloadVideo)}
                   title={
                     isCurrentTrackDownloaded
-                      ? getTranslation(language, 'download.downloaded')
+                      ? canRedownloadVideo
+                        ? pickLang(language, {
+                            vi: 'Đã tải âm thanh — Nhấn để tải lại / thêm video MP4',
+                            en: 'Audio saved — Click to re-download / add MP4 video',
+                            ja: '音声保存済み — クリックしてMP4動画を追加',
+                            zh: '已下载音频 — 点击重新下载 / 添加 MP4 视频',
+                            ko: '오디오 저장됨 — 클릭하여 MP4 동영상 추가',
+                          })
+                        : getTranslation(language, 'download.downloaded')
                       : isDownloading
                       ? getTranslation(language, 'download.downloading')
                       : getTranslation(language, 'download.downloadBtn')
@@ -1010,10 +1067,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 {formatTime(displayTime)}
               </span>
               <div
-                className="relative flex-1 flex items-center group h-4 cursor-pointer"
-                onClick={(e) => handleSeekFromEvent(e, true)}
-                onMouseMove={updateTimelineHover}
-                onMouseLeave={() => setTimelineHover(null)}
+                className="relative flex-1 flex items-center group h-4 cursor-pointer touch-none select-none"
+                {...scrubBarProps}
+                onPointerLeave={() => {
+                  if (activeScrubPointerRef.current === null) setTimelineHover(null);
+                }}
               >
                 {timelineHover && (
                   <div
@@ -1030,7 +1088,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 )}
                 {/* Background track */}
                 <div 
-                  className="absolute w-full h-[4px] rounded-full group-hover:h-[6px] transition-all overflow-hidden border border-black/5"
+                  className="absolute w-full h-[4px] rounded-full group-hover:h-[6px] transition-all overflow-hidden border border-black/5 pointer-events-none"
                   style={{ backgroundColor: themeMode === 'light' ? '#cbd5e1' : '#1f1f28' }}
                 >
                   {/* Progress fill */}
@@ -1040,9 +1098,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   />
                 </div>
 
-                {/* Thumb handle on hover */}
+                {/* Thumb handle on hover / drag */}
                 <div
-                  className="absolute w-3 h-3 rounded-full opacity-0 group-hover:opacity-100 pointer-events-none -translate-x-1/2 shadow-md border-2 border-white"
+                  className={`absolute w-3 h-3 rounded-full pointer-events-none -translate-x-1/2 shadow-md border-2 border-white ${
+                    isDragging ? 'opacity-100 scale-110' : 'opacity-0 group-hover:opacity-100'
+                  }`}
                   style={{
                     left: `${progressPercent}%`,
                     backgroundColor: accentColor,
@@ -1052,44 +1112,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                         ? `left ${smoothProgress.smoothMs}ms ${smoothProgress.timingFunction}, opacity 150ms ease`
                         : 'opacity 150ms ease',
                   }}
-                />
-
-                {/* Range input */}
-                <input
-                  type="range"
-                  min={0}
-                  max={safeDuration}
-                  step={0.25}
-                  value={displayTime}
-                  onMouseDown={(e) => {
-                    setIsDragging(true);
-                    setDragValue(Number((e.target as HTMLInputElement).value));
-                  }}
-                  onTouchStart={(e) => {
-                    setIsDragging(true);
-                    setDragValue(Number((e.target as HTMLInputElement).value));
-                  }}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setDragValue(v);
-                  }}
-                  onMouseUp={(e) => {
-                    commitSeek(Number((e.target as HTMLInputElement).value));
-                  }}
-                  onTouchEnd={(e) => {
-                    commitSeek(Number((e.target as HTMLInputElement).value));
-                  }}
-                  onPointerUp={(e) => {
-                    if (isDragging) {
-                      commitSeek(Number((e.target as HTMLInputElement).value));
-                    }
-                  }}
-                  onBlur={() => {
-                    if (isDragging) {
-                      setIsDragging(false);
-                    }
-                  }}
-                  className="absolute w-full opacity-0 h-full cursor-pointer z-10"
                 />
               </div>
               <span className="w-9 font-mono text-xs" style={{ color: themeMode === 'light' ? '#64748b' : '#8e8e9f' }}>
@@ -1676,7 +1698,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <button
                 type="button"
                 onClick={() => onDownload(currentTrack)}
-                disabled={isDownloading || isCurrentTrackDownloaded}
+                disabled={isDownloading || (isCurrentTrackDownloaded && !canRedownloadVideo)}
                 className={`flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer ${
                   isCurrentTrackDownloaded
                     ? 'text-emerald-400'
