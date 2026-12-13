@@ -11,7 +11,11 @@ import audioVisualizerSource from '../components/AudioVisualizer.tsx?raw';
 import communityViewSource from '../components/CommunityView.tsx?raw';
 import trackTableSource from '../components/TrackTable.tsx?raw';
 import iconsSource from '../components/Icons.tsx?raw';
-import homeTrendingViewSource from '../components/HomeTrendingView.tsx?raw';
+import homeViewSource from '../components/HomeTrendingView.tsx?raw';
+import heroCarouselRaw from '../components/home/HeroCarousel.tsx?raw';
+// The hero markup moved into home/HeroCarousel.tsx during the Home split, so the
+// contrast assertions scan both raw sources together.
+const homeTrendingViewSource = homeViewSource + '\n' + heroCarouselRaw;
 import equalizerModalSource from '../components/EqualizerModal.tsx?raw';
 import customTitleBarSource from '../components/CustomTitleBar.tsx?raw';
 import authModalSource from '../components/AuthModal.tsx?raw';

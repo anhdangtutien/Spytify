@@ -13,7 +13,12 @@ import { getPlatformQuickTags, OnlinePlatformKey } from './platformQuickTags';
 import { getOrResolveArtistAvatar, isValidArtistAvatarUrl, POPULAR_ARTIST_AVATARS } from './artistAvatars';
 import { buildCombinedArtistMix, filterOutPlaylistCompilations } from './artistMixBuilder';
 import { SearchResult, Track } from '../types';
-import homeSource from '../components/HomeTrendingView.tsx?raw';
+import homeViewSource from '../components/HomeTrendingView.tsx?raw';
+import homeDataSource from '../components/home/homeData.ts?raw';
+import heroCarouselSource from '../components/home/HeroCarousel.tsx?raw';
+// Home markup/data was split into home/homeData.ts + home/HeroCarousel.tsx; the
+// design assertions below intentionally scan the combined sources.
+const homeSource = [homeViewSource, homeDataSource, heroCarouselSource].join('\n');
 import sidebarSource from '../components/Sidebar.tsx?raw';
 import libraryAlbumSource from '../components/LibraryAlbumView.tsx?raw';
 import albumsViewSource from '../components/AlbumsView.tsx?raw';
@@ -408,7 +413,8 @@ describe('HomeTrendingView & Sidebar layout, branding & icon redesign', () => {
     expect(soloStart).toBeGreaterThan(heroStart);
     expect(topMixStart).toBeGreaterThan(soloStart);
 
-    const heroSnippet = homeSource.slice(heroStart, soloStart);
+    // Hero markup now lives in home/HeroCarousel.tsx after the component split.
+    const heroSnippet = heroCarouselSource;
     expect(heroSnippet).toContain('handleOpenArtistMix(artist, cardPaletteHex)');
     expect(heroSnippet).not.toContain('handleOpenCombinedArtistMix');
 
