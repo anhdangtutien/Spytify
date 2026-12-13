@@ -342,6 +342,20 @@ export function applyCoverAutoZoom(e: React.SyntheticEvent<HTMLImageElement>): v
   const w = img.naturalWidth;
   const h = img.naturalHeight;
   if (!w || !h) return;
+  // Detect YouTube's 120x90 grey "..." placeholder image (returned with HTTP 200/404)
+  if (w <= 120 && h <= 90 && /ytimg\.com\/vi\//i.test(img.currentSrc || img.src || '')) {
+    const cur = img.currentSrc || img.src || '';
+    if (/\/(maxresdefault|sddefault)\.jpg/i.test(cur) && img.dataset.ytDowngraded !== '1') {
+      img.dataset.ytDowngraded = '1';
+      img.src = cur.replace(/\/(maxresdefault|sddefault)\.jpg/i, '/hqdefault.jpg');
+      return;
+    }
+    if (img.dataset.ytPlaceholderHandled !== '1') {
+      img.dataset.ytPlaceholderHandled = '1';
+      img.dispatchEvent(new Event('error'));
+      return;
+    }
+  }
   const ratio = w / h;
   if (ratio >= 1.22 && ratio <= 1.45) {
     img.style.transform = 'scale(1.38)';

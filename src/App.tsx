@@ -196,7 +196,7 @@ import {
 } from './utils/playedOnlineLibrary';
 import { cleanTrackMetadata, getCachedUnblockedVideoId, setCachedUnblockedVideoId, evictUnblockedAudioCache, resolveUnblockedAudioVideoId, cleanQueryTerm } from './services/sevenCloudsResolver';
 import { Track, PlaybackStatus, SearchResult, ViewType, User, UserAlbum, RecommendationResult, ArtistMix, SharedAlbumEmbed } from './types';
-import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal, Loader2, Maximize, Maximize2, Minimize2, Pencil, HelpCircle } from 'lucide-react';
+import { Disc, Tv, X, ArrowUpRight, LogIn, Sun, Moon, Music, Play, Pause, SkipBack, SkipForward, Globe, Languages, ChevronDown, ChevronUp, EyeOff, Sparkles, PanelLeftClose, PanelLeftOpen, Search, Layers, AudioLines, Menu, User as UserIcon, Headphones, Mic, MicOff, VolumeX, PhoneOff, MessageCircle, GripHorizontal, Loader2, Maximize, Maximize2, Minimize2, Pencil, HelpCircle, Subtitles } from 'lucide-react';
 import { SpyJamIcon, SpytifyBrandLogo, ModernHomeIcon } from './components/Icons';
 import { VoiceInviteDeck } from './components/VoiceInviteDeck';
 import { LanguageCode, SUPPORTED_LANGUAGES, getTranslation, normalizeLanguageCode, pickLang } from './locales/i18n';
@@ -2431,6 +2431,15 @@ export default function App() {
   });
   const ytQualityRef = useRef(ytQuality);
   ytQualityRef.current = ytQuality;
+  const [ytCaptionsEnabled, setYtCaptionsEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('spytify_yt_captions') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const ytCaptionsEnabledRef = useRef(ytCaptionsEnabled);
+  ytCaptionsEnabledRef.current = ytCaptionsEnabled;
   const [ytDragHoverCorner, setYtDragHoverCorner] = useState<YtWindowCorner | null>(null);
   const ytDragRef = useRef<{
     startMouseX: number;
@@ -4511,7 +4520,30 @@ export default function App() {
           <HelpCircle className="w-3.5 h-3.5" />
         </button>
         {variant === 'youtube' && (
-          <select
+          <>
+            <button
+              type="button"
+              onClick={handleToggleYtCaptions}
+              aria-pressed={ytCaptionsEnabled}
+              title={
+                ytCaptionsEnabled
+                  ? (language === 'vi' ? 'Tắt phụ đề (CC)' : 'Turn off subtitles (CC)')
+                  : (language === 'vi' ? 'Bật phụ đề (CC)' : 'Turn on subtitles (CC)')
+              }
+              style={
+                ytCaptionsEnabled
+                  ? {
+                      backgroundColor: `${accentColor}26`,
+                      borderColor: `${accentColor}70`,
+                      color: accentColor,
+                    }
+                  : undefined
+              }
+              className={headerBtnClass}
+            >
+              <Subtitles className="w-3.5 h-3.5" />
+            </button>
+            <select
             value={ytQuality}
             onChange={e => handleYtQualityChange(e.target.value)}
             title={language === 'vi' ? 'Chọn độ phân giải' : 'Video quality'}
@@ -4529,6 +4561,7 @@ export default function App() {
             <option value="large" className={optionClass}>480p</option>
             <option value="medium" className={optionClass}>360p</option>
           </select>
+          </>
         )}
         {ytVideoSizeMode !== 'full' && ytVideoSizeMode !== 'fullscreen' && (
           <div
@@ -6033,6 +6066,40 @@ export default function App() {
     }
   };
 
+  const applyYtCaptions = (enabled: boolean, channel?: 1 | 2) => {
+    const ccLang =
+      language === 'vi'
+        ? 'vi'
+        : language === 'ja'
+        ? 'ja'
+        : language === 'zh-CN'
+        ? 'zh-Hans'
+        : language === 'ko'
+        ? 'ko'
+        : 'en';
+    const channels: Array<1 | 2> = channel ? [channel] : [1, 2];
+    for (const ch of channels) {
+      if (enabled) {
+        sendYtCmd('loadModule', ['captions'], ch);
+        sendYtCmd('setOption', ['captions', 'track', { languageCode: ccLang }], ch);
+        sendYtCmd('setOption', ['captions', 'reload', true], ch);
+      } else {
+        sendYtCmd('setOption', ['captions', 'track', {}], ch);
+        sendYtCmd('unloadModule', ['captions'], ch);
+      }
+    }
+  };
+
+  const handleToggleYtCaptions = () => {
+    const next = !ytCaptionsEnabledRef.current;
+    ytCaptionsEnabledRef.current = next;
+    setYtCaptionsEnabled(next);
+    try {
+      localStorage.setItem('spytify_yt_captions', next ? '1' : '0');
+    } catch {}
+    applyYtCaptions(next);
+  };
+
   const handleYtQualityChange = (quality: string) => {
     setYtQuality(quality);
     ytQualityRef.current = quality;
@@ -6977,6 +7044,11 @@ export default function App() {
       );
       if (channel === 1) ytIframeReady1Ref.current = true;
       else ytIframeReady2Ref.current = true;
+      if (ytCaptionsEnabledRef.current) {
+        window.setTimeout(() => {
+          if (ytCaptionsEnabledRef.current) applyYtCaptions(true, channel);
+        }, 500);
+      }
 
       const desiredVid = channel === 1 ? latestYtVideoId1Ref.current : latestYtVideoId2Ref.current;
       const mountedSrcVid = channel === 1 ? ytIframeSrc1Ref.current : ytIframeSrc2Ref.current;
@@ -12577,7 +12649,9 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc1}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(1)}
             title="YouTube Player 1"
-            className="absolute inset-x-0 -top-[68px] z-[1] w-full h-[calc(100%+136px)] border-0 pointer-events-none"
+            className={`absolute inset-x-0 -top-[68px] z-[1] w-full ${
+              ytCaptionsEnabled ? 'h-[calc(100%+76px)]' : 'h-[calc(100%+136px)]'
+            } border-0 pointer-events-none`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
         </div>
@@ -12696,7 +12770,9 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc2}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(2)}
             title="YouTube Player 2"
-            className="absolute inset-x-0 -top-[68px] z-[1] w-full h-[calc(100%+136px)] border-0 pointer-events-none"
+            className={`absolute inset-x-0 -top-[68px] z-[1] w-full ${
+              ytCaptionsEnabled ? 'h-[calc(100%+76px)]' : 'h-[calc(100%+136px)]'
+            } border-0 pointer-events-none`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
         </div>

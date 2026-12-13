@@ -2534,7 +2534,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     overrideVoiceServerId?: string | null;
   }) => void>(() => {});
   const lastEndedBotTrackRef = useRef<Record<string, string>>({});
-  const chatTextInputRef = useRef<HTMLInputElement | null>(null);
+  const chatTextInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const buildWebBotStreamCandidates = (track: RequestBotTrack): string[] => {
     const rawId = String(track.url_or_id || '').trim();
@@ -15741,7 +15741,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     if (e.target) e.target.value = '';
   };
 
-  const handlePasteChatImage = async (e: React.ClipboardEvent<HTMLInputElement>) => {
+  const handlePasteChatImage = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const imageFile = extractPastedImageFile(e.clipboardData);
     if (!imageFile) return;
     const plainText = e.clipboardData?.getData('text/plain') || '';
@@ -15935,7 +15935,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }
   };
 
-  const handlePasteDmImage = async (e: React.ClipboardEvent<HTMLInputElement>) => {
+  const handlePasteDmImage = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const imageFile = extractPastedImageFile(e.clipboardData);
     if (!imageFile) return;
     const plainText = e.clipboardData?.getData('text/plain') || '';
@@ -21001,7 +21001,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                             </div>
                           ) : (
                             msg.content && !isPureInviteLink && (
-                              <p className={`text-xs leading-relaxed break-words font-sans ${isLight ? 'text-[#334155]' : 'text-[#ddd]'}`}>
+                              <p className={`text-xs leading-relaxed break-words whitespace-pre-wrap font-sans ${isLight ? 'text-[#334155]' : 'text-[#ddd]'}`}>
                                 {renderChatMessageContent(msg.content)}
                               </p>
                             )
@@ -21586,10 +21586,21 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     <ListMusic className="w-4 h-4" />
                   </button>
 
-                  <input
-                    type="text"
+                  <textarea
+                    rows={1}
                     value={dmInputText}
-                    onChange={e => setDmInputText(e.target.value)}
+                    onChange={e => {
+                      setDmInputText(e.target.value);
+                      e.currentTarget.style.height = 'auto';
+                      e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 144)}px`;
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        e.currentTarget.style.height = 'auto';
+                        e.currentTarget.form?.requestSubmit();
+                      }
+                    }}
                     onPaste={handlePasteDmImage}
                     placeholder={
                       currentDmAutoDeleteHours === -1
@@ -21608,7 +21619,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                             ko: `@${activeDmFriend.username}님에게 메시지 보내기...`,
                           })
                     }
-                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans ${
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
                       currentDmAutoDeleteHours === -1
                         ? 'border-amber-500/40 bg-amber-500/[0.05] text-white placeholder-amber-300/60 focus:border-amber-400'
                         : isLight
@@ -24926,15 +24937,17 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   </button>
                 )}
 
-                <input
+                <textarea
                   ref={chatTextInputRef}
-                  type="text"
+                  rows={1}
                   value={inputText}
                   onPaste={handlePasteChatImage}
                   onFocus={() => setIsChatAutocompleteHiddenByBlur(false)}
                   onClick={() => setIsChatAutocompleteHiddenByBlur(false)}
                   onChange={e => {
                     setInputText(e.target.value);
+                    e.currentTarget.style.height = 'auto';
+                    e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 144)}px`;
                     setIsChatAutocompleteHiddenByBlur(false);
                     setSlashDismissed(false);
                     setSelectedSlashIndex(0);
@@ -24944,7 +24957,10 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     setSelectedMentionBotIndex(0);
                   }}
                   onKeyDown={e => {
-                    if (isChatAutocompleteHiddenByBlur) return;
+                    if (e.key === 'Enter' && e.shiftKey) {
+                      return;
+                    }
+                    if (!isChatAutocompleteHiddenByBlur) {
                     const filtered = filterSlashCommands(inputText);
                     const isAutocompleteActive = !slashDismissed && filtered.length > 0;
                     if (isAutocompleteActive) {
@@ -25041,29 +25057,39 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     }
 
                     const isBotMentionActive = Boolean(!mentionBotDismissed && slashMentionMatch && filteredBots.length > 0);
-                    if (!isBotMentionActive) return;
-
-                    if (e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      setSelectedMentionBotIndex(prev => (prev + 1) % filteredBots.length);
-                    } else if (e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      setSelectedMentionBotIndex(prev => (prev - 1 + filteredBots.length) % filteredBots.length);
-                    } else if (e.key === 'Enter' || e.key === 'Tab') {
-                      const picked = filteredBots[selectedMentionBotIndex % filteredBots.length];
-                      if (picked && slashMentionMatch) {
+                    if (isBotMentionActive) {
+                      if (e.key === 'ArrowDown') {
                         e.preventDefault();
-                        setInputText(`${slashMentionMatch[1]}@${picked.id} `);
+                        setSelectedMentionBotIndex(prev => (prev + 1) % filteredBots.length);
+                        return;
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setSelectedMentionBotIndex(prev => (prev - 1 + filteredBots.length) % filteredBots.length);
+                        return;
+                      } else if (e.key === 'Enter' || e.key === 'Tab') {
+                        const picked = filteredBots[selectedMentionBotIndex % filteredBots.length];
+                        if (picked && slashMentionMatch) {
+                          e.preventDefault();
+                          setInputText(`${slashMentionMatch[1]}@${picked.id} `);
+                          setMentionBotDismissed(true);
+                          setAlbumPickerDismissed(false);
+                          setSelectedAlbumPickerIndex(0);
+                          return;
+                        }
+                      } else if (e.key === 'Escape') {
                         setMentionBotDismissed(true);
-                        setAlbumPickerDismissed(false);
-                        setSelectedAlbumPickerIndex(0);
+                        return;
                       }
-                    } else if (e.key === 'Escape') {
-                      setMentionBotDismissed(true);
+                    }
+                    }
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      e.currentTarget.style.height = 'auto';
+                      e.currentTarget.form?.requestSubmit();
                     }
                   }}
                   placeholder={getTranslation(language, 'community.sendMessageTo', { channel: selectedChannel.name })}
-                  className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans ${
+                  className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs border outline-none transition-colors font-sans resize-none max-h-36 overflow-y-auto leading-relaxed ${
                     isLight 
                       ? 'bg-[#f8fafc] text-[#0f172a] border-[#cbd5e1] placeholder-[#94a3b8] focus:border-[#64748b]' 
                       : 'bg-[#111111] text-white border-[#222232] placeholder-[#666] focus:border-white/50'
