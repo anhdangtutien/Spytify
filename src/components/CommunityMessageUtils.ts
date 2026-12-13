@@ -132,3 +132,23 @@ export async function mergeMessagesNative<T extends CommunityMessage>(existing: 
     return jsMerge();
   }
 }
+/**
+ * Serializes message merges so Rust-backed `await` steps can never interleave
+ * and drop a message. Callers pass a getter for the latest list and a setter
+ * that applies the merged result.
+ */
+export function createMessageMergeQueue(
+  applyMerged: (merged: CommunityMessage[]) => void
+): (incoming: CommunityMessage[], getCurrent: () => CommunityMessage[]) => Promise<void> {
+  let chain: Promise<void> = Promise.resolve();
+  return (incoming, getCurrent) => {
+    chain = chain
+      .then(async () => {
+        const current = getCurrent();
+        const merged = await mergeMessagesNative(current, incoming);
+        applyMerged(merged);
+      })
+      .catch(() => {});
+    return chain;
+  };
+}
