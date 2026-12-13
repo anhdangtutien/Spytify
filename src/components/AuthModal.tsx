@@ -1,3 +1,4 @@
+import { DEFAULT_API_ORIGIN } from '../services/apiAuth';
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -828,7 +829,27 @@ const sendEmailRecoveryOtp = async (cleanMail: string): Promise<void> => {
       );
     }
 
-    const { error: otpErr } = await client.auth.signInWithOtp({
+    // Preferred path: our own API proxy applies IP + per-email rate limits.
+  try {
+    const proxyRes = await fetch(`${DEFAULT_API_ORIGIN}/api/otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanMail, createUser: true }),
+    });
+    if (proxyRes.ok) return;
+    if (proxyRes.status === 429) {
+      throw new Error(
+        language === 'vi'
+          ? 'Bạn thao tác hơi nhanh, vui lòng đợi khoảng 30 giây rồi gửi lại mã.'
+          : 'Too many requests. Please wait ~30 seconds before requesting another code.'
+      );
+    }
+    // Other proxy failures fall through to the direct Supabase call.
+  } catch (proxyErr: any) {
+    if (proxyErr?.message && /30 (giây|seconds)/i.test(proxyErr.message)) throw proxyErr;
+  }
+
+  const { error: otpErr } = await client.auth.signInWithOtp({
       email: cleanMail,
       options: {
         shouldCreateUser: true,
