@@ -104,6 +104,7 @@ import { useMemberListVisibility } from '../community/hooks/useMemberListVisibil
 import { useVoiceParticipants } from '../community/hooks/useVoiceParticipants';
 import { useChatMessages } from '../community/hooks/useChatMessages';
 import { useServersState } from '../community/hooks/useServersState';
+import { useDmCallState } from '../community/hooks/useDmCallState';
 import { storageGet, storageSet, storageRemove } from '../community/storage';
 import { MemberSectionHeader } from './MemberSectionHeader';
 import { WatchPartyStage, WatchPartyState, WatchPartyTickPayload } from './WatchPartyStage';
@@ -5230,20 +5231,21 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       dmTextInputRef.current.style.height = '';
     }
   }, [dmInputText]);
-  const [dmCallConnected, setDmCallConnected] = useState(false);
-  const [dmCallHasConnectedOnce, setDmCallHasConnectedOnce] = useState(false);
-  const [dmCallCountdown, setDmCallCountdown] = useState(DM_CALL_RING_TIMEOUT_SECONDS);
-  const dmCallConnectedRef = useRef(false);
-  dmCallConnectedRef.current = dmCallConnected;
-  const dmCallHasConnectedOnceRef = useRef(false);
-  dmCallHasConnectedOnceRef.current = dmCallHasConnectedOnce;
-  const [dmRejoinBanner, setDmRejoinBanner] = useState<ActiveDmRejoinBanner | null>(null);
-  const [dmRejoinNowMs, setDmRejoinNowMs] = useState(() => Date.now());
-  const activeDmCallLogRef = useRef<{
-    messageId: string;
-    roomId: string;
-    startedAt: number;
-  } | null>(null);
+  const {
+    dmCallConnected,
+    setDmCallConnected,
+    dmCallHasConnectedOnce,
+    setDmCallHasConnectedOnce,
+    dmCallCountdown,
+    setDmCallCountdown,
+    dmCallConnectedRef,
+    dmCallHasConnectedOnceRef,
+    dmRejoinBanner,
+    setDmRejoinBanner,
+    dmRejoinNowMs,
+    setDmRejoinNowMs,
+    activeDmCallLogRef,
+  } = useDmCallState();
 
   const finalizeActiveDmCallLog = useCallback(() => {
     const log = activeDmCallLogRef.current;
