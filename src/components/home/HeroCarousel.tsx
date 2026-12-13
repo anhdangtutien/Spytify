@@ -39,7 +39,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       setHeroIndex(prev => (prev + 1) % heroArtists.length);
-    }, 6500);
+    }, 8500);
     return () => clearInterval(timer);
   }, [heroArtists.length, isHeroPaused]);
 
