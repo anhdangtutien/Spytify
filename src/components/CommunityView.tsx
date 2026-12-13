@@ -20513,33 +20513,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); dmImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
                         <ImageIcon className="w-4 h-4 text-zinc-400" /> Gửi Ảnh
                       </button>
+                      <button type="button" onClick={() => { setIsDmPlusMenuOpen(false); setShowDmAlbumPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
+                        <ListMusic className="w-4 h-4 text-zinc-400" /> Chia sẻ Album
+                      </button>
                     </div>
                   </>
                 )}
               </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowDmAlbumPicker(p => !p)}
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                      showDmAlbumPicker
-                        ? isLight
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-white/[0.14] text-white'
-                        : isLight
-                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
-                    }`}
-                    title={pickLang(language, {
-                      vi: 'Chia sẻ Album',
-                      en: 'Share Album',
-                      ja: 'アルバムを共有',
-                      zh: '分享专辑',
-                      ko: '앨범 공유',
-                    })}
-                  >
-                    <ListMusic className="w-4 h-4" />
-                  </button>
 
                   <textarea
                     ref={dmTextInputRef}
@@ -23825,6 +23806,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       <button type="button" onClick={() => { setIsPlusMenuOpen(false); chatImageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
                         <ImageIcon className="w-4 h-4 text-zinc-400" /> Tải Lên Ảnh
                       </button>
+                      <button type="button" onClick={() => { setIsPlusMenuOpen(false); setShowServerAlbumPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-[12px] font-medium text-zinc-200 hover:bg-white/10 cursor-pointer">
+                        <ListMusic className="w-4 h-4 text-zinc-400" /> Chia sẻ Album
+                      </button>
                       <div className="my-1 h-px bg-white/10" />
                       <div className="px-3 py-1.5 text-[11px] text-zinc-500">Tạo khảo sát — sắp có</div>
                       <div className="px-3 py-1.5 text-[11px] text-zinc-500">Lên lịch tin nhắn — sắp có</div>
@@ -23834,28 +23818,6 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                 )}
               </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowServerAlbumPicker(p => !p)}
-                  className={`p-2 rounded-xl border transition-colors cursor-pointer flex-shrink-0 ${
-                    showServerAlbumPicker
-                      ? isLight
-                        ? 'bg-slate-200 border-slate-300 text-slate-900'
-                        : 'bg-white/[0.12] border-white/25 text-white'
-                      : isLight
-                      ? 'bg-[#f1f5f9] border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a]'
-                      : 'bg-[#141414] border-white/[0.08] text-zinc-400 hover:text-white'
-                  }`}
-                  title={pickLang(language, {
-                    vi: 'Chia sẻ Album',
-                    en: 'Share Album',
-                    ja: 'アルバムを共有',
-                    zh: '分享专辑',
-                    ko: '앨범 공유',
-                  })}
-                >
-                  <ListMusic className="w-4 h-4" />
-                </button>
 
                 {currentTrack && (
                   <button
