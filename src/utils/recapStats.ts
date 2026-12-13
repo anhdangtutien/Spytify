@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { HistoryItem, UserStats } from '../types';
 
 export type RecapVibeKey =
@@ -170,4 +171,34 @@ export function computeSpytifyRecap(params: {
     peakHour,
     vibeKey,
   };
+}
+/**
+ * Rust-backed recap computation (same result as `computeSpytifyRecap`).
+ * Falls back to the JS implementation on the web build or on invoke failures.
+ */
+export async function computeSpytifyRecapNative(params: {
+  history: HistoryItem[];
+  stats: UserStats;
+  favoritesCount: number;
+  albumsCount: number;
+  year?: number;
+}): Promise<SpytifyRecapSummary> {
+  const fallback = () => computeSpytifyRecap(params);
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return fallback();
+  try {
+    const result = await invoke<SpytifyRecapSummary>('compute_recap', {
+      history: Array.isArray(params.history) ? params.history : [],
+      totalPlayed: params.stats?.total_played || 0,
+      statsTopArtist: params.stats?.top_artist ?? null,
+      favoriteCount: params.stats?.favorite_count || 0,
+      favoritesCount: params.favoritesCount || 0,
+      albumsCount: params.albumsCount || 0,
+      year: params.year ?? null,
+      timezoneOffsetMinutes: new Date().getTimezoneOffset(),
+    });
+    return result && typeof result === 'object' ? result : fallback();
+  } catch {
+    return fallback();
+  }
 }

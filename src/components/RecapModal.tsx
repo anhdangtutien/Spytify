@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, Download, Sparkles, Headphones, Disc, Heart, Music2, Check } from 'lucide-react';
 import { HistoryItem, User, UserStats } from '../types';
 import { LanguageCode, pickLang } from '../locales/i18n';
-import { computeSpytifyRecap, RecapVibeKey } from '../utils/recapStats';
+import { computeSpytifyRecap, computeSpytifyRecapNative, SpytifyRecapSummary, RecapVibeKey } from '../utils/recapStats';
 import { getReadableAccentColor } from '../utils/trackUtils';
 
 interface RecapModalProps {
@@ -71,16 +71,21 @@ export const RecapModal: React.FC<RecapModalProps> = ({
   const effectiveAccent = getReadableAccentColor(accentColor, themeMode);
   const [exported, setExported] = useState(false);
 
-  const summary = useMemo(
-    () =>
-      computeSpytifyRecap({
-        history,
-        stats,
-        favoritesCount,
-        albumsCount,
-      }),
-    [history, stats, favoritesCount, albumsCount]
+  const [summary, setSummary] = useState<SpytifyRecapSummary>(() =>
+    computeSpytifyRecap({ history, stats, favoritesCount, albumsCount })
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    computeSpytifyRecapNative({ history, stats, favoritesCount, albumsCount })
+      .then(result => {
+        if (!cancelled) setSummary(result);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [history, stats, favoritesCount, albumsCount]);
 
   if (!isOpen) return null;
 

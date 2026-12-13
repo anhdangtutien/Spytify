@@ -4686,6 +4686,213 @@ fn find_advanced_read_targets(prev_map: serde_json::Value, next_map: serde_json:
     }
     advanced
 }
+/// Port of `computeSpytifyRecap` (utils/recapStats.ts). `timezone_offset_minutes`
+/// matches JS `Date.prototype.getTimezoneOffset()` so "peak hour" stays local.
+#[tauri::command]
+fn compute_recap(
+    history: Vec<serde_json::Value>,
+    total_played: i64,
+    stats_top_artist: Option<String>,
+    favorite_count: i64,
+    favorites_count: i64,
+    albums_count: i64,
+    year: Option<i64>,
+    timezone_offset_minutes: i64,
+) -> serde_json::Value {
+    use serde_json::Map;
+    use std::collections::HashMap;
+
+    let year = year.unwrap_or_else(|| {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let days = ms.div_euclid(86_400_000);
+        civil_from_days(days).0
+    });
+
+    let mut artist_plays: HashMap<String, (String, i64)> = HashMap::new();
+    let mut artist_order: Vec<String> = Vec::new();
+    let mut track_map: HashMap<String, serde_json::Value> = HashMap::new();
+    let mut track_order: Vec<String> = Vec::new();
+    let mut hour_counts = [0i64; 24];
+    let mut sampled_secs: i64 = 0;
+    let mut sampled_with_duration: i64 = 0;
+    let tz_offset_ms = timezone_offset_minutes * 60_000;
+
+    for item in &history {
+        let meta = item
+            .get("track_json")
+            .and_then(|v| v.as_str())
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+        let meta_get = |key: &str| meta.as_ref().and_then(|m| m.get(key));
+        let title = item
+            .get("track_title")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| meta_get("title").and_then(|v| v.as_str()).map(|s| s.trim().to_string()))
+            .unwrap_or_else(|| "Unknown Track".to_string());
+        let artist = item
+            .get("artist")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| meta_get("artist").and_then(|v| v.as_str()).map(|s| s.trim().to_string()))
+            .unwrap_or_else(|| "Unknown Artist".to_string());
+        let thumbnail = item
+            .get("cover_art")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .or_else(|| meta_get("cover_art").and_then(|v| v.as_str()).map(|s| s.to_string()));
+        let raw_duration = item
+            .get("duration_secs")
+            .and_then(|v| v.as_f64())
+            .or_else(|| meta_get("duration_secs").and_then(|v| v.as_f64()));
+        let duration_secs = raw_duration.filter(|d| *d > 0.0 && *d < 7200.0);
+        if let Some(d) = duration_secs {
+            sampled_secs += d as i64;
+            sampled_with_duration += 1;
+        }
+
+        let artist_lower = artist.to_lowercase();
+        if !artist.is_empty() && artist_lower != "unknown" && artist_lower != "unknown artist" {
+            if let Some(entry) = artist_plays.get_mut(&artist_lower) {
+                entry.1 += 1;
+            } else {
+                artist_plays.insert(artist_lower.clone(), (artist.clone(), 1));
+                artist_order.push(artist_lower.clone());
+            }
+        }
+
+        let track_id = item.get("track_id").and_then(|v| v.as_str()).unwrap_or("");
+        let track_key = if !track_id.is_empty() {
+            track_id.to_string()
+        } else {
+            format!("{}__{}", title.to_lowercase(), artist.to_lowercase())
+        };
+        if let Some(existing) = track_map.get_mut(&track_key) {
+            let plays = existing.get("plays").and_then(|v| v.as_i64()).unwrap_or(1);
+            if let serde_json::Value::Object(obj) = existing {
+                obj.insert("plays".to_string(), serde_json::json!(plays + 1));
+                let has_thumb = obj.get("thumbnail").map(|v| !v.is_null()).unwrap_or(false);
+                if !has_thumb {
+                    if let Some(thumb) = thumbnail.clone() {
+                        obj.insert("thumbnail".to_string(), serde_json::json!(thumb));
+                    }
+                }
+            }
+        } else {
+            track_map.insert(
+                track_key.clone(),
+                serde_json::json!({
+                    "id": if track_id.is_empty() { track_key.clone() } else { track_id.to_string() },
+                    "title": title.clone(),
+                    "artist": artist.clone(),
+                    "thumbnail": thumbnail.clone(),
+                    "plays": 1,
+                }),
+            );
+            track_order.push(track_key.clone());
+        }
+
+        if let Some(listened) = item.get("listened_at").and_then(|v| v.as_str()) {
+            let ms = parse_epoch_ms(Some(listened));
+            if ms > 0 {
+                let local_ms = ms - tz_offset_ms;
+                let secs = local_ms.div_euclid(1000);
+                let hour = secs.rem_euclid(86_400) / 3600;
+                if (0..24).contains(&hour) {
+                    hour_counts[hour as usize] += 1;
+                }
+            }
+        }
+    }
+
+    let total_plays = total_played.max(history.len() as i64);
+
+    if artist_plays.is_empty() {
+        if let Some(top) = stats_top_artist.as_deref() {
+            let clean = top.trim();
+            if !clean.is_empty() && clean.to_lowercase() != "unknown" {
+                artist_plays.insert(clean.to_lowercase(), (clean.to_string(), total_plays.max(1)));
+                artist_order.push(clean.to_lowercase());
+            }
+        }
+    }
+
+    let mut sorted_artists: Vec<(String, i64)> = artist_order
+        .iter()
+        .filter_map(|key| artist_plays.get(key).map(|(_, plays)| (key.clone(), *plays)))
+        .collect();
+    sorted_artists.sort_by(|a, b| b.1.cmp(&a.1));
+    sorted_artists.truncate(5);
+    let max_artist_plays = sorted_artists.first().map(|a| a.1).unwrap_or(1).max(1);
+    let top_artists: Vec<serde_json::Value> = sorted_artists
+        .iter()
+        .map(|(key, plays)| {
+            let name = artist_plays
+                .get(key)
+                .map(|(n, _)| n.clone())
+                .unwrap_or_else(|| key.clone());
+            let percent = ((*plays as f64 / max_artist_plays as f64) * 100.0).round() as i64;
+            serde_json::json!({ "name": name, "plays": plays, "percent": percent.max(18) })
+        })
+        .collect();
+
+    let mut sorted_tracks: Vec<serde_json::Value> = track_order
+        .iter()
+        .filter_map(|key| track_map.get(key).cloned())
+        .collect();
+    sorted_tracks.sort_by(|a, b| {
+        let av = a.get("plays").and_then(|v| v.as_i64()).unwrap_or(0);
+        let bv = b.get("plays").and_then(|v| v.as_i64()).unwrap_or(0);
+        bv.cmp(&av)
+    });
+    sorted_tracks.truncate(5);
+
+    let avg_track_secs = if sampled_with_duration > 0 {
+        sampled_secs as f64 / sampled_with_duration as f64
+    } else {
+        215.0
+    };
+    let estimated_minutes = ((total_plays as f64 * avg_track_secs) / 60.0).round() as i64;
+    let estimated_hours = ((estimated_minutes as f64 / 60.0) * 10.0).round() / 10.0;
+
+    let mut peak_hour: i64 = 21;
+    let mut max_hour_count: i64 = 0;
+    for (h, count) in hour_counts.iter().enumerate() {
+        if *count > max_hour_count {
+            max_hour_count = *count;
+            peak_hour = h as i64;
+        }
+    }
+
+    let mut vibe_key = "all_day_explorer";
+    if max_hour_count > 0 {
+        if !(5..22).contains(&peak_hour) {
+            vibe_key = "night_owl";
+        } else if (5..12).contains(&peak_hour) {
+            vibe_key = "early_bird";
+        } else if (12..18).contains(&peak_hour) {
+            vibe_key = "afternoon_groover";
+        }
+    }
+
+    let _ = Map::new();
+    serde_json::json!({
+        "year": year,
+        "totalPlays": total_plays,
+        "estimatedMinutes": estimated_minutes,
+        "estimatedHours": estimated_hours,
+        "favoritesCount": favorites_count.max(favorite_count).max(0),
+        "albumsCount": albums_count.max(0),
+        "topArtists": top_artists,
+        "topTracks": sorted_tracks,
+        "peakHour": peak_hour,
+        "vibeKey": vibe_key,
+    })
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4873,6 +5080,7 @@ pub fn run() {
             split_member_sections,
             merge_read_states,
             find_advanced_read_targets,
+            compute_recap,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
