@@ -1,4 +1,4 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.5.2 Update · Obsidian & Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.5.3 Update · Obsidian & Christmas Edition)
 
 <div align="center">
 
@@ -9,7 +9,7 @@
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.2 Update.**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.3 Update.**
 
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
 
@@ -31,13 +31,20 @@
 - **Home/Smart DJ:** phần lọc–gộp–xếp hạng mix chạy trong Rust; hero carousel giảm tần suất re-render (6s, tự dừng khi ẩn cửa sổ) → Home mượt hơn rõ rệt.
 - **Smart DJ:** `React.memo` + handler ổn định, không còn re-render theo tick phát nhạc.
 - **Sửa lỗi:** modal Tạo Album đóng khi chạm ra ngoài.
+## ⚡ v1.5.3 — Home nhẹ hơn 65%, 14 lệnh Rust & Spy Jam composer mới
+
+- **Home giảm mạnh code**: `HomeTrendingView` **3.490 → 1.223 dòng**, tách 9 module (`homeData`, `HeroCarousel`, `ArtistShelf`, `TopMixShelf`, `DailyWeeklyMixShelf`, `CreatorShelf`, `Top10Shelf`, `CreatorVideoOverlay`, `ShelfArrows`); handler ổn định để các shelf `React.memo` không re-render lây; hero auto-slide 12s.
+- **Rust core 14 lệnh**: duration, image pipeline, dedupe, ghép pool mix, matching playlist, lọc relevance, sort/merge tin nhắn, artist previews, seeded shuffle, **split_member_sections**.
+- **Spy Jam composer kiểu Discord**: nút **"+" nằm trong thanh nhập** (Tải Lên Tệp / Ảnh / Chia sẻ Album), **bỏ nút Send** (Enter để gửi), server và private chat dùng **cùng layout** — nền nhẹ, không viền.
+- **Community**: tách `CommunityShared` (1.156 dòng), `CommunityMessageUtils`, `MemberRow`, `MemberSectionHeader`; member list chia nhóm chạy bằng Rust.
+- **Test**: 300/300 pass.
 ## ⬇️ Tải xuống / Downloads
 
-| Nền tảng | Bản mới nhất (v1.5.2) | Bản ổn định trước (v1.4.7) |
+| Nền tảng | Bản mới nhất (v1.5.3) | Bản ổn định trước (v1.4.7) |
 | :--- | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.2/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.2/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.2/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.2) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.0_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.0_x64_en-US.msi) | [.exe](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.0_universal.dmg) | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.4.7/Spytify_1.4.7_universal.dmg) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.3) (assets trong release) | chưa có (bản build Linux bắt đầu từ v1.4.8) |
 
 > Bản build **v1.4.7** được giữ lại trên GitHub làm bản ổn định dự phòng cho Windows/macOS.
 
