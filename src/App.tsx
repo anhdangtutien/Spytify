@@ -12783,9 +12783,7 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc1}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(1)}
             title="YouTube Player 1"
-            className={`absolute inset-x-0 -top-[68px] z-[1] w-full ${
-              ytCaptionsEnabled ? 'h-[calc(100%+76px)]' : 'h-[calc(100%+136px)]'
-            } border-0 pointer-events-none`}
+            className="absolute inset-x-0 -top-[68px] z-[1] w-full h-[calc(100%+136px)] border-0 pointer-events-none"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
         </div>
@@ -12904,9 +12902,7 @@ export default function App() {
             src={`https://www.youtube.com/embed/${ytIframeSrc2}?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&modestbranding=1&rel=0&iv_load_policy=3`}
             onLoad={() => handleYtIframeLoad(2)}
             title="YouTube Player 2"
-            className={`absolute inset-x-0 -top-[68px] z-[1] w-full ${
-              ytCaptionsEnabled ? 'h-[calc(100%+76px)]' : 'h-[calc(100%+136px)]'
-            } border-0 pointer-events-none`}
+            className="absolute inset-x-0 -top-[68px] z-[1] w-full h-[calc(100%+136px)] border-0 pointer-events-none"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           />
         </div>
