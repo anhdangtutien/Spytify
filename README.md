@@ -1,15 +1,15 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.5.3 Update · Obsidian & Christmas Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.5.4 Update · Liquid Glass Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.5.0_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.5.4_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_&_CHRISTMAS-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-AUDIO_&_MP4_VIDEO-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.3 Update.**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.4 Update.**
 
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english--whats-new-in-v147-big-update) • [Tiếng Việt](#-tiếng-việt--điểm-mới-trong-v147-big-update)
 
@@ -39,13 +39,21 @@
 - **Community**: tách `CommunityShared` (1.156 dòng), `CommunityMessageUtils`, `MemberRow`, `MemberSectionHeader`, `MembersRail`, `ServerMessageItem`, `DmMessageItem`, `DmComposer`, `CommunityPlusMenu`; 6 hook miền (`useChatMessages`, `useServersState`, `useMemberSections`, ...); member list chia nhóm chạy bằng Rust.
 - **Chống spam OTP email**: endpoint `api/otp.js` giới hạn theo IP (3/phút) và email (1/30s, 5/giờ) + cooldown 30s phía client (giữ qua reload).
 - **Test**: **300/300** frontend + **13/13** Rust unit test (`cargo test`).
+## ⚡ v1.5.4 — Liquid Glass, installer nhẹ hơn 60% & khởi động nhanh hơn
+
+- **Liquid Glass theme**: lớp kính mờ cho Splash screen, Spytify Catalog và thanh điều khiển MV; đồng bộ biến thể sáng/tối và màu nền (theme-init) để tránh nháy trắng khi mở app.
+- **Installer/bundle nhẹ hơn ~60%**: dist giảm **12.1MB → 4.8MB** — bỏ 4 ảnh preview (~6MB) khỏi payload app, nén spytify-logo.png 726KB → 34KB và logo Spy Jam 93KB → 11KB.
+- **Khởi động nhẹ hơn**: LiveKit **không còn nạp lúc boot** (bỏ eager fps sync; tự áp preference khi vào voice), preload Spy Jam hoãn tới **idle sau 8s**.
+- **Chat private mượt hơn**: state soạn tin chuyển vào DmComposer (draft ref + reset key) — gõ tin nhắn không còn re-render CommunityView 28k dòng.
+- **Test**: **301/301** frontend + **13/13** Rust unit test.
+
 ## ⬇️ Tải xuống / Downloads
 
-| Nền tảng | Bản mới nhất (v1.5.3) |
+| Nền tảng | Bản mới nhất (v1.5.4) |
 | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.3_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.3_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_1.5.3_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_universal.app.tar.gz) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.3) (assets trong release) |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.4/Spytify_1.5.4_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.4/Spytify_1.5.4_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.4/Spytify_1.5.4_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.3/Spytify_universal.app.tar.gz) |
+| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.4) (assets trong release) |
 
 ## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
 
