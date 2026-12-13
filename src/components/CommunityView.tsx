@@ -74,6 +74,8 @@ import {
   loadLocalReadState,
   maxIsoTimestamp,
   mergeReadStates,
+  mergeReadStatesNative,
+  findAdvancedReadTargetsNative,
   saveLocalReadState,
   shouldCountIncomingDmAsUnread,
 } from '../services/readStateSync';
@@ -5600,12 +5602,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     }, 600);
   };
 
-  const applyRemoteReadState = (remote: CloudReadState) => {
+  const applyRemoteReadState = async (remote: CloudReadState) => {
     if (!currentUser?.id) return;
     const prev = readStateRef.current;
-    const merged = mergeReadStates(prev, remote);
-    const clearedDmIds = findAdvancedReadTargets(prev.dmReadAt, merged.dmReadAt);
-    const clearedChIds = findAdvancedReadTargets(prev.channelReadAt, merged.channelReadAt);
+    const merged = await mergeReadStatesNative(prev, remote);
+    const [clearedDmIds, clearedChIds] = await Promise.all([
+      findAdvancedReadTargetsNative(prev.dmReadAt, merged.dmReadAt),
+      findAdvancedReadTargetsNative(prev.channelReadAt, merged.channelReadAt),
+    ]);
     readStateRef.current = merged;
     saveLocalReadState(currentUser.id, merged);
 

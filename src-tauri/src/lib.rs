@@ -4524,6 +4524,168 @@ fn split_member_sections(
     }
     serde_json::json!({ "bots": bots, "online": online, "offline": offline })
 }
+// ---------------------------------------------------------------------------
+// Read-state (unread watermark) helpers — ported from services/readStateSync.ts
+// ---------------------------------------------------------------------------
+
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn format_iso_ms(ms: i64) -> String {
+    if ms <= 0 {
+        return String::new();
+    }
+    let secs = ms / 1000;
+    let milli = ms % 1000;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    let hh = rem / 3600;
+    let mm = (rem % 3600) / 60;
+    let ss = rem % 60;
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        y, m, d, hh, mm, ss, milli
+    )
+}
+
+fn parse_epoch_ms(value: Option<&str>) -> i64 {
+    let raw = match value {
+        Some(v) => v.trim(),
+        None => return 0,
+    };
+    if raw.is_empty() {
+        return 0;
+    }
+    if raw.len() >= 10 && raw.chars().all(|c| c.is_ascii_digit()) {
+        let num: i64 = raw.parse().unwrap_or(0);
+        if num <= 0 {
+            return 0;
+        }
+        return if raw.len() == 10 { num * 1000 } else { num };
+    }
+    // Minimal ISO-8601 parser: YYYY-MM-DDTHH:MM:SS(.fff)?Z
+    let (date_part, time_part) = match raw.split_once('T') {
+        Some(parts) => parts,
+        None => return 0,
+    };
+    let date_nums: Vec<i64> = date_part
+        .split('-')
+        .filter_map(|p| p.parse::<i64>().ok())
+        .collect();
+    if date_nums.len() != 3 {
+        return 0;
+    }
+    let time_clean = time_part.trim_end_matches('Z');
+    let (clock, frac) = match time_clean.split_once('.') {
+        Some((c, f)) => (c, f),
+        None => (time_clean, ""),
+    };
+    let clock_nums: Vec<i64> = clock
+        .split(':')
+        .filter_map(|p| p.parse::<i64>().ok())
+        .collect();
+    if clock_nums.len() < 2 {
+        return 0;
+    }
+    let hh = clock_nums[0];
+    let mm = clock_nums[1];
+    let ss = *clock_nums.get(2).unwrap_or(&0);
+    let milli = if frac.is_empty() {
+        0
+    } else {
+        let digits: String = frac.chars().take(3).collect();
+        let padded = format!("{:0<3}", digits);
+        padded.parse::<i64>().unwrap_or(0)
+    };
+    let days = days_from_civil(date_nums[0], date_nums[1], date_nums[2]);
+    let total_secs = days * 86_400 + hh * 3600 + mm * 60 + ss;
+    total_secs * 1000 + milli
+}
+
+fn as_timestamp_map(value: Option<&serde_json::Value>) -> std::collections::BTreeMap<String, i64> {
+    let mut out = std::collections::BTreeMap::new();
+    if let Some(serde_json::Value::Object(map)) = value {
+        for (key, val) in map {
+            if key.is_empty() {
+                continue;
+            }
+            let ms = parse_epoch_ms(val.as_str());
+            if ms > 0 {
+                out.insert(key.clone(), ms);
+            }
+        }
+    }
+    out
+}
+
+fn merge_timestamp_maps(
+    local: &std::collections::BTreeMap<String, i64>,
+    remote: &std::collections::BTreeMap<String, i64>,
+) -> serde_json::Value {
+    let mut merged = serde_json::Map::new();
+    let mut keys: std::collections::BTreeSet<&String> = local.keys().collect();
+    keys.extend(remote.keys());
+    for key in keys {
+        let winner = local.get(key).copied().unwrap_or(0).max(remote.get(key).copied().unwrap_or(0));
+        if winner > 0 {
+            merged.insert(key.clone(), serde_json::Value::String(format_iso_ms(winner)));
+        }
+    }
+    serde_json::Value::Object(merged)
+}
+
+/// Monotonic merge of local + remote read-state watermarks (never regresses).
+#[tauri::command]
+fn merge_read_states(local: serde_json::Value, remote: serde_json::Value) -> serde_json::Value {
+    let local_dm = as_timestamp_map(local.get("dmReadAt"));
+    let remote_dm = as_timestamp_map(remote.get("dmReadAt"));
+    let local_ch = as_timestamp_map(local.get("channelReadAt"));
+    let remote_ch = as_timestamp_map(remote.get("channelReadAt"));
+    let local_updated = parse_epoch_ms(local.get("updatedAt").and_then(|v| v.as_str()));
+    let remote_updated = parse_epoch_ms(remote.get("updatedAt").and_then(|v| v.as_str()));
+    let best_updated = local_updated.max(remote_updated);
+    serde_json::json!({
+        "dmReadAt": merge_timestamp_maps(&local_dm, &remote_dm),
+        "channelReadAt": merge_timestamp_maps(&local_ch, &remote_ch),
+        "updatedAt": format_iso_ms(best_updated),
+    })
+}
+
+/// Keys whose read watermark strictly advanced from `prev` to `next`.
+#[tauri::command]
+fn find_advanced_read_targets(prev_map: serde_json::Value, next_map: serde_json::Value) -> Vec<String> {
+    let prev = as_timestamp_map(Some(&prev_map));
+    let next = as_timestamp_map(Some(&next_map));
+    let mut advanced = Vec::new();
+    for (key, next_ms) in &next {
+        let prev_ms = prev.get(key).copied().unwrap_or(0);
+        if *next_ms > prev_ms {
+            advanced.push(key.clone());
+        }
+    }
+    advanced
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4709,6 +4871,8 @@ pub fn run() {
             build_artist_previews,
             seeded_shuffle,
             split_member_sections,
+            merge_read_states,
+            find_advanced_read_targets,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { User } from '../types';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
@@ -233,4 +234,45 @@ export async function cloudPushReadState(
     },
     { onConflict: 'id' }
   );
+}
+// ---------------------------------------------------------------------------
+// Native (Rust) fast paths — same semantics as the JS implementations above.
+// ---------------------------------------------------------------------------
+
+const canInvokeNative = (): boolean =>
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in (window as any);
+
+export async function mergeReadStatesNative(
+  local: CloudReadState,
+  remote: CloudReadState
+): Promise<CloudReadState> {
+  if (!canInvokeNative()) return mergeReadStates(local, remote);
+  try {
+    const merged = await invoke<CloudReadState>('merge_read_states', { local, remote });
+    if (merged && typeof merged === 'object') {
+      return {
+        dmReadAt: merged.dmReadAt || {},
+        channelReadAt: merged.channelReadAt || {},
+        updatedAt: merged.updatedAt || '',
+      };
+    }
+    return mergeReadStates(local, remote);
+  } catch {
+    return mergeReadStates(local, remote);
+  }
+}
+
+export async function findAdvancedReadTargetsNative(
+  prevMap: Record<string, string>,
+  nextMap: Record<string, string>
+): Promise<string[]> {
+  if (!canInvokeNative()) return findAdvancedReadTargets(prevMap, nextMap);
+  try {
+    return await invoke<string[]>('find_advanced_read_targets', {
+      prevMap,
+      nextMap,
+    });
+  } catch {
+    return findAdvancedReadTargets(prevMap, nextMap);
+  }
 }
