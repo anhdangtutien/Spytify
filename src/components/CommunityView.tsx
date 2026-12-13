@@ -1428,7 +1428,6 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   }) => void>(() => {});
   const lastEndedBotTrackRef = useRef<Record<string, string>>({});
   const chatTextInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const dmTextInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!inputText && chatTextInputRef.current) {
@@ -2842,7 +2841,6 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   };
 
   const handleSaveBio = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
     const trimmed = bioDraft.trim() || 'Đang khám phá âm nhạc trên Spytify.';
     setMyBio(trimmed);
     try {
@@ -5234,12 +5232,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [dmMessages, setDmMessages] = useState<CommunityMessage[]>([]);
-  const [dmInputText, setDmInputText] = useState('');
-  useEffect(() => {
-    if (!dmInputText && dmTextInputRef.current) {
-      dmTextInputRef.current.style.height = '';
-    }
-  }, [dmInputText]);
+  const dmDraftRef = useRef('');
+  const [dmDraftResetKey, setDmDraftResetKey] = useState(0);
   const {
     dmCallConnected,
     setDmCallConnected,
@@ -10648,7 +10642,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       setMemberMenu(null);
       setActiveDmFriend(null);
       setDmMessages([]);
-      setDmInputText('');
+  dmDraftRef.current = '';
+  setDmDraftResetKey(prev => prev + 1);
       setPendingDmFile(null);
       setDmFileError(null);
       setUnreadDmCounts({});
@@ -16083,12 +16078,13 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   startPrivateCallRef.current = handleStartPrivateCall;
 
   const handleSendDmMessage = async (
-    e?: React.FormEvent,
+  textOrEvent?: string | React.FormEvent,
     sharedAlbumEmbed?: SharedAlbumEmbed
   ) => {
-    if (e) e.preventDefault();
     if (!currentUser || !activeDmFriend || !currentDmRoomId) return;
-    const clean = dmInputText.trim();
+  const draftText = typeof textOrEvent === 'string' ? textOrEvent : dmDraftRef.current;
+  if (textOrEvent && typeof textOrEvent !== 'string') textOrEvent.preventDefault();
+  const clean = draftText.trim();
     if (!clean && !pendingDmImage && !pendingDmFile && !sharedAlbumEmbed) return;
     if (isSendingDmMessageRef.current || isUploadingDmFile) return;
     isSendingDmMessageRef.current = true;
@@ -16157,7 +16153,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         return next;
       });
 
-      setDmInputText('');
+  dmDraftRef.current = '';
+  setDmDraftResetKey(prev => prev + 1);
       setPendingDmImage(null);
       setPendingDmFile(null);
       setDmFileError(null);
@@ -19725,13 +19722,12 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   setIsDmPlusMenuOpen={setIsDmPlusMenuOpen}
                   dmImageInputRef={dmImageInputRef}
                   dmFileInputRef={dmFileInputRef}
-                  dmTextInputRef={dmTextInputRef}
+                  resetKey={dmDraftResetKey}
+                  onDraftChange={text => { dmDraftRef.current = text; }}
                   handleSelectDmImage={handleSelectDmImage}
                   handleSelectDmFile={handleSelectDmFile}
-                  dmInputText={dmInputText}
-                  setDmInputText={setDmInputText}
                   handlePasteDmImage={handlePasteDmImage}
-                  onSubmit={handleSendDmMessage}
+                  onSend={text => { void handleSendDmMessage(text); }}
                   onShareAlbum={() => setShowDmAlbumPicker(true)}
                   friendUsername={activeDmFriend.username}
                   autoDeleteMode={currentDmAutoDeleteHours === -1}

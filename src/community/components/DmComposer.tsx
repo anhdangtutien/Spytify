@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { pickLang } from '../../locales/i18n';
 import { CommunityPlusMenu } from './CommunityPlusMenu';
@@ -10,13 +10,12 @@ interface DmComposerProps {
   setIsDmPlusMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   dmImageInputRef: React.RefObject<HTMLInputElement | null>;
   dmFileInputRef: React.RefObject<HTMLInputElement | null>;
-  dmTextInputRef: React.RefObject<HTMLTextAreaElement | null>;
   handleSelectDmImage: (e: React.ChangeEvent<HTMLInputElement>) => void;
   handleSelectDmFile: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  dmInputText: string;
-  setDmInputText: React.Dispatch<React.SetStateAction<string>>;
   handlePasteDmImage: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
-  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  resetKey?: string | number;
+  onDraftChange?: (text: string) => void;
+  onSend: (text: string) => void;
   onShareAlbum: () => void;
   friendUsername: string;
   autoDeleteMode: boolean;
@@ -33,19 +32,40 @@ export const DmComposer: React.FC<DmComposerProps> = ({
   setIsDmPlusMenuOpen,
   dmImageInputRef,
   dmFileInputRef,
-  dmTextInputRef,
   handleSelectDmImage,
   handleSelectDmFile,
-  dmInputText,
-  setDmInputText,
   handlePasteDmImage,
-  onSubmit,
+  resetKey,
+  onDraftChange,
+  onSend,
   onShareAlbum,
   friendUsername,
   autoDeleteMode,
-}) => (
+}) => {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [value, setValue] = useState('');
+
+  useEffect(() => {
+    setValue('');
+    onDraftChange?.('');
+    if (textareaRef.current) textareaRef.current.style.height = '';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey]);
+
+  const submitDraft = () => {
+    const text = value;
+    onSend(text);
+    setValue('');
+    onDraftChange?.('');
+    if (textareaRef.current) textareaRef.current.style.height = '';
+  };
+
+  return (
   <form
-    onSubmit={onSubmit}
+    onSubmit={e => {
+      e.preventDefault();
+      submitDraft();
+    }}
     className={`flex items-end gap-1.5 rounded-xl px-2.5 py-1.5 border transition-colors ${
       autoDeleteMode
         ? 'border-amber-500/40 bg-amber-500/[0.06] focus-within:border-amber-400'
@@ -95,11 +115,12 @@ export const DmComposer: React.FC<DmComposerProps> = ({
     </div>
 
     <textarea
-      ref={dmTextInputRef}
+      ref={textareaRef}
       rows={1}
-      value={dmInputText}
+      value={value}
       onChange={e => {
-        setDmInputText(e.target.value);
+        setValue(e.target.value);
+        onDraftChange?.(e.target.value);
         e.currentTarget.style.height = 'auto';
         e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 144)}px`;
       }}
@@ -137,4 +158,5 @@ export const DmComposer: React.FC<DmComposerProps> = ({
       }`}
     />
   </form>
-);
+  );
+};
