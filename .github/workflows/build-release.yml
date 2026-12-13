@@ -88,13 +88,15 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Tối ưu khởi động & LiveKit lazy'
+          releaseName: 'Spytify v__VERSION__ — Bảo mật credential & Spy Jam ổn định'
           releaseBody: |
-            ⚡ **SPYTIFY v__VERSION__ — Tối ưu khởi động**
+            🛡️ **SPYTIFY v__VERSION__ — Bảo mật credential & Spy Jam ổn định**
 
-            - Tách **LiveKit** (thoại/video Spy Jam) khỏi bundle khởi động — chỉ tải khi vào kênh thoại/video.
-            - Bundle khởi động: **~1.75 MB raw / 453 KB gzip** (trước 1.77 MB / 457 KB), chia chunk hợp lý hơn.
-            - Giữ nguyên toàn bộ tính năng v1.5.0: Obsidian UI, Spy Jam Discord-style, timeline mượt, Spytify Artist.
+            - **Mã hoá credential at rest (Windows DPAPI):** phiên Supabase, token API và mật khẩu "đăng nhập nhanh" nằm trong `secure-store.json` được mã hoá; `localStorage` chỉ còn mirror không mật khẩu, tự migrate dữ liệu cũ và fail-closed.
+            - **2FA & API:** bật 2FA bắt buộc mã TOTP hợp lệ phía server; audit toàn bộ `/api/*` (không tin `body.userId`), deep-link allowlist và mở thư mục an toàn.
+            - **Fix Spy Jam crash:** khôi phục 5 handler thiếu trong facade memo hoá (`renderStatusDot`…), kèm ErrorBoundary ghi log lỗi vào `%APPDATA%\snutify\frontend-errors.log`.
+            - **Bìa Spytify Artist:** track thiếu bìa riêng tự kế thừa bìa album cho player, queue và nhạc tải về máy.
+            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle trong Settings.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -210,13 +212,15 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Tối ưu khởi động & LiveKit lazy'
+          releaseName: 'Spytify v__VERSION__ — Bảo mật credential & Spy Jam ổn định'
           releaseBody: |
-            ⚡ **SPYTIFY v__VERSION__ — Tối ưu khởi động**
+            🛡️ **SPYTIFY v__VERSION__ — Bảo mật credential & Spy Jam ổn định**
 
-            - Tách **LiveKit** (thoại/video Spy Jam) khỏi bundle khởi động — chỉ tải khi vào kênh thoại/video.
-            - Bundle khởi động: **~1.75 MB raw / 453 KB gzip** (trước 1.77 MB / 457 KB), chia chunk hợp lý hơn.
-            - Giữ nguyên toàn bộ tính năng v1.5.0: Obsidian UI, Spy Jam Discord-style, timeline mượt, Spytify Artist.
+            - **Mã hoá credential at rest (Windows DPAPI):** phiên Supabase, token API và mật khẩu "đăng nhập nhanh" nằm trong `secure-store.json` được mã hoá; `localStorage` chỉ còn mirror không mật khẩu, tự migrate dữ liệu cũ và fail-closed.
+            - **2FA & API:** bật 2FA bắt buộc mã TOTP hợp lệ phía server; audit toàn bộ `/api/*` (không tin `body.userId`), deep-link allowlist và mở thư mục an toàn.
+            - **Fix Spy Jam crash:** khôi phục 5 handler thiếu trong facade memo hoá (`renderStatusDot`…), kèm ErrorBoundary ghi log lỗi vào `%APPDATA%\snutify\frontend-errors.log`.
+            - **Bìa Spytify Artist:** track thiếu bìa riêng tự kế thừa bìa album cho player, queue và nhạc tải về máy.
+            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle trong Settings.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -352,13 +356,15 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Tối ưu khởi động & LiveKit lazy'
+          releaseName: 'Spytify v__VERSION__ — Bảo mật credential & Spy Jam ổn định'
           releaseBody: |
-            ⚡ **SPYTIFY v__VERSION__ — Tối ưu khởi động**
+            🛡️ **SPYTIFY v__VERSION__ — Bảo mật credential & Spy Jam ổn định**
 
-            - Tách **LiveKit** (thoại/video Spy Jam) khỏi bundle khởi động — chỉ tải khi vào kênh thoại/video.
-            - Bundle khởi động: **~1.75 MB raw / 453 KB gzip** (trước 1.77 MB / 457 KB), chia chunk hợp lý hơn.
-            - Giữ nguyên toàn bộ tính năng v1.5.0: Obsidian UI, Spy Jam Discord-style, timeline mượt, Spytify Artist.
+            - **Mã hoá credential at rest (Windows DPAPI):** phiên Supabase, token API và mật khẩu "đăng nhập nhanh" nằm trong `secure-store.json` được mã hoá; `localStorage` chỉ còn mirror không mật khẩu, tự migrate dữ liệu cũ và fail-closed.
+            - **2FA & API:** bật 2FA bắt buộc mã TOTP hợp lệ phía server; audit toàn bộ `/api/*` (không tin `body.userId`), deep-link allowlist và mở thư mục an toàn.
+            - **Fix Spy Jam crash:** khôi phục 5 handler thiếu trong facade memo hoá (`renderStatusDot`…), kèm ErrorBoundary ghi log lỗi vào `%APPDATA%\snutify\frontend-errors.log`.
+            - **Bìa Spytify Artist:** track thiếu bìa riêng tự kế thừa bìa album cho player, queue và nhạc tải về máy.
+            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle trong Settings.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
