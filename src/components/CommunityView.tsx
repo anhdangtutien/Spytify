@@ -17,6 +17,7 @@ import {
 import { Track, User, UserAlbum, CommunityServer, CommunityChannel, CommunityMessage, CommunityFileAttachment, MessageEditHistoryEntry, MessageReplyRef, SharedAlbumEmbed, StageSession, VoiceParticipant, CommunityUserProfile, CommunityServerTag, SearchResult, RequestBotTrack } from '../types';
 import {
   sanitizeRealtimeCommunityMessage,
+  sanitizeRealtimeCommunityMessageNative,
   sanitizeCloudServer,
 } from '../utils/communitySanitizer';
 import {
@@ -13008,8 +13009,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
     });
 
     // 1. Nhận tin nhắn chat mới từ mọi máy khác trong cùng server (giới hạn 80 tin nhắn gần nhất)
-    channel.on('broadcast', { event: 'new_message' }, ({ payload }) => {
-      const safePayload = sanitizeRealtimeCommunityMessage(payload);
+    channel.on('broadcast', { event: 'new_message' }, async ({ payload }) => {
+      const safePayload = await sanitizeRealtimeCommunityMessageNative(payload);
       if (safePayload) {
         if (safePayload.user_id === currentUser?.id) {
           scheduleServerMessagesCloudResync(false, 250);
@@ -15109,8 +15110,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       scheduleDmCloudSync({ keepOptimisticOwn: false });
     });
 
-    dmChannel.on('broadcast', { event: 'new_dm_message' }, ({ payload }) => {
-      const safePayload = sanitizeRealtimeCommunityMessage(payload);
+    dmChannel.on('broadcast', { event: 'new_dm_message' }, async ({ payload }) => {
+      const safePayload = await sanitizeRealtimeCommunityMessageNative(payload);
       if (!safePayload) return;
       if (safePayload.user_id !== activeDmFriend.id) {
         scheduleDmCloudSync({ keepOptimisticOwn: true });

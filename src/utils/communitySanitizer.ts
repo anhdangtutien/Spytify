@@ -369,3 +369,19 @@ export async function sanitizeCloudMessageRowNative(row: any): Promise<any> {
     return sanitizeCloudMessageRow(row);
   }
 }
+/**
+ * Rust-backed `sanitizeRealtimeCommunityMessage` for realtime broadcast
+ * payloads. Async; falls back to the JS version on the web build / failures.
+ */
+export async function sanitizeRealtimeCommunityMessageNative(
+  raw: unknown
+): Promise<CommunityMessage | null> {
+  const fallback = () => sanitizeRealtimeCommunityMessage(raw);
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return fallback();
+  try {
+    return await invoke<CommunityMessage | null>('sanitize_realtime_community_message', { raw });
+  } catch {
+    return fallback();
+  }
+}

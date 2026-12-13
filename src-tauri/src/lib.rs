@@ -5687,6 +5687,171 @@ fn sanitize_cloud_message_row_native(row: serde_json::Value) -> serde_json::Valu
     }
     serde_json::Value::Object(out)
 }
+/// Port of `sanitizeRealtimeCommunityMessage`: validates a realtime broadcast
+/// payload before it reaches UI state.
+#[tauri::command]
+fn sanitize_realtime_community_message(raw: serde_json::Value) -> Option<serde_json::Value> {
+    let obj = raw.as_object()?;
+    let id = obj.get("id").and_then(|v| v.as_str())?.trim().to_string();
+    if id.is_empty() {
+        return None;
+    }
+    let coerce = |key: &str, max: usize, fallback: &str| -> String {
+        obj.get(key)
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(max).collect::<String>())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| fallback.to_string())
+    };
+    let raw_content: String = obj
+        .get("content")
+        .and_then(|v| v.as_str())
+        .map(|s| s.chars().take(24_000).collect())
+        .unwrap_or_default();
+    let safe_file = sanitize_file_attachment(obj.get("file_attachment"));
+    let decoded = decode_message_envelope(raw_content, safe_file);
+
+    let pinned = decoded.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false)
+        || obj.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false);
+    let username = coerce("username", 80, "operative");
+    let display_name = {
+        let display = coerce("display_name", 100, "");
+        if display.is_empty() {
+            coerce("username", 80, "Operative")
+        } else {
+            display
+        }
+    };
+    let decoded_reply = decoded.get("reply_to").filter(|v| !v.is_null()).cloned();
+    let reply = decoded_reply.or_else(|| sanitize_reply_ref(obj.get("reply_to")));
+    let decoded_reactions = decoded.get("reactions").filter(|v| !v.is_null()).cloned();
+    let reactions = decoded_reactions.or_else(|| sanitize_reactions(obj.get("reactions")));
+    let edit_history = decoded.get("edit_history").filter(|v| !v.is_null()).cloned();
+    let has_edit_history = edit_history
+        .as_ref()
+        .and_then(|v| v.as_array())
+        .map(|a| !a.is_empty())
+        .unwrap_or(false);
+    let edited = has_edit_history || obj.get("edited").and_then(|v| v.as_bool()).unwrap_or(false);
+    let pinned_by = decoded
+        .get("pinned_by")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or_else(|| {
+            if pinned {
+                obj.get("pinned_by")
+                    .and_then(|v| v.as_str())
+                    .map(|s| serde_json::json!(s.chars().take(160).collect::<String>()))
+                    .unwrap_or(serde_json::Value::Null)
+            } else {
+                serde_json::Value::Null
+            }
+        });
+    let pinned_at = decoded
+        .get("pinned_at")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or_else(|| {
+            if pinned {
+                obj.get("pinned_at")
+                    .and_then(|v| v.as_str())
+                    .map(|s| serde_json::json!(s.chars().take(64).collect::<String>()))
+                    .unwrap_or(serde_json::Value::Null)
+            } else {
+                serde_json::Value::Null
+            }
+        });
+
+    let mut out = obj.clone();
+    out.insert("id".to_string(), serde_json::json!(id.chars().take(160).collect::<String>()));
+    out.insert(
+        "server_id".to_string(),
+        serde_json::json!(obj
+            .get("server_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(160).collect::<String>())
+            .unwrap_or_default()),
+    );
+    out.insert(
+        "channel_id".to_string(),
+        serde_json::json!(obj
+            .get("channel_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(160).collect::<String>())
+            .unwrap_or_default()),
+    );
+    out.insert("user_id".to_string(), serde_json::json!(coerce("user_id", 160, "")));
+    out.insert("username".to_string(), serde_json::json!(username));
+    out.insert("display_name".to_string(), serde_json::json!(display_name));
+    out.insert(
+        "avatar".to_string(),
+        match safe_media_url(obj.get("avatar"), true) {
+            Some(avatar) => serde_json::json!(avatar),
+            None => serde_json::Value::Null,
+        },
+    );
+    out.insert(
+        "content".to_string(),
+        serde_json::json!(decoded
+            .get("content")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(12_000).collect::<String>())
+            .unwrap_or_default()),
+    );
+    match safe_media_url(obj.get("image_url"), true) {
+        Some(image) => {
+            out.insert("image_url".to_string(), serde_json::json!(image));
+        }
+        None => {
+            out.remove("image_url");
+        }
+    }
+    out.insert(
+        "track_embed".to_string(),
+        sanitize_track_embed(obj.get("track_embed")).unwrap_or(serde_json::Value::Null),
+    );
+    out.insert(
+        "file_attachment".to_string(),
+        decoded
+            .get("file_attachment")
+            .and_then(|v| sanitize_file_attachment(Some(v)))
+            .unwrap_or(serde_json::Value::Null),
+    );
+    match reply {
+        Some(reply) => {
+            out.insert("reply_to".to_string(), reply);
+        }
+        None => {
+            out.remove("reply_to");
+        }
+    }
+    match reactions {
+        Some(reactions) => {
+            out.insert("reactions".to_string(), reactions);
+        }
+        None => {
+            out.remove("reactions");
+        }
+    }
+    out.insert(
+        "album_embed".to_string(),
+        decoded.get("album_embed").cloned().unwrap_or(serde_json::Value::Null),
+    );
+    out.insert("pinned".to_string(), serde_json::json!(pinned));
+    out.insert("pinned_by".to_string(), pinned_by);
+    out.insert("pinned_at".to_string(), pinned_at);
+    out.insert("edited".to_string(), serde_json::json!(edited));
+    match edit_history {
+        Some(history) => {
+            out.insert("edit_history".to_string(), history);
+        }
+        None => {
+            out.remove("edit_history");
+        }
+    }
+    out.insert("created_at".to_string(), serde_json::json!(coerce("created_at", 64, "")));
+    Some(serde_json::Value::Object(out))
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -5879,6 +6044,7 @@ pub fn run() {
             sanitize_cloud_server,
             decode_message_envelope,
             sanitize_cloud_message_row_native,
+            sanitize_realtime_community_message,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
@@ -6093,6 +6259,39 @@ mod native_core_tests {
             "2026-01-05T00:00:00.000Z"
         );
     }
+    #[test]
+    fn realtime_message_requires_id_and_normalizes() {
+        assert!(sanitize_realtime_community_message(json!(null)).is_none());
+        assert!(sanitize_realtime_community_message(json!({ "content": "x" })).is_none());
+        assert!(sanitize_realtime_community_message(json!({ "id": "   " })).is_none());
+
+        let payload = json!({
+            "id": "m9",
+            "server_id": "s1",
+            "channel_id": "c1",
+            "user_id": "u1",
+            "username": "Alice",
+            "content": "hey",
+            "avatar": "javascript:alert(1)",
+            "image_url": "data:text/html;base64,xx",
+            "pinned": true,
+            "pinned_by": "mod1",
+            "created_at": "2026-01-02T03:04:05.000Z"
+        });
+        let out = sanitize_realtime_community_message(payload).expect("valid payload");
+        assert_eq!(out["id"], "m9");
+        assert_eq!(out["username"], "Alice");
+        assert_eq!(out["display_name"], "Alice");
+        assert!(out["avatar"].is_null());
+        assert!(out.get("image_url").is_none());
+        assert_eq!(out["content"], "hey");
+        assert_eq!(out["pinned"], true);
+        assert_eq!(out["pinned_by"], "mod1");
+        assert_eq!(out["edited"], false);
+        assert_eq!(out["created_at"], "2026-01-02T03:04:05.000Z");
+    }
+
+
     #[test]
     fn cloud_message_row_sanitizes_fields() {
         let row = json!({
