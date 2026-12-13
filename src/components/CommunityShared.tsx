@@ -1154,3 +1154,48 @@ export const ServerIconImage: React.FC<{
   );
 };
 
+
+/**
+ * Native (Rust) member grouping for the Spy Jam member list
+ * (bots / online humans / offline humans). Falls back to the JS grouping when
+ * not running inside Tauri.
+ */
+export async function splitMemberSectionsNative<T extends { id: string; status?: string; isHost?: boolean }>(
+  members: T[],
+  activeBotIds: Iterable<string>,
+  demandBotIds: Iterable<string>
+): Promise<{ bots: T[]; online: T[]; offline: T[] }> {
+  const activeBots = Array.from(activeBotIds);
+  const demand = Array.from(demandBotIds);
+  const jsSplit = () => {
+    const isBot = (m: T) =>
+      activeBots.includes(m.id) ||
+      m.isHost === true ||
+      m.id === 'usr_host' ||
+      m.id === 'usr_agent_01' ||
+      m.id === 'usr_luna_lofi' ||
+      m.id === 'usr_music_bot' ||
+      m.id.startsWith('usr_music_bot') ||
+      demand.includes(m.id);
+    const bots: T[] = [];
+    const online: T[] = [];
+    const offline: T[] = [];
+    for (const m of members) {
+      if (isBot(m)) bots.push(m);
+      else if (m.status === 'online' || m.status === 'dnd') online.push(m);
+      else if (m.status === 'offline') offline.push(m);
+    }
+    return { bots, online, offline };
+  };
+  const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (!canInvoke) return jsSplit();
+  try {
+    return await invoke('split_member_sections', {
+      members,
+      activeBotIds: activeBots,
+      demandBotIds: demand,
+    });
+  } catch {
+    return jsSplit();
+  }
+}

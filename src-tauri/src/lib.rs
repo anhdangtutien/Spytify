@@ -4487,6 +4487,43 @@ fn seeded_shuffle(items: Vec<serde_json::Value>, seed: String) -> Vec<serde_json
     }
     arr
 }
+/// Splits Spy Jam members into bots / online humans / offline humans, mirroring
+/// the grouping logic used by the CommunityView member list.
+#[tauri::command]
+fn split_member_sections(
+    members: Vec<serde_json::Value>,
+    active_bot_ids: Vec<String>,
+    demand_bot_ids: Vec<String>,
+) -> serde_json::Value {
+    const FIXED_BOT_IDS: [&str; 3] = ["usr_host", "usr_agent_01", "usr_luna_lofi"];
+    let is_bot = |member: &serde_json::Value| -> bool {
+        let id = member.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let is_host = member.get("isHost").and_then(|v| v.as_bool()).unwrap_or(false);
+        active_bot_ids.iter().any(|b| b == id)
+            || is_host
+            || FIXED_BOT_IDS.contains(&id)
+            || id == "usr_music_bot"
+            || id.starts_with("usr_music_bot")
+            || demand_bot_ids.iter().any(|b| b == id)
+    };
+
+    let mut bots = Vec::new();
+    let mut online = Vec::new();
+    let mut offline = Vec::new();
+    for member in members {
+        if is_bot(&member) {
+            bots.push(member);
+            continue;
+        }
+        let status = member.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        if status == "online" || status == "dnd" {
+            online.push(member);
+        } else if status == "offline" {
+            offline.push(member);
+        }
+    }
+    serde_json::json!({ "bots": bots, "online": online, "offline": offline })
+}
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -4671,6 +4708,7 @@ pub fn run() {
             merge_messages,
             build_artist_previews,
             seeded_shuffle,
+            split_member_sections,
             compress_image,
             set_close_to_tray,
             get_close_to_tray,
