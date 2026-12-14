@@ -14,8 +14,9 @@
 [Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [v1.5.6 highlights](#v1-5-6)
 
 <a id="v1-5-6"></a>
-## 🐧 v1.5.6 — Sửa AppImage Linux đứng hình ở Splash + hướng dẫn cài Linux
+## 🎨🐧 v1.5.6 — Khôi phục thiết kế Liquid Glass + fix AppImage Linux
 
+- **Khôi phục thiết kế banner Home:** các lớp CSS của bản thiết kế **Liquid Glass / hero glass sheen** (`spytify-hero-banner`, `spytify-hero-glass-sheen`, `spytify-liquid-backdrop`, `spytify-settings-list`) từng bị bỏ sót khi commit nên bản build trước đó hiển thị banner Home và panel Settings **không có hiệu ứng kính**. Bản này đưa toàn bộ CSS + test tương phản light-mode vào build.
 - **Fix Linux AppImage**: bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi app chạy từ AppImage (chỉ Linux, và chỉ khi người dùng chưa tự đặt biến môi trường) — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04…) do WebKitGTK đóng gói sẵn không tương thích DMA-BUF renderer của driver.
 - **Cài trên Linux:**
 
@@ -28,9 +29,9 @@
   ```
 
 - Nếu vẫn trắng/đứng hình: chạy `WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Spytify_1.5.6_amd64.AppImage` rồi gửi log terminal (app cũng ghi lỗi frontend vào `~/.local/share/snutify/frontend-errors.log`).
-- Giữ nguyên toàn bộ thay đổi bảo mật/hiệu năng của v1.5.5.
+- Giữ nguyên toàn bộ thay đổi bảo mật/hiệu năng của v1.5.5 (DPAPI credential vault, 2FA TOTP server-side, fix Spy Jam, bìa Spytify Artist, tối ưu hiệu năng).
 
-🇬🇧 **English:** v1.5.6 disables WebKitGTK's DMA-BUF renderer for AppImage runs to fix the Linux splash-screen freeze on older X11/Mesa setups, and documents AppImage/.deb installation.
+🇬🇧 **English:** v1.5.6 restores the Liquid Glass hero banner / liquid backdrop / Settings styles that were missing from previous builds and disables WebKitGTK's DMA-BUF renderer for AppImage runs so the Linux app no longer freezes on the splash screen.
 
 <a id="v1-5-5"></a>
 ## 🛡️ v1.5.5 — Bảo mật credential, Spy Jam ổn định & bìa Spytify Artist
@@ -79,15 +80,17 @@
 - **Test**: **301/301** frontend + **13/13** Rust unit test.
 
 
-> **v1.5.6 là bản ổn định (stable)** được giữ lại trên GitHub làm bản dự phòng cho Windows/macOS/Linux.
+> **v1.5.5 là bản ổn định (stable)** được giữ lại trên GitHub làm bản dự phòng; **v1.5.6 là bản mới** (khôi phục thiết kế Liquid Glass + fix AppImage Linux).
 
-## ⬇️ Tải xuống / Downloads (Stable · v1.5.6)
+## ⬇️ Tải xuống / Downloads (v1.5.6 — bản mới)
 
-| Nền tảng | Bản ổn định (Stable · v1.5.6) |
+| Nền tảng | Bản mới v1.5.6 |
 | :--- | :--- |
 | **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_x64_en-US.msi) |
 | **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_universal.app.tar.gz) |
 | **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.6) (assets trong release) |
+
+> 🛡️ Bản ổn định (stable) dự phòng: **v1.5.5** — [tải tại đây](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.5).
 
 ## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
 

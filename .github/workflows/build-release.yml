@@ -88,14 +88,15 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Fix AppImage Linux & bảo mật credential'
+          releaseName: 'Spytify v__VERSION__ — Liquid Glass banner + fix Linux AppImage'
           releaseBody: |
-            🐧 **SPYTIFY v__VERSION__ — Fix AppImage Linux + bảo mật credential**
+            🎨🐧 **SPYTIFY v__VERSION__ — Liquid Glass banner + fix AppImage Linux**
 
-            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04).
+            - **Khôi phục thiết kế Liquid Glass:** banner Home (`spytify-hero-glass-sheen`), liquid backdrop và panel Settings có lại hiệu ứng kính — CSS bị thiếu trong bản build trước.
+            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage (X11 + Mesa cũ / Mint 20.4, Ubuntu 20.04).
             - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
-            - Vẫn giữ toàn bộ thay đổi của v1.5.5: mã hoá credential at rest (Windows DPAPI), 2FA TOTP phía server, audit API, fix Spy Jam crash, bìa Spytify Artist.
-            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle.
+            - Vẫn giữ toàn bộ bảo mật/hiệu năng của v1.5.5: DPAPI credential vault, 2FA TOTP phía server, fix Spy Jam, bìa Spytify Artist.
+            - **Bản ổn định:** v1.5.5 vẫn được giữ trên GitHub làm bản dự phòng.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -211,14 +212,15 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Fix AppImage Linux & bảo mật credential'
+          releaseName: 'Spytify v__VERSION__ — Liquid Glass banner + fix Linux AppImage'
           releaseBody: |
-            🐧 **SPYTIFY v__VERSION__ — Fix AppImage Linux + bảo mật credential**
+            🎨🐧 **SPYTIFY v__VERSION__ — Liquid Glass banner + fix AppImage Linux**
 
-            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04).
+            - **Khôi phục thiết kế Liquid Glass:** banner Home (`spytify-hero-glass-sheen`), liquid backdrop và panel Settings có lại hiệu ứng kính — CSS bị thiếu trong bản build trước.
+            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage (X11 + Mesa cũ / Mint 20.4, Ubuntu 20.04).
             - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
-            - Vẫn giữ toàn bộ thay đổi của v1.5.5: mã hoá credential at rest (Windows DPAPI), 2FA TOTP phía server, audit API, fix Spy Jam crash, bìa Spytify Artist.
-            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle.
+            - Vẫn giữ toàn bộ bảo mật/hiệu năng của v1.5.5: DPAPI credential vault, 2FA TOTP phía server, fix Spy Jam, bìa Spytify Artist.
+            - **Bản ổn định:** v1.5.5 vẫn được giữ trên GitHub làm bản dự phòng.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -354,14 +356,15 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Fix AppImage Linux & bảo mật credential'
+          releaseName: 'Spytify v__VERSION__ — Liquid Glass banner + fix Linux AppImage'
           releaseBody: |
-            🐧 **SPYTIFY v__VERSION__ — Fix AppImage Linux + bảo mật credential**
+            🎨🐧 **SPYTIFY v__VERSION__ — Liquid Glass banner + fix AppImage Linux**
 
-            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04).
+            - **Khôi phục thiết kế Liquid Glass:** banner Home (`spytify-hero-glass-sheen`), liquid backdrop và panel Settings có lại hiệu ứng kính — CSS bị thiếu trong bản build trước.
+            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage (X11 + Mesa cũ / Mint 20.4, Ubuntu 20.04).
             - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
-            - Vẫn giữ toàn bộ thay đổi của v1.5.5: mã hoá credential at rest (Windows DPAPI), 2FA TOTP phía server, audit API, fix Spy Jam crash, bìa Spytify Artist.
-            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle.
+            - Vẫn giữ toàn bộ bảo mật/hiệu năng của v1.5.5: DPAPI credential vault, 2FA TOTP phía server, fix Spy Jam, bìa Spytify Artist.
+            - **Bản ổn định:** v1.5.5 vẫn được giữ trên GitHub làm bản dự phòng.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -538,9 +541,10 @@ jobs:
 
             const cutoffMs = Date.now() - 30 * 60 * 1000;
 
-            // Keep the previous stable 1.4.7 build on GitHub on purpose.
+            // Keep the previous stable builds on GitHub on purpose (v1.5.5 is
+            // the current stable fallback; v1.5.4 is the older backup).
 
-            const PROTECTED_TAGS = new Set(['v1.5.4']);
+            const PROTECTED_TAGS = new Set(['v1.5.4', 'v1.5.5']);
 
             const toDelete = releases.filter((r) => {
 
