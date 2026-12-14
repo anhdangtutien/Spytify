@@ -88,15 +88,14 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Bảo mật credential & Spy Jam ổn định'
+          releaseName: 'Spytify v__VERSION__ — Fix AppImage Linux & bảo mật credential'
           releaseBody: |
-            🛡️ **SPYTIFY v__VERSION__ — Bảo mật credential & Spy Jam ổn định**
+            🐧 **SPYTIFY v__VERSION__ — Fix AppImage Linux + bảo mật credential**
 
-            - **Mã hoá credential at rest (Windows DPAPI):** phiên Supabase, token API và mật khẩu "đăng nhập nhanh" nằm trong `secure-store.json` được mã hoá; `localStorage` chỉ còn mirror không mật khẩu, tự migrate dữ liệu cũ và fail-closed.
-            - **2FA & API:** bật 2FA bắt buộc mã TOTP hợp lệ phía server; audit toàn bộ `/api/*` (không tin `body.userId`), deep-link allowlist và mở thư mục an toàn.
-            - **Fix Spy Jam crash:** khôi phục 5 handler thiếu trong facade memo hoá (`renderStatusDot`…), kèm ErrorBoundary ghi log lỗi vào `%APPDATA%\snutify\frontend-errors.log`.
-            - **Bìa Spytify Artist:** track thiếu bìa riêng tự kế thừa bìa album cho player, queue và nhạc tải về máy.
-            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle trong Settings.
+            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04).
+            - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - Vẫn giữ toàn bộ thay đổi của v1.5.5: mã hoá credential at rest (Windows DPAPI), 2FA TOTP phía server, audit API, fix Spy Jam crash, bìa Spytify Artist.
+            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -212,15 +211,14 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Bảo mật credential & Spy Jam ổn định'
+          releaseName: 'Spytify v__VERSION__ — Fix AppImage Linux & bảo mật credential'
           releaseBody: |
-            🛡️ **SPYTIFY v__VERSION__ — Bảo mật credential & Spy Jam ổn định**
+            🐧 **SPYTIFY v__VERSION__ — Fix AppImage Linux + bảo mật credential**
 
-            - **Mã hoá credential at rest (Windows DPAPI):** phiên Supabase, token API và mật khẩu "đăng nhập nhanh" nằm trong `secure-store.json` được mã hoá; `localStorage` chỉ còn mirror không mật khẩu, tự migrate dữ liệu cũ và fail-closed.
-            - **2FA & API:** bật 2FA bắt buộc mã TOTP hợp lệ phía server; audit toàn bộ `/api/*` (không tin `body.userId`), deep-link allowlist và mở thư mục an toàn.
-            - **Fix Spy Jam crash:** khôi phục 5 handler thiếu trong facade memo hoá (`renderStatusDot`…), kèm ErrorBoundary ghi log lỗi vào `%APPDATA%\snutify\frontend-errors.log`.
-            - **Bìa Spytify Artist:** track thiếu bìa riêng tự kế thừa bìa album cho player, queue và nhạc tải về máy.
-            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle trong Settings.
+            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04).
+            - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - Vẫn giữ toàn bộ thay đổi của v1.5.5: mã hoá credential at rest (Windows DPAPI), 2FA TOTP phía server, audit API, fix Spy Jam crash, bìa Spytify Artist.
+            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -356,15 +354,14 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Bảo mật credential & Spy Jam ổn định'
+          releaseName: 'Spytify v__VERSION__ — Fix AppImage Linux & bảo mật credential'
           releaseBody: |
-            🛡️ **SPYTIFY v__VERSION__ — Bảo mật credential & Spy Jam ổn định**
+            🐧 **SPYTIFY v__VERSION__ — Fix AppImage Linux + bảo mật credential**
 
-            - **Mã hoá credential at rest (Windows DPAPI):** phiên Supabase, token API và mật khẩu "đăng nhập nhanh" nằm trong `secure-store.json` được mã hoá; `localStorage` chỉ còn mirror không mật khẩu, tự migrate dữ liệu cũ và fail-closed.
-            - **2FA & API:** bật 2FA bắt buộc mã TOTP hợp lệ phía server; audit toàn bộ `/api/*` (không tin `body.userId`), deep-link allowlist và mở thư mục an toàn.
-            - **Fix Spy Jam crash:** khôi phục 5 handler thiếu trong facade memo hoá (`renderStatusDot`…), kèm ErrorBoundary ghi log lỗi vào `%APPDATA%\snutify\frontend-errors.log`.
-            - **Bìa Spytify Artist:** track thiếu bìa riêng tự kế thừa bìa album cho player, queue và nhạc tải về máy.
-            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle trong Settings.
+            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04).
+            - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - Vẫn giữ toàn bộ thay đổi của v1.5.5: mã hoá credential at rest (Windows DPAPI), 2FA TOTP phía server, audit API, fix Spy Jam crash, bìa Spytify Artist.
+            - **Hiệu năng:** Rust `build_mix_plan` / `filter_catalog`, playback clock external store, cache URL stream, SQLite indices và GPU toggle.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream

@@ -6929,6 +6929,19 @@ fn log_frontend_error(message: String, detail: String) -> Result<(), String> {
     writeln!(file, "{entry}").map_err(|e| e.to_string())
 }
 pub fn run() {
+    // AppImage ships its own WebKitGTK build. On some X11 setups (older Mesa,
+    // NVIDIA proprietary drivers) the bundled WebKit's DMA-BUF renderer draws
+    // one frame and then freezes, leaving the app stuck on the splash screen.
+    // Tauri's Linux graphics guide recommends disabling the DMA-BUF renderer for
+    // AppImage builds; an explicit user override always wins.
+    #[cfg(target_os = "linux")]
+    {
+        let is_appimage = std::env::var_os("APPIMAGE").is_some();
+        if is_appimage && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
+
     #[cfg(target_os = "windows")]
     {
         // Fix Windows WebView2 screen/window capture quadrant clipping & high-DPI scaling bug (capturing top-left 1/4 with rest black)
