@@ -43,7 +43,7 @@
 - **Hiệu năng (gói tối ưu chưa phát hành):** Rust `build_mix_plan` + `filter_catalog`, external store cho playback clock (App không re-render 1Hz), cache URL stream ra đĩa, SQLite indices, guard `document.hidden` cho timer chat, GPU toggle trong Settings.
 - **Test:** **326/326** frontend (44 file) + Rust unit tests (`cargo test`).
 
-🇬🇧 **English:** v1.5.6 encrypts credentials at rest with Windows DPAPI (session, API token, quick-login passwords), requires a server-verified TOTP code to enable 2FA, fixes the Spy Jam error-boundary crash caused by a memoised handler facade, and makes Spytify Artist tracks inherit album artwork for the player, queue and offline downloads.
+🇬🇧 **English:** v1.5.5 encrypts credentials at rest with Windows DPAPI (session, API token, quick-login passwords), requires a server-verified TOTP code to enable 2FA, fixes the Spy Jam error-boundary crash caused by a memoised handler facade, and makes Spytify Artist tracks inherit album artwork for the player, queue and offline downloads.
 
 ## 🚀 v1.5.0 — Pure Obsidian Redesign, Discord-style Spy Jam & Silky Timeline
 
@@ -71,7 +71,7 @@
 - **Community**: tách `CommunityShared` (1.156 dòng), `CommunityMessageUtils`, `MemberRow`, `MemberSectionHeader`, `MembersRail`, `ServerMessageItem`, `DmMessageItem`, `DmComposer`, `CommunityPlusMenu`; 6 hook miền (`useChatMessages`, `useServersState`, `useMemberSections`, ...); member list chia nhóm chạy bằng Rust.
 - **Chống spam OTP email**: endpoint `api/otp.js` giới hạn theo IP (3/phút) và email (1/30s, 5/giờ) + cooldown 30s phía client (giữ qua reload).
 - **Test**: **300/300** frontend + **13/13** Rust unit test (`cargo test`).
-## ⚡ v1.5.6 — Liquid Glass, installer nhẹ hơn 60% & khởi động nhanh hơn
+## ⚡ v1.5.4 — Liquid Glass, installer nhẹ hơn 60% & khởi động nhanh hơn
 
 - **Liquid Glass theme**: lớp kính mờ cho Splash screen, Spytify Catalog và thanh điều khiển MV; đồng bộ biến thể sáng/tối và màu nền (theme-init) để tránh nháy trắng khi mở app.
 - **Installer/bundle nhẹ hơn ~60%**: dist giảm **12.1MB → 4.8MB** — bỏ 4 ảnh preview (~6MB) khỏi payload app, nén spytify-logo.png 726KB → 34KB và logo Spy Jam 93KB → 11KB.
@@ -80,17 +80,15 @@
 - **Test**: **301/301** frontend + **13/13** Rust unit test.
 
 
-> **v1.5.5 là bản ổn định (stable)** được giữ lại trên GitHub làm bản dự phòng; **v1.5.6 là bản mới** (khôi phục thiết kế Liquid Glass + fix AppImage Linux).
+> **v1.5.6 là bản ổn định (stable)** — bản phát hành mới nhất trên GitHub.
 
-## ⬇️ Tải xuống / Downloads (v1.5.6 — bản mới)
+## ⬇️ Tải xuống / Downloads (Stable · v1.5.6)
 
-| Nền tảng | Bản mới v1.5.6 |
+| Nền tảng | Bản ổn định (Stable · v1.5.6) |
 | :--- | :--- |
 | **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_x64_en-US.msi) |
 | **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_universal.app.tar.gz) |
 | **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.6) (assets trong release) |
-
-> 🛡️ Bản ổn định (stable) dự phòng: **v1.5.5** — [tải tại đây](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.5).
 
 ## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
 

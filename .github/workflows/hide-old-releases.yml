@@ -6,7 +6,7 @@ on:
       keep_count:
         description: 'Number of latest published releases to keep'
         required: false
-        default: '2'
+        default: '1'
         type: string
   release:
     types: [published]
@@ -34,11 +34,11 @@ jobs:
       - name: Delete old published releases and archived drafts
         uses: actions/github-script@v7
         env:
-          KEEP_COUNT: ${{ github.event.inputs.keep_count || '2' }}
+          KEEP_COUNT: ${{ github.event.inputs.keep_count || '1' }}
         with:
           script: |
-            const rawKeep = parseInt(process.env.KEEP_COUNT || '2', 10);
-            const keepCount = Math.max(1, Number.isFinite(rawKeep) ? rawKeep : 2);
+            const rawKeep = parseInt(process.env.KEEP_COUNT || '1', 10);
+            const keepCount = Math.max(1, Number.isFinite(rawKeep) ? rawKeep : 1);
             const { owner, repo } = context.repo;
 
             const releases = await github.paginate(github.rest.repos.listReleases, {
@@ -88,9 +88,9 @@ jobs:
               return;
             }
 
-            // Keep the previous stable builds on GitHub on purpose: v1.5.5 is
-            // the current stable fallback and v1.5.4 the older backup.
-            const PROTECTED_TAGS = new Set(['v1.5.4', 'v1.5.5']);
+            // Keep the current stable build on GitHub as the fallback when a
+            // newer release is published.
+            const PROTECTED_TAGS = new Set(['v1.5.6']);
             const kept = published.slice(0, keepCount);
             const oldPublished = published.slice(keepCount).filter(
               (r) => !PROTECTED_TAGS.has(String(r.tag_name || '').trim())
