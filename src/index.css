@@ -1328,15 +1328,15 @@ html.christmas-theme:not(.light-mode) .border-white\/10:where(:not([data-keep-da
 }
 
 html.liquid-glass:not(.light-mode) {
-  --lg-canvas-base: #060911;
-  --lg-main-bg: rgba(9, 12, 20, 0.40);
-  --lg-chrome-bg: rgba(16, 20, 32, 0.54);
-  --lg-surface-bg: rgba(24, 29, 44, 0.48);
-  --lg-elevated-bg: rgba(34, 40, 58, 0.58);
+  --lg-canvas-base: #07070a;
+  --lg-main-bg: rgba(10, 10, 14, 0.36);
+  --lg-chrome-bg: rgba(16, 16, 21, 0.52);
+  --lg-surface-bg: rgba(24, 24, 30, 0.46);
+  --lg-elevated-bg: rgba(36, 36, 44, 0.56);
   --lg-hover-bg: rgba(255, 255, 255, 0.11);
-  --lg-modal-bg: rgba(14, 17, 27, 0.82);
-  --lg-popover-bg: rgba(12, 15, 24, 0.86);
-  --lg-loading-bg: rgba(8, 11, 20, 0.46);
+  --lg-modal-bg: rgba(16, 16, 22, 0.82);
+  --lg-popover-bg: rgba(14, 14, 20, 0.86);
+  --lg-loading-bg: rgba(10, 10, 14, 0.46);
   --lg-border: rgba(255, 255, 255, 0.14);
   --lg-border-strong: rgba(255, 255, 255, 0.24);
   --lg-specular: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
@@ -1472,6 +1472,7 @@ html.liquid-glass .bg-zinc-800:where(:not([data-keep-dark="true"], [data-keep-da
 html.liquid-glass [class^="bg-zinc-800/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 html.liquid-glass [class*=" bg-zinc-800/"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 html.liquid-glass.light-mode .bg-white:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
+html.liquid-glass.light-mode .bg-white\/90:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 html.liquid-glass.light-mode .bg-\[\#f6f4ef\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)),
 html.liquid-glass.light-mode .bg-\[\#f4f2ec\]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
   background-color: var(--lg-elevated-bg) !important;
@@ -1553,6 +1554,317 @@ html.liquid-glass textarea:where(:not([data-keep-dark="true"], [data-keep-dark="
   box-shadow: var(--lg-specular), 0 0 0 2px rgba(var(--accent-color-rgb, 56, 189, 248), 0.18) !important;
 }
 
+/* Liquid Glass Home Hero Banner (Obsidian Glass & Crystal Frost) */
+.spytify-hero-glass-sheen {
+  opacity: 0;
+}
+
+html.liquid-glass:not(.light-mode) .spytify-hero-banner {
+  background: rgba(18, 18, 24, 0.34) !important;
+  backdrop-filter: blur(32px) saturate(195%) brightness(1.06) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(195%) brightness(1.06) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 24px 60px rgba(0, 0, 0, 0.42) !important;
+}
+
+html.liquid-glass:not(.light-mode) .spytify-hero-banner .opacity-20.spytify-hero-ambient-img {
+  opacity: 0.34;
+}
+
+html.liquid-glass:not(.light-mode) .spytify-hero-scrim-primary {
+  background: linear-gradient(108deg, rgba(10, 10, 16, 0.54) 0%, rgba(12, 12, 18, 0.26) 56%, rgba(10, 10, 16, 0.14) 100%) !important;
+}
+
+html.liquid-glass:not(.light-mode) .spytify-hero-scrim-secondary {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, transparent 45%, rgba(8, 8, 12, 0.34) 100%) !important;
+}
+
+html.liquid-glass:not(.light-mode) .spytify-hero-glass-sheen {
+  opacity: 1;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 30%, transparent 56%, rgba(255, 255, 255, 0.05) 100%);
+}
+
+html.liquid-glass:not(.light-mode) .spytify-hero-pill,
+html.liquid-glass:not(.light-mode) .spytify-hero-secondary-btn,
+html.liquid-glass:not(.light-mode) .spytify-hero-dots {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+  border-color: rgba(255, 255, 255, 0.20) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+
+html.liquid-glass:not(.light-mode) .spytify-hero-poster {
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.26) !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-banner {
+  background: rgba(255, 255, 255, 0.50) !important;
+  backdrop-filter: blur(32px) saturate(190%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(190%) brightness(1.04) !important;
+  border-color: rgba(255, 255, 255, 0.88) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 20px 48px rgba(15, 23, 42, 0.12) !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-scrim-primary {
+  background: linear-gradient(108deg, rgba(255, 255, 255, 0.62) 0%, rgba(244, 248, 255, 0.36) 56%, rgba(235, 243, 255, 0.22) 100%) !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-scrim-secondary {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, transparent 48%, rgba(15, 23, 42, 0.04) 100%) !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-glass-sheen {
+  opacity: 1;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.12) 34%, transparent 60%);
+}
+
+html.liquid-glass.light-mode .spytify-hero-title {
+  color: #0f172a !important;
+  filter: none !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-meta,
+html.liquid-glass.light-mode .spytify-hero-meta span {
+  color: #334155 !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-meta strong,
+html.liquid-glass.light-mode .spytify-hero-meta svg {
+  color: #0f172a !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-pill,
+html.liquid-glass.light-mode .spytify-hero-secondary-btn,
+html.liquid-glass.light-mode .spytify-hero-dots {
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.94) !important;
+  color: #0f172a !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 4px 12px rgba(15, 23, 42, 0.06) !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-dot-idle {
+  background-color: rgba(15, 23, 42, 0.24) !important;
+}
+
+html.liquid-glass.light-mode .spytify-hero-poster {
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.92) !important;
+}
+
+/* Home Hero Banner variants: Obsidian Dark, Light Dossier, Christmas Dark & Christmas Light */
+html:not(.light-mode):not(.christmas-theme):not(.liquid-glass) .spytify-hero-banner {
+  background: #0a0a0d !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 20px 50px rgba(0, 0, 0, 0.68) !important;
+}
+
+html:not(.light-mode):not(.christmas-theme):not(.liquid-glass) .spytify-hero-scrim-primary {
+  background: linear-gradient(108deg, rgba(6, 6, 8, 0.95) 0%, rgba(10, 10, 12, 0.88) 55%, rgba(13, 13, 16, 0.76) 100%) !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-banner {
+  background: #f5f2eb !important;
+  border-color: #d8d3c8 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 14px 36px rgba(31, 36, 45, 0.08), 0 2px 6px rgba(31, 36, 45, 0.04) !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-banner .opacity-20.spytify-hero-ambient-img {
+  opacity: 0.14;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-scrim-primary {
+  background: linear-gradient(108deg, rgba(246, 243, 236, 0.94) 0%, rgba(244, 240, 232, 0.84) 55%, rgba(238, 233, 223, 0.68) 100%) !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-scrim-secondary {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, transparent 45%, rgba(31, 36, 45, 0.04) 100%) !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-title {
+  color: #1f242d !important;
+  filter: none !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-meta,
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-meta span {
+  color: #434a56 !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-meta strong,
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-meta svg {
+  color: #1f242d !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-pill,
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-secondary-btn,
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-dots {
+  background-color: rgba(255, 255, 255, 0.80) !important;
+  border-color: #d8d3c8 !important;
+  color: #1f242d !important;
+  box-shadow: 0 2px 8px rgba(31, 36, 45, 0.05) !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-secondary-btn:hover {
+  background-color: #e5e1d8 !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-dot-idle {
+  background-color: rgba(31, 36, 45, 0.24) !important;
+}
+
+html.light-mode:not(.christmas-theme):not(.liquid-glass) .spytify-hero-poster {
+  box-shadow: 0 16px 36px rgba(31, 36, 45, 0.18), 0 0 0 1px rgba(31, 36, 45, 0.10) !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-banner {
+  background: #091a14 !important;
+  border-color: rgba(52, 211, 153, 0.20) !important;
+  box-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.16), 0 20px 52px rgba(2, 10, 7, 0.72) !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-scrim-primary {
+  background: linear-gradient(108deg, rgba(6, 19, 14, 0.94) 0%, rgba(9, 27, 20, 0.84) 55%, rgba(12, 34, 25, 0.70) 100%) !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-scrim-secondary {
+  background: radial-gradient(ellipse 60% 55% at 15% 0%, rgba(251, 191, 36, 0.11), transparent 65%), radial-gradient(ellipse 55% 60% at 88% 100%, rgba(220, 38, 38, 0.10), transparent 65%), linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, transparent 45%, rgba(4, 13, 10, 0.82) 100%) !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-title {
+  color: #f0f9f4 !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-meta,
+html.christmas-theme:not(.light-mode) .spytify-hero-meta span {
+  color: #a8cbb9 !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-meta strong,
+html.christmas-theme:not(.light-mode) .spytify-hero-meta svg {
+  color: #f0f9f4 !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-pill,
+html.christmas-theme:not(.light-mode) .spytify-hero-secondary-btn,
+html.christmas-theme:not(.light-mode) .spytify-hero-dots {
+  background-color: rgba(16, 42, 32, 0.78) !important;
+  border-color: rgba(52, 211, 153, 0.22) !important;
+  color: #e6f0eb !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-secondary-btn:hover {
+  background-color: rgba(23, 58, 44, 0.92) !important;
+  border-color: rgba(251, 191, 36, 0.34) !important;
+}
+
+html.christmas-theme:not(.light-mode) .spytify-hero-poster {
+  box-shadow: 0 18px 44px rgba(2, 10, 7, 0.72), 0 0 0 1px rgba(251, 191, 36, 0.22) !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-banner {
+  background: #f6fafe !important;
+  border-color: #c5d6e8 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 16px 40px rgba(20, 34, 44, 0.10) !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-banner .opacity-20.spytify-hero-ambient-img {
+  opacity: 0.14;
+}
+
+html.christmas-theme.light-mode .spytify-hero-scrim-primary {
+  background: linear-gradient(108deg, rgba(247, 250, 253, 0.94) 0%, rgba(239, 246, 252, 0.84) 56%, rgba(226, 237, 248, 0.68) 100%) !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-scrim-secondary {
+  background: radial-gradient(ellipse 55% 55% at 14% 0%, rgba(16, 185, 129, 0.09), transparent 65%), radial-gradient(ellipse 50% 55% at 90% 100%, rgba(220, 38, 38, 0.07), transparent 65%), linear-gradient(180deg, rgba(255, 255, 255, 0.60) 0%, transparent 50%, rgba(20, 34, 44, 0.04) 100%) !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-title {
+  color: #14222c !important;
+  filter: none !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-meta,
+html.christmas-theme.light-mode .spytify-hero-meta span {
+  color: #394b5c !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-meta strong,
+html.christmas-theme.light-mode .spytify-hero-meta svg {
+  color: #14222c !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-pill,
+html.christmas-theme.light-mode .spytify-hero-secondary-btn,
+html.christmas-theme.light-mode .spytify-hero-dots {
+  background-color: rgba(255, 255, 255, 0.84) !important;
+  border-color: #c5d6e8 !important;
+  color: #14222c !important;
+  box-shadow: 0 2px 8px rgba(20, 34, 44, 0.06) !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-secondary-btn:hover {
+  background-color: #e2ebf4 !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-dot-idle {
+  background-color: rgba(20, 34, 44, 0.24) !important;
+}
+
+html.christmas-theme.light-mode .spytify-hero-poster {
+  box-shadow: 0 16px 36px rgba(20, 34, 44, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.90) !important;
+}
+
+/* Subtle inset tapered hairline dividers for grouped Settings cards */
+.spytify-settings-list > :not([hidden]) ~ :not([hidden]) {
+  position: relative;
+}
+
+.spytify-settings-list > :not([hidden]) ~ :not([hidden])::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 8%,
+    rgba(255, 255, 255, 0.08) 92%,
+    transparent 100%
+  );
+}
+
+.light-mode .spytify-settings-list > :not([hidden]) ~ :not([hidden])::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(15, 23, 42, 0.08) 8%,
+    rgba(15, 23, 42, 0.08) 92%,
+    transparent 100%
+  );
+}
+
+html.liquid-glass:not(.light-mode) .spytify-settings-list > :not([hidden]) ~ :not([hidden])::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.11) 10%,
+    rgba(255, 255, 255, 0.11) 90%,
+    transparent 100%
+  );
+}
+
+html.liquid-glass.light-mode .spytify-settings-list > :not([hidden]) ~ :not([hidden])::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(15, 23, 42, 0.09) 10%,
+    rgba(15, 23, 42, 0.09) 90%,
+    transparent 100%
+  );
+}
+
 /* Reduced transparency / low-power / legacy WebKit opaque glass fallback */
 @media (prefers-reduced-transparency: reduce) {
   html.liquid-glass:not(.light-mode) {
@@ -1582,8 +1894,17 @@ html.liquid-glass textarea:where(:not([data-keep-dark="true"], [data-keep-dark="
     -webkit-backdrop-filter: none !important;
   }
 
-  .spytify-liquid-backdrop {
+  .spytify-liquid-backdrop,
+  .spytify-hero-glass-sheen {
     display: none !important;
+  }
+
+  html.liquid-glass:not(.light-mode) .spytify-hero-banner {
+    background: #12141c !important;
+  }
+
+  html.liquid-glass.light-mode .spytify-hero-banner {
+    background: #f2f6fc !important;
   }
 }
 
@@ -1610,8 +1931,20 @@ html.low-power-mode.liquid-glass.light-mode,
 }
 
 html.low-power-mode .spytify-liquid-backdrop,
-.legacy-webkit .spytify-liquid-backdrop {
+.legacy-webkit .spytify-liquid-backdrop,
+html.low-power-mode .spytify-hero-glass-sheen,
+.legacy-webkit .spytify-hero-glass-sheen {
   display: none !important;
+}
+
+html.low-power-mode.liquid-glass:not(.light-mode) .spytify-hero-banner,
+.legacy-webkit.liquid-glass:not(.light-mode) .spytify-hero-banner {
+  background: #12141c !important;
+}
+
+html.low-power-mode.liquid-glass.light-mode .spytify-hero-banner,
+.legacy-webkit.liquid-glass.light-mode .spytify-hero-banner {
+  background: #f2f6fc !important;
 }
 
 
