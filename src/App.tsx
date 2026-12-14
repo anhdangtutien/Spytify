@@ -91,6 +91,9 @@ const SpyJamReadySignal: React.FC<{ onReady: () => void; onUnmount?: () => void 
   }, [onReady, onUnmount]);
   return null;
 };
+
+// Minimum time the Spy Jam loading screen stays visible when entering the view.
+const SPYJAM_MIN_LOADING_MS = 1500;
 import { checkGitHubUpdate, checkStartupUpdatePolicy, evaluateUpdatePolicy, isStartupUpdateNotifyEnabled, UpdateInfo, CURRENT_VERSION, compareSemver } from './services/updater';
 
 const loadCommunityViewModule = () => import('./components/CommunityView');
@@ -454,6 +457,7 @@ export default function App() {
   const [isSpyJamSplashReady, setIsSpyJamSplashReady] = useState<boolean>(false);
   const prevMountedCommunityRef = useRef<boolean>(hasMountedCommunity);
   const isSpyJamMountedReadyRef = useRef<boolean>(false);
+  const spyJamSplashStartedAtRef = useRef<number>(0);
   const spyJamSplashTimersRef = useRef<{ fade?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
 
   const clearSpyJamSplashTimers = useCallback(() => {
@@ -477,7 +481,9 @@ export default function App() {
 
   const handleSpyJamReady = useCallback(() => {
     isSpyJamMountedReadyRef.current = true;
-    scheduleSpyJamSplashDismiss(60, 200);
+    const startedAt = spyJamSplashStartedAtRef.current || Date.now();
+    const remainingMs = Math.max(0, SPYJAM_MIN_LOADING_MS - (Date.now() - startedAt));
+    scheduleSpyJamSplashDismiss(remainingMs, remainingMs + 200);
   }, [scheduleSpyJamSplashDismiss]);
 
   const handleSpyJamUnmount = useCallback(() => {
@@ -505,11 +511,16 @@ export default function App() {
     const prev = prevMountedCommunityRef.current;
     prevMountedCommunityRef.current = hasMountedCommunity;
     if (!prev && hasMountedCommunity) {
+      spyJamSplashStartedAtRef.current = Date.now();
       setIsSpyJamSplashFading(false);
       setIsSpyJamSplashReady(false);
       setShowSpyJamSplash(true);
       if (isSpyJamMountedReadyRef.current) {
-        scheduleSpyJamSplashDismiss(40, 180);
+        const remainingMs = Math.max(
+          0,
+          SPYJAM_MIN_LOADING_MS - (Date.now() - spyJamSplashStartedAtRef.current)
+        );
+        scheduleSpyJamSplashDismiss(remainingMs, remainingMs + 200);
       } else {
         clearSpyJamSplashTimers();
         // Safety fallback so splash can never hang indefinitely
@@ -521,6 +532,7 @@ export default function App() {
       }
     } else if (prev && !hasMountedCommunity) {
       isSpyJamMountedReadyRef.current = false;
+      spyJamSplashStartedAtRef.current = 0;
       clearSpyJamSplashTimers();
       setIsSpyJamSplashFading(false);
       setIsSpyJamSplashReady(false);
