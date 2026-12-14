@@ -1,34 +1,57 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.5.6 Update · Security & Stability Edition)
+# 🕵️‍♂️ Spytify — Spy Music (v1.5.7 Update · Linux Portable & Stability Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.5.6_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.5.7_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_&_CHRISTMAS-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-AUDIO_&_MP4_VIDEO-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.6 Update.**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.7 Update.**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [v1.5.6 highlights](#v1-5-6)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [v1.5.7 highlights](#v1-5-7)
+
+<a id="v1-5-7"></a>
+## 🐧 v1.5.7 — Fix triệt để Linux + bản ổn định
+
+- **Linux portable (khuyến nghị — không cần FUSE):** tải `Spytify_1.5.7_linux-x64-portable.tar.gz`, giải nén và chạy:
+
+  ```bash
+  tar -xzf Spytify_1.5.7_linux-x64-portable.tar.gz
+  ./Spytify-1.5.7-linux-x64/Spytify.sh
+  ```
+
+  Gói đã kèm WebKitGTK, không cần cài đặt, không cần `libfuse2`, chạy trên Ubuntu 22.04+ / Mint 21+.
+- **AppImage:** vẫn phát hành; cần `sudo apt install libfuse2` rồi `chmod +x Spytify_1.5.7_amd64.AppImage && ./Spytify_1.5.7_amd64.AppImage`, hoặc `./Spytify_1.5.7_amd64.AppImage --appimage-extract-and-run` nếu không có FUSE2.
+- **.deb:** `sudo apt install libwebkit2gtk-4.1-0 && sudo apt install ./Spytify_1.5.7_amd64.deb`.
+- **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable — trước đây chỉ bật cho AppImage); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
+- **Tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
+- **Gồm các nâng cấp trước đó:** Home gọn hơn (bỏ Weekly Mix, tối đa 10 thẻ, carousel chỉ dùng nút mũi tên, ribbon chỉ tên artist), badge **LIVE** thay cho `00:00`, tải MP4 hàng loạt báo đúng trạng thái từng bài, nhấn **tick xanh** để tải lại MP4, Spy Jam giữ loading tới khi đồng bộ cloud xong + đối chiếu local/cloud, bộ lọc Daily/Top Mix không còn live/radio.
+- **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
 
 <a id="v1-5-6"></a>
 ## 🎨🐧 v1.5.6 — Khôi phục thiết kế Liquid Glass + fix AppImage Linux
 
 - **Khôi phục thiết kế banner Home:** các lớp CSS của bản thiết kế **Liquid Glass / hero glass sheen** (`spytify-hero-banner`, `spytify-hero-glass-sheen`, `spytify-liquid-backdrop`, `spytify-settings-list`) từng bị bỏ sót khi commit nên bản build trước đó hiển thị banner Home và panel Settings **không có hiệu ứng kính**. Bản này đưa toàn bộ CSS + test tương phản light-mode vào build.
-- **Fix Linux AppImage**: bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi app chạy từ AppImage (chỉ Linux, và chỉ khi người dùng chưa tự đặt biến môi trường) — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ (Mint 20.4 XFCE, Ubuntu 20.04…) do WebKitGTK đóng gói sẵn không tương thích DMA-BUF renderer của driver.
+- **Fix Linux AppImage**: bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi app chạy từ AppImage (chỉ Linux, và chỉ khi người dùng chưa tự đặt biến môi trường) — khắc phục lỗi cửa sổ chỉ vẽ khung splash rồi đứng hình trên X11 + Mesa cũ do WebKitGTK đóng gói sẵn không tương thích DMA-BUF renderer của driver.
 - **Cài trên Linux:**
 
   ```bash
-  # AppImage (khuyến nghị cho Mint 20.4 / Ubuntu 20.04)
+  # AppImage — cần FUSE2 (Ubuntu 22.04+ / Mint 21+; build trên Ubuntu 22.04 nên không chạy trên Ubuntu 20.04 / Mint 20.x)
+  sudo apt install libfuse2
   chmod +x Spytify_1.5.6_amd64.AppImage && ./Spytify_1.5.6_amd64.AppImage
 
-  # .deb (cần Ubuntu 22.04+ / Mint 21+ vì dùng libwebkit2gtk-4.1-0 của hệ thống)
+  # Không cài được FUSE2 / AppImage không mở: chạy giải nén trực tiếp
+  ./Spytify_1.5.6_amd64.AppImage --appimage-extract-and-run
+
+  # .deb (Ubuntu 22.04+ / Mint 21+; cần libwebkit2gtk-4.1-0 của hệ thống)
+  sudo apt install libwebkit2gtk-4.1-0
   sudo apt install ./Spytify_1.5.6_amd64.deb
   ```
 
-- Nếu vẫn trắng/đứng hình: chạy `WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Spytify_1.5.6_amd64.AppImage` rồi gửi log terminal (app cũng ghi lỗi frontend vào `~/.local/share/snutify/frontend-errors.log`).
+- Nếu vẫn trắng/đứng hình: chạy `WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Spytify_1.5.6_amd64.AppImage` (hoặc `LIBGL_ALWAYS_SOFTWARE=1 …`) rồi gửi log terminal (app cũng ghi lỗi frontend vào `~/.local/share/snutify/frontend-errors.log`).
 - Giữ nguyên toàn bộ thay đổi bảo mật/hiệu năng của v1.5.5 (DPAPI credential vault, 2FA TOTP server-side, fix Spy Jam, bìa Spytify Artist, tối ưu hiệu năng).
 
 🇬🇧 **English:** v1.5.6 restores the Liquid Glass hero banner / liquid backdrop / Settings styles that were missing from previous builds and disables WebKitGTK's DMA-BUF renderer for AppImage runs so the Linux app no longer freezes on the splash screen.
@@ -80,15 +103,15 @@
 - **Test**: **301/301** frontend + **13/13** Rust unit test.
 
 
-> **v1.5.6 là bản ổn định (stable)** — bản phát hành mới nhất trên GitHub.
+> **v1.5.7 là bản ổn định (stable)** — bản phát hành mới nhất trên GitHub; v1.5.6 được giữ làm bản dự phòng.
 
-## ⬇️ Tải xuống / Downloads (Stable · v1.5.6)
+## ⬇️ Tải xuống / Downloads (Stable · v1.5.7)
 
-| Nền tảng | Bản ổn định (Stable · v1.5.6) |
+| Nền tảng | Bản ổn định (Stable · v1.5.7) |
 | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_1.5.6_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.6/Spytify_universal.app.tar.gz) |
-| **Linux** | [AppImage / .deb](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.6) (assets trong release) |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.7/Spytify_1.5.7_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.7/Spytify_1.5.7_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.7/Spytify_1.5.7_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.7/Spytify_universal.app.tar.gz) |
+| **Linux** | [Portable tar.gz (khuyên dùng, không cần FUSE)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.7/Spytify_1.5.7_linux-x64-portable.tar.gz) · [AppImage](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.7/Spytify_1.5.7_amd64.AppImage) · [.deb](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.7/Spytify_1.5.7_amd64.deb) · [Release page](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.7) |
 
 ## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
 

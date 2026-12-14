@@ -251,6 +251,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   isDesktopHostOnline = false,
   onBackgroundActivityChange,
   onUnreadCountChange,
+  onInitialDataReady,
   externalAcceptedInvite,
   onConsumeExternalInvite,
   externalDismissInviteNonce,
@@ -264,6 +265,21 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   onBackgroundActivityChangeRef.current = onBackgroundActivityChange;
   const onUnreadCountChangeRef = useRef(onUnreadCountChange);
   onUnreadCountChangeRef.current = onUnreadCountChange;
+  const onInitialDataReadyRef = useRef(onInitialDataReady);
+  onInitialDataReadyRef.current = onInitialDataReady;
+  const initialDataReadySignalledRef = useRef(false);
+  const initialDataPartsRef = useRef({ channelMessages: false, communitySync: false });
+  // The Spy Jam loading screen only closes once both the selected server's
+  // cloud messages AND the initial community sync (server list/channels,
+  // profiles, read state, DMs) settled — local cache is shown immediately but
+  // cloud updates win on reconciliation.
+  const signalInitialDataPart = useCallback((part: 'channelMessages' | 'communitySync') => {
+    initialDataPartsRef.current[part] = true;
+    if (initialDataReadySignalledRef.current) return;
+    if (!initialDataPartsRef.current.channelMessages || !initialDataPartsRef.current.communitySync) return;
+    initialDataReadySignalledRef.current = true;
+    onInitialDataReadyRef.current?.();
+  }, []);
   const onConsumeExternalInviteRef = useRef(onConsumeExternalInvite);
   onConsumeExternalInviteRef.current = onConsumeExternalInvite;
   const onVoiceSessionChangeRef = useRef(onVoiceSessionChange);
@@ -2824,7 +2840,12 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   const [bioDraft, setBioDraft] = useState('');
 
   useEffect(() => {
-    if (!currentUser?.id) return;
+    if (!currentUser?.id) {
+      // Guest / signed-out Spy Jam: nothing to reconcile, let the loading screen close.
+      signalInitialDataPart('channelMessages');
+      signalInitialDataPart('communitySync');
+      return;
+    }
     if (typeof currentUser.bio === 'string') {
       setMyBio(currentUser.bio);
       return;
@@ -11581,8 +11602,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       }
     };
 
-    syncCloudProfilesAndFollows();
-    syncIncomingCloudDms(true);
+    // Track both initial syncs so the loading screen can wait for cloud
+    // reconciliation of servers/channels, read state and DMs as well.
+    let initialCommunitySyncPending = 2;
+    const markInitialCommunitySyncDone = () => {
+      initialCommunitySyncPending -= 1;
+      if (initialCommunitySyncPending <= 0) signalInitialDataPart('communitySync');
+    };
+    syncCloudProfilesAndFollows().finally(markInitialCommunitySyncDone);
+    syncIncomingCloudDms(true).finally(markInitialCommunitySyncDone);
     const dmPollTimer = setInterval(() => {
       syncIncomingCloudDms(false);
     }, 10_000);
@@ -12584,9 +12612,15 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
   }, [selectedServer.id, selectedChannel.id]);
 
   useEffect(() => {
-    if (!currentUser || selectedServer.id === 'srv_none') return;
+    if (!currentUser || selectedServer.id === 'srv_none') {
+      signalInitialDataPart('channelMessages');
+      return;
+    }
     const client = getSupabaseClient();
-    if (!client) return;
+    if (!client) {
+      signalInitialDataPart('channelMessages');
+      return;
+    }
 
     const currentSrvId = selectedServer.id;
     if (
@@ -12897,6 +12931,8 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       if (cloudNeedsMemberSync) {
         pushCloudServer(mergedSrv).catch(() => {});
       }
+    }).catch(() => {}).finally(() => {
+      signalInitialDataPart('channelMessages');
     });
 
     const channelTopic = `spytify_server_${selectedServer.id}`;

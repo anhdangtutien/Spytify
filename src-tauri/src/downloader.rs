@@ -552,7 +552,12 @@ dir.join("Spytify-dl.exe.tmp"),
         Ok(dest)
     }
 
-    fn find_downloaded_file(target_dir: &Path, base_filename: &str, prefer_video: bool) -> Option<PathBuf> {
+    fn find_downloaded_file(
+        target_dir: &Path,
+        base_filename: &str,
+        prefer_video: bool,
+        since: Option<std::time::SystemTime>,
+    ) -> Option<PathBuf> {
         let candidates = if prefer_video {
             vec![
                 target_dir.join(format!("{}.mp4", base_filename)),
@@ -580,7 +585,9 @@ dir.join("Spytify-dl.exe.tmp"),
             &["m4a", "mp3", "webm", "opus", "aac", "flac"]
         };
 
-        // Fallback: check any recently created media file in target_dir within 60 seconds
+        // Fallback: only accept a media file written for THIS download. Without
+        // the `since` guard a failed batch item could silently reuse the
+        // previous item's freshly downloaded file.
         if let Ok(entries) = fs::read_dir(target_dir) {
             let now = std::time::SystemTime::now();
             let mut recent_files: Vec<(PathBuf, std::time::Duration)> = Vec::new();
@@ -590,10 +597,13 @@ dir.join("Spytify-dl.exe.tmp"),
                 if allowed_exts.contains(&ext.as_str()) {
                     if let Ok(meta) = entry.metadata() {
                         if let Ok(modified) = meta.modified() {
-                            if let Ok(elapsed) = now.duration_since(modified) {
-                                if elapsed.as_secs() < 60 {
-                                    recent_files.push((path, elapsed));
-                                }
+                            let recent_enough = match since {
+                                Some(started) => modified >= started,
+                                None => now.duration_since(modified).map(|e| e.as_secs() < 60).unwrap_or(false),
+                            };
+                            if recent_enough {
+                                let elapsed = now.duration_since(modified).unwrap_or_default();
+                                recent_files.push((path, elapsed));
                             }
                         }
                     }
@@ -739,6 +749,7 @@ dir.join("Spytify-dl.exe.tmp"),
                 args.push("--".to_string());
                 args.push(yt_url);
 
+                let download_started_at = std::time::SystemTime::now();
                 let mut cmd = AsyncCommand::new(&ytdlp);
                 cmd.args(&args);
                 cmd.stdin(std::process::Stdio::null());
@@ -761,12 +772,6 @@ dir.join("Spytify-dl.exe.tmp"),
                     }
                 };
 
-                // Locate the downloaded file
-                let prefer_video = mode == DownloadMode::VideoMp4;
-                if let Some(dest_file) = Self::find_downloaded_file(&target_dir, &base_filename, prefer_video) {
-                    return Self::make_local_track(&dest_file, track, cover_ref);
-                }
-
                 if !output.status.success() {
                     let stderr = String::from_utf8_lossy(&output.stderr);
                     if mode == DownloadMode::VideoMp4
@@ -782,6 +787,17 @@ dir.join("Spytify-dl.exe.tmp"),
                     return Err(format!("Lỗi tải YouTube: {}", error_line));
                 }
 
+                // Locate the downloaded file (only after yt-dlp reported success).
+                let prefer_video = mode == DownloadMode::VideoMp4;
+                if let Some(dest_file) = Self::find_downloaded_file(
+                    &target_dir,
+                    &base_filename,
+                    prefer_video,
+                    Some(download_started_at),
+                ) {
+                    return Self::make_local_track(&dest_file, track, cover_ref);
+                }
+
                 Err("Không tìm thấy file sau khi tải về hoàn tất.".to_string())
             }
             TrackSource::SoundCloud => {
@@ -792,6 +808,7 @@ dir.join("Spytify-dl.exe.tmp"),
                     let out_template = target_dir.join(format!("{}.%(ext)s", base_filename));
                     let out_template_str = out_template.to_string_lossy().to_string();
 
+                    let download_started_at = std::time::SystemTime::now();
                     let mut cmd = AsyncCommand::new(&ytdlp);
                     cmd.args(&[
                         "-f", "ba[ext=m4a]/ba[ext=mp3]/ba",
@@ -813,13 +830,18 @@ dir.join("Spytify-dl.exe.tmp"),
 
                     let output_res = tokio::time::timeout(std::time::Duration::from_secs(45), cmd.output()).await;
                     if let Ok(Ok(out)) = output_res {
-                        if let Some(dest_file) = Self::find_downloaded_file(&target_dir, &base_filename, false) {
-                            return Self::make_local_track(&dest_file, track, cover_ref);
-                        }
                         if !out.status.success() {
                             let stderr = String::from_utf8_lossy(&out.stderr);
                             let err_line = stderr.lines().find(|l| l.contains("ERROR:")).unwrap_or("Lỗi tải SoundCloud");
                             return Err(err_line.to_string());
+                        }
+                        if let Some(dest_file) = Self::find_downloaded_file(
+                            &target_dir,
+                            &base_filename,
+                            false,
+                            Some(download_started_at),
+                        ) {
+                            return Self::make_local_track(&dest_file, track, cover_ref);
                         }
                     }
                 }
@@ -1091,11 +1113,45 @@ mod tests {
         fs::write(&m4a_path, b"audio-stub").expect("write m4a");
         fs::write(&mp4_path, b"video-stub").expect("write mp4");
 
-        let picked_video = Downloader::find_downloaded_file(&dir, base, true).expect("video file");
+        let picked_video = Downloader::find_downloaded_file(&dir, base, true, None).expect("video file");
         assert_eq!(picked_video, mp4_path);
 
-        let picked_audio = Downloader::find_downloaded_file(&dir, base, false).expect("audio file");
+        let picked_audio = Downloader::find_downloaded_file(&dir, base, false, None).expect("audio file");
         assert_eq!(picked_audio, m4a_path);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_downloaded_file_does_not_reuse_previous_batch_file() {
+        use std::fs;
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(1);
+        let dir = std::env::temp_dir().join(format!("spytify_dl_batch_test_{}", nonce));
+        fs::create_dir_all(&dir).expect("create temp test dir");
+
+        // A previous batch item already wrote a recent MP4 into the folder.
+        let previous = dir.join("Artist A - Song A.mp4");
+        fs::write(&previous, b"previous-video").expect("write previous mp4");
+
+        // The next item starts later and its own file is missing: the fallback
+        // must NOT hand back the previous item's file.
+        let batch_started = SystemTime::now() + Duration::from_secs(2);
+        let reused = Downloader::find_downloaded_file(
+            &dir,
+            "Artist B - Song B",
+            true,
+            Some(batch_started),
+        );
+        assert!(reused.is_none());
+
+        // The explicit legacy fallback (no lower bound) still finds recent files.
+        let legacy = Downloader::find_downloaded_file(&dir, "Artist B - Song B", true, None);
+        assert_eq!(legacy, Some(previous));
 
         let _ = fs::remove_dir_all(&dir);
     }

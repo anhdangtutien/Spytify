@@ -32,7 +32,7 @@ jobs:
             const groups = {
               'SHA256SUMS-windows.txt': /\.(exe|msi)$/i,
               'SHA256SUMS-macos.txt': /\.dmg$/i,
-              'SHA256SUMS-linux.txt': /\.(AppImage|deb)$/i,
+              'SHA256SUMS-linux.txt': /\.(AppImage|deb|tar\.gz)$/i,
             };
 
             for (const [sumsName, pattern] of Object.entries(groups)) {

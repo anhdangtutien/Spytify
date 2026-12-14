@@ -14,6 +14,8 @@ import {
 } from '../utils/playlistImportMatch';
 import { LanguageCode, getTranslation } from '../locales/i18n';
 import { YoutubeIcon, SpotifyIcon, SoundCloudIcon, AudiusIcon } from './Icons';
+import { SourceBadge } from './SourceBadge';
+import { isTrackLiveBroadcast } from '../utils/liveTrack';
 
 interface AlbumsViewProps {
   albums: UserAlbum[];
@@ -2234,7 +2236,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                 isLight ? 'text-slate-600' : 'text-zinc-400'
                               }`}
                             >
-                              {formatTrackDuration(track.duration_secs)}
+                              {isTrackLiveBroadcast(track) ? (
+                                <span className="inline-flex justify-end">
+                                  <SourceBadge kind="live" label="LIVE" size="sm" />
+                                </span>
+                              ) : (
+                                formatTrackDuration(track.duration_secs)
+                              )}
                             </span>
 
                             {/* Cell 7: Row Actions */}

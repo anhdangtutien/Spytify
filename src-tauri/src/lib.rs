@@ -4121,18 +4121,82 @@ fn history_to_search_result(h: &serde_json::Value) -> Option<serde_json::Value> 
 }
 
 fn is_music_only(item: &serde_json::Value) -> bool {
-    if item.get("title").and_then(|v| v.as_str()).unwrap_or("").is_empty() { return false; }
-    if item.get("is_live").and_then(|v| v.as_bool()).unwrap_or(false) { return false; }
-    let marker = format!(
-        "{} {}",
-        json_str(item, "title").to_lowercase(),
-        json_str(item, "album").to_lowercase()
-    );
+    // Mirrors `isMusicOnlyMixItem` in `src/utils/weeklyMix.ts`: mixes must keep
+    // real songs only, excluding live broadcasts, 24/7 radio, podcasts and
+    // full-album uploads (the previous inverted check let live streams in and
+    // pushed normal tracks out of the native Rust mix plan).
+    if json_str(item, "title").is_empty() {
+        return false;
+    }
+    if item.get("is_live").and_then(|v| v.as_bool()) == Some(true) {
+        return false;
+    }
+    let title = json_str(item, "title").to_lowercase();
+    let album = json_str(item, "album").to_lowercase();
+    let marker = format!("{} {}", title, album);
     const MARKERS: [&str; 10] = [
-        "live stream", "livestream", "trực tiếp", "24/7", "lofi hip hop radio",
-        "live radio", "radio", "podcast", "full album", "full soundtrack",
+        "live stream",
+        "livestream",
+        "trực tiếp",
+        "24/7",
+        "lofi hip hop radio",
+        "live radio",
+        "radio 📚",
+        "podcast",
+        "full album",
+        "full soundtrack",
     ];
-    MARKERS.iter().any(|m| marker.contains(m))
+    if MARKERS.iter().any(|m| marker.contains(m)) {
+        return false;
+    }
+
+    // Same live-broadcast heuristics as `isTrackLiveBroadcast` for YouTube
+    // items that don't carry an explicit `is_live` flag.
+    let source = {
+        let raw = json_str(item, "source").to_lowercase();
+        if raw.is_empty() { "youtube".to_string() } else { raw }
+    };
+    if source == "youtube" && item.get("is_live").and_then(|v| v.as_bool()).is_none() {
+        if json_str(item, "album") == "On-Demand Music Queue" {
+            return true;
+        }
+        const RECORDED_LIVE_KEYWORDS: [&str; 8] = [
+            "live lounge",
+            "live session",
+            "live at",
+            "live in",
+            "live acoustic",
+            "live version",
+            "live performance",
+            "live cover",
+        ];
+        if RECORDED_LIVE_KEYWORDS.iter().any(|k| title.contains(k)) {
+            return true;
+        }
+        let duration = item.get("duration_secs").and_then(|v| v.as_u64()).unwrap_or(0);
+        if duration == 0 {
+            return false;
+        }
+        if [
+            "24/7",
+            "trực tiếp",
+            "livestream",
+            "live stream",
+            "live radio",
+            "hip hop radio",
+            "lofi radio",
+            "chill radio",
+        ]
+        .iter()
+        .any(|k| title.contains(k))
+        {
+            return false;
+        }
+        if (title.contains("radio") || title.contains("live")) && duration > 7200 {
+            return false;
+        }
+    }
+    true
 }
 
 fn is_music_key(title: &str, artist: &str) -> String {
@@ -6932,12 +6996,13 @@ pub fn run() {
     // AppImage ships its own WebKitGTK build. On some X11 setups (older Mesa,
     // NVIDIA proprietary drivers) the bundled WebKit's DMA-BUF renderer draws
     // one frame and then freezes, leaving the app stuck on the splash screen.
-    // Tauri's Linux graphics guide recommends disabling the DMA-BUF renderer for
-    // AppImage builds; an explicit user override always wins.
+    // Tauri's Linux graphics guide recommends disabling the DMA-BUF renderer;
+    // this now applies to EVERY Linux package (AppImage, .deb, portable tar)
+    // because they all share the same WebKitGTK build. An explicit user override
+    // (WEBKIT_DISABLE_DMABUF_RENDERER=0 or 1) always wins.
     #[cfg(target_os = "linux")]
     {
-        let is_appimage = std::env::var_os("APPIMAGE").is_some();
-        if is_appimage && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         }
     }
@@ -7639,5 +7704,49 @@ mod native_core_tests {
         assert_eq!(recap["peakHour"].as_i64().unwrap(), 9);
         assert_eq!(recap["vibeKey"].as_str().unwrap(), "early_bird");
         assert!(recap["estimatedMinutes"].as_i64().unwrap() > 0);
+    }
+
+    #[test]
+    fn mix_filter_keeps_songs_and_drops_live_streams() {
+        // Regular songs (YouTube/SoundCloud/local) stay in the mix pools.
+        assert!(is_music_only(&json!({
+            "title": "Die With A Smile", "artist": "Lady Gaga", "album": "Single",
+            "duration_secs": 252, "source": "youtube"
+        })));
+        assert!(is_music_only(&json!({
+            "title": "Lofi Chill Beat", "artist": "Artist", "album": "Study",
+            "duration_secs": 180, "source": "soundcloud"
+        })));
+        // A recorded live session is still a regular song.
+        assert!(is_music_only(&json!({
+            "title": "Song (Live at Wembley)", "artist": "Band", "album": "Live at Wembley",
+            "duration_secs": 300, "source": "youtube"
+        })));
+        // Live broadcasts, 24/7 radio, podcasts and full albums are excluded.
+        assert!(!is_music_only(&json!({
+            "title": "lofi hip hop radio 📚 beats to relax/study to [LIVE 24/7]", "artist": "Lofi Girl",
+            "album": "Lofi Girl 24/7 Live Radio", "duration_secs": 0, "source": "youtube"
+        })));
+        assert!(!is_music_only(&json!({
+            "title": "Chillhop Radio - jazzy & lofi hip hop beats 🐾 [LIVE 24/7]", "artist": "Chillhop Music",
+            "album": "Chillhop 24/7 Live Radio", "duration_secs": 3600, "source": "youtube"
+        })));
+        assert!(!is_music_only(&json!({
+            "title": "Live Stream Session", "artist": "DJ", "album": "Live",
+            "duration_secs": 5200, "source": "youtube"
+        })));
+        assert!(!is_music_only(&json!({
+            "title": "Some Podcast Episode", "artist": "Host", "album": "Show",
+            "duration_secs": 2400, "source": "youtube"
+        })));
+        assert!(!is_music_only(&json!({
+            "title": "Song A", "artist": "Artist A", "album": "Album",
+            "duration_secs": 200, "source": "youtube", "is_live": true
+        })));
+        // Missing duration without live clues is treated as a live/unknown stream.
+        assert!(!is_music_only(&json!({
+            "title": "Unknown Broadcast", "artist": "Someone", "album": "",
+            "duration_secs": 0, "source": "youtube"
+        })));
     }
 }

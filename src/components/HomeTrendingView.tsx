@@ -428,24 +428,6 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   const top10ScrollRef = useRef<HTMLDivElement | null>(null);
   const creatorShelfScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Vertical mouse-wheel drives horizontal carousels on the shelves marked
-  // with .spytify-wheel-x (Daily Mix and the YouTube creator shelf).
-  useEffect(() => {
-    const handleWheel = (event: WheelEvent) => {
-      if (event.ctrlKey) return;
-      const target = event.target as HTMLElement | null;
-      const row = target?.closest?.('.spytify-wheel-x') as HTMLElement | null;
-      if (!row || row.scrollWidth <= row.clientWidth) return;
-      const delta =
-        Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-      if (!delta) return;
-      event.preventDefault();
-      row.scrollLeft += delta * 1.2;
-    };
-    window.addEventListener('wheel', handleWheel, { passive: false });
-    return () => window.removeEventListener('wheel', handleWheel);
-  }, []);
-
   const renderHoverShelfArrows = () => <ShelfArrows />;
 
   const scrollMixTracklist = (direction: 'left' | 'right') => {
@@ -468,31 +450,6 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeArtistMix]);
-
-  // Ngăn chặn cuộn dọc trang khi lăn chuột trên danh sách nghệ sĩ hoặc Top 10 (trượt ngang nội bộ)
-  useEffect(() => {
-    const bindHorizontalWheel = (el: HTMLDivElement | null) => {
-      if (!el) return undefined;
-      const handleWheel = (e: WheelEvent) => {
-        if (el.scrollWidth <= el.clientWidth) return;
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-          e.preventDefault();
-          el.scrollLeft += e.deltaY * 1.2;
-        }
-      };
-      el.addEventListener('wheel', handleWheel, { passive: false });
-      return () => el.removeEventListener('wheel', handleWheel);
-    };
-
-    const cleanupSoloArtists = bindHorizontalWheel(soloArtistsScrollRef.current);
-    const cleanupArtists = bindHorizontalWheel(recentArtistsScrollRef.current);
-    const cleanupTop10 = bindHorizontalWheel(top10ScrollRef.current);
-    return () => {
-      cleanupSoloArtists?.();
-      cleanupArtists?.();
-      cleanupTop10?.();
-    };
-  }, [recentArtists, trendingTracks, loading]);
 
   useEffect(() => {
     const userId = currentUser?.id || 'guest_spy';

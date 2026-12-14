@@ -228,6 +228,8 @@ export interface CommunityViewProps {
   isDesktopHostOnline?: boolean;
   onBackgroundActivityChange?: (active: boolean) => void;
   onUnreadCountChange?: (count: number) => void;
+  /** Fires once the initial server config, channel messages and member data finished loading. */
+  onInitialDataReady?: () => void;
   externalAcceptedInvite?: any | null;
   onConsumeExternalInvite?: () => void;
   externalDismissInviteNonce?: number;

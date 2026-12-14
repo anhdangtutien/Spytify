@@ -143,7 +143,7 @@ const ArtistShelfInner: React.FC<ArtistShelfProps> = ({
                         style={{ backgroundColor: cardAccentHex, color: '#0b0b10' }}
                       >
                         <p className="text-[13px] sm:text-sm font-black tracking-tight leading-tight truncate">
-                          {artistItem.artist} Mix
+                          {artistItem.artist}
                         </p>
                       </div>
                     </div>

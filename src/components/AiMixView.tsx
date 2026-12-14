@@ -411,36 +411,6 @@ const AiMixViewInner: React.FC<AiMixViewProps> = ({
   const scrollLeftRef = useRef(0);
   const [hasMoved, setHasMoved] = useState(false);
 
-  // Wheel horizontal scroll support for regular mice
-  useEffect(() => {
-    const el = genreScrollRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth) return;
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY * 1.2;
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
-
-  // Ngăn chặn cuộn dọc trang khi lăn chuột trên danh sách nghệ sĩ (chỉ trượt ngang nội bộ)
-  useEffect(() => {
-    const el = recentArtistsScrollRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth) return;
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [userHistoryArtists]);
-
   const handleMouseDown = (e: React.MouseEvent) => {
     const el = genreScrollRef.current;
     if (!el) return;

@@ -12,6 +12,8 @@ import {
 import { ArtistMix, SearchResult, Track } from '../types';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 import { SpyJamIcon } from './Icons';
+import { SourceBadge } from './SourceBadge';
+import { isTrackLiveBroadcast } from '../utils/liveTrack';
 import {
   DEFAULT_COVER_FALLBACK,
   getContrastTextColor,
@@ -381,6 +383,13 @@ export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
               currentTrack?.path_or_url === track.url_or_id ||
               currentTrack?.title === track.title;
             const isFav = Boolean(favorites?.has(track.url_or_id));
+            const isLive = isTrackLiveBroadcast({
+              source: track.source || 'youtube',
+              title: track.title,
+              album: track.album || '',
+              duration_secs: track.duration_secs,
+              is_live: track.is_live,
+            });
 
             return (
               <div
@@ -506,9 +515,15 @@ export const ArtistMixModal: React.FC<ArtistMixModalProps> = ({
                     </button>
                   )}
 
-                  <span className="text-xs font-mono tabular-nums text-zinc-500 w-11 text-right">
-                    {formatTrackDuration(track.duration_secs)}
-                  </span>
+                  {isLive ? (
+                    <span className="w-11 flex justify-end">
+                      <SourceBadge kind="live" label="LIVE" size="sm" />
+                    </span>
+                  ) : (
+                    <span className="text-xs font-mono tabular-nums text-zinc-500 w-11 text-right">
+                      {formatTrackDuration(track.duration_secs)}
+                    </span>
+                  )}
                 </div>
               </div>
             );

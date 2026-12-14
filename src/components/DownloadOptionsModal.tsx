@@ -32,7 +32,7 @@ import {
 } from '../utils/downloadOptions';
 
 export type PendingDownloadTarget =
-  | { kind: 'track'; track: Track }
+  | { kind: 'track'; track: Track; defaultMode?: DownloadFormatMode }
   | { kind: 'album'; album: UserAlbum; tracks: Track[] };
 
 interface DownloadOptionsModalProps {
@@ -97,7 +97,7 @@ export const DownloadOptionsModal: React.FC<DownloadOptionsModalProps> = ({
     const initialMode: DownloadFormatMode =
       target.kind === 'track'
         ? canTrackDownloadVideo(target.track)
-          ? preferred
+          ? target.defaultMode || preferred
           : 'audio'
         : albumTracks.some((t) => canTrackDownloadVideo(t))
         ? preferred

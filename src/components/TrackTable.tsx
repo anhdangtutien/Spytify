@@ -769,41 +769,66 @@ export const TrackTable: React.FC<TrackTableProps> = React.memo(({
                     )}
                   </button>
                 ) : isDownloaded ? (
-                  <span className="flex items-center gap-0.5">
+                  (track.source === 'youtube' || track.source === 'local') && onDownloadTrack ? (
+                    // The green tick doubles as the re-download action: click it
+                    // to pick a resolution and fetch the MP4 again (local tracks
+                    // are matched back to their YouTube source).
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDownloadTrack(track);
+                      }}
+                      disabled={downloadingTrackIds?.has(track.id)}
+                      title={
+                        downloadingTrackIds?.has(track.id)
+                          ? getTranslation(language, 'download.downloading')
+                          : track.source === 'local'
+                            ? pickLang(language, {
+                                vi: downloadState.hasLocalVideo
+                                  ? 'Đã tải — nhấn để tải lại file MP4 (chọn độ phân giải khác)'
+                                  : 'Đã tải — nhấn để tải video MP4 từ YouTube về máy',
+                                en: downloadState.hasLocalVideo
+                                  ? 'Downloaded — click to re-download the MP4 file (pick another resolution)'
+                                  : 'Downloaded — click to download the MP4 video from YouTube',
+                                ja: downloadState.hasLocalVideo
+                                  ? 'ダウンロード済み — クリックでMP4を再ダウンロード（別の解像度）'
+                                  : 'ダウンロード済み — クリックでYouTubeからMP4動画をダウンロード',
+                                zh: downloadState.hasLocalVideo
+                                  ? '已下载 — 点击重新下载 MP4 文件（选择其他分辨率）'
+                                  : '已下载 — 点击从 YouTube 下载 MP4 视频',
+                                ko: downloadState.hasLocalVideo
+                                  ? '다운로드됨 — 클릭하여 MP4 파일 다시 다운로드 (다른 해상도 선택)'
+                                  : '다운로드됨 — 클릭하여 YouTube에서 MP4 동영상 다운로드',
+                              })
+                            : pickLang(language, {
+                                vi: 'Đã tải — nhấn để tải lại video (chọn độ phân giải khác)',
+                                en: 'Downloaded — click to re-download video (pick another resolution)',
+                                ja: 'ダウンロード済み — クリックで動画を再ダウンロード（別の解像度）',
+                                zh: '已下载 — 点击重新下载视频（选择其他分辨率）',
+                                ko: '다운로드됨 — 클릭하여 동영상 다시 다운로드 (다른 해상도 선택)',
+                              })
+                      }
+                      className={`p-1 rounded-full transition-colors cursor-pointer ${
+                        downloadingTrackIds?.has(track.id)
+                          ? 'text-[var(--accent-color, #ff2a55)] animate-pulse'
+                          : 'text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/15'
+                      }`}
+                    >
+                      {downloadingTrackIds?.has(track.id) ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  ) : (
                     <span
                       title={getTranslation(language, 'download.downloaded')}
                       className="p-1 text-emerald-400 flex items-center justify-center"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </span>
-                    {track.source === 'youtube' && downloadState.hasLocalVideo && onDownloadTrack && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDownloadTrack(track);
-                        }}
-                        disabled={downloadingTrackIds?.has(track.id)}
-                        title={pickLang(language, {
-                          vi: 'Tải lại video để chọn độ phân giải khác',
-                          en: 'Re-download video with another resolution',
-                          ja: '別の解像度で動画を再ダウンロード',
-                          zh: '重新下载视频并选择其他分辨率',
-                          ko: '다른 해상도로 비디오 다시 다운로드',
-                        })}
-                        className={`p-1 transition-colors cursor-pointer ${
-                          downloadingTrackIds?.has(track.id)
-                            ? 'text-[var(--accent-color, #ff2a55)] animate-pulse'
-                            : 'text-zinc-500 hover:text-white'
-                        }`}
-                      >
-                        {downloadingTrackIds?.has(track.id) ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Download className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    )}
-                  </span>
+                  )
                 ) : null}
 
                 {track.source === 'local' && onRenameTrack && (

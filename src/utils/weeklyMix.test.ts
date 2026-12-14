@@ -20,6 +20,7 @@ import artistShelfSource from '../components/home/ArtistShelf.tsx?raw';
 import topMixShelfSource from '../components/home/TopMixShelf.tsx?raw';
 import top10ShelfSource from '../components/home/Top10Shelf.tsx?raw';
 import dailyWeeklyMixShelfSource from '../components/home/DailyWeeklyMixShelf.tsx?raw';
+import aiMixViewSource from '../components/AiMixView.tsx?raw';
 // Home markup/data was split into home/homeData.ts + home/HeroCarousel.tsx; the
 // design assertions below intentionally scan the combined sources.
 const homeSource = [homeViewSource, homeDataSource, heroCarouselSource, artistShelfSource, topMixShelfSource, top10ShelfSource, dailyWeeklyMixShelfSource].join('\n');
@@ -219,6 +220,17 @@ describe('HomeTrendingView & Sidebar layout, branding & icon redesign', () => {
     expect(topMixShelfSource).toContain('text-base sm:text-lg font-black text-white tracking-tight');
     expect(artistShelfSource).toContain('text-[13px] sm:text-sm font-black tracking-tight leading-tight truncate');
     expect(topMixShelfSource).toContain('text-[13px] sm:text-sm font-black tracking-tight leading-tight truncate');
+
+    // Carousels navigate with the arrow buttons only; mouse-wheel hijacking is removed.
+    expect(homeViewSource).not.toContain("addEventListener('wheel'");
+    expect(homeViewSource).not.toContain('bindHorizontalWheel');
+    // Artist cards show the artist name only (no "Mix" suffix); Top Mix cards keep it.
+    expect(artistShelfSource).not.toContain('{artistItem.artist} Mix');
+    expect(topMixShelfSource).toContain('{artistItem.artist} Mix');
+    // AI Mix carousels also rely on their arrow buttons instead of wheel hijacking.
+    expect(aiMixViewSource).not.toContain("addEventListener('wheel'");
+    expect(aiMixViewSource).toContain("scrollRecentArtists('right')");
+    expect(aiMixViewSource).toContain('scrollGenres(220)');
 
     expect(sidebarSource).not.toContain('>YT<');
     expect(sidebarSource).not.toContain('>SC<');
@@ -435,7 +447,7 @@ describe('HomeTrendingView & Sidebar layout, branding & icon redesign', () => {
     const soloSnippet = artistShelfSource;
     expect(soloSnippet).toContain('relative w-full aspect-square rounded-xl overflow-hidden');
     expect(soloSnippet).toContain('<SpyJamIcon');
-    expect(soloSnippet).toContain('{artistItem.artist} Mix');
+    expect(soloSnippet).toMatch(/\{artistItem\.artist\}\s*<\/p>/);
     expect(soloSnippet).toContain('onPlayArtistMixDirect(artistItem, cardAccentHex)');
 
     const topMixSnippet = homeSource.slice(topMixStart, topMixStart + 2500);

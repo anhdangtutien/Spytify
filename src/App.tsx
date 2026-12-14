@@ -92,8 +92,10 @@ const SpyJamReadySignal: React.FC<{ onReady: () => void; onUnmount?: () => void 
   return null;
 };
 
-// Minimum time the Spy Jam loading screen stays visible when entering the view.
+// Minimum time the Spy Jam loading screen stays visible when entering the view,
+// and a safety cap in case initial community data never arrives.
 const SPYJAM_MIN_LOADING_MS = 1500;
+const SPYJAM_MAX_LOADING_MS = 10000;
 import { checkGitHubUpdate, checkStartupUpdatePolicy, evaluateUpdatePolicy, isStartupUpdateNotifyEnabled, UpdateInfo, CURRENT_VERSION, compareSemver } from './services/updater';
 
 const loadCommunityViewModule = () => import('./components/CommunityView');
@@ -481,6 +483,12 @@ export default function App() {
 
   const handleSpyJamReady = useCallback(() => {
     isSpyJamMountedReadyRef.current = true;
+  }, []);
+
+  // CommunityView signals this once its initial sync (server config, channel
+  // messages, members) settled. The loading screen stays up until then, with a
+  // minimum display time so it never flashes.
+  const handleSpyJamDataReady = useCallback(() => {
     const startedAt = spyJamSplashStartedAtRef.current || Date.now();
     const remainingMs = Math.max(0, SPYJAM_MIN_LOADING_MS - (Date.now() - startedAt));
     scheduleSpyJamSplashDismiss(remainingMs, remainingMs + 200);
@@ -515,21 +523,13 @@ export default function App() {
       setIsSpyJamSplashFading(false);
       setIsSpyJamSplashReady(false);
       setShowSpyJamSplash(true);
-      if (isSpyJamMountedReadyRef.current) {
-        const remainingMs = Math.max(
-          0,
-          SPYJAM_MIN_LOADING_MS - (Date.now() - spyJamSplashStartedAtRef.current)
-        );
-        scheduleSpyJamSplashDismiss(remainingMs, remainingMs + 200);
-      } else {
-        clearSpyJamSplashTimers();
-        // Safety fallback so splash can never hang indefinitely
-        spyJamSplashTimersRef.current.hide = setTimeout(() => {
-          setShowSpyJamSplash(false);
-          setIsSpyJamSplashFading(false);
-          setIsSpyJamSplashReady(false);
-        }, 3000);
-      }
+      clearSpyJamSplashTimers();
+      // Safety fallback so the loading screen can never hang indefinitely.
+      spyJamSplashTimersRef.current.hide = setTimeout(() => {
+        setShowSpyJamSplash(false);
+        setIsSpyJamSplashFading(false);
+        setIsSpyJamSplashReady(false);
+      }, SPYJAM_MAX_LOADING_MS);
     } else if (prev && !hasMountedCommunity) {
       isSpyJamMountedReadyRef.current = false;
       spyJamSplashStartedAtRef.current = 0;
@@ -11072,14 +11072,14 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
     track: Track,
     mode: DownloadFormatMode = 'audio',
     quality: DownloadVideoQuality = 'auto'
-  ) => {
+  ): Promise<'downloaded' | 'skipped' | 'failed'> => {
     const isWeb = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
     const effectiveMode: DownloadFormatMode = canTrackDownloadVideo(track) ? mode : 'audio';
     const localState = getTrackLocalDownloadState(track, tracksRef.current);
 
     if (!isWeb && track.source === 'local') {
       showNotification(getTranslation(language, 'download.alreadyLocal'));
-      return;
+      return 'skipped';
     }
 
     if (effectiveMode !== 'video') {
@@ -11096,11 +11096,11 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
         );
       if (alreadyInWebOffline || (!isWeb && localState.hasLocalAudio)) {
         showNotification(getTranslation(language, 'download.alreadyLocal'));
-        return;
+        return 'skipped';
       }
     }
 
-    if (downloadingTrackIdsRef.current.has(track.id)) return;
+    if (downloadingTrackIdsRef.current.has(track.id)) return 'skipped';
     downloadingTrackIdsRef.current.add(track.id);
     setDownloadingTrackIds(prev => new Set(prev).add(track.id));
     showNotification(
@@ -11115,6 +11115,7 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
         : `⏳ ${getTranslation(language, 'download.downloading')}: ${track.title}`
     );
 
+    let outcome: 'downloaded' | 'failed' = 'downloaded';
     try {
       const normTitle = track.title.trim().toLowerCase();
       const normArtist = track.artist.trim().toLowerCase();
@@ -11230,6 +11231,7 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
 
       showNotification(`✅ ${getTranslation(language, 'download.downloadSuccess', { title: savedTrack.title })}`);
     } catch (err) {
+      outcome = 'failed';
       showNotification(`❌ ${getTranslation(language, 'download.downloadError', { error: String(err) })}`);
     } finally {
       downloadingTrackIdsRef.current.delete(track.id);
@@ -11239,16 +11241,15 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
         return next;
       });
     }
+    return outcome;
   };
 
   const handleDownloadTrack = async (track: Track) => {
     const isWeb = typeof window !== 'undefined' && Boolean((window as any).__TAURI_WEB_SHIM__);
     if (downloadingTrackIdsRef.current.has(track.id)) return;
     if (!isWeb && track.source === 'local') {
-      if (getTrackLocalDownloadState(track, tracks).hasLocalVideo) {
-        showNotification(getTranslation(language, 'download.alreadyLocal'));
-        return;
-      }
+      // Local tracks can always be re-downloaded as an MP4 from their matching
+      // YouTube source (e.g. to pick another resolution) when one is found.
       const normTitle = (track.title || '').trim().toLowerCase();
       const normArtist = (track.artist || '').trim().toLowerCase();
       let ytMatch: Track | null = null;
@@ -11284,13 +11285,28 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
         }
       }
       if (!ytMatch) {
-        showNotification(getTranslation(language, 'download.alreadyLocal'));
+        showNotification(
+          pickLang(language, {
+            vi: 'Không tìm thấy video YouTube tương ứng để tải file MP4.',
+            en: 'No matching YouTube video was found to download an MP4 file.',
+            ja: 'MP4をダウンロードできる対応YouTube動画が見つかりませんでした。',
+            zh: '未找到可下载 MP4 的对应 YouTube 视频。',
+            ko: 'MP4를 다운로드할 수 있는 해당 YouTube 동영상을 찾지 못했습니다.',
+          })
+        );
         return;
       }
-      setPendingDownloadTarget({ kind: 'track', track: ytMatch });
+      setPendingDownloadTarget({ kind: 'track', track: ytMatch, defaultMode: 'video' });
       return;
     }
-    setPendingDownloadTarget({ kind: 'track', track });
+    const reDownloadVideo =
+      canTrackDownloadVideo(track) &&
+      getTrackLocalDownloadState(track, tracksRef.current).hasLocalVideo;
+    setPendingDownloadTarget({
+      kind: 'track',
+      track,
+      ...(reDownloadVideo ? { defaultMode: 'video' as const } : {}),
+    });
   };
 
   const handleRenameLocalTrack = (track: Track) => {
@@ -11390,6 +11406,8 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
     showNotification(`⏳ ${language === 'vi' ? `Bắt đầu tải ${tracksToDownload.length} bài hát trong album "${album.title}"...` : `Starting download of ${tracksToDownload.length} tracks in album "${album.title}"...`}`);
 
     let downloadedCount = 0;
+    let skippedCount = 0;
+    const failedTitles: string[] = [];
     let wasCancelled = false;
 
     try {
@@ -11399,8 +11417,14 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
           break;
         }
         const trackMode = canTrackDownloadVideo(track) ? mode : 'audio';
-        await executeDownloadTrack(track, trackMode, quality);
-        downloadedCount++;
+        const outcome = await executeDownloadTrack(track, trackMode, quality);
+        if (outcome === 'downloaded') {
+          downloadedCount++;
+        } else if (outcome === 'skipped') {
+          skippedCount++;
+        } else {
+          failedTitles.push(track.title);
+        }
         if (cancelledAlbumIdsRef.current.has(album.id)) {
           wasCancelled = true;
           break;
@@ -11413,8 +11437,16 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
 
     if (wasCancelled) {
       showNotification(`🛑 ${language === 'vi' ? `Đã dừng tải album "${album.title}" (${downloadedCount}/${tracksToDownload.length} bài).` : `Stopped downloading album "${album.title}" (${downloadedCount}/${tracksToDownload.length} tracks).`}`);
+    } else if (failedTitles.length > 0) {
+      const failedPreview = failedTitles.slice(0, 3).join(', ');
+      const moreCount = failedTitles.length - Math.min(3, failedTitles.length);
+      showNotification(
+        `⚠️ ${language === 'vi'
+          ? `Đã tải ${downloadedCount}/${tracksToDownload.length} ${mode === 'video' ? 'video MP4' : 'bài'} trong album "${album.title}". ${failedTitles.length} bài lỗi: ${failedPreview}${moreCount > 0 ? ` (+${moreCount})` : ''}`
+          : `Downloaded ${downloadedCount}/${tracksToDownload.length} ${mode === 'video' ? 'MP4 videos' : 'tracks'} in album "${album.title}". ${failedTitles.length} failed: ${failedPreview}${moreCount > 0 ? ` (+${moreCount})` : ''}`}`
+      );
     } else {
-      showNotification(`✅ ${language === 'vi' ? `Hoàn tất tải xuống ${downloadedCount} bài trong album "${album.title}"!` : `Successfully downloaded ${downloadedCount} tracks in album "${album.title}"!`}`);
+      showNotification(`✅ ${language === 'vi' ? `Hoàn tất tải xuống ${downloadedCount} ${mode === 'video' ? 'video MP4' : 'bài'}${skippedCount > 0 ? ` (bỏ qua ${skippedCount} bài đã có sẵn)` : ''} trong album "${album.title}"!` : `Successfully downloaded ${downloadedCount} ${mode === 'video' ? 'MP4 videos' : 'tracks'}${skippedCount > 0 ? ` (${skippedCount} already saved were skipped)` : ''} in album "${album.title}"!`}`);
     }
   };
 
@@ -13363,6 +13395,7 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
                     onVoiceSessionChange={setMiniSpyJamSession}
                     voiceActionsRef={communityVoiceActionsRef}
                     onUnreadCountChange={setCommunityUnreadCount}
+                    onInitialDataReady={handleSpyJamDataReady}
                     externalAcceptedInvite={pendingAcceptedVoiceInvite}
                     onConsumeExternalInvite={() => setPendingAcceptedVoiceInvite(null)}
                     externalDismissInviteNonce={externalDismissInviteNonce}

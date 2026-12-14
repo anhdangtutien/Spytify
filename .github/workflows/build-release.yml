@@ -88,15 +88,17 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Liquid Glass banner + fix Linux AppImage'
+          releaseName: 'Spytify v__VERSION__ — Fix Linux (portable) + ổn định'
           releaseBody: |
-            🎨🐧 **SPYTIFY v__VERSION__ — Liquid Glass banner + fix AppImage Linux**
+            🐧 **SPYTIFY v__VERSION__ — Fix triệt để Linux + bản ổn định**
 
-            - **Khôi phục thiết kế Liquid Glass:** banner Home (`spytify-hero-glass-sheen`), liquid backdrop và panel Settings có lại hiệu ứng kính — CSS bị thiếu trong bản build trước.
-            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage (X11 + Mesa cũ / Mint 20.4, Ubuntu 20.04).
-            - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
-            - Vẫn giữ toàn bộ bảo mật/hiệu năng của v1.5.5: DPAPI credential vault, 2FA TOTP phía server, fix Spy Jam, bìa Spytify Artist.
-            - **Bản ổn định:** v1.5.6 được giữ trên GitHub làm bản dự phòng khi có bản mới hơn.
+            - **Linux chạy được không cần FUSE:** thêm bản **portable `Spytify_*_linux-x64-portable.tar.gz`** — tải về, giải nén và chạy `./Spytify-*-linux-x64/Spytify.sh` (không cần cài đặt, không cần FUSE2, đã kèm sẵn WebKitGTK).
+            - **AppImage:** vẫn phát hành; cần `sudo apt install libfuse2` rồi `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`, hoặc chạy `./Spytify_*.AppImage --appimage-extract-and-run` nếu không có FUSE2.
+            - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
+            - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
+            - Gồm các nâng cấp trước đó: Home gọn hơn (bỏ Weekly Mix, 10 thẻ, nút carousel), badge LIVE thay 00:00, tải MP4 hàng loạt chuẩn hơn, tải lại MP4 từ tick xanh, Spy Jam loading chờ đồng bộ cloud + đối chiếu local/cloud, bộ lọc mix không còn live/radio.
+            - **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -212,15 +214,17 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Liquid Glass banner + fix Linux AppImage'
+          releaseName: 'Spytify v__VERSION__ — Fix Linux (portable) + ổn định'
           releaseBody: |
-            🎨🐧 **SPYTIFY v__VERSION__ — Liquid Glass banner + fix AppImage Linux**
+            🐧 **SPYTIFY v__VERSION__ — Fix triệt để Linux + bản ổn định**
 
-            - **Khôi phục thiết kế Liquid Glass:** banner Home (`spytify-hero-glass-sheen`), liquid backdrop và panel Settings có lại hiệu ứng kính — CSS bị thiếu trong bản build trước.
-            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage (X11 + Mesa cũ / Mint 20.4, Ubuntu 20.04).
-            - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
-            - Vẫn giữ toàn bộ bảo mật/hiệu năng của v1.5.5: DPAPI credential vault, 2FA TOTP phía server, fix Spy Jam, bìa Spytify Artist.
-            - **Bản ổn định:** v1.5.6 được giữ trên GitHub làm bản dự phòng khi có bản mới hơn.
+            - **Linux chạy được không cần FUSE:** thêm bản **portable `Spytify_*_linux-x64-portable.tar.gz`** — tải về, giải nén và chạy `./Spytify-*-linux-x64/Spytify.sh` (không cần cài đặt, không cần FUSE2, đã kèm sẵn WebKitGTK).
+            - **AppImage:** vẫn phát hành; cần `sudo apt install libfuse2` rồi `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`, hoặc chạy `./Spytify_*.AppImage --appimage-extract-and-run` nếu không có FUSE2.
+            - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
+            - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
+            - Gồm các nâng cấp trước đó: Home gọn hơn (bỏ Weekly Mix, 10 thẻ, nút carousel), badge LIVE thay 00:00, tải MP4 hàng loạt chuẩn hơn, tải lại MP4 từ tick xanh, Spy Jam loading chờ đồng bộ cloud + đối chiếu local/cloud, bộ lọc mix không còn live/radio.
+            - **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -356,21 +360,58 @@ jobs:
           SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Spytify v__VERSION__ — Liquid Glass banner + fix Linux AppImage'
+          releaseName: 'Spytify v__VERSION__ — Fix Linux (portable) + ổn định'
           releaseBody: |
-            🎨🐧 **SPYTIFY v__VERSION__ — Liquid Glass banner + fix AppImage Linux**
+            🐧 **SPYTIFY v__VERSION__ — Fix triệt để Linux + bản ổn định**
 
-            - **Khôi phục thiết kế Liquid Glass:** banner Home (`spytify-hero-glass-sheen`), liquid backdrop và panel Settings có lại hiệu ứng kính — CSS bị thiếu trong bản build trước.
-            - **Fix Linux AppImage đứng hình ở splash:** bật sẵn `WEBKIT_DISABLE_DMABUF_RENDERER=1` khi chạy từ AppImage (X11 + Mesa cũ / Mint 20.4, Ubuntu 20.04).
-            - **Cài Linux:** AppImage — `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`; .deb — `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
-            - Vẫn giữ toàn bộ bảo mật/hiệu năng của v1.5.5: DPAPI credential vault, 2FA TOTP phía server, fix Spy Jam, bìa Spytify Artist.
-            - **Bản ổn định:** v1.5.6 được giữ trên GitHub làm bản dự phòng khi có bản mới hơn.
+            - **Linux chạy được không cần FUSE:** thêm bản **portable `Spytify_*_linux-x64-portable.tar.gz`** — tải về, giải nén và chạy `./Spytify-*-linux-x64/Spytify.sh` (không cần cài đặt, không cần FUSE2, đã kèm sẵn WebKitGTK).
+            - **AppImage:** vẫn phát hành; cần `sudo apt install libfuse2` rồi `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`, hoặc chạy `./Spytify_*.AppImage --appimage-extract-and-run` nếu không có FUSE2.
+            - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
+            - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
+            - Gồm các nâng cấp trước đó: Home gọn hơn (bỏ Weekly Mix, 10 thẻ, nút carousel), badge LIVE thay 00:00, tải MP4 hàng loạt chuẩn hơn, tải lại MP4 từ tick xanh, Spy Jam loading chờ đồng bộ cloud + đối chiếu local/cloud, bộ lọc mix không còn live/radio.
+            - **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
           releaseDraft: false
           prerelease: false
           args: --bundles deb,appimage
+
+      - name: Build portable Linux tarball (no FUSE required)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cd src-tauri/target/release/bundle/appimage
+          APPIMAGE=$(ls Spytify_${VERSION}_*.AppImage | head -n 1)
+          chmod +x "$APPIMAGE"
+          rm -rf squashfs-root "Spytify-${VERSION}-linux-x64"
+          "$APPIMAGE" --appimage-extract
+          mv squashfs-root "Spytify-${VERSION}-linux-x64"
+          cat > "Spytify-${VERSION}-linux-x64/Spytify.sh" <<'LAUNCHER'
+          #!/usr/bin/env bash
+          # Spytify portable launcher — no FUSE / installation required.
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          export WEBKIT_DISABLE_DMABUF_RENDERER="${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+          exec "$DIR/AppRun" "$@"
+          LAUNCHER
+          chmod +x "Spytify-${VERSION}-linux-x64/Spytify.sh"
+          tar -czf "Spytify_${VERSION}_linux-x64-portable.tar.gz" "Spytify-${VERSION}-linux-x64"
+          ls -lh "Spytify_${VERSION}_linux-x64-portable.tar.gz"
+
+      - name: Upload portable Linux tarball to release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          gh release upload "${GITHUB_REF_NAME}" \
+            "src-tauri/target/release/bundle/appimage/Spytify_${VERSION}_linux-x64-portable.tar.gz" \
+            --clobber
 
       - name: Generate & Upload Linux SHA256SUMS
         if: startsWith(github.ref, 'refs/tags/')
@@ -389,7 +430,7 @@ jobs:
             for (const dir of dirs) {
               if (!fs.existsSync(dir)) continue;
               for (const name of fs.readdirSync(dir)) {
-                if (!/\.(AppImage|deb)$/i.test(name)) continue;
+                if (!/\.(AppImage|deb)$/i.test(name) && !/linux-x64-portable\.tar\.gz$/i.test(name)) continue;
                 const full = path.join(dir, name);
                 const hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
                 lines.push(`${hash}  ${name}`);
@@ -425,6 +466,7 @@ jobs:
           name: Spytify-Linux-Package
           path: |
             src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*portable.tar.gz
             src-tauri/target/release/bundle/deb/*.deb
 
   # ─────────────────────────────────────────────────────────────
@@ -544,7 +586,7 @@ jobs:
             // Keep the current stable build on GitHub as the fallback when a
             // newer release is published.
 
-            const PROTECTED_TAGS = new Set(['v1.5.6']);
+            const PROTECTED_TAGS = new Set(['v1.5.6', 'v1.5.7']);
 
             const toDelete = releases.filter((r) => {
 

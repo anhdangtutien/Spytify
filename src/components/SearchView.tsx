@@ -6,6 +6,8 @@ import { SearchResult, Track } from '../types';
 import { CatalogArtist, CatalogTrack, catalogTrackToTrack, getCatalogStreamUrl, getCatalogVideoUrl } from '../services/catalog';
 import { getContrastTextColor, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle } from '../utils/trackUtils';
 import { BROWSE_CATEGORIES, BrowseCategoryItem, getBrowseCategoryLabel } from '../utils/browseCategories';
+import { isTrackLiveBroadcast } from '../utils/liveTrack';
+import { SourceBadge } from './SourceBadge';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 
 interface SearchViewProps {
@@ -1078,6 +1080,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   r.title.toLowerCase().trim() === currentTrack.title.toLowerCase().trim()
                 );
                 const durationLabel = formatResultDuration(r.duration_secs);
+                const isLiveRow = isTrackLiveBroadcast(r);
                 return (
                   <div
                     key={`${r.source}_${r.url_or_id}_${i}`}
@@ -1141,11 +1144,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
                         <span className="hidden xs:inline">{r.source}</span>
                       </span>
 
-                      {durationLabel && (
+                      {isLiveRow ? (
+                        <span className="hidden sm:inline-flex">
+                          <SourceBadge kind="live" label="LIVE" size="sm" />
+                        </span>
+                      ) : durationLabel ? (
                         <span className="text-[11px] font-mono text-zinc-500 w-10 text-right hidden sm:block">
                           {durationLabel}
                         </span>
-                      )}
+                      ) : null}
 
                       {onPlayNext && (
                         <button
