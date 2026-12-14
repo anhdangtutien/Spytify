@@ -18,7 +18,7 @@ import {
 } from '../utils/artistAvatars';
 import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 import { ArtistMixModal } from './ArtistMixModal';
-import { buildWeeklyMixAlbums, buildDailyMixAlbums, buildWeeklyMixAlbumsNative, buildDailyMixAlbumsNative, getLocalDayInfo, WeeklyMixAlbum } from '../utils/weeklyMix';
+import { buildDailyMixAlbumsNative, getLocalDayInfo, WeeklyMixAlbum } from '../utils/weeklyMix';
 import { HeroCarousel } from './home/HeroCarousel';
 import { ArtistShelf } from './home/ArtistShelf';
 import { TopMixShelf } from './home/TopMixShelf';
@@ -184,7 +184,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     pushUnique(recent);
     pushUnique(DEFAULT_CREATOR_SUGGESTIONS);
     pushUnique(CREATOR_POOL);
-    return out.slice(0, 16);
+    return out.slice(0, 10);
   }, [customCreators, userHistory, recentCreatorHandles]);
 
   const handleAddCustomCreator = (e: React.FormEvent) => {
@@ -358,8 +358,10 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     };
   }, [isCategoryMenuOpen]);
 
-  // Nghệ sĩ hay nghe của tài khoản hiện tại & lịch sử/yêu thích cho Weekly Mix Albums
-  const [recentArtists, setRecentArtists] = useState<RecentArtistItem[]>(DEFAULT_FEATURED_ARTISTS);
+  // Nghệ sĩ hay nghe của tài khoản hiện tại (tối đa 10 thẻ cho Artist Mix & Top Mix)
+  const [recentArtists, setRecentArtists] = useState<RecentArtistItem[]>(() =>
+    DEFAULT_FEATURED_ARTISTS.slice(0, 10)
+  );
   const [userFavorites, setUserFavorites] = useState<Track[]>([]);
 
   // Hero Billboard Showcase State (Tự động slideshow & cho phép chọn nghệ sĩ từ danh sách đề xuất)
@@ -427,7 +429,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
   const creatorShelfScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Vertical mouse-wheel drives horizontal carousels on the shelves marked
-  // with .spytify-wheel-x (Daily/Weekly Mix and the YouTube creator shelf).
+  // with .spytify-wheel-x (Daily Mix and the YouTube creator shelf).
   useEffect(() => {
     const handleWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
@@ -532,7 +534,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
 
       const userList = Object.entries(counts)
         .sort((a, b) => b[1].count - a[1].count)
-        .slice(0, 24)
+        .slice(0, 10)
         .map(([artist, data]) => {
           const avatar = getOrResolveArtistAvatar(artist, data.cover);
           return {
@@ -556,7 +558,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
           });
         });
       } else {
-        setRecentArtists(DEFAULT_FEATURED_ARTISTS);
+        setRecentArtists(DEFAULT_FEATURED_ARTISTS.slice(0, 10));
       }
     });
   }, [currentUser?.id]);
@@ -938,7 +940,7 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
     recordCreatorView: (handle: string) => homeHandlersRef.current.recordCreatorView(handle),
   }), []);
 
-  // Real-time local calendar day watcher so Daily Mix & Weekly Mix auto-rotate at 00:00 / Monday
+  // Real-time local calendar day watcher so Daily Mix auto-rotates at 00:00
   const [liveDayKey, setLiveDayKey] = useState<string>(() => getLocalDayInfo().dayKey);
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -965,26 +967,6 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
       cancelled = true;
     };
   }, [userHistory, userFavorites, recentArtists, language, liveDayKey]);
-
-  const [weeklyMixAlbums, setWeeklyMixAlbums] = useState<WeeklyMixAlbum[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    buildWeeklyMixAlbumsNative({
-      history: userHistory,
-      favorites: userFavorites,
-      recentArtists,
-      curatedByCategory: CURATED_BY_CATEGORY,
-      language,
-      now: new Date(),
-      userKey: currentUser?.id || currentUser?.username || 'guest',
-    }).then(result => {
-      if (!cancelled) setWeeklyMixAlbums(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [userHistory, userFavorites, recentArtists, language, liveDayKey, currentUser?.id, currentUser?.username]);
-
 
   const renderEditorialMixShelf = (mixes: WeeklyMixAlbum[], seriesLabel: string) => (
     <DailyWeeklyMixShelf
@@ -1170,9 +1152,8 @@ export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
         onAddToAlbum={onAddToAlbum}
       />
 
-      {/* ─── DAILY MIX 01..05 & WEEKLY MIX 01..05 (REAL-TIME PERSONALIZED MIXES) ── */}
+      {/* ─── DAILY MIX 01..05 (REAL-TIME PERSONALIZED MIXES) ── */}
       {renderEditorialMixShelf(dailyMixAlbums, 'Daily Mix')}
-      {renderEditorialMixShelf(weeklyMixAlbums, 'Weekly Mix')}
 
       {/* ─── FAMOUS YOUTUBERS & STREAMERS ────── */}
       <CreatorShelf

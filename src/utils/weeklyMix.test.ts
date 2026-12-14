@@ -208,8 +208,17 @@ describe('HomeTrendingView & Sidebar layout, branding & icon redesign', () => {
     expect(homeSource).toMatch(/>\s*SPY MIX\s*</);
     expect(homeSource).toContain('{mix.mixNumber}');
     expect(homeSource).toContain('Daily Mix');
-    expect(homeSource).toContain('Weekly Mix');
+    expect(homeSource).not.toContain('renderEditorialMixShelf(weeklyMixAlbums');
     expect(homeSource).toContain('liveDayKey');
+
+    // Home shelves are capped at 10 cards and Your Top Artists / Your top mix share the same typography.
+    expect(homeViewSource).toContain('DEFAULT_FEATURED_ARTISTS.slice(0, 10)');
+    expect(homeViewSource).toContain('slice(0, 10)');
+    expect(homeViewSource).toContain('return out.slice(0, 10);');
+    expect(artistShelfSource).toContain('text-base sm:text-lg font-black text-white tracking-tight');
+    expect(topMixShelfSource).toContain('text-base sm:text-lg font-black text-white tracking-tight');
+    expect(artistShelfSource).toContain('text-[13px] sm:text-sm font-black tracking-tight leading-tight truncate');
+    expect(topMixShelfSource).toContain('text-[13px] sm:text-sm font-black tracking-tight leading-tight truncate');
 
     expect(sidebarSource).not.toContain('>YT<');
     expect(sidebarSource).not.toContain('>SC<');

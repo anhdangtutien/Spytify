@@ -46,7 +46,7 @@ const ArtistShelfInner: React.FC<ArtistShelfProps> = ({
           <div className="flex items-center justify-between pb-1">
             <div className="flex items-center gap-2">
               <Headphones className="w-4 h-4" style={{ color: accentColor }} />
-              <h2 className="text-sm font-bold text-white tracking-wide">
+              <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
                 {getTranslation(language, 'home.recentArtists')}
               </h2>
             </div>
@@ -142,7 +142,7 @@ const ArtistShelfInner: React.FC<ArtistShelfProps> = ({
                         className="flex-1 min-w-0 px-2 py-1 shadow-md"
                         style={{ backgroundColor: cardAccentHex, color: '#0b0b10' }}
                       >
-                        <p className="text-xs sm:text-[13px] font-black tracking-tight leading-tight truncate">
+                        <p className="text-[13px] sm:text-sm font-black tracking-tight leading-tight truncate">
                           {artistItem.artist} Mix
                         </p>
                       </div>
@@ -169,7 +169,7 @@ const ArtistShelfInner: React.FC<ArtistShelfProps> = ({
                     </button>
                   </div>
                   <p
-                    className="mt-2.5 px-0.5 text-[11.5px] leading-snug text-zinc-400 line-clamp-2 group-hover:text-zinc-300 transition-colors"
+                    className="mt-2.5 px-0.5 text-xs leading-snug text-zinc-400 line-clamp-2 group-hover:text-zinc-300 transition-colors"
                     title={mixDescription}
                   >
                     {mixDescription}
