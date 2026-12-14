@@ -29,7 +29,10 @@
 - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable — trước đây chỉ bật cho AppImage); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
 - **Tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
 - **Gồm các nâng cấp trước đó:** Home gọn hơn (bỏ Weekly Mix, tối đa 10 thẻ, carousel chỉ dùng nút mũi tên, ribbon chỉ tên artist), badge **LIVE** thay cho `00:00`, tải MP4 hàng loạt báo đúng trạng thái từng bài, nhấn **tick xanh** để tải lại MP4, Spy Jam giữ loading tới khi đồng bộ cloud xong + đối chiếu local/cloud, bộ lọc Daily/Top Mix không còn live/radio.
+- **Test:** **333/333** frontend (46 file) + Rust unit test (gồm regression test tải hàng loạt và lọc mix).
 - **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
+
+🇬🇧 **English:** v1.5.7 adds a FUSE-free portable Linux tarball, disables WebKitGTK's DMA-BUF renderer for every Linux package, keeps the Spy Jam loading screen until cloud sync settles, filters live/radio streams out of mixes, fixes batch-download file reuse, shows a LIVE badge, lets you re-download MP4 from the green tick, and simplifies Home carousels.
 
 <a id="v1-5-6"></a>
 ## 🎨🐧 v1.5.6 — Khôi phục thiết kế Liquid Glass + fix AppImage Linux
@@ -234,8 +237,9 @@
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.5.6)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.5.6)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.5.7)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.5.7)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Linux** | Portable `tar.gz` (no FUSE) / AppImage / `.deb` | [🐧 GitHub Releases (v1.5.7)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)
