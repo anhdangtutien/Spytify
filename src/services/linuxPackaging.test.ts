@@ -20,6 +20,7 @@ describe('Linux 1.5.7 packaging fixes', () => {
   it('ships a FUSE-free portable Linux tarball alongside AppImage and .deb', () => {
     expect(workflowSource).toContain('Build portable Linux tarball (no FUSE required)');
     expect(workflowSource).toContain("--appimage-extract");
+    expect(workflowSource).toContain('"./$APPIMAGE" --appimage-extract');
     expect(workflowSource).toContain('Spytify-${VERSION}-linux-x64/Spytify.sh');
     expect(workflowSource).toContain('Spytify_${VERSION}_linux-x64-portable.tar.gz');
     expect(workflowSource).toContain('export WEBKIT_DISABLE_DMABUF_RENDERER="${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"');

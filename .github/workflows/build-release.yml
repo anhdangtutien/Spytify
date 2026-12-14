@@ -388,7 +388,7 @@ jobs:
           APPIMAGE=$(ls Spytify_${VERSION}_*.AppImage | head -n 1)
           chmod +x "$APPIMAGE"
           rm -rf squashfs-root "Spytify-${VERSION}-linux-x64"
-          "$APPIMAGE" --appimage-extract
+          "./$APPIMAGE" --appimage-extract
           mv squashfs-root "Spytify-${VERSION}-linux-x64"
           cat > "Spytify-${VERSION}-linux-x64/Spytify.sh" <<'LAUNCHER'
           #!/usr/bin/env bash
