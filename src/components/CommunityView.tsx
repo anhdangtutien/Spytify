@@ -17055,7 +17055,14 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         } h-full flex-shrink-0`}
       >
       {/* ──────────────── 1. DISCORD-STYLE SERVER RAIL (FAR LEFT) ──────────────── */}
-      <div data-tour="spyjam-rail" className={`w-16 flex flex-col items-center pt-[1px] pb-[72px] flex-shrink-0 z-10 ${isLight ? 'bg-[#e6ebf2]' : 'bg-[#000000]'}`}>
+      <div
+        data-tour="spyjam-rail"
+        className={`w-14 ml-2 mr-2 mb-[68px] rounded-2xl border flex flex-col items-center pt-0 pb-2 flex-shrink-0 z-10 overflow-hidden transition-colors ${
+          isLight
+            ? 'bg-white/80 border-slate-900/[0.08] shadow-[0_6px_20px_rgba(15,23,42,0.06)]'
+            : 'bg-[#0a0a0d] border-white/[0.06] shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
+        }`}
+      >
         {/* Top: Discord Direct Messages / Friends Button — aligned to h-12 sidebar header */}
         <div className="h-[47px] w-full flex items-center justify-center flex-shrink-0">
         {(() => {
@@ -17189,7 +17196,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     });
                   }}
                   onMouseLeave={() => setHoveredServerTooltip(null)}
-                  title={`${srv.name} (Chuột phải để tắt tiếng / tùy chọn)`}
+                  aria-label={srv.name}
                 >
                   <div className="w-full h-full rounded-[inherit] overflow-hidden flex items-center justify-center pointer-events-none">
                     {renderServerIconContent(srv.icon, srv.name, isSelected ? accentColor : srv.accent_color, 'w-5 h-5')}
@@ -17224,7 +17231,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             );
           })}
 
-          {hoveredServerTooltip && (() => {
+          {hoveredServerTooltip && typeof document !== 'undefined' && createPortal((() => {
             const hoveredServer = servers.find(server => server.id === hoveredServerTooltip.serverId);
             if (!hoveredServer) return null;
             const callMembers = voiceParticipants.filter(
@@ -17242,8 +17249,9 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             }
             return (
               <div
-                className={`fixed z-[100] w-56 -translate-y-1/2 rounded-xl border p-3 shadow-2xl pointer-events-none ${
-                  isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#181820] border-[#34343f] text-white'
+                data-glass-popover="true"
+                className={`spyjam-font fixed z-[9985] w-56 -translate-y-1/2 rounded-xl border p-3 shadow-2xl pointer-events-none ${
+                  isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#181820] border-white/[0.12] text-white'
                 }`}
                 style={{ left: hoveredServerTooltip.left, top: hoveredServerTooltip.top }}
               >
@@ -17273,9 +17281,18 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                       : (language === 'vi' ? 'Không có ai đang gọi' : 'No one in call')}
                   </span>
                 </div>
+                <p className={`text-[10px] mt-1.5 pt-1.5 border-t ${isLight ? 'border-slate-200/80 text-slate-500' : 'border-white/[0.07] text-zinc-400'}`}>
+                  {pickLang(language, {
+                    vi: 'Chuột phải để tắt tiếng / tùy chọn',
+                    en: 'Right-click for mute / options',
+                    ja: '右クリックでミュート / オプション',
+                    zh: '右键以静音 / 选项',
+                    ko: '우클릭하여 음소거 / 옵션 보기',
+                  })}
+                </p>
               </div>
             );
-          })()}
+          })(), document.body)}
 
           {/* NÚT "+" ĐỂ MỞ BẢNG TỰ TẠO SERVER */}
           <button
@@ -17371,7 +17388,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
       </div>
 
       {/* ──────────────── 2. CHANNELS LIST OR FRIENDS NAVIGATION COLUMN ──────────────── */}
-      <div data-tour="spyjam-channels" className={`relative w-52 lg:w-56 flex flex-col flex-shrink-0 pb-[68px] z-20 md:rounded-tl-xl md:border-t md:border-l ${isLight ? 'bg-[#f1f5f9] md:border-black/[0.06]' : 'bg-[#080808] md:border-white/[0.06]'}`}>
+      <div data-tour="spyjam-channels" className={`relative w-52 lg:w-56 flex flex-col flex-shrink-0 pb-[68px] z-20 md:rounded-tl-2xl md:border-t md:border-l ${isLight ? 'bg-[#f1f5f9] md:border-black/[0.06]' : 'bg-[#080808] md:border-white/[0.06]'}`}>
         {isFriendsTabActive ? (
           <>
             {/* Friends Navigation Header */}
@@ -18337,7 +18354,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
         {/* ──────── DISCORD-STYLE FLOATING USER PROFILE DOCK (SPANS RAIL + SIDEBAR) ──────── */}
         <div
           ref={userBarRef}
-          className={`absolute bottom-2 -left-[56px] right-2 z-30 px-2 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 select-none backdrop-blur-md transition-colors ${
+          className={`absolute bottom-2 -left-[64px] right-2 z-30 px-2 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 select-none backdrop-blur-md transition-colors ${
             isLight
               ? 'bg-white/95 border-black/[0.08] shadow-[0_8px_24px_rgba(15,23,42,0.12)]'
               : 'bg-[#141414]/95 border-white/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.7)]'
@@ -18535,6 +18552,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                   }}
                 />
                 <div
+                  data-glass-popover="true"
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     position: 'fixed',
@@ -18819,6 +18837,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
                     onMouseEnter={openStatusSubmenu}
                     onMouseLeave={scheduleCloseStatusSubmenu}
                     onClick={(e) => e.stopPropagation()}
+                    data-glass-popover="true"
                     style={{
                       position: 'fixed',
                       zIndex: 9998,
@@ -22685,6 +22704,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
             />
             <div
               ref={memberMenuRef}
+              data-glass-popover="true"
               className={`fixed w-60 rounded-xl shadow-[0_18px_50px_rgba(0,0,0,0.75)] overflow-y-auto no-scrollbar text-xs border animate-in fade-in duration-100 ${
                 isLight
                   ? 'bg-white border-slate-200 text-slate-800'
@@ -27382,6 +27402,7 @@ export const CommunityView: React.FC<CommunityViewProps> = React.memo(({
 
         return createPortal(
           <div
+            data-glass-popover="true"
             onMouseEnter={() => {
               if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
             }}

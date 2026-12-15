@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { usePlaybackClock } from '../state/usePlaybackClock';
 import { Activity, Radio, Sliders, RotateCcw } from 'lucide-react';
-import { LanguageCode, getTranslation } from '../locales/i18n';
+import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
 import { Track } from '../types';
 import { MarqueeText } from './MarqueeText';
 import { getReadableAccentColor } from '../utils/trackUtils';
@@ -61,6 +61,44 @@ const SOURCE_LABELS: Record<string, string> = {
   audius: 'Audius',
   local: 'Local File',
 };
+
+type VisualizerStyle = 'bars' | 'ribbon' | 'dots';
+const VISUALIZER_STYLES: readonly VisualizerStyle[] = ['bars', 'ribbon', 'dots'];
+
+function readStoredVisualizerStyle(): VisualizerStyle {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem('spytify_visualizer_style');
+      if (saved === 'bars' || saved === 'ribbon' || saved === 'dots') {
+        return saved;
+      }
+    }
+  } catch {}
+  return 'bars';
+}
+
+function fillRoundedPill(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number
+): void {
+  const r = Math.min(radius, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  ctx.fill();
+}
 
 // Global singleton Web Audio Analyser
 let sharedAudioCtx: AudioContext | null = null;
@@ -166,12 +204,26 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   const bassRef = useRef(0.1);
   const trebleRef = useRef(0.1);
   const phaseRef = useRef(0);
+  const [visualizerStyle, setVisualizerStyle] = useState<VisualizerStyle>(() => readStoredVisualizerStyle());
+  const styleRef = useRef<VisualizerStyle>(visualizerStyle);
+  styleRef.current = visualizerStyle;
   const clockTime = usePlaybackClock();
   const currentTimeRef = useRef(typeof currentTime === 'number' ? currentTime : clockTime);
   currentTimeRef.current = typeof currentTime === 'number' ? currentTime : clockTime;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const wakeLoopRef = useRef<(() => void) | null>(null);
+
+  const cycleVisualizerStyle = () => {
+    const nextIdx = (VISUALIZER_STYLES.indexOf(visualizerStyle) + 1) % VISUALIZER_STYLES.length;
+    const nextStyle = VISUALIZER_STYLES[nextIdx];
+    styleRef.current = nextStyle;
+    setVisualizerStyle(nextStyle);
+    try {
+      localStorage.setItem('spytify_visualizer_style', nextStyle);
+    } catch {}
+    wakeLoopRef.current?.();
+  };
 
   useEffect(() => {
     if (isPlaying) {
@@ -191,17 +243,25 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
     }
 
 const CSS_WIDTH = 224;
-const CSS_HEIGHT = 24;
+const CSS_HEIGHT = 28;
 const POINTS = 72;
 const step = CSS_WIDTH / (POINTS - 1);
+const BAR_COUNT = 36;
+const barHeights = new Float32Array(BAR_COUNT);
+const barPeaks = new Float32Array(BAR_COUNT);
+const barEnv = new Float32Array(BAR_COUNT);
+for (let i = 0; i < BAR_COUNT; i++) {
+  const norm = i / (BAR_COUNT - 1);
+  // Symmetrical studio envelope: subtle center emphasis with tapered outer bars
+  barEnv[i] = 0.55 + 0.45 * Math.sin(norm * Math.PI);
+  barHeights[i] = 2.6 + barEnv[i] * 2.2;
+  barPeaks[i] = barHeights[i];
+}
 // Static per-point tables keep the hot loop free of trigonometry on constants.
 const normXs = new Float32Array(POINTS);
 const edges = new Float32Array(POINTS);
 const mainY = new Float32Array(POINTS);
 const ghostY = new Float32Array(POINTS);
-const w1Arr = new Float32Array(POINTS);
-const w2Arr = new Float32Array(POINTS);
-const w3Arr = new Float32Array(POINTS);
 for (let i = 0; i < POINTS; i++) {
   const normX = i / (POINTS - 1);
   normXs[i] = normX;
@@ -209,6 +269,8 @@ for (let i = 0; i < POINTS; i++) {
 }
 let cachedGradientKey = '';
 let cachedGradient: CanvasGradient | null = null;
+let cachedBarGradKey = '';
+let cachedBarGrad: CanvasGradient | null = null;
 
 let animationId = 0;
 let lastTime = performance.now();
@@ -239,7 +301,8 @@ const renderLoop = (now: number) => {
   const dt = Math.min((now - lastTime) / 1000, 0.1);
   lastTime = now;
 
-  const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 2);
+  // Minimum 2x supersampling even on 100% DPI screens; 3x on high-DPI Retina/150%+ displays
+  const dpr = Math.max(2, Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 2, 3));
   const targetBufW = Math.round(CSS_WIDTH * dpr);
   const targetBufH = Math.round(CSS_HEIGHT * dpr);
   if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
@@ -247,22 +310,14 @@ const renderLoop = (now: number) => {
     canvas.height = targetBufH;
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const width = CSS_WIDTH;
   const height = CSS_HEIGHT;
   const midY = height / 2;
 
   ctx.clearRect(0, 0, width, height);
-
-  // Subtle studio oscilloscope horizon line
-  ctx.save();
-  ctx.strokeStyle = isLight ? 'rgba(31, 36, 45, 0.10)' : 'rgba(255, 255, 255, 0.08)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, midY);
-  ctx.lineTo(width, midY);
-  ctx.stroke();
-  ctx.restore();
 
   // Audio Data or Synthesis Sampling
   let targetEnergy = 0.08; // Idle breathing baseline
@@ -308,98 +363,219 @@ const renderLoop = (now: number) => {
 
   // Smooth Exponential Decay / Ballistics
   const attackSpeed = 0.35;
-  const decaySpeed = isPlayingRef.current ? 0.08 : 0.035;
+  const decaySpeed = isPlayingRef.current ? 0.08 : 0.05;
   energyRef.current += (targetEnergy - energyRef.current) * (targetEnergy > energyRef.current ? attackSpeed : decaySpeed);
   bassRef.current += (targetBass - bassRef.current) * (targetBass > bassRef.current ? attackSpeed : decaySpeed);
   trebleRef.current += (targetTreble - trebleRef.current) * (targetTreble > trebleRef.current ? attackSpeed : decaySpeed);
 
-  const speedMult = isPlayingRef.current ? (1.8 + energyRef.current * 2.5) : 0.85;
+  const speedMult = isPlayingRef.current ? (1.9 + energyRef.current * 2.6) : 0.85;
   phaseRef.current += dt * speedMult;
   const phase = phaseRef.current;
-  const amp = energyRef.current * (height * 0.42);
-  const ghostAmp = amp * 0.7;
+  const activeStyle = styleRef.current;
 
-  // One pass computes every wave sample; all four layers reuse the results.
-  for (let i = 0; i < POINTS; i++) {
-    const normX = normXs[i];
-    const w1 = Math.sin(normX * 9.0 - phase * 3.2);
-    const w2 = Math.cos(normX * 17.0 + phase * 2.1) * (0.35 + trebleRef.current * 0.45);
-    const w3 = Math.sin(normX * 4.0 - phase * 1.5) * (0.5 + bassRef.current * 0.6);
-    w1Arr[i] = w1;
-    w2Arr[i] = w2;
-    w3Arr[i] = w3;
-    mainY[i] = midY + (w1 * 0.5 + w2 * 0.3 + w3 * 0.4) * amp * edges[i];
-    const ghost = Math.sin(normX * 13.0 + phase * 2.6) * Math.cos(normX * 5.0 - phase);
-    ghostY[i] = midY + ghost * ghostAmp * edges[i];
-  }
+  let maxBarMotion = 0;
 
-  // Layer 1: Ambient Under-Glow Translucent Area Fill
-  const gradientKey = `${effectiveAccent}|${isLight ? 1 : 0}`;
-  if (!cachedGradient || cachedGradientKey !== gradientKey) {
-    const gradient = ctx.createLinearGradient(0, isLight ? midY - height * 0.4 : 0, 0, height);
-    gradient.addColorStop(0, `${effectiveAccent}${isLight ? '16' : '30'}`);
-    gradient.addColorStop(0.5, `${effectiveAccent}${isLight ? '05' : '12'}`);
-    gradient.addColorStop(1, `${effectiveAccent}00`);
-    cachedGradient = gradient;
-    cachedGradientKey = gradientKey;
-  }
-  ctx.beginPath();
-  ctx.moveTo(0, height);
-  for (let i = 0; i < POINTS; i++) ctx.lineTo(i * step, mainY[i]);
-  ctx.lineTo(width, height);
-  ctx.closePath();
-  ctx.fillStyle = cachedGradient;
-  ctx.fill();
+  if (activeStyle === 'bars' || activeStyle === 'dots') {
+    const maxH = activeStyle === 'bars' ? 22 : 21;
+    const minIdleBase = activeStyle === 'bars' ? 2.4 : 2.0;
+    const barCountForMode = activeStyle === 'bars' ? BAR_COUNT : 32;
+    const freqLen = freqDataRef.current ? freqDataRef.current.length : 0;
+    const hasBins = Boolean(isPlayingRef.current && analyser && freqDataRef.current && targetEnergy > 0.12 && freqLen > 0);
 
-  // Layer 2: Secondary Harmonic Wave (Ghost wave with subtle opacity)
-  ctx.save();
-  ctx.beginPath();
-  ctx.strokeStyle = `${effectiveAccent}${isLight ? '45' : '55'}`;
-  ctx.lineWidth = isLight ? 1.0 : 1.2;
-  for (let i = 0; i < POINTS; i++) {
-    const x = i * step;
-    if (i === 0) ctx.moveTo(x, ghostY[i]);
-    else ctx.lineTo(x, ghostY[i]);
-  }
-  ctx.stroke();
-  ctx.restore();
+    for (let i = 0; i < barCountForMode; i++) {
+      const mirrorDist = Math.abs((i / (barCountForMode - 1)) * 2 - 1); // 0 center .. 1 outer
+      let targetH: number;
+      if (!isPlayingRef.current) {
+        const idleWave = 0.5 + 0.5 * Math.sin(i * 0.42 - phase * 1.4);
+        targetH = minIdleBase + (1 - mirrorDist * 0.55) * (1.4 + idleWave * 2.1);
+      } else if (hasBins && freqDataRef.current) {
+        const binIdx = Math.min(freqLen - 1, Math.floor((i / barCountForMode) * Math.min(48, freqLen)));
+        const raw = freqDataRef.current[binIdx] / 255;
+        targetH = Math.max(3.0, (raw * 0.88 + energyRef.current * 0.22) * maxH * barEnv[i]);
+      } else {
+        const harmonicA = 0.5 + 0.5 * Math.sin(i * 0.65 - phase * 3.1 + bassRef.current * 2.2);
+        const harmonicB = 0.5 + 0.5 * Math.cos(i * 1.15 + phase * 2.4);
+        const harmonicC = 0.5 + 0.5 * Math.sin(i * 1.9 - phase * 4.1);
+        const bandEnergy =
+          bassRef.current * (1 - mirrorDist * 0.45) * harmonicA * 0.58 +
+          trebleRef.current * harmonicB * 0.34 +
+          energyRef.current * harmonicC * 0.36;
+        targetH = Math.max(3.2, Math.min(maxH, (2.6 + bandEnergy * (maxH - 2.6)) * barEnv[i]));
+      }
 
-  // Layer 3: Primary Crest Wave
-  ctx.save();
-  ctx.shadowColor = isLight ? 'transparent' : effectiveAccent;
-  ctx.shadowBlur = isLight ? 0 : isPlayingRef.current ? 4 : 0;
-  ctx.strokeStyle = effectiveAccent;
-  ctx.lineWidth = isLight ? 1.85 : 2.0;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  for (let i = 0; i < POINTS; i++) {
-    const x = i * step;
-    if (i === 0) ctx.moveTo(x, mainY[i]);
-    else ctx.lineTo(x, mainY[i]);
-  }
-  ctx.stroke();
-  ctx.restore();
+      const prevH = barHeights[i];
+      const rate = targetH > prevH ? 0.38 : (isPlayingRef.current ? 0.16 : 0.12);
+      const nextH = prevH + (targetH - prevH) * rate;
+      barHeights[i] = nextH;
+      maxBarMotion = Math.max(maxBarMotion, Math.abs(nextH - targetH));
 
-  // Layer 4: Bright Peak Center Accent
-  if (isPlayingRef.current && energyRef.current > 0.4) {
-    const from = Math.floor(POINTS * 0.3);
-    const to = Math.floor(POINTS * 0.7);
-    ctx.save();
-    ctx.strokeStyle = isLight ? effectiveAccent : '#ffffff';
-    ctx.lineWidth = isLight ? 1.1 : 1.0;
-    ctx.beginPath();
-    for (let i = from; i <= to; i++) {
-      const x = i * step;
-      const y = midY + (w1Arr[i] * 0.5 + w2Arr[i] * 0.3) * amp * edges[i];
-      if (i === from) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      if (nextH >= barPeaks[i]) {
+        barPeaks[i] = nextH;
+      } else {
+        barPeaks[i] = Math.max(nextH, barPeaks[i] - dt * 11.5);
+      }
     }
+
+    if (activeStyle === 'bars') {
+      const barW = 3;
+      const gap = 3;
+      const totalW = BAR_COUNT * barW + (BAR_COUNT - 1) * gap;
+      const startX = Math.floor((width - totalW) * 0.5);
+
+      const barGradKey = `${effectiveAccent}|${isLight ? 1 : 0}|bars`;
+      if (!cachedBarGrad || cachedBarGradKey !== barGradKey) {
+        const g = ctx.createLinearGradient(0, 3, 0, height - 3);
+        g.addColorStop(0, isLight ? `${effectiveAccent}dd` : '#ffffffe0');
+        g.addColorStop(0.24, effectiveAccent);
+        g.addColorStop(0.76, effectiveAccent);
+        g.addColorStop(1, isLight ? `${effectiveAccent}dd` : '#ffffffe0');
+        cachedBarGrad = g;
+        cachedBarGradKey = barGradKey;
+      }
+
+      // Subtle center horizon hairline
+      ctx.fillStyle = isLight ? 'rgba(31, 36, 45, 0.08)' : 'rgba(255, 255, 255, 0.06)';
+      ctx.fillRect(startX, Math.round(midY) - 0.5, totalW, 1);
+
+      for (let i = 0; i < BAR_COUNT; i++) {
+        const x = startX + i * (barW + gap);
+        const h = Math.max(2.5, Math.min(maxH, barHeights[i]));
+        const y = midY - h * 0.5;
+        ctx.fillStyle = cachedBarGrad;
+        ctx.globalAlpha = isPlayingRef.current ? (0.72 + (h / maxH) * 0.28) : (isLight ? 0.68 : 0.62);
+        fillRoundedPill(ctx, x, y, barW, h, 1.5);
+
+        if (isPlayingRef.current && barPeaks[i] - h > 1.2) {
+          const peakHalf = barPeaks[i] * 0.5;
+          ctx.globalAlpha = 0.85;
+          ctx.fillStyle = isLight ? effectiveAccent : '#ffffff';
+          fillRoundedPill(ctx, x, midY - peakHalf - 1.5, barW, 1.5, 0.75);
+          fillRoundedPill(ctx, x, midY + peakHalf, barW, 1.5, 0.75);
+        }
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      // Precision 32x7 Studio LED Matrix
+      const cols = 32;
+      const rows = 7;
+      const dotW = 3;
+      const dotH = 2;
+      const colGap = 3.5;
+      const rowGap = 1.5;
+      const totalW = cols * dotW + (cols - 1) * colGap;
+      const totalH = rows * dotH + (rows - 1) * rowGap;
+      const startX = Math.round((width - totalW) * 0.5);
+      const startY = Math.round((height - totalH) * 0.5);
+      const centerRow = (rows - 1) / 2;
+
+      for (let c = 0; c < cols; c++) {
+        const x = startX + c * (dotW + colGap);
+        const normH = Math.min(1, barHeights[c] / maxH);
+        const litHalf = isPlayingRef.current ? Math.round(normH * centerRow * 1.15) : (normH > 0.22 ? 1 : 0);
+        const peakRowDist = Math.min(centerRow, Math.round((barPeaks[c] / maxH) * centerRow));
+
+        for (let r = 0; r < rows; r++) {
+          const y = startY + r * (dotH + rowGap);
+          const distFromCenter = Math.abs(r - centerRow);
+          const isLit = distFromCenter <= litHalf;
+          const isPeak = isPlayingRef.current && distFromCenter === peakRowDist && peakRowDist > litHalf;
+
+          if (isLit || isPeak) {
+            ctx.fillStyle = (isPeak || distFromCenter >= centerRow) && !isLight ? '#ffffff' : effectiveAccent;
+            ctx.globalAlpha = isPeak ? 0.92 : (0.55 + (1 - distFromCenter / (centerRow + 1)) * 0.45);
+          } else {
+            ctx.fillStyle = isLight ? 'rgba(31, 36, 45, 0.11)' : 'rgba(255, 255, 255, 0.08)';
+            ctx.globalAlpha = 1;
+          }
+          fillRoundedPill(ctx, x, y, dotW, dotH, 1);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  } else {
+    // Style 'ribbon': Smooth HiDPI Bezier Dual-Harmonic Wave
+    ctx.save();
+    ctx.strokeStyle = isLight ? 'rgba(31, 36, 45, 0.09)' : 'rgba(255, 255, 255, 0.07)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, midY);
+    ctx.lineTo(width, midY);
     ctx.stroke();
+    ctx.restore();
+
+    const amp = Math.max(2.2, energyRef.current * (height * 0.4));
+    const ghostAmp = amp * 0.68;
+
+    for (let i = 0; i < POINTS; i++) {
+      const normX = normXs[i];
+      const w1 = Math.sin(normX * 9.0 - phase * 3.2);
+      const w2 = Math.cos(normX * 17.0 + phase * 2.1) * (0.35 + trebleRef.current * 0.45);
+      const w3 = Math.sin(normX * 4.0 - phase * 1.5) * (0.5 + bassRef.current * 0.6);
+      mainY[i] = midY + (w1 * 0.5 + w2 * 0.3 + w3 * 0.4) * amp * edges[i];
+      const ghost = Math.sin(normX * 13.0 + phase * 2.6) * Math.cos(normX * 5.0 - phase);
+      ghostY[i] = midY + ghost * ghostAmp * edges[i];
+    }
+
+    const traceSmoothWave = (ys: Float32Array) => {
+      ctx.beginPath();
+      ctx.moveTo(0, ys[0]);
+      for (let i = 1; i < POINTS - 1; i++) {
+        const xc = (i * step + (i + 1) * step) * 0.5;
+        const yc = (ys[i] + ys[i + 1]) * 0.5;
+        ctx.quadraticCurveTo(i * step, ys[i], xc, yc);
+      }
+      ctx.lineTo(width, ys[POINTS - 1]);
+    };
+
+    const gradientKey = `${effectiveAccent}|${isLight ? 1 : 0}`;
+    if (!cachedGradient || cachedGradientKey !== gradientKey) {
+      const gradient = ctx.createLinearGradient(0, isLight ? midY - height * 0.42 : 0, 0, height);
+      gradient.addColorStop(0, `${effectiveAccent}${isLight ? '1c' : '36'}`);
+      gradient.addColorStop(0.55, `${effectiveAccent}${isLight ? '06' : '12'}`);
+      gradient.addColorStop(1, `${effectiveAccent}00`);
+      cachedGradient = gradient;
+      cachedGradientKey = gradientKey;
+    }
+
+    traceSmoothWave(mainY);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fillStyle = cachedGradient;
+    ctx.fill();
+
+    ctx.save();
+    ctx.strokeStyle = `${effectiveAccent}${isLight ? '48' : '58'}`;
+    ctx.lineWidth = isLight ? 1.15 : 1.25;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    traceSmoothWave(ghostY);
+    ctx.stroke();
+
+    ctx.strokeStyle = effectiveAccent;
+    ctx.lineWidth = isLight ? 1.9 : 2.0;
+    traceSmoothWave(mainY);
+    ctx.stroke();
+
+    if (isPlayingRef.current && energyRef.current > 0.35) {
+      const from = Math.floor(POINTS * 0.25);
+      const to = Math.floor(POINTS * 0.75);
+      ctx.strokeStyle = isLight ? effectiveAccent : '#ffffff';
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(from * step, mainY[from]);
+      for (let i = from + 1; i < to; i++) {
+        const xc = (i * step + (i + 1) * step) * 0.5;
+        const yc = (mainY[i] + mainY[i + 1]) * 0.5;
+        ctx.quadraticCurveTo(i * step, mainY[i], xc, yc);
+      }
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
-  if (isPlayingRef.current || energyRef.current > 0.085) {
+  if (isPlayingRef.current || energyRef.current > 0.085 || maxBarMotion > 0.08) {
     animationId = requestAnimationFrame(renderLoop);
   }
 };
@@ -527,15 +703,24 @@ intersectionObserver?.disconnect();
       </div>
 
       <div ref={popoverRef} className="relative flex items-center gap-2.5 shrink-0 pl-2">
-        <div
-          className={`relative rounded-lg px-2 py-0.5 border overflow-hidden shrink-0 flex items-center justify-center transition-colors ${
+        <button
+          type="button"
+          onClick={cycleVisualizerStyle}
+          title={pickLang(language, {
+            vi: `Đổi kiểu sóng âm (${visualizerStyle === 'bars' ? 'Thanh Spectrum' : visualizerStyle === 'dots' ? 'LED Ma trận' : 'Sóng Ribbon'})`,
+            en: `Switch visualizer style (${visualizerStyle === 'bars' ? 'Spectrum Bars' : visualizerStyle === 'dots' ? 'LED Matrix' : 'Smooth Ribbon'})`,
+            ja: `ビジュアライザー切替 (${visualizerStyle})`,
+            zh: `切换音频波形样式 (${visualizerStyle})`,
+            ko: `오디오 비주얼라이저 전환 (${visualizerStyle})`,
+          })}
+          className={`relative rounded-xl px-2.5 py-0.5 border overflow-hidden shrink-0 flex items-center justify-center transition-all cursor-pointer hover:brightness-105 active:scale-[0.99] ${
             isLight
               ? 'bg-[#e9e5dc] border-[#cdc7ba] shadow-[inset_0_1px_2px_rgba(31,36,45,0.08)]'
               : 'bg-[#14141e] border-white/[0.12] shadow-[inset_0_1px_4px_rgba(0,0,0,0.7)]'
           }`}
         >
-          <canvas ref={canvasRef} width={224} height={24} className="block w-[224px] h-[24px] shrink-0" />
-        </div>
+          <canvas ref={canvasRef} width={224} height={28} className="block w-[224px] h-[28px] shrink-0" />
+        </button>
 
         {openBand !== null && (
           <div

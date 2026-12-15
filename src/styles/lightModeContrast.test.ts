@@ -25,6 +25,7 @@ import searchViewSource from '../components/SearchView.tsx?raw';
 import aiMixViewSource from '../components/AiMixView.tsx?raw';
 import christmasOverlaySource from '../components/ChristmasOverlay.tsx?raw';
 import splashScreenSource from '../components/SplashScreen.tsx?raw';
+import musicCatalogViewSource from '../components/MusicCatalogView.tsx?raw';
 import appSource from '../App.tsx?raw';
 import livekitSource from '../services/livekit.ts?raw';
 import { getReadableAccentColor, formatCleanNotificationText } from '../utils/trackUtils';
@@ -146,6 +147,9 @@ describe('Light mode CSS & contrast safeguards', () => {
   it('renders AudioVisualizer and EqualizerModal canvases at HiDPI devicePixelRatio resolution', () => {
     expect(audioVisualizerSource).toContain('devicePixelRatio');
     expect(audioVisualizerSource).toContain('setTransform(dpr');
+    expect(audioVisualizerSource).toContain('Math.max(2, Math.min(');
+    expect(audioVisualizerSource).toContain('spytify_visualizer_style');
+    expect(audioVisualizerSource).toContain("VISUALIZER_STYLES: readonly VisualizerStyle[] = ['bars', 'ribbon', 'dots']");
     expect(equalizerModalSource).toContain('devicePixelRatio');
     expect(equalizerModalSource).toContain('setTransform(dpr');
   });
@@ -522,6 +526,30 @@ describe('Light mode CSS & contrast safeguards', () => {
     expect(splashScreenSource).toContain("'#edf2f8'");
     expect(splashScreenSource).toContain('ChristmasAmbientParticles');
     expect(appSource).toMatch(/<SpyJamLoadingScreen[\s\S]{0,160}seasonalTheme=\{seasonalTheme\}/);
+    expect(splashScreenSource).not.toMatch(/if\s*\(variant\s*===\s*'spyjam'\)\s*\{/);
+    expect(splashScreenSource).toContain("bgColor: isLight ? '#ece9e2' : '#09090d'");
+    expect(splashScreenSource).toContain('seasonalTheme={effectiveSeasonal}');
+    expect(iconsSource).toContain("'#0d2219'");
+    expect(musicCatalogViewSource).toMatch(/<SpyJamLoadingScreen[\s\S]{0,160}seasonalTheme=\{seasonalTheme\}[\s\S]{0,160}liquidGlass=\{liquidGlass\}/);
+    expect(indexHtml).toContain('html.liquid-glass.light-mode');
+  });
+
+  it('keeps Spy Jam hover popovers opaque in Liquid Glass mode and synchronizes Spytify Artist album detail layout with AlbumsView', () => {
+    expect(indexCss).toContain('html.liquid-glass [data-tour="spyjam-root"].spyjam-font');
+    expect(indexCss).not.toMatch(/html\.liquid-glass \.spyjam-font:where/);
+    expect(indexCss).toContain('html.liquid-glass:not(.light-mode) [data-glass-popover="true"]');
+    expect(indexCss).toContain('html.liquid-glass.light-mode [data-glass-popover="true"]');
+    expect(indexCss).toContain('--lg-popover-solid-bg');
+    expect(communityViewSource).toContain("hoveredServerTooltip && typeof document !== 'undefined' && createPortal(");
+    expect(communityViewSource).toContain('data-glass-popover="true"');
+    expect(communityViewSource).toContain('w-14 ml-2 mr-2 mb-[68px] rounded-2xl border');
+    expect(communityViewSource).toContain('-left-[64px]');
+    expect(musicCatalogViewSource).toContain('flex-1 w-full pb-0 select-none');
+    expect(musicCatalogViewSource).not.toContain('h-full overflow-y-auto no-scrollbar rounded-2xl');
+    expect(musicCatalogViewSource).toContain('relative w-full rounded-2xl overflow-visible border');
+    expect(musicCatalogViewSource).toContain('<Clock3 className="w-3.5 h-3.5" />');
+    expect(musicCatalogViewSource).toContain('LOSSLESS');
+    expect(appSource).toMatch(/<MusicCatalogView[\s\S]{0,360}seasonalTheme=\{seasonalTheme\}[\s\S]{0,160}onTogglePlay=\{handleTogglePlay\}/);
   });
 
   it('supports Liquid Glass mode (Obsidian Glass & Crystal Frost) with pre-paint hydration, reduced-transparency fallback, and 5-language picker', () => {

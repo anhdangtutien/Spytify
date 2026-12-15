@@ -78,21 +78,43 @@ function resolveSplashPalette(
         };
   }
 
-  if (variant === 'spyjam') {
+  if (isChristmas && isLight) {
     return {
       isLight,
-      isChristmas: false,
+      isChristmas,
       isGlass: false,
-      bgColor: isLight ? '#f8fafc' : '#050505',
-      bgImage: undefined,
-      haloBg: undefined,
+      bgColor: '#edf2f8',
+      bgImage:
+        'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(125, 160, 196, 0.22), rgba(220, 38, 38, 0.06) 55%, transparent 80%)',
+      haloBg:
+        'radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, rgba(220, 38, 38, 0.1) 48%, transparent 72%)',
       backdropFilter: undefined,
-      titleColor: isLight ? '#0f172a' : '#f4f4f5',
-      subtitleColor: isLight ? '#64748b' : '#71717a',
-      trackColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.08)',
-      barBackground: accentColor,
-      dotPrimary: 'transparent',
-      dotWarm: 'transparent',
+      titleColor: '#14222c',
+      subtitleColor: '#4c677f',
+      trackColor: '#ccd9e7',
+      barBackground: `linear-gradient(90deg, #059669, ${accentColor}, #d97706)`,
+      dotPrimary: 'rgba(125, 160, 196, 0.55)',
+      dotWarm: 'rgba(217, 119, 6, 0.45)',
+    };
+  }
+
+  if (isChristmas && !isLight) {
+    return {
+      isLight,
+      isChristmas,
+      isGlass: false,
+      bgColor: '#06110d',
+      bgImage:
+        'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(16, 185, 129, 0.14), rgba(220, 38, 38, 0.08) 52%, transparent 80%)',
+      haloBg:
+        'radial-gradient(circle, rgba(16, 185, 129, 0.22) 0%, rgba(220, 38, 38, 0.12) 48%, transparent 72%)',
+      backdropFilter: undefined,
+      titleColor: '#e6f0eb',
+      subtitleColor: '#86b59f',
+      trackColor: '#173025',
+      barBackground: `linear-gradient(90deg, #10b981, ${accentColor}, #fbbf24)`,
+      dotPrimary: 'rgba(255, 255, 255, 0.45)',
+      dotWarm: 'rgba(251, 191, 36, 0.45)',
     };
   }
 
@@ -136,57 +158,17 @@ function resolveSplashPalette(
     };
   }
 
-  if (isChristmas && isLight) {
-    return {
-      isLight,
-      isChristmas,
-      isGlass: false,
-      bgColor: '#edf2f8',
-      bgImage:
-        'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(125, 160, 196, 0.22), rgba(220, 38, 38, 0.06) 55%, transparent 80%)',
-      haloBg:
-        'radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, rgba(220, 38, 38, 0.1) 48%, transparent 72%)',
-      backdropFilter: undefined,
-      titleColor: '#14222c',
-      subtitleColor: '#4c677f',
-      trackColor: '#ccd9e7',
-      barBackground: `linear-gradient(90deg, #059669, ${accentColor}, #d97706)`,
-      dotPrimary: 'rgba(125, 160, 196, 0.55)',
-      dotWarm: 'rgba(217, 119, 6, 0.45)',
-    };
-  }
-
-  if (isChristmas && !isLight) {
-    return {
-      isLight,
-      isChristmas,
-      isGlass: false,
-      bgColor: '#06110d',
-      bgImage:
-        'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(16, 185, 129, 0.14), rgba(220, 38, 38, 0.08) 52%, transparent 80%)',
-      haloBg:
-        'radial-gradient(circle, rgba(16, 185, 129, 0.22) 0%, rgba(220, 38, 38, 0.12) 48%, transparent 72%)',
-      backdropFilter: undefined,
-      titleColor: '#e6f0eb',
-      subtitleColor: '#86b59f',
-      trackColor: '#173025',
-      barBackground: `linear-gradient(90deg, #10b981, ${accentColor}, #fbbf24)`,
-      dotPrimary: 'rgba(255, 255, 255, 0.45)',
-      dotWarm: 'rgba(251, 191, 36, 0.45)',
-    };
-  }
-
   return {
     isLight,
     isChristmas: false,
     isGlass: false,
-    bgColor: isLight ? '#ffffff' : '#09090d',
+    bgColor: isLight ? '#ece9e2' : '#09090d',
     bgImage: undefined,
     haloBg: undefined,
     backdropFilter: undefined,
-    titleColor: isLight ? '#0f172a' : '#ffffff',
-    subtitleColor: isLight ? '#64748b' : '#94a3b8',
-    trackColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.08)',
+    titleColor: isLight ? '#1f242d' : '#ffffff',
+    subtitleColor: isLight ? '#5b6370' : '#94a3b8',
+    trackColor: isLight ? '#d8d3c8' : 'rgba(255, 255, 255, 0.08)',
     barBackground: accentColor,
     dotPrimary: 'transparent',
     dotWarm: 'transparent',
@@ -316,6 +298,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <SpytifyBrandLogo
           accentColor={effectiveAccent}
           themeMode={effectiveTheme}
+          seasonalTheme={effectiveSeasonal}
           liquidGlass={palette.isGlass}
           className="relative w-24 h-24 rounded-3xl"
         />
@@ -421,6 +404,7 @@ export const SpyJamLoadingScreen: React.FC<SpyJamLoadingScreenProps> = ({
         <SpytifyBrandLogo
           accentColor={accentColor}
           themeMode={themeMode}
+          seasonalTheme={effectiveSeasonal}
           liquidGlass={palette.isGlass}
           className="relative w-20 h-20 rounded-3xl"
         />

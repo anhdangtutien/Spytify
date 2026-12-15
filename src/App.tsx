@@ -13461,6 +13461,11 @@ useEffect(() => subscribePlaybackClock(seconds => { currentTimeRef.current = sec
                   language={language}
                   accentColor={activeAccentColor}
                   themeMode={themeMode}
+                  seasonalTheme={seasonalTheme}
+                  liquidGlass={liquidGlass}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  onTogglePlay={handleTogglePlay}
                   isAdmin={isAdminUser(currentUser)}
                   currentUser={currentUser}
                   onPlayTrack={handlePlayTrack}

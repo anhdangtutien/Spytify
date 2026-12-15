@@ -337,6 +337,77 @@ export function handleImageError(
  * with baked-in black/gray bars) so the inner square artwork fills the frame.
  * Uses CSS `transform` so it composes cleanly with Tailwind v4 `scale-*` hover utilities.
  */
+const COVER_AUTO_ZOOM_CACHE_MAX = 300;
+const coverAutoZoomCache = new Map<string, string>();
+const coverAutoZoomInFlight = new Set<string>();
+
+function rememberCoverAutoZoom(key: string, value: string): void {
+  coverAutoZoomCache.delete(key);
+  coverAutoZoomCache.set(key, value);
+  while (coverAutoZoomCache.size > COVER_AUTO_ZOOM_CACHE_MAX) {
+    const oldest = coverAutoZoomCache.keys().next().value;
+    if (oldest === undefined) break;
+    coverAutoZoomCache.delete(oldest);
+  }
+}
+
+function measureBakedCoverBarTransform(source: CanvasImageSource): string | null {
+  if (typeof document === 'undefined') return null;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(source, 0, 0, size, size);
+  const { data } = ctx.getImageData(0, 0, size, size);
+
+  const sampleStart = Math.floor(size * 0.2);
+  const sampleEnd = Math.ceil(size * 0.8);
+  const sampleCount = Math.max(1, sampleEnd - sampleStart);
+  const maxScan = Math.floor(size * 0.24);
+
+  const isUniformBar = (horizontal: boolean, lineIdx: number): boolean => {
+    let minR = 255, minG = 255, minB = 255;
+    let maxR = 0, maxG = 0, maxB = 0;
+    let sumLum = 0;
+    for (let i = sampleStart; i < sampleEnd; i += 1) {
+      const x = horizontal ? i : lineIdx;
+      const y = horizontal ? lineIdx : i;
+      const off = (y * size + x) * 4;
+      const a = data[off + 3];
+      if (a < 220) return false;
+      const r = data[off];
+      const g = data[off + 1];
+      const b = data[off + 2];
+      if (r < minR) minR = r;
+      if (g < minG) minG = g;
+      if (b < minB) minB = b;
+      if (r > maxR) maxR = r;
+      if (g > maxG) maxG = g;
+      if (b > maxB) maxB = b;
+      sumLum += 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+    const maxSpread = Math.max(maxR - minR, maxG - minG, maxB - minB);
+    const meanLum = sumLum / sampleCount;
+    return maxSpread <= 18 && meanLum < 78;
+  };
+
+  let topBars = 0;
+  while (topBars < maxScan && isUniformBar(true, topBars)) topBars += 1;
+  let bottomBars = 0;
+  while (bottomBars < maxScan && isUniformBar(true, size - 1 - bottomBars)) bottomBars += 1;
+  let leftBars = 0;
+  while (leftBars < maxScan && isUniformBar(false, leftBars)) leftBars += 1;
+  let rightBars = 0;
+  while (rightBars < maxScan && isUniformBar(false, size - 1 - rightBars)) rightBars += 1;
+
+  const insetRatio = Math.max(topBars, bottomBars, leftBars, rightBars) / size;
+  if (insetRatio < 0.035 || insetRatio >= 0.4) return null;
+  const scale = Math.min(1.55, 1 / (1 - 2 * insetRatio) + 0.02);
+  return `scale(${scale.toFixed(2)})`;
+}
+
 export function applyCoverAutoZoom(e: React.SyntheticEvent<HTMLImageElement>): void {
   const img = e.currentTarget;
   const w = img.naturalWidth;
@@ -357,13 +428,54 @@ export function applyCoverAutoZoom(e: React.SyntheticEvent<HTMLImageElement>): v
     }
   }
   const ratio = w / h;
+  let fallbackTransform = '';
   if (ratio >= 1.22 && ratio <= 1.45) {
-    img.style.transform = 'scale(1.38)';
+    fallbackTransform = 'scale(1.38)';
   } else if (ratio > 1.45 || ratio < 0.82) {
-    img.style.transform = 'scale(1.08)';
-  } else {
-    img.style.transform = '';
+    fallbackTransform = 'scale(1.08)';
   }
+  img.style.transform = fallbackTransform;
+
+  const src = img.currentSrc || img.src || '';
+  if (!src || ratio < 0.85 || ratio > 1.2) return;
+
+  const cached = coverAutoZoomCache.get(src);
+  if (cached !== undefined) {
+    if (cached) img.style.transform = cached;
+    return;
+  }
+
+  try {
+    const detected = measureBakedCoverBarTransform(img);
+    rememberCoverAutoZoom(src, detected || fallbackTransform);
+    if (detected) img.style.transform = detected;
+    return;
+  } catch {
+    // Origin lacked CORS headers on the visible <img>; probe once offscreen without breaking display.
+  }
+
+  if (coverAutoZoomInFlight.has(src) || typeof Image === 'undefined') return;
+  coverAutoZoomInFlight.add(src);
+  const probe = new Image();
+  probe.crossOrigin = 'anonymous';
+  probe.onload = () => {
+    coverAutoZoomInFlight.delete(src);
+    try {
+      const detected = measureBakedCoverBarTransform(probe);
+      const resolved = detected || fallbackTransform;
+      rememberCoverAutoZoom(src, resolved);
+      if (detected && img.isConnected && (img.currentSrc || img.src) === src) {
+        img.style.transform = detected;
+      }
+    } catch {
+      rememberCoverAutoZoom(src, fallbackTransform);
+    }
+  };
+  probe.onerror = () => {
+    coverAutoZoomInFlight.delete(src);
+    rememberCoverAutoZoom(src, fallbackTransform);
+  };
+  probe.src = src;
 }
 
 /**

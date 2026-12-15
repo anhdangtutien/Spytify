@@ -77,6 +77,7 @@ export const ModernHomeIcon: React.FC<{
 export const SpytifyBrandLogo: React.FC<{
   accentColor?: string;
   themeMode?: 'dark' | 'light';
+  seasonalTheme?: 'none' | 'christmas';
   className?: string;
   iconClassName?: string;
   transparent?: boolean;
@@ -84,14 +85,22 @@ export const SpytifyBrandLogo: React.FC<{
 }> = ({
   accentColor = '#ff2a55',
   themeMode = 'dark',
+  seasonalTheme = 'none',
   className = 'w-9 h-9 rounded-xl',
   iconClassName = 'w-[74%] h-[74%]',
   transparent = false,
   liquidGlass = false,
 }) => {
   const isLight = themeMode === 'light';
-  // Dùng nền giấy kem dịu đồng bộ theme sáng, và nền xám than tối tinh tế cho theme tối
-  const bgColor = isLight ? '#e5e1d8' : '#14141e';
+  const isChristmas = seasonalTheme === 'christmas';
+  // Dùng nền giấy kem dịu đồng bộ theme sáng, nền xanh Noel hoặc xám than tối tinh tế theo theme
+  const bgColor = isChristmas
+    ? isLight
+      ? '#e2ebf4'
+      : '#0d2219'
+    : isLight
+    ? '#e5e1d8'
+    : '#14141e';
   const isWhiteAccent = accentColor.toUpperCase() === '#FFFFFF' || accentColor.toLowerCase() === 'white';
   const iconColor = getReadableAccentColor(accentColor, themeMode);
   const useGlassLens = liquidGlass && !transparent;
@@ -115,8 +124,20 @@ export const SpytifyBrandLogo: React.FC<{
             }
           : {
               backgroundColor: transparent ? 'transparent' : bgColor,
-              borderColor: transparent ? 'transparent' :  isLight ? '#d8d3c8' : (isWhiteAccent ? 'rgba(255, 255, 255, 0.4)' : `${accentColor}50`),
-              boxShadow: transparent ? 'none' :  isLight
+              borderColor: transparent
+                ? 'transparent'
+                : isLight
+                ? isChristmas
+                  ? '#c5d6e8'
+                  : '#d8d3c8'
+                : isWhiteAccent
+                ? 'rgba(255, 255, 255, 0.4)'
+                : isChristmas
+                ? 'rgba(52, 211, 153, 0.28)'
+                : `${accentColor}50`,
+              boxShadow: transparent
+                ? 'none'
+                : isLight
                 ? '0 2px 8px rgba(31, 36, 45, 0.10)'
                 : `0 0 14px ${isWhiteAccent ? 'rgba(255, 255, 255, 0.25)' : `${accentColor}40`}`,
             }

@@ -5,6 +5,7 @@ import { sanitizeExternalUrl } from '../utils/safeExternalUrl';
 import {
   BadgeCheck,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock3,
@@ -13,7 +14,9 @@ import {
   Image as ImageIcon,
   Loader2,
   MessageSquare,
+  Music,
   ArrowLeft,
+  Pause,
   Pencil,
   Play,
   Shuffle,
@@ -64,6 +67,11 @@ interface MusicCatalogViewProps {
   language: LanguageCode;
   accentColor: string;
   themeMode: 'dark' | 'light';
+  seasonalTheme?: 'none' | 'christmas';
+  liquidGlass?: boolean;
+  currentTrack?: Track | null;
+  isPlaying?: boolean;
+  onTogglePlay?: () => void;
   isAdmin: boolean;
   currentUser?: User | null;
   onPlayTrack: (track: Track) => void;
@@ -223,6 +231,11 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   language,
   accentColor,
   themeMode,
+  seasonalTheme = 'none',
+  liquidGlass = false,
+  currentTrack = null,
+  isPlaying = false,
+  onTogglePlay,
   isAdmin,
   currentUser,
   onPlayTrack,
@@ -232,6 +245,10 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   onConsumeInitialArtistFilter,
 }) => {
   const isLight = themeMode === 'light';
+  const isChristmas = seasonalTheme === 'christmas';
+  const isChristmasDark = isChristmas && !isLight;
+  const isChristmasLight = isChristmas && isLight;
+  const [isDetailCoverHovered, setIsDetailCoverHovered] = useState(false);
   const isDesktopTauri =
     typeof window !== 'undefined' &&
     Boolean((window as any).__TAURI_INTERNALS__) &&
@@ -1576,8 +1593,270 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   const cardCls = isLight ? 'bg-white border-slate-200' : 'bg-[#0c0c0c] border-white/[0.06]';
   const mutedCls = isLight ? 'text-slate-500' : 'text-zinc-400';
 
-  const renderTrackTable = (list: CatalogTrack[], embedded = false) => (
-    <div className={embedded ? 'overflow-hidden' : `${cardCls} border rounded-2xl overflow-hidden`}>
+  const isSameCatalogTrack = (track: CatalogTrack): boolean => {
+    if (!currentTrack) return false;
+    if (currentTrack.id === track.id) return true;
+    return (
+      currentTrack.source === 'catalog' &&
+      currentTrack.title.trim().toLowerCase() === track.title.trim().toLowerCase() &&
+      currentTrack.artist.trim().toLowerCase() === track.artist.trim().toLowerCase()
+    );
+  };
+
+  const renderTrackTable = (list: CatalogTrack[], embedded = false, albumContext?: CatalogAlbum) => {
+    if (albumContext) {
+      return (
+        <div className="px-2 sm:px-5 pb-6">
+          <div
+            className={`grid grid-cols-[26px_minmax(0,1fr)_44px_32px] md:grid-cols-[30px_minmax(0,1fr)_96px_104px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 pb-2 mb-1.5 border-b text-[11px] font-medium uppercase tracking-wider ${
+              isChristmasLight
+                ? 'border-[#ccd9e7] text-slate-500'
+                : isLight
+                ? 'border-slate-900/10 text-slate-500'
+                : isChristmasDark
+                ? 'border-[#183428] text-emerald-100/55'
+                : 'border-white/[0.08] text-zinc-400'
+            }`}
+          >
+            <span className="text-center">#</span>
+            <span>{pickLang(language, { vi: 'Tiêu đề', en: 'Title', ja: 'タイトル', zh: '标题', ko: '제목' })}</span>
+            <span className="hidden md:block">{pickLang(language, { vi: 'Nguồn', en: 'Source', ja: 'ソース', zh: '来源', ko: '소스' })}</span>
+            <span aria-hidden="true" className="hidden md:block" />
+            <span className="flex justify-end" title={pickLang(language, { vi: 'Thời lượng', en: 'Duration', ja: '時間', zh: '时长', ko: '길이' })}>
+              <Clock3 className="w-3.5 h-3.5" />
+            </span>
+            <span aria-hidden="true" />
+          </div>
+          <div className="space-y-0.5">
+            {list.map((track, idx) => {
+              const album = track.album_id ? albumById.get(track.album_id) : undefined;
+              const rawCover = track.cover_url || album?.cover_url || albumContext.cover_url || null;
+              const isCurrent = isSameCatalogTrack(track);
+              const isBusy = busyTrackId === track.id;
+
+              return (
+                <div
+                  key={track.id}
+                  className={`grid grid-cols-[26px_minmax(0,1fr)_44px_32px] md:grid-cols-[30px_minmax(0,1fr)_96px_104px_52px_88px] items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-2 rounded-lg group transition-colors select-none ${
+                    isCurrent
+                      ? isChristmasLight
+                        ? 'bg-[#d7e3f0]/75'
+                        : isLight
+                        ? 'bg-slate-900/[0.07]'
+                        : isChristmasDark
+                        ? 'bg-[#143024]/80'
+                        : 'bg-white/[0.08]'
+                      : isChristmasLight
+                      ? 'hover:bg-[#e2ebf4]/70'
+                      : isLight
+                      ? 'hover:bg-slate-900/[0.045]'
+                      : isChristmasDark
+                      ? 'hover:bg-[#11281e]/75'
+                      : 'hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isCurrent && onTogglePlay) {
+                        onTogglePlay();
+                      } else {
+                        void handlePlay(track);
+                      }
+                    }}
+                    className="flex items-center justify-center cursor-pointer"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: accentColor }} />
+                    ) : isCurrent && isPlaying ? (
+                      <>
+                        <span className="flex items-end justify-center gap-[2px] h-3.5 group-hover:hidden">
+                          <span className="w-[2.5px] rounded-full animate-[pulse_0.8s_ease-in-out_infinite] h-3.5" style={{ backgroundColor: accentColor }} />
+                          <span className="w-[2.5px] rounded-full animate-[pulse_1.2s_ease-in-out_infinite_200ms] h-2" style={{ backgroundColor: accentColor }} />
+                          <span className="w-[2.5px] rounded-full animate-[pulse_0.9s_ease-in-out_infinite_400ms] h-3" style={{ backgroundColor: accentColor }} />
+                        </span>
+                        <Pause className={`w-3.5 h-3.5 fill-current hidden group-hover:block ${isLight ? 'text-slate-900' : 'text-white'}`} />
+                      </>
+                    ) : (
+                      <>
+                        <span
+                          className={`text-xs tabular-nums group-hover:hidden ${
+                            isCurrent ? 'font-bold' : isLight ? 'text-slate-500' : 'text-zinc-400'
+                          }`}
+                          style={{ color: isCurrent ? accentColor : undefined }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <Play className={`w-3.5 h-3.5 fill-current hidden group-hover:block ml-0.5 ${isLight ? 'text-slate-900' : 'text-white'}`} />
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isCurrent && onTogglePlay) {
+                        onTogglePlay();
+                      } else {
+                        void handlePlay(track);
+                      }
+                    }}
+                    className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+                  >
+                    <span
+                      className={`w-10 h-10 rounded-md overflow-hidden shrink-0 flex items-center justify-center ${
+                        isLight ? 'bg-slate-200/80' : 'bg-zinc-900'
+                      }`}
+                    >
+                      {rawCover ? (
+                        <img
+                          src={optimizeThumbnailUrl(rawCover, track.id, 'thumb')}
+                          alt={track.title}
+                          referrerPolicy="no-referrer"
+                          onLoad={applyCoverAutoZoom}
+                          onError={e => handleImageError(e, track.id)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Music className={`w-4 h-4 ${isLight ? 'text-slate-500' : 'text-zinc-600'}`} />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`text-[13.5px] font-medium truncate leading-snug block ${
+                          isCurrent ? '' : isLight ? 'text-slate-900' : 'text-white'
+                        }`}
+                        style={isCurrent ? { color: accentColor } : undefined}
+                      >
+                        {track.title}
+                      </span>
+                      <span
+                        className={`text-xs truncate leading-snug block ${
+                          isLight
+                            ? 'text-slate-600 group-hover:text-slate-900'
+                            : 'text-zinc-400 group-hover:text-zinc-300'
+                        }`}
+                      >
+                        {track.artist}
+                      </span>
+                      {track.review_note && (
+                        <span className="block text-[10px] text-amber-300 truncate mt-0.5">
+                          {pickLang(language, { vi: 'Admin: ', en: 'Admin: ', ja: '管理者: ', zh: '管理员：', ko: '관리자: ' })}
+                          {track.review_note}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+
+                  <span className={`hidden md:block text-xs truncate ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                    Spytify
+                  </span>
+
+                  <div className="hidden md:flex items-center justify-center">
+                    {track.status === 'published' ? (
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-wide ${
+                          isLight ? 'text-emerald-700' : 'text-emerald-400'
+                        }`}
+                        title={pickLang(language, { vi: 'Đã phát hành (Lossless)', en: 'Published (Lossless)', ja: '公開済み (Lossless)', zh: '已发布 (Lossless)', ko: '게시됨 (Lossless)' })}
+                      >
+                        <span
+                          className={`w-[18px] h-[18px] rounded-full inline-flex items-center justify-center shrink-0 ${
+                            isLight ? 'bg-emerald-600 text-white' : 'bg-emerald-500 text-black'
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
+                        <span className="uppercase">LOSSLESS</span>
+                      </span>
+                    ) : (
+                      <span
+                        className={`inline-flex text-[9px] font-semibold px-1.5 py-0.5 rounded border ${
+                          track.status === 'rejected'
+                            ? 'text-red-300 border-red-500/30 bg-red-500/10'
+                            : track.status === 'changes_requested'
+                            ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                            : track.status === 'uploading'
+                            ? 'text-zinc-300 border-zinc-500/30 bg-zinc-500/10'
+                            : 'text-sky-300 border-sky-500/30 bg-sky-500/10'
+                        }`}
+                      >
+                        {artistStatusLabel(track.status, language)}
+                      </span>
+                    )}
+                  </div>
+
+                  <span className={`text-right text-xs tabular-nums ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                    {Math.floor(track.duration_secs / 60)}:{String(track.duration_secs % 60).padStart(2, '0')}
+                  </span>
+
+                  <span className="flex items-center justify-end gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    {isAdmin && ['published', 'pending', 'changes_requested', 'rejected'].includes(track.status) && (
+                      <>
+                        {track.status !== 'published' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleReviewTrack(track, 'published')}
+                            disabled={reviewBusyId === track.id}
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/10 cursor-pointer disabled:opacity-50"
+                            title={pickLang(language, { vi: 'Duyệt phát hành', en: 'Approve & publish', ja: '承認して公開', zh: '通过并发布', ko: '승인 및 게시' })}
+                          >
+                            {reviewBusyId === track.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleReviewTrack(track, 'changes_requested')}
+                          disabled={reviewBusyId === track.id}
+                          className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/10 cursor-pointer disabled:opacity-50"
+                          title={pickLang(language, { vi: 'Yêu cầu chỉnh sửa', en: 'Request changes', ja: '修正依頼', zh: '要求修改', ko: '수정 요청' })}
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                        </button>
+                        {track.status !== 'published' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleReviewTrack(track, 'rejected')}
+                            disabled={reviewBusyId === track.id}
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-[var(--accent-color)] hover:bg-white/10 cursor-pointer disabled:opacity-50"
+                            title={pickLang(language, { vi: 'Từ chối', en: 'Reject', ja: '却下', zh: '拒绝', ko: '거절' })}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {(isAdmin || isTrackOwner(track)) && (
+                      <button
+                        type="button"
+                        onClick={() => openTrackEditor(track)}
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                        title={pickLang(language, { vi: 'Sửa bài', en: 'Edit track', ja: '曲を編集', zh: '编辑歌曲', ko: '곡 수정' })}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {(isAdmin || isTrackOwner(track)) && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteTrack(track)}
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                        title={pickLang(language, { vi: 'Xoá bài', en: 'Delete track', ja: '削除', zh: '删除', ko: '삭제' })}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className={embedded ? 'overflow-hidden' : `${cardCls} border rounded-2xl overflow-hidden`}>
       <div className={`grid grid-cols-[40px_1fr_120px_90px_80px] gap-3 px-4 py-2.5 text-[10px] uppercase tracking-wider font-semibold ${mutedCls} border-b ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
         <span>#</span>
         <span>{pickLang(language, { vi: 'Bài hát', en: 'Track', ja: '曲', zh: '歌曲', ko: '곡' })}</span>
@@ -1710,12 +1989,15 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
         );
       })}
     </div>
-  );
+    );
+  };
 
   if (loading) {
     return (
       <SpyJamLoadingScreen
         themeMode={themeMode}
+        seasonalTheme={seasonalTheme}
+        liquidGlass={liquidGlass}
         accentColor={accentColor}
         overlay
         title="Spytify Artist"
@@ -1724,8 +2006,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
   }
 
   return (
-    <div className={`h-full overflow-y-auto no-scrollbar rounded-2xl ${shellCls}`}>
-      <div className={`${selectedAlbum ? 'max-w-none px-0 py-0' : 'max-w-7xl px-5 sm:px-7 py-6'} mx-auto space-y-7`}>
+    <div className={`flex-1 w-full pb-0 select-none ${shellCls}`}>
+      <div className={`${selectedAlbum ? 'w-full px-0 py-0 space-y-0' : 'max-w-7xl px-5 sm:px-7 py-6 space-y-7'} mx-auto`}>
         <div
           className={`relative overflow-hidden rounded-2xl border p-5 sm:p-6 transition-colors ${
             selectedAlbum ? 'hidden' : ''
@@ -2215,8 +2497,8 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
             )}
           </div>
         ) : (
-          <div className="space-y-4">
-            {query.trim().length > 0 && filteredTracks.length > 0 && (
+          <div className={selectedAlbum ? 'space-y-0' : 'space-y-4'}>
+            {!selectedAlbum && query.trim().length > 0 && filteredTracks.length > 0 && (
               <div className={`${cardCls} border rounded-2xl overflow-hidden`}>
                 <div className={`px-4 py-2.5 border-b text-xs font-semibold flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-white/[0.06]'}`}>
                   <span>{pickLang(language, { vi: 'Kết quả bài hát', en: 'Matching tracks', ja: '一致する曲', zh: '匹配歌曲', ko: '검색된 곡' })} ({filteredTracks.length})</span>
@@ -2225,7 +2507,7 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
               </div>
             )}
 
-            <div className="space-y-3" data-catalog-album-section="true">
+            <div className={selectedAlbum ? 'space-y-0' : 'space-y-3'} data-catalog-album-section="true">
               <div className={`flex items-center justify-between gap-2 flex-wrap ${selectedAlbum ? 'hidden' : ''}`}>
                 <div className="flex items-center gap-2 min-w-0">
                   <h2 className="inline-flex items-center gap-2 text-base sm:text-lg font-extrabold tracking-tight truncate">
@@ -2437,231 +2719,432 @@ export const MusicCatalogView: React.FC<MusicCatalogViewProps> = ({
                 </div>
               )}
 
-              {selectedAlbum && (
+              {selectedAlbum && (() => {
+                const firstTrackWithCover = selectedAlbumTracks.find(t => t.cover_url)?.cover_url || null;
+                const heroCoverUrl = selectedAlbum.cover_url
+                  ? optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'hero')
+                  : firstTrackWithCover
+                  ? optimizeThumbnailUrl(firstTrackWithCover, selectedAlbum.id, 'hero')
+                  : null;
+                const distinctTrackCovers = Array.from(
+                  new Set(
+                    selectedAlbumTracks
+                      .map(t => (t.cover_url ? optimizeThumbnailUrl(t.cover_url, t.id, 'card') : null))
+                      .filter((u): u is string => Boolean(u))
+                  )
+                );
+                const layer2Cover = distinctTrackCovers[0] || heroCoverUrl;
+                const layer3Cover = distinctTrackCovers[1] || heroCoverUrl;
+                const albumArtistObj = artists.find(a => albumBelongsToArtist(selectedAlbum, a)) || null;
+                const isSelectedAlbumPlaying = Boolean(
+                  isPlaying && currentTrack && selectedAlbumTracks.some(t => isSameCatalogTrack(t))
+                );
+                const q = albumQuery.trim().toLowerCase();
+                const visibleAlbumTracks = q
+                  ? selectedAlbumTracks.filter(
+                      t =>
+                        t.title.toLowerCase().includes(q) ||
+                        t.artist.toLowerCase().includes(q)
+                    )
+                  : selectedAlbumTracks;
+
+                return (
                 <div
-                  className={`relative w-full rounded-2xl border overflow-hidden transition-colors ${
-                    isLight
+                  className={`relative w-full rounded-2xl overflow-visible border transition-colors ${
+                    isDetailCoverHovered ? 'z-30' : 'z-10'
+                  } ${
+                    isChristmasLight
+                      ? 'bg-[#f7fafd] border-[#ccd9e7] shadow-[0_14px_40px_rgba(20,34,44,0.08)]'
+                      : isLight
                       ? 'bg-[#f6f4ef] border-slate-900/[0.08] shadow-[0_14px_40px_rgba(15,23,42,0.08)]'
-                      : 'bg-[#0a0a0a] border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.65)]'
+                      : isChristmasDark
+                      ? 'bg-[#091712] border-[#173025] shadow-[0_20px_60px_rgba(0,0,0,0.52)]'
+                      : 'bg-[#07070a]/80 backdrop-blur-2xl border-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.65)]'
                   }`}
                 >
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[340px] overflow-hidden rounded-t-2xl">
-                    {selectedAlbum.cover_url ? (
-                      <img
-                        src={optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'hero')}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className={`w-full h-full object-cover scale-125 blur-3xl ${
-                          isLight ? 'opacity-30 saturate-125' : 'opacity-25 saturate-125'
+                  {/* Hero Header with Ambient Cover Backdrop */}
+                  <div className="relative overflow-visible px-5 sm:px-7 pt-5 pb-6">
+                    <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden rounded-t-2xl">
+                      {heroCoverUrl ? (
+                        <img
+                          src={heroCoverUrl}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className={`w-full h-full object-cover scale-125 blur-3xl ${
+                            isLight ? 'opacity-30 saturate-125' : 'opacity-25 saturate-125'
+                          }`}
+                        />
+                      ) : (
+                        <div
+                          className="w-full h-full"
+                          style={{
+                            background: isChristmasLight
+                              ? `linear-gradient(180deg, ${accentColor}26 0%, #f7fafd 100%)`
+                              : isLight
+                              ? `linear-gradient(180deg, ${accentColor}26 0%, #f6f4ef 100%)`
+                              : isChristmasDark
+                              ? `linear-gradient(180deg, ${accentColor}38 0%, #091712 100%)`
+                              : `linear-gradient(180deg, ${accentColor}24 0%, #07070a 100%)`,
+                          }}
+                        />
+                      )}
+                      <div
+                        className={`absolute inset-0 ${
+                          isChristmasLight
+                            ? 'bg-gradient-to-b from-[#f7fafd]/45 via-[#f7fafd]/80 to-[#f7fafd]'
+                            : isLight
+                            ? 'bg-gradient-to-b from-[#f6f4ef]/45 via-[#f6f4ef]/80 to-[#f6f4ef]'
+                            : isChristmasDark
+                            ? 'bg-gradient-to-b from-[#06110d]/35 via-[#091712]/68 to-[#091712]'
+                            : 'bg-gradient-to-b from-[#050508]/55 via-[#07070a]/82 to-[#07070a]'
                         }`}
                       />
-                    ) : (
+                    </div>
+
+                    {/* Top Back Navigation */}
+                    <div className="relative z-10 mb-10 sm:mb-12 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAlbumId(null)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md text-xs font-medium border transition-colors cursor-pointer ${
+                          isChristmasLight
+                            ? 'bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border-[#ccd9e7] shadow-sm'
+                            : isLight
+                            ? 'bg-white/80 hover:bg-white text-slate-700 hover:text-slate-950 border-slate-900/10 shadow-sm'
+                            : isChristmasDark
+                            ? 'bg-[#091712]/65 hover:bg-[#112a20]/85 text-emerald-50/90 hover:text-white border-[#1e4232]'
+                            : 'bg-black/35 hover:bg-black/55 text-zinc-200 hover:text-white border-white/10'
+                        }`}
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                        <span>{pickLang(language, { vi: 'Quay lại tất cả Album', en: 'Back to all albums', ja: 'アルバム一覧に戻る', zh: '返回全部专辑', ko: '앨범 목록으로 돌아가기' })}</span>
+                      </button>
+                    </div>
+
+                    {/* Main Hero Content: Clean Square Cover -> Tilted 3-Layer Vinyl Fan on Hover */}
+                    <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-end gap-6 sm:gap-8">
                       <div
-                        className="w-full h-full"
-                        style={{
-                          background: isLight
-                            ? `linear-gradient(180deg, ${accentColor}26 0%, #f6f4ef 100%)`
-                            : `linear-gradient(180deg, ${accentColor}24 0%, #0a0a0a 100%)`,
+                        data-keep-dark="true"
+                        onClick={() => {
+                          setUploadOpen(true);
+                          setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist, coverUrl: selectedAlbum.cover_url || '', description: selectedAlbum.description || '' }));
                         }}
-                      />
-                    )}
-                    <div
-                      className={`absolute inset-0 ${
-                        isLight
-                          ? 'bg-gradient-to-b from-[#f6f4ef]/45 via-[#f6f4ef]/80 to-[#f6f4ef]'
-                          : 'bg-gradient-to-b from-[#050505]/55 via-[#0a0a0a]/82 to-[#0a0a0a]'
-                      }`}
-                    />
-                  </div>
-                  <div className="relative z-10 px-4 pt-4 pb-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAlbumId(null)}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold border backdrop-blur-md transition-colors cursor-pointer ${
-                        isLight
-                          ? 'bg-white/80 hover:bg-white border-slate-900/12 text-slate-800 shadow-sm'
-                          : 'bg-white/[0.06] hover:bg-white/12 border-white/15 text-white'
-                      }`}
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      {pickLang(language, { vi: 'Quay lại tất cả Album', en: 'Back to all albums', ja: 'アルバム一覧に戻る', zh: '返回全部专辑', ko: '앨범 목록으로 돌아가기' })}
-                    </button>
-                  </div>
-                  <div className="relative z-10 -mt-2 flex flex-col items-center gap-6 px-4 py-10 sm:flex-row sm:items-end sm:gap-8 sm:px-5 sm:py-12">
-                  <div
-                    data-keep-dark="true"
-                    onClick={() => {
-                      setUploadOpen(true);
-                      setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist, coverUrl: selectedAlbum.cover_url || '', description: selectedAlbum.description || '' }));
-                    }}
-                    title={pickLang(language, { vi: 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album', en: 'Click to edit cover or album details', ja: 'カバーまたはアルバムを編集', zh: '点击编辑封面或专辑', ko: '커버 또는 앨범 편집' })}
-                    className="relative h-48 w-48 shrink-0 cursor-pointer group/cover sm:h-56 sm:w-56 lg:h-[252px] lg:w-[252px]"
-                  >
-                    <div className="pointer-events-none absolute inset-0 z-[1] rounded-2xl border border-white/[0.14] bg-[#181820] opacity-0 transition-all duration-300 ease-out group-hover/cover:-translate-y-3 group-hover/cover:translate-x-4 group-hover/cover:rotate-[4.5deg] group-hover/cover:opacity-100" />
-                    <div className="pointer-events-none absolute inset-0 z-[2] rounded-2xl border border-white/[0.16] bg-[#121219] opacity-0 transition-all duration-300 ease-out group-hover/cover:-translate-y-1.5 group-hover/cover:translate-x-2 group-hover/cover:rotate-[2.2deg] group-hover/cover:opacity-100" />
-                    <div className="pointer-events-none absolute left-1/2 top-0 z-[5] aspect-square w-[88%] -translate-x-1/2 translate-y-2 scale-90 rounded-full opacity-0 shadow-[0_12px_32px_rgba(0,0,0,0.92)] transition-all duration-500 ease-out group-hover/cover:-translate-y-[36%] group-hover/cover:scale-100 group-hover/cover:opacity-100">
-                      <div className="spytify-vinyl-disc relative flex h-full w-full items-center justify-center overflow-hidden rounded-full" style={{ backgroundColor: '#08080c' }}>
-                        {selectedAlbum.cover_url && (<img src={selectedAlbum.cover_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-105 object-cover opacity-20 saturate-125" />)}
-                        <div className="pointer-events-none absolute inset-0 rounded-full" style={{ background: 'repeating-radial-gradient(circle at center, rgba(6,6,10,0.92) 0px, rgba(6,6,10,0.92) 1.5px, rgba(34,34,46,0.72) 2.5px, rgba(8,8,12,0.94) 4px)' }} />
-                        <div className="pointer-events-none absolute inset-[14%] rounded-full border border-white/[0.12]" />
-                        <div className="relative flex h-[54%] w-[54%] items-center justify-center overflow-hidden rounded-full shadow-[0_0_0_2px_rgba(0,0,0,0.88),0_0_0_3px_rgba(255,255,255,0.22)]" style={{ background: `radial-gradient(circle at 35% 30%, ${accentColor}, #14141c 88%)` }}>
-                          {selectedAlbum.cover_url && (<img src={selectedAlbum.cover_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />)}
-                          <span className="pointer-events-none absolute inset-[7%] rounded-full border border-white/25" />
-                          <span className="z-10 h-[16%] w-[16%] rounded-full ring-1 ring-white/35" style={{ backgroundColor: '#09090c' }} />
+                        onMouseEnter={() => setIsDetailCoverHovered(true)}
+                        onMouseLeave={() => setIsDetailCoverHovered(false)}
+                        title={pickLang(language, { vi: 'Nhấn để đổi ảnh bìa hoặc chỉnh sửa album', en: 'Click to edit cover or album details', ja: 'カバーまたはアルバムを編集', zh: '点击编辑封面或专辑', ko: '커버 또는 앨범 편집' })}
+                        className="relative w-48 h-48 sm:w-56 sm:h-56 lg:w-[252px] lg:h-[252px] shrink-0 group/cover cursor-pointer"
+                      >
+                        {/* Layer 3 (Back-most tilted obsidian sleeve on hover) */}
+                        <div className="absolute inset-0 rounded-2xl overflow-hidden bg-[#181820] border border-white/[0.14] shadow-[0_10px_24px_rgba(0,0,0,0.45)] pointer-events-none z-[1] opacity-0 translate-x-0 translate-y-0 rotate-0 scale-[0.96] transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-4 group-hover/cover:-translate-y-3 group-hover/cover:rotate-[4.5deg] group-hover/cover:scale-100">
+                          {layer3Cover && (
+                            <img
+                              src={layer3Cover}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              onLoad={applyCoverAutoZoom}
+                              className="w-full h-full object-cover object-center opacity-45 brightness-75"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-b from-black/20 to-black/75" />
+                        </div>
+
+                        {/* Layer 2 (Middle tilted obsidian sleeve on hover) */}
+                        <div className="absolute inset-0 rounded-2xl overflow-hidden bg-[#121219] border border-white/[0.16] shadow-[0_12px_28px_rgba(0,0,0,0.55)] pointer-events-none z-[2] opacity-0 translate-x-0 translate-y-0 rotate-0 scale-[0.98] transition-all duration-300 ease-out group-hover/cover:opacity-100 group-hover/cover:translate-x-2 group-hover/cover:-translate-y-1.5 group-hover/cover:rotate-[2.2deg] group-hover/cover:scale-100">
+                          {layer2Cover && (
+                            <img
+                              src={layer2Cover}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              onLoad={applyCoverAutoZoom}
+                              className="w-full h-full object-cover object-center opacity-70 brightness-90"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-b from-black/10 to-black/65" />
+                        </div>
+
+                        {/* Peeking Spinning Glossy Black Vinyl Record Disc */}
+                        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[88%] aspect-square rounded-full pointer-events-none z-[5] opacity-0 translate-y-2 scale-90 transition-all duration-500 ease-out group-hover/cover:opacity-100 group-hover/cover:-translate-y-[36%] group-hover/cover:scale-100 shadow-[0_12px_32px_rgba(0,0,0,0.92)]">
+                          <div className="spytify-vinyl-disc relative w-full h-full rounded-full overflow-hidden flex items-center justify-center" style={{ backgroundColor: '#08080c' }}>
+                            {heroCoverUrl && (
+                              <img src={heroCoverUrl} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover object-center opacity-[0.2] saturate-125 scale-105" />
+                            )}
+                            <div
+                              className="absolute inset-0 rounded-full pointer-events-none"
+                              style={{
+                                background: 'repeating-radial-gradient(circle at center, rgba(6,6,10,0.92) 0px, rgba(6,6,10,0.92) 1.5px, rgba(34,34,46,0.72) 2.5px, rgba(8,8,12,0.94) 4px)',
+                              }}
+                            />
+                            <div className="absolute inset-[14%] rounded-full border border-white/[0.12] pointer-events-none" />
+                            <div
+                              className="w-[54%] h-[54%] rounded-full overflow-hidden relative flex items-center justify-center shadow-[0_0_0_2px_rgba(0,0,0,0.88),0_0_0_3px_rgba(255,255,255,0.22)]"
+                              style={{ background: `radial-gradient(circle at 35% 30%, ${accentColor}, #14141c 88%)` }}
+                            >
+                              {heroCoverUrl && (
+                                <img src={heroCoverUrl} alt="" aria-hidden="true" referrerPolicy="no-referrer" onLoad={applyCoverAutoZoom} className="absolute inset-0 w-full h-full object-cover object-center" />
+                              )}
+                              <span className="absolute inset-[7%] rounded-full border border-white/25 pointer-events-none" />
+                              <span className="w-[16%] h-[16%] rounded-full ring-1 ring-white/35 shadow-inner z-10" style={{ backgroundColor: '#09090c' }} />
+                            </div>
+                          </div>
+                          <div
+                            className="absolute inset-0 rounded-full pointer-events-none ring-1 ring-white/20"
+                            style={{
+                              background: 'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.24) 28deg, transparent 62deg, transparent 195deg, rgba(255,255,255,0.14) 225deg, transparent 262deg)',
+                            }}
+                          />
+                        </div>
+
+                        {/* Layer 1 (Front Square Outer Sleeve) */}
+                        <div className="absolute inset-0 rounded-2xl overflow-hidden bg-[#0e0e0e] border border-white/[0.14] z-10 shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:translate-y-0.5 group-hover/cover:scale-[1.01] flex items-center justify-center">
+                          {heroCoverUrl ? (
+                            <img
+                              src={heroCoverUrl}
+                              alt={selectedAlbum.title}
+                              referrerPolicy="no-referrer"
+                              onLoad={applyCoverAutoZoom}
+                              onError={e => handleImageError(e, selectedAlbum.id)}
+                              className="w-full h-full object-cover object-center"
+                            />
+                          ) : (
+                            <Disc3 className="w-16 h-16" style={{ color: accentColor }} />
+                          )}
+                          <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-white/[0.14] via-black/35 to-transparent pointer-events-none opacity-0 group-hover/cover:opacity-100 transition-opacity duration-300" />
+                          <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent pointer-events-none opacity-0 group-hover/cover:opacity-100 transition-opacity duration-300" />
+                          <div className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.08] pointer-events-none opacity-0 group-hover/cover:opacity-100 transition-opacity duration-300" />
+                          <div className="absolute inset-0 opacity-0 group-hover/cover:opacity-100 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-white transition-opacity">
+                            <Pencil className="w-5 h-5" />
+                            <span className="text-xs font-medium">
+                              {pickLang(language, { vi: 'Đổi ảnh bìa', en: 'Edit cover', ja: 'カバーを変更', zh: '更换封面', ko: '커버 변경' })}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 min-w-0 w-full space-y-2 text-center sm:text-left">
+                        <p className={`text-xs font-semibold ${isLight ? 'text-slate-600' : 'text-white/85'}`}>
+                          {pickLang(language, { vi: 'Album Nghệ sĩ Spytify', en: 'Spytify Artist Album', ja: 'Spytify アーティスト・アルバム', zh: 'Spytify 艺术家专辑', ko: 'Spytify 아티스트 앨범' })}
+                        </p>
+                        <h1
+                          className={`${
+                            selectedAlbum.title.length > 28
+                              ? 'text-2xl sm:text-4xl'
+                              : 'text-3xl sm:text-5xl lg:text-[52px]'
+                          } font-black tracking-tight leading-[1.06] break-words ${
+                            isLight
+                              ? 'text-slate-900'
+                              : 'text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)]'
+                          }`}
+                        >
+                          {selectedAlbum.title}
+                        </h1>
+                        <p className={`text-xs sm:text-sm max-w-2xl line-clamp-2 mx-auto sm:mx-0 ${isLight ? 'text-slate-600' : 'text-white/70'}`}>
+                          {pickLang(language, {
+                            vi: selectedAlbum.description || `Tuyển tập những bài hát của ${selectedAlbum.artist}`,
+                            en: selectedAlbum.description || `All tracks by ${selectedAlbum.artist}`,
+                            ja: selectedAlbum.description || `${selectedAlbum.artist} の楽曲をまとめました`,
+                            zh: selectedAlbum.description || `${selectedAlbum.artist} 的全部歌曲`,
+                            ko: selectedAlbum.description || `${selectedAlbum.artist}의 모든 곡`,
+                          })}
+                        </p>
+                        <div className={`flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-xs pt-1 ${isLight ? 'text-slate-600' : 'text-white/75'}`}>
+                          <span className="inline-flex items-center gap-1.5">
+                            {albumArtistObj?.avatar_url ? (
+                              <img
+                                src={albumArtistObj.avatar_url}
+                                alt={selectedAlbum.artist}
+                                className={`w-5 h-5 rounded-full object-cover ring-1 ${isLight ? 'ring-slate-900/15' : 'ring-white/20'}`}
+                                onError={e => handleImageError(e, selectedAlbum.artist)}
+                              />
+                            ) : (
+                              <span
+                                className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[10px] font-bold ring-1 ${isLight ? 'ring-slate-900/15' : 'ring-white/20'}`}
+                                style={{ backgroundColor: `${accentColor}40`, color: '#ffffff' }}
+                              >
+                                {selectedAlbum.artist.slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            <span className={`font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                              {selectedAlbum.artist}
+                            </span>
+                          </span>
+                          <span className={isLight ? 'text-slate-400' : 'text-white/45'}>•</span>
+                          <span>{selectedAlbumTracks.length} {pickLang(language, { vi: 'bài hát', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}</span>
+                          <span className={isLight ? 'text-slate-400' : 'text-white/45'}>•</span>
+                          <span>{Math.round(selectedAlbumTotalSecs / 60)} {pickLang(language, { vi: 'phút', en: 'min', ja: '分', zh: '分钟', ko: '분' })}</span>
+                          {selectedAlbumTracks.length > 0 && (
+                            <>
+                              <span className={isLight ? 'text-slate-400' : 'text-white/45'}>•</span>
+                              <span className={`inline-flex items-center gap-1 font-medium tabular-nums ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{selectedAlbumPublishedCount}/{selectedAlbumTracks.length}</span>
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
-                    <div className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0e0e0e] shadow-[0_18px_48px_rgba(0,0,0,0.7)] transition-all duration-300 ease-out group-hover/cover:-translate-x-1 group-hover/cover:scale-[1.01] group-hover/cover:translate-y-0.5">
-                      {selectedAlbum.cover_url ? (<img src={optimizeThumbnailUrl(selectedAlbum.cover_url, selectedAlbum.id, 'hero')} alt={selectedAlbum.title} className="h-full w-full object-cover" onLoad={applyCoverAutoZoom} onError={e => handleImageError(e, selectedAlbum.id)} />) : (<Disc3 className="h-16 w-16" style={{ color: accentColor }} />)}
-                      <div className="absolute inset-0 flex translate-y-1 flex-col items-center justify-center gap-1.5 bg-black/55 text-white opacity-0 backdrop-blur-[2px] transition-all duration-300 group-hover/cover:translate-y-0 group-hover/cover:opacity-100"><Pencil className="h-5 w-5" /><span className="text-xs font-medium">{pickLang(language, { vi: 'Đổi ảnh bìa', en: 'Edit cover', ja: 'カバーを変更', zh: '更换封面', ko: '커버 변경' })}</span></div>
-                    </div>
                   </div>
-                    <div className="min-w-0 flex-1 text-center sm:text-left">
-                      <p className={`text-xs font-semibold tracking-wide ${mutedCls}`}>
-                        {pickLang(language, { vi: 'Album Nghệ sĩ Spytify', en: 'Spytify Artist Album', ja: 'Spytify アーティスト・アルバム', zh: 'Spytify 艺术家专辑', ko: 'Spytify 아티스트 앨범' })}
-                      </p>
-                      <h1 className="mt-2 break-words text-3xl font-black leading-tight tracking-tight sm:text-5xl lg:text-[52px]">
-                        {selectedAlbum.title}
-                      </h1>
-                      <p className="mt-2 line-clamp-2 text-xs text-zinc-400 sm:text-sm">
-                        {pickLang(language, {
-                          vi: selectedAlbum.description || `Tuyển tập những bài hát của ${selectedAlbum.artist}`,
-                          en: `All tracks by ${selectedAlbum.artist}`,
-                          ja: `${selectedAlbum.artist} の楽曲をまとめました`,
-                          zh: `${selectedAlbum.artist} 的全部歌曲`,
-                          ko: `${selectedAlbum.artist}의 모든 곡`,
-                        })}
-                      </p>
-                      {(() => {
-                        const albumArtistObj = artists.find(a => albumBelongsToArtist(selectedAlbum, a)) || null;
-                        return (
-                          <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-zinc-400 sm:justify-start">
-                            <span className="inline-flex items-center gap-1.5 font-semibold text-white">
-                              {albumArtistObj?.avatar_url ? (
-                                <img
-                                  src={albumArtistObj.avatar_url}
-                                  alt={selectedAlbum.artist}
-                                  className="h-5 w-5 rounded-full object-cover ring-1 ring-white/20"
-                                  onError={e => handleImageError(e, selectedAlbum.artist)}
-                                />
-                              ) : (
-                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold">
-                                  {selectedAlbum.artist.slice(0, 1).toUpperCase()}
-                                </span>
-                              )}
-                              {selectedAlbum.artist}
-                            </span>
-                            <span>•</span>
-                            <span>
-                              {selectedAlbumTracks.length} {pickLang(language, { vi: 'bài hát', en: 'tracks', ja: '曲', zh: '首', ko: '곡' })}
-                            </span>
-                            <span>•</span>
-                            <span>{Math.round(selectedAlbumTotalSecs / 60)} {pickLang(language, { vi: 'phút', en: 'min', ja: '分', zh: '分钟', ko: '분' })}</span>
-                            <span>•</span>
-                            <span className="inline-flex items-center gap-1 text-emerald-400"><Check className="w-3.5 h-3.5" /> {selectedAlbumPublishedCount}/{selectedAlbumTracks.length}</span>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-                  <div className="mt-4 mb-4 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6">
-                    <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={selectedAlbumTracks.length === 0}
-                      onClick={() => { const first = selectedAlbumTracks[0]; if (first) void handlePlay(first); }}
-                      className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50"
-                      style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
-                      title={pickLang(language, { vi: 'Phát album', en: 'Play album', ja: 'アルバムを再生', zh: '播放专辑', ko: '앨범 재생' })}
-                    >
-                      <Play className="ml-0.5 h-6 w-6 fill-current" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={selectedAlbumTracks.length === 0}
-                      onClick={() => { const pool = selectedAlbumTracks; if (pool.length === 0) return; const pick = pool[Math.floor(Math.random() * pool.length)]; void handlePlay(pick); }}
-                      className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-40"
-                      title={pickLang(language, { vi: 'Phát ngẫu nhiên', en: 'Shuffle play', ja: 'シャッフル再生', zh: '随机播放', ko: '랜덤 재생' })}
-                    >
-                      <Shuffle className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUploadOpen(true);
-                        setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist }));
-                      }}
-                      className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border hover:bg-white/10 ${isLight ? 'border-slate-300 text-slate-600' : 'border-white/15 text-zinc-300'}`}
-                      title={pickLang(language, { vi: 'Thêm bài hát', en: 'Add track', ja: '曲を追加', zh: '添加歌曲', ko: '곡 추가' })}
-                    >
-                      <FolderPlus className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUploadOpen(true);
-                        setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist, coverUrl: selectedAlbum.cover_url || '' , description: selectedAlbum.description || '' }));
-                      }}
-                      className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border hover:bg-white/10 ${isLight ? 'border-slate-300 text-slate-600' : 'border-white/15 text-zinc-300'}`}
-                      title={pickLang(language, { vi: 'Sửa album', en: 'Edit album', ja: 'アルバムを編集', zh: '编辑专辑', ko: '앨범 편집' })}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    {isAdmin && (
+
+                  {/* Action Bar (Play Circle + Clean Icon Controls + Search) */}
+                  <div className="px-5 sm:px-7 py-4 flex items-center justify-between gap-3 flex-wrap bg-transparent">
+                    <div className="flex items-center gap-2.5 sm:gap-3.5">
                       <button
                         type="button"
-                        onClick={() => void handleDeleteAlbum(selectedAlbum)}
-                        className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border hover:bg-red-500/10 hover:text-red-300 ${isLight ? 'border-slate-300 text-slate-600' : 'border-white/15 text-zinc-300'}`}
-                        title={pickLang(language, { vi: 'Xoá album', en: 'Delete album', ja: 'アルバムを削除', zh: '删除专辑', ko: '앨범 삭제' })}
+                        disabled={selectedAlbumTracks.length === 0}
+                        onClick={() => {
+                          if (isSelectedAlbumPlaying && onTogglePlay) {
+                            onTogglePlay();
+                          } else {
+                            const first = selectedAlbumTracks[0];
+                            if (first) void handlePlay(first);
+                          }
+                        }}
+                        className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-40 disabled:hover:scale-100 ${
+                          isLight ? 'shadow-[0_8px_22px_rgba(15,23,42,0.16)]' : 'shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
+                        }`}
+                        style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
+                        title={
+                          isSelectedAlbumPlaying
+                            ? pickLang(language, { vi: 'Tạm dừng', en: 'Pause', ja: '一時停止', zh: '暂停', ko: '일시정지' })
+                            : pickLang(language, { vi: 'Phát album', en: 'Play album', ja: 'アルバムを再生', zh: '播放专辑', ko: '앨범 재생' })
+                        }
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {isSelectedAlbumPlaying ? (
+                          <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+                        ) : (
+                          <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5" />
+                        )}
                       </button>
-                    )}
-                    </div>
-                    <div
-                      className={`flex items-center gap-2 rounded-full border px-3.5 py-2 transition-colors w-full sm:w-56 ${
-                        isLight
-                          ? 'bg-white/80 border-slate-300 focus-within:border-slate-500'
-                          : 'bg-black/30 border-white/15 focus-within:border-white/30'
-                      }`}
-                    >
-                      <Search className={`h-3.5 w-3.5 shrink-0 ${mutedCls}`} />
-                      <input
-                        value={albumQuery}
-                        onChange={e => setAlbumQuery(e.target.value)}
-                        placeholder={pickLang(language, { vi: 'Tìm trong album...', en: 'Search in album...', ja: 'アルバム内を検索...', zh: '在专辑中搜索...', ko: '앨범 내 검색...' })}
-                        className="w-full bg-transparent text-xs outline-none placeholder:text-zinc-500"
-                      />
-                      {albumQuery && (
+
+                      <button
+                        type="button"
+                        disabled={selectedAlbumTracks.length === 0}
+                        onClick={() => { const pool = selectedAlbumTracks; if (pool.length === 0) return; const pick = pool[Math.floor(Math.random() * pool.length)]; void handlePlay(pick); }}
+                        className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 ${
+                          isChristmasLight
+                            ? 'text-slate-600 hover:text-slate-950 hover:bg-[#e2ebf4]'
+                            : isLight
+                            ? 'text-slate-600 hover:text-slate-950 hover:bg-slate-900/[0.06]'
+                            : isChristmasDark
+                            ? 'text-emerald-100/70 hover:text-white hover:bg-[#143024]'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                        }`}
+                        title={pickLang(language, { vi: 'Phát ngẫu nhiên', en: 'Shuffle play', ja: 'シャッフル再生', zh: '随机播放', ko: '랜덤 재생' })}
+                      >
+                        <Shuffle className="w-5 h-5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadOpen(true);
+                          setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist }));
+                        }}
+                        className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                          isChristmasLight
+                            ? 'bg-white/85 hover:bg-white border-[#ccd9e7] hover:border-[#9eb7cf] text-slate-700 hover:text-slate-950 shadow-sm'
+                            : isLight
+                            ? 'bg-white/75 hover:bg-white border-slate-900/12 hover:border-slate-900/25 text-slate-700 hover:text-slate-950 shadow-sm'
+                            : isChristmasDark
+                            ? 'border-[#1e4232] hover:border-emerald-400/45 text-emerald-50/80 hover:text-white hover:bg-[#143024]'
+                            : 'border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                        }`}
+                        title={pickLang(language, { vi: 'Thêm bài hát', en: 'Add track', ja: '曲を追加', zh: '添加歌曲', ko: '곡 추가' })}
+                      >
+                        <FolderPlus className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadOpen(true);
+                          setForm(prev => ({ ...prev, album: selectedAlbum.title, artist: selectedAlbum.artist, coverUrl: selectedAlbum.cover_url || '', description: selectedAlbum.description || '' }));
+                        }}
+                        className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                          isChristmasLight
+                            ? 'bg-white/85 hover:bg-white border-[#ccd9e7] hover:border-[#9eb7cf] text-slate-700 hover:text-slate-950 shadow-sm'
+                            : isLight
+                            ? 'bg-white/75 hover:bg-white border-slate-900/12 hover:border-slate-900/25 text-slate-700 hover:text-slate-950 shadow-sm'
+                            : isChristmasDark
+                            ? 'border-[#1e4232] hover:border-emerald-400/45 text-emerald-50/80 hover:text-white hover:bg-[#143024]'
+                            : 'border-white/15 hover:border-white/40 text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                        }`}
+                        title={pickLang(language, { vi: 'Sửa album', en: 'Edit album', ja: 'アルバムを編集', zh: '编辑专辑', ko: '앨범 편집' })}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+
+                      {isAdmin && (
                         <button
                           type="button"
-                          onClick={() => setAlbumQuery('')}
-                          className="text-zinc-400 hover:text-white cursor-pointer"
+                          onClick={() => void handleDeleteAlbum(selectedAlbum)}
+                          className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                            isChristmasLight
+                              ? 'bg-white/85 border-[#ccd9e7] hover:border-red-500/40 text-slate-600 hover:text-red-600 hover:bg-red-50 shadow-sm'
+                              : isLight
+                              ? 'bg-white/75 border-slate-900/12 hover:border-red-500/40 text-slate-600 hover:text-red-600 hover:bg-red-50 shadow-sm'
+                              : isChristmasDark
+                              ? 'border-[#1e4232] hover:border-red-500/45 text-emerald-100/65 hover:text-red-400 hover:bg-red-500/10'
+                              : 'border-white/15 hover:border-red-500/40 text-zinc-400 hover:text-red-400 hover:bg-red-500/10'
+                          }`}
+                          title={pickLang(language, { vi: 'Xoá album', en: 'Delete album', ja: 'アルバムを削除', zh: '删除专辑', ko: '앨범 삭제' })}
                         >
-                          <X className="h-3 w-3" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
+
+                    {selectedAlbumTracks.length > 0 && (
+                      <div className="relative w-44 sm:w-56">
+                        <Search
+                          className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                            isLight ? 'text-slate-400' : isChristmasDark ? 'text-emerald-200/50' : 'text-zinc-400'
+                          }`}
+                        />
+                        <input
+                          type="text"
+                          value={albumQuery}
+                          onChange={e => setAlbumQuery(e.target.value)}
+                          placeholder={pickLang(language, { vi: 'Tìm trong album...', en: 'Search in album...', ja: 'アルバム内を検索...', zh: '在专辑中搜索...', ko: '앨범 내 검색...' })}
+                          className={`w-full pl-8 pr-7 py-1.5 rounded-full border text-xs outline-none transition-colors ${
+                            isChristmasLight
+                              ? 'bg-white/90 hover:bg-white focus:bg-white border-[#ccd9e7] focus:border-[#7da0c4] text-slate-900 placeholder:text-slate-500 shadow-sm'
+                              : isLight
+                              ? 'bg-white/85 hover:bg-white focus:bg-white border-slate-900/12 focus:border-slate-900/30 text-slate-900 placeholder:text-slate-500 shadow-sm'
+                              : isChristmasDark
+                              ? 'bg-[#0e221a]/85 hover:bg-[#132d22] focus:bg-[#153326] border-[#1e4232] focus:border-emerald-400/40 text-white placeholder:text-emerald-100/45'
+                              : 'bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border-white/[0.08] focus:border-white/25 text-white placeholder:text-zinc-500'
+                          }`}
+                        />
+                        {albumQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setAlbumQuery('')}
+                            className={`absolute right-2 top-1/2 -translate-y-1/2 p-0.5 cursor-pointer ${isLight ? 'text-slate-400 hover:text-slate-800' : 'text-zinc-400 hover:text-white'}`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  {(() => {
-                    const q = albumQuery.trim().toLowerCase();
-                    const visibleAlbumTracks = q
-                      ? selectedAlbumTracks.filter(
-                          t =>
-                            t.title.toLowerCase().includes(q) ||
-                            t.artist.toLowerCase().includes(q)
-                        )
-                      : selectedAlbumTracks;
-                    return visibleAlbumTracks.length === 0 ? (
-                      <p className={`px-4 py-6 text-center text-xs ${mutedCls}`}>
-                        {pickLang(language, { vi: 'Album chưa có bài hát.', en: 'No tracks in this album.', ja: 'アルバムに曲がありません。', zh: '专辑暂无歌曲。', ko: '앨범에 곡이 없습니다.' })}
+
+                  {visibleAlbumTracks.length === 0 ? (
+                    <div className="px-2 sm:px-5 pb-6">
+                      <p className={`px-4 py-8 text-center text-xs ${mutedCls}`}>
+                        {selectedAlbumTracks.length === 0
+                          ? pickLang(language, { vi: 'Album chưa có bài hát.', en: 'No tracks in this album.', ja: 'アルバムに曲がありません。', zh: '专辑暂无歌曲。', ko: '앨범에 곡이 없습니다.' })
+                          : pickLang(language, { vi: 'Không tìm thấy bài hát phù hợp.', en: 'No matching tracks found.', ja: '一致する曲が見つかりません。', zh: '未找到匹配的歌曲。', ko: '일치하는 곡을 찾을 수 없습니다.' })}
                       </p>
-                    ) : (
-                      renderTrackTable(visibleAlbumTracks, true)
-                    );
-                  })()}
+                    </div>
+                  ) : (
+                    renderTrackTable(visibleAlbumTracks, true, selectedAlbum)
+                  )}
                 </div>
-              )}
+                );
+              })()}
 
               {selectedAlbumId === '__singles__' && orphanArtistTracks.length > 0 && (
                 <div className={`rounded-2xl border overflow-hidden ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/[0.08] bg-white/[0.02]'}`}>

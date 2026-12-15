@@ -97,8 +97,8 @@ jobs:
             - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
             - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
             - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
-            - Gồm các nâng cấp trước đó: Home gọn hơn (bỏ Weekly Mix, 10 thẻ, nút carousel), badge LIVE thay 00:00, tải MP4 hàng loạt chuẩn hơn, tải lại MP4 từ tick xanh, Spy Jam loading chờ đồng bộ cloud + đối chiếu local/cloud, bộ lọc mix không còn live/radio.
-            - **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
+            - Gồm các nâng cấp mới v1.5.8: fix độ mờ hover profile/server trong Liquid Glass, dock server Spy Jam bo tròn nổi, đồng bộ layout album Spytify Artist với Album của tôi & xóa khoảng dư footer, màn hình loading chuẩn 6 theme và AudioVisualizer siêu nét HiDPI 3 kiểu sóng (bấm để đổi).
+            - **Bản dự phòng:** v1.5.7 vẫn được giữ trên GitHub khi có bản mới hơn.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -223,8 +223,8 @@ jobs:
             - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
             - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
             - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
-            - Gồm các nâng cấp trước đó: Home gọn hơn (bỏ Weekly Mix, 10 thẻ, nút carousel), badge LIVE thay 00:00, tải MP4 hàng loạt chuẩn hơn, tải lại MP4 từ tick xanh, Spy Jam loading chờ đồng bộ cloud + đối chiếu local/cloud, bộ lọc mix không còn live/radio.
-            - **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
+            - Gồm các nâng cấp mới v1.5.8: fix độ mờ hover profile/server trong Liquid Glass, dock server Spy Jam bo tròn nổi, đồng bộ layout album Spytify Artist với Album của tôi & xóa khoảng dư footer, màn hình loading chuẩn 6 theme và AudioVisualizer siêu nét HiDPI 3 kiểu sóng (bấm để đổi).
+            - **Bản dự phòng:** v1.5.7 vẫn được giữ trên GitHub khi có bản mới hơn.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -369,8 +369,8 @@ jobs:
             - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
             - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
             - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
-            - Gồm các nâng cấp trước đó: Home gọn hơn (bỏ Weekly Mix, 10 thẻ, nút carousel), badge LIVE thay 00:00, tải MP4 hàng loạt chuẩn hơn, tải lại MP4 từ tick xanh, Spy Jam loading chờ đồng bộ cloud + đối chiếu local/cloud, bộ lọc mix không còn live/radio.
-            - **Bản dự phòng:** v1.5.6 vẫn được giữ trên GitHub khi có bản mới hơn.
+            - Gồm các nâng cấp mới v1.5.8: fix độ mờ hover profile/server trong Liquid Glass, dock server Spy Jam bo tròn nổi, đồng bộ layout album Spytify Artist với Album của tôi & xóa khoảng dư footer, màn hình loading chuẩn 6 theme và AudioVisualizer siêu nét HiDPI 3 kiểu sóng (bấm để đổi).
+            - **Bản dự phòng:** v1.5.7 vẫn được giữ trên GitHub khi có bản mới hơn.
 
             ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
             🌐 Trang chủ: https://www.spytify.stream
@@ -586,7 +586,7 @@ jobs:
             // Keep the current stable build on GitHub as the fallback when a
             // newer release is published.
 
-            const PROTECTED_TAGS = new Set(['v1.5.6', 'v1.5.7']);
+            const PROTECTED_TAGS = new Set(['v1.5.7', 'v1.5.8']);
 
             const toDelete = releases.filter((r) => {
 

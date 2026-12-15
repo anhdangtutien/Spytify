@@ -1512,6 +1512,7 @@ html.liquid-glass [data-tour="spyjam-rail"]:where(:not([data-keep-dark="true"], 
   backdrop-filter: var(--lg-blur) !important;
   -webkit-backdrop-filter: var(--lg-blur) !important;
   border-color: var(--lg-border) !important;
+  box-shadow: var(--lg-specular), var(--lg-shadow) !important;
 }
 
 html.liquid-glass [data-tour="spyjam-channels"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
@@ -1521,8 +1522,25 @@ html.liquid-glass [data-tour="spyjam-channels"]:where(:not([data-keep-dark="true
   border-color: var(--lg-border) !important;
 }
 
-html.liquid-glass .spyjam-font:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+html.liquid-glass [data-tour="spyjam-root"].spyjam-font:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
   background-color: var(--lg-main-bg) !important;
+}
+
+/* High-legibility frosted glass for portaled Spy Jam hover cards & context popovers */
+html.liquid-glass:not(.light-mode) [data-glass-popover="true"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--lg-popover-solid-bg, rgba(14, 14, 20, 0.93)) !important;
+  backdrop-filter: blur(32px) saturate(195%) brightness(1.05) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(195%) brightness(1.05) !important;
+  border-color: var(--lg-border-strong) !important;
+  box-shadow: var(--lg-specular), 0 20px 52px rgba(0, 0, 0, 0.72) !important;
+}
+
+html.liquid-glass.light-mode [data-glass-popover="true"]:where(:not([data-keep-dark="true"], [data-keep-dark="true"] *)) {
+  background-color: var(--lg-popover-solid-bg, rgba(248, 251, 255, 0.95)) !important;
+  backdrop-filter: blur(32px) saturate(190%) brightness(1.03) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(190%) brightness(1.03) !important;
+  border-color: var(--lg-border-strong) !important;
+  box-shadow: var(--lg-specular), 0 18px 44px rgba(15, 23, 42, 0.16) !important;
 }
 
 /* Glass hover sheen & luminous borders */
@@ -1874,6 +1892,7 @@ html.liquid-glass.light-mode .spytify-settings-list > :not([hidden]) ~ :not([hid
     --lg-elevated-bg: #1b2439;
     --lg-modal-bg: #121827;
     --lg-popover-bg: #121827;
+    --lg-popover-solid-bg: #121827;
     --lg-loading-bg: #0b0f19;
   }
 
@@ -1884,6 +1903,7 @@ html.liquid-glass.light-mode .spytify-settings-list > :not([hidden]) ~ :not([hid
     --lg-elevated-bg: #ffffff;
     --lg-modal-bg: #ffffff;
     --lg-popover-bg: #ffffff;
+    --lg-popover-solid-bg: #ffffff;
     --lg-loading-bg: #eff4fb;
   }
 
@@ -1916,6 +1936,7 @@ html.low-power-mode.liquid-glass:not(.light-mode),
   --lg-elevated-bg: #1b2439;
   --lg-modal-bg: #121827;
   --lg-popover-bg: #121827;
+  --lg-popover-solid-bg: #121827;
   --lg-loading-bg: #0b0f19;
 }
 
@@ -1927,6 +1948,7 @@ html.low-power-mode.liquid-glass.light-mode,
   --lg-elevated-bg: #ffffff;
   --lg-modal-bg: #ffffff;
   --lg-popover-bg: #ffffff;
+  --lg-popover-solid-bg: #ffffff;
   --lg-loading-bg: #eff4fb;
 }
 
