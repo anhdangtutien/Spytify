@@ -1,0 +1,64 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+/// Bridge to the Win32 runner (`windows/runner/flutter_window.cpp`).
+/// All calls are no-ops (or null) on platforms/test environments without the
+/// native handler, so widget tests stay green.
+class Win32Bridge {
+  static const MethodChannel _channel = MethodChannel('spytify/platform');
+
+  static Future<Object?> _invoke(String method) async {
+    if (!Platform.isWindows) return null;
+    try {
+      return await _channel.invokeMethod<Object?>(method);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<void> dragWindow() async {
+    await _invoke('windowDrag');
+  }
+
+  static Future<void> minimizeWindow() async {
+    await _invoke('windowMinimize');
+  }
+
+  static Future<bool> toggleMaximizeWindow() async {
+    final result = await _invoke('windowToggleMaximize');
+    return result == true;
+  }
+
+  static Future<bool> isWindowMaximized() async {
+    final result = await _invoke('windowIsMaximized');
+    return result == true;
+  }
+
+  static Future<void> closeWindow() async {
+    await _invoke('windowClose');
+  }
+
+  static Future<String?> pickAudioFile() async {
+    final result = await _invoke('pickAudioFile');
+    return result is String && result.isNotEmpty ? result : null;
+  }
+
+  static Future<String?> pickFolder() async {
+    final result = await _invoke('pickFolder');
+    return result is String && result.isNotEmpty ? result : null;
+  }
+
+  static Future<String?> pickImageFile() async {
+    final result = await _invoke('pickImageFile');
+    return result is String && result.isNotEmpty ? result : null;
+  }
+
+  static Future<void> setFloatingMiniPlayer(bool enabled) async {
+    await _invoke(
+      enabled ? 'windowEnterFloatingMini' : 'windowExitFloatingMini',
+    );
+  }
+}

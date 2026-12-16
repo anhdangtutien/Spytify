@@ -1,0 +1,1019 @@
+use crate::models::{SearchResultItem, TrackSource};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone)]
+pub struct YoutubeAudioStream {
+    pub stream_url: Option<String>,
+    pub resolved_video_id: String,
+    pub duration_secs: u64,
+}
+
+fn current_calendar_year() -> i32 {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(1_767_225_600);
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (y + if m <= 2 { 1 } else { 0 }) as i32
+}
+
+fn is_valid_yt_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Extracts an 11-character YouTube video ID from a pasted YouTube URL.
+pub fn extract_youtube_url_id(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.contains("youtube.com/") && !lower.contains("youtu.be/") {
+        return None;
+    }
+
+    if let Some(pos) = trimmed.find("v=") {
+        let candidate = trimmed[pos + 2..]
+            .split(&['&', '#', '?', '/'][..])
+            .next()
+            .unwrap_or("");
+        if is_valid_yt_id(candidate) {
+            return Some(candidate.to_string());
+        }
+    }
+
+    for marker in ["youtu.be/", "/shorts/", "/embed/", "/live/", "/v/"] {
+        if let Some(pos) = trimmed.find(marker) {
+            let candidate = trimmed[pos + marker.len()..]
+                .split(&['?', '&', '#', '/'][..])
+                .next()
+                .unwrap_or("");
+            if is_valid_yt_id(candidate) {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+
+    None
+}
+
+async fn resolve_youtube_url(client: &reqwest::Client, video_id: &str) -> Option<SearchResultItem> {
+    let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
+    let oembed_url = format!(
+        "https://www.youtube.com/oembed?url={}&format=json",
+        urlencoding_simple(&watch_url)
+    );
+
+    let (oembed_res, watch_res) = tokio::join!(
+        async {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                client.get(&oembed_url).send(),
+            )
+            .await
+            {
+                Ok(Ok(r)) if r.status().is_success() => r.json::<Value>().await.ok(),
+                _ => None,
+            }
+        },
+        async {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                client.get(&watch_url).send(),
+            )
+            .await
+            {
+                Ok(Ok(r)) if r.status().is_success() => r.text().await.ok(),
+                _ => None,
+            }
+        }
+    );
+
+    let mut title = oembed_res
+        .as_ref()
+        .and_then(|v| v.get("title").and_then(|s| s.as_str()))
+        .map(|s| s.to_string());
+    let mut artist = oembed_res
+        .as_ref()
+        .and_then(|v| v.get("author_name").and_then(|s| s.as_str()))
+        .map(|s| s.to_string());
+    let mut duration_secs = 210u64;
+
+    if let Some(html) = watch_res {
+        if title.is_none() {
+            if let Some(start) = html.find("<title>") {
+                let after = &html[start + 7..];
+                if let Some(end) = after.find("</title>") {
+                    let raw_title = after[..end].trim().trim_end_matches(" - YouTube").trim();
+                    if !raw_title.is_empty() {
+                        title = Some(raw_title.to_string());
+                    }
+                }
+            }
+        }
+        if html.contains("\"isLiveContent\":true") {
+            duration_secs = 0;
+        } else if let Some(pos) = html.find("\"lengthSeconds\":\"") {
+            let after = &html[pos + 17..];
+            if let Some(end) = after.find('"') {
+                if let Ok(parsed) = after[..end].parse::<u64>() {
+                    if parsed > 0 {
+                        duration_secs = parsed;
+                    }
+                }
+            }
+        }
+    }
+
+    Some(SearchResultItem {
+        title: title.unwrap_or_else(|| format!("YouTube ({video_id})")),
+        artist: artist.take().unwrap_or_else(|| "YouTube Video".to_string()),
+        album: "YouTube Video".to_string(),
+        duration_secs,
+        source: TrackSource::YouTube,
+        url_or_id: video_id.to_string(),
+        thumbnail: Some(format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")),
+    })
+}
+
+fn score_title_relevance(item: &SearchResultItem, q_lower: &str, q_tokens: &[String]) -> usize {
+    if q_tokens.is_empty() {
+        return 0;
+    }
+    let hay = format!("{} {}", item.title.to_lowercase(), item.artist.to_lowercase());
+    let mut score = q_tokens
+        .iter()
+        .filter(|tok| hay.contains(tok.as_str()))
+        .count();
+    if item.title.to_lowercase().contains(q_lower) {
+        score += 3;
+    }
+    score
+}
+
+pub async fn search_youtube(query: &str) -> Result<Vec<SearchResultItem>, String> {
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    if let Some(url_vid) = extract_youtube_url_id(query) {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        if let Some(exact) = resolve_youtube_url(&client, &url_vid).await {
+            seen.insert(exact.url_or_id.clone());
+            out.push(exact);
+        }
+        if let Ok(rel) = search_innertube(&client, &url_vid).await {
+            for item in rel {
+                if seen.insert(item.url_or_id.clone()) {
+                    out.push(item);
+                }
+            }
+        }
+        if !out.is_empty() {
+            return Ok(out);
+        }
+    }
+
+    let q_lower = query.trim().to_lowercase();
+    let is_live_query =
+        q_lower.contains("live") || q_lower.contains("24/7") || q_lower.contains("radio");
+
+    let (ytm_res, mut yt_res) = tokio::join!(
+        search_youtube_music(&client, query),
+        search_innertube(&client, query)
+    );
+
+    if yt_res.as_ref().map(|v| v.is_empty()).unwrap_or(true) {
+        if let Ok(html_list) = search_html(&client, query).await {
+            if !html_list.is_empty() {
+                yt_res = Ok(html_list);
+            }
+        }
+    }
+
+    let mut combined = Vec::new();
+    let mut seen_ids = HashSet::new();
+
+    if is_live_query {
+        if let Ok(yt_list) = yt_res {
+            for item in yt_list {
+                if seen_ids.insert(item.url_or_id.clone()) {
+                    combined.push(item);
+                }
+            }
+        }
+        if let Ok(ytm_list) = ytm_res {
+            for item in ytm_list {
+                if seen_ids.insert(item.url_or_id.clone()) {
+                    combined.push(item);
+                }
+            }
+        }
+    } else {
+        let ytm_vec = ytm_res.unwrap_or_default();
+        let yt_vec = yt_res.unwrap_or_default();
+        let q_tokens: Vec<String> = q_lower
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 2)
+            .map(|w| w.to_string())
+            .collect();
+        let looks_like_video_title = q_lower.contains('|')
+            || q_lower.contains('(')
+            || q_lower.contains('[')
+            || q_lower.contains("official")
+            || q_lower.contains("lyrics")
+            || q_lower.contains("remix")
+            || q_lower.contains("cover")
+            || q_tokens.len() >= 4;
+
+        let mut prioritized_yt: Vec<(usize, SearchResultItem)> = Vec::new();
+        let mut remaining_yt: Vec<SearchResultItem> = Vec::new();
+        let min_token_hits = if q_tokens.is_empty() {
+            usize::MAX
+        } else {
+            ((q_tokens.len() as f32) * 0.65).ceil() as usize
+        };
+
+        for item in yt_vec {
+            let score = score_title_relevance(&item, &q_lower, &q_tokens);
+            if item.title.to_lowercase().contains(&q_lower)
+                || (looks_like_video_title && score >= min_token_hits)
+            {
+                prioritized_yt.push((score, item));
+            } else {
+                remaining_yt.push(item);
+            }
+        }
+        prioritized_yt.sort_by(|a, b| b.0.cmp(&a.0));
+
+        for (_, item) in prioritized_yt {
+            if seen_ids.insert(item.url_or_id.clone()) {
+                combined.push(item);
+            }
+        }
+
+        let max_len = ytm_vec.len().max(remaining_yt.len());
+        for i in 0..max_len {
+            if looks_like_video_title {
+                if let Some(yt_item) = remaining_yt.get(i) {
+                    if seen_ids.insert(yt_item.url_or_id.clone()) {
+                        combined.push(yt_item.clone());
+                    }
+                }
+            }
+            if let Some(ytm_item) = ytm_vec.get(i) {
+                if seen_ids.insert(ytm_item.url_or_id.clone()) {
+                    combined.push(ytm_item.clone());
+                }
+            }
+            if !looks_like_video_title {
+                if let Some(yt_item) = remaining_yt.get(i) {
+                    if seen_ids.insert(yt_item.url_or_id.clone()) {
+                        combined.push(yt_item.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    if !combined.is_empty() {
+        return Ok(combined);
+    }
+
+    if let Ok(results) = search_html(&client, query).await {
+        if !results.is_empty() {
+            return Ok(results);
+        }
+    }
+
+    if let Ok(results) = search_invidious(&client, query).await {
+        if !results.is_empty() {
+            return Ok(results);
+        }
+    }
+
+    Ok(Vec::new())
+}
+
+pub async fn search_youtube_music(
+    client: &reqwest::Client,
+    query: &str,
+) -> Result<Vec<SearchResultItem>, String> {
+    let (_, results) = search_youtube_music_with_visitor(client, query).await?;
+    Ok(results)
+}
+
+async fn search_youtube_music_with_visitor(
+    client: &reqwest::Client,
+    query: &str,
+) -> Result<(Option<String>, Vec<SearchResultItem>), String> {
+    let client_version = format!("1.{}0101.01.00", current_calendar_year());
+    let payload = serde_json::json!({
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": client_version,
+                "hl": "vi",
+                "gl": "VN"
+            }
+        },
+        "query": query,
+        "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+    });
+
+    let res = client
+        .post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .header("Origin", "https://music.youtube.com")
+        .header("Referer", "https://music.youtube.com/")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let val = res.json::<Value>().await.map_err(|e| e.to_string())?;
+    let visitor_data = val
+        .pointer("/responseContext/visitorData")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let mut results = Vec::new();
+    if let Some(sections) = val
+        .pointer("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents")
+        .and_then(|v| v.as_array())
+    {
+        for section in sections {
+            if let Some(items) = section
+                .pointer("/musicShelfRenderer/contents")
+                .and_then(|v| v.as_array())
+            {
+                for item in items {
+                    if let Some(m) = item.get("musicResponsiveListItemRenderer") {
+                        if let Some(parsed) = parse_ytm_item(m) {
+                            results.push(parsed);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok((visitor_data, results))
+}
+
+fn parse_ytm_item(m: &Value) -> Option<SearchResultItem> {
+    let video_id = m
+        .pointer("/playlistItemData/videoId")
+        .or_else(|| m.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId"))
+        .and_then(|v| v.as_str())?;
+
+    if video_id.is_empty() {
+        return None;
+    }
+
+    let title = m
+        .pointer("/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("YouTube Music Track");
+
+    let mut artist = String::from("YouTube Music Artist");
+    let mut album = String::from("YouTube Music Hi-Fi");
+    let mut duration_secs = 210u64;
+
+    if let Some(runs) = m
+        .pointer("/flexColumns/1/musicResponsiveListItemFlexColumnRenderer/text/runs")
+        .and_then(|v| v.as_array())
+    {
+        let mut artist_parts: Vec<&str> = Vec::new();
+        let mut meta_parts: Vec<&str> = Vec::new();
+        let mut passed_bullet = false;
+
+        for r in runs {
+            if let Some(t) = r.get("text").and_then(|v| v.as_str()) {
+                let trimmed = t.trim();
+                if trimmed == "•" {
+                    passed_bullet = true;
+                    continue;
+                }
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if !passed_bullet {
+                    artist_parts.push(trimmed);
+                } else {
+                    meta_parts.push(trimmed);
+                }
+            }
+        }
+
+        if !artist_parts.is_empty() {
+            artist = artist_parts
+                .join(" ")
+                .replace(" và ", " & ")
+                .replace(" and ", " & ")
+                .trim()
+                .to_string();
+        }
+
+        for &part in &meta_parts {
+            if part.contains(':') && part.chars().all(|c| c.is_ascii_digit() || c == ':') {
+                duration_secs = parse_duration_string(part);
+            } else if album == "YouTube Music Hi-Fi" {
+                let lower = part.to_lowercase();
+                if lower != "và"
+                    && lower != "&"
+                    && lower != "and"
+                    && !lower.contains("views")
+                    && !lower.contains("lượt xem")
+                {
+                    album = format!("{part} • YT Music");
+                }
+            }
+        }
+    }
+
+    Some(SearchResultItem {
+        title: title.to_string(),
+        artist,
+        album,
+        duration_secs,
+        source: TrackSource::YouTube,
+        url_or_id: video_id.to_string(),
+        thumbnail: Some(format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")),
+    })
+}
+
+fn tokenize_alnum(input: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    for ch in input.chars() {
+        if ch.is_alphanumeric() {
+            for lc in ch.to_lowercase() {
+                current.push(lc);
+            }
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn is_cjk_char(ch: char) -> bool {
+    let code = ch as u32;
+    (0x3040..=0x30FF).contains(&code)
+        || (0x3400..=0x9FFF).contains(&code)
+        || (0xAC00..=0xD7AF).contains(&code)
+}
+
+fn has_cjk_token(token: &str) -> bool {
+    token.chars().any(is_cjk_char)
+}
+
+fn is_strict_track_match(
+    candidate_title: &str,
+    candidate_artist: &str,
+    target_title: &str,
+    target_artist: &str,
+) -> bool {
+    let target_title_tokens: Vec<String> = tokenize_alnum(target_title)
+        .into_iter()
+        .filter(|w| w.chars().count() >= 2 || has_cjk_token(w))
+        .collect();
+    if target_title_tokens.is_empty() {
+        return false;
+    }
+
+    let cand_title_lower = candidate_title.to_lowercase();
+    let cand_artist_lower = candidate_artist.to_lowercase();
+    let cand_title_tokens = tokenize_alnum(candidate_title);
+    let cand_artist_tokens = tokenize_alnum(candidate_artist);
+
+    let title_matched = target_title_tokens
+        .iter()
+        .filter(|w| {
+            if has_cjk_token(w) {
+                cand_title_lower.contains(w.as_str())
+            } else {
+                cand_title_tokens.iter().any(|ct| ct == *w)
+            }
+        })
+        .count();
+
+    let required_title = if target_title_tokens.len() <= 2 {
+        target_title_tokens.len()
+    } else {
+        (target_title_tokens.len() * 2 + 2) / 3
+    };
+    if title_matched < required_title {
+        return false;
+    }
+
+    let ignored_artists = ["youtube", "unknown", "various", "artists", "topic"];
+    let target_artist_tokens: Vec<String> = tokenize_alnum(target_artist)
+        .into_iter()
+        .filter(|w| {
+            (w.chars().count() >= 2 || has_cjk_token(w)) && !ignored_artists.contains(&w.as_str())
+        })
+        .collect();
+
+    if !target_artist_tokens.is_empty() {
+        let artist_matched = target_artist_tokens.iter().any(|w| {
+            if has_cjk_token(w) {
+                cand_artist_lower.contains(w.as_str()) || cand_title_lower.contains(w.as_str())
+            } else {
+                cand_artist_tokens.iter().any(|ca| ca == w)
+                    || cand_title_tokens.iter().any(|ct| ct == w)
+            }
+        });
+        if !artist_matched {
+            return false;
+        }
+    }
+
+    true
+}
+
+pub async fn resolve_youtube_music_stream(
+    video_id: &str,
+    title: &str,
+    artist: &str,
+) -> Result<YoutubeAudioStream, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let clean_vid = extract_clean_video_id(video_id);
+
+    if !clean_vid.is_empty() {
+        if let Ok(Some((stream_url, dur))) =
+            fetch_visionos_audio_stream(&client, &clean_vid, "").await
+        {
+            return Ok(YoutubeAudioStream {
+                stream_url: Some(stream_url),
+                resolved_video_id: clean_vid,
+                duration_secs: dur,
+            });
+        }
+    }
+
+    let search_query = format!("{title} {artist}").trim().to_string();
+    let (visitor_opt, ytm_tracks) = if !search_query.is_empty() {
+        search_youtube_music_with_visitor(&client, &search_query)
+            .await
+            .unwrap_or((None, Vec::new()))
+    } else {
+        (None, Vec::new())
+    };
+
+    let visitor_data = visitor_opt.unwrap_or_default();
+    let mut candidate_ids: Vec<String> = Vec::new();
+    if !clean_vid.is_empty() && !visitor_data.is_empty() {
+        candidate_ids.push(clean_vid);
+    }
+    let matching_ytm: Vec<_> = ytm_tracks
+        .iter()
+        .filter(|t| is_strict_track_match(&t.title, &t.artist, title, artist))
+        .take(4)
+        .collect();
+    for t in &matching_ytm {
+        if !candidate_ids.contains(&t.url_or_id) {
+            candidate_ids.push(t.url_or_id.clone());
+        }
+    }
+
+    for cid in &candidate_ids {
+        if let Ok(Some((stream_url, dur))) =
+            fetch_visionos_audio_stream(&client, cid, &visitor_data).await
+        {
+            return Ok(YoutubeAudioStream {
+                stream_url: Some(stream_url),
+                resolved_video_id: cid.clone(),
+                duration_secs: dur,
+            });
+        }
+    }
+
+    Err("Không thể trích xuất luồng âm thanh YouTube Music cho bài hát này.".to_string())
+}
+
+async fn fetch_visionos_audio_stream(
+    client: &reqwest::Client,
+    video_id: &str,
+    visitor_data: &str,
+) -> Result<Option<(String, u64)>, String> {
+    let mut client_obj = serde_json::json!({
+        "clientName": "VISIONOS",
+        "clientVersion": "1.02",
+        "deviceMake": "Apple",
+        "deviceModel": "RealityDevice17,1",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        "osName": "visionOS",
+        "osVersion": "26.5.23O471",
+        "hl": "en",
+        "timeZone": "UTC",
+        "utcOffsetMinutes": 0
+    });
+
+    if !visitor_data.is_empty() {
+        if let Some(map) = client_obj.as_object_mut() {
+            map.insert(
+                "visitorData".to_string(),
+                Value::String(visitor_data.to_string()),
+            );
+        }
+    }
+
+    let payload = serde_json::json!({
+        "context": { "client": client_obj },
+        "videoId": video_id,
+        "contentCheckOk": true,
+        "racyCheckOk": true
+    });
+
+    let mut req = client
+        .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        )
+        .header("X-Youtube-Client-Name", "101")
+        .header("X-Youtube-Client-Version", "1.02")
+        .header("Origin", "https://www.youtube.com");
+
+    if !visitor_data.is_empty() {
+        req = req.header("X-Goog-Visitor-Id", visitor_data);
+    }
+
+    let res = req.json(&payload).send().await.map_err(|e| e.to_string())?;
+    let val = res.json::<Value>().await.map_err(|e| e.to_string())?;
+
+    let status = val
+        .pointer("/playabilityStatus/status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if status != "OK" {
+        return Ok(None);
+    }
+
+    let duration_secs = val
+        .pointer("/videoDetails/lengthSeconds")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+
+    if let Some(formats) = val
+        .pointer("/streamingData/adaptiveFormats")
+        .and_then(|v| v.as_array())
+    {
+        for fmt in formats {
+            if fmt.get("itag").and_then(|v| v.as_i64()).unwrap_or(0) == 140 {
+                if let Some(url) = fmt.get("url").and_then(|v| v.as_str()) {
+                    if !url.is_empty() {
+                        return Ok(Some((url.to_string(), duration_secs)));
+                    }
+                }
+            }
+        }
+        for fmt in formats {
+            let mime = fmt.get("mimeType").and_then(|v| v.as_str()).unwrap_or("");
+            if mime.starts_with("audio/mp4") {
+                if let Some(url) = fmt.get("url").and_then(|v| v.as_str()) {
+                    if !url.is_empty() {
+                        return Ok(Some((url.to_string(), duration_secs)));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(formats) = val
+        .pointer("/streamingData/formats")
+        .and_then(|v| v.as_array())
+    {
+        for fmt in formats {
+            let mime = fmt.get("mimeType").and_then(|v| v.as_str()).unwrap_or("");
+            if mime.contains("mp4") {
+                if let Some(url) = fmt.get("url").and_then(|v| v.as_str()) {
+                    if !url.is_empty() {
+                        return Ok(Some((url.to_string(), duration_secs)));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(formats) = val
+        .pointer("/streamingData/adaptiveFormats")
+        .and_then(|v| v.as_array())
+    {
+        for fmt in formats {
+            let mime = fmt.get("mimeType").and_then(|v| v.as_str()).unwrap_or("");
+            if mime.starts_with("audio/") && !mime.contains("opus") {
+                if let Some(url) = fmt.get("url").and_then(|v| v.as_str()) {
+                    if !url.is_empty() {
+                        return Ok(Some((url.to_string(), duration_secs)));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(formats) = val
+        .pointer("/streamingData/formats")
+        .and_then(|v| v.as_array())
+    {
+        for fmt in formats {
+            if let Some(url) = fmt.get("url").and_then(|v| v.as_str()) {
+                if !url.is_empty() {
+                    return Ok(Some((url.to_string(), duration_secs)));
+                }
+            }
+        }
+    }
+
+    Ok(None)
+}
+
+fn extract_clean_video_id(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.contains("v=") {
+        trimmed
+            .split("v=")
+            .nth(1)
+            .unwrap_or(trimmed)
+            .split('&')
+            .next()
+            .unwrap_or(trimmed)
+            .to_string()
+    } else if let Some(stripped) = trimmed.strip_prefix("yt_") {
+        stripped.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+async fn search_innertube(
+    client: &reqwest::Client,
+    query: &str,
+) -> Result<Vec<SearchResultItem>, String> {
+    let payload = serde_json::json!({
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20260101.00.00",
+                "hl": "vi",
+                "gl": "VN"
+            }
+        },
+        "query": query
+    });
+
+    let res = client
+        .post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let val = res.json::<Value>().await.map_err(|e| e.to_string())?;
+    let mut results = Vec::new();
+    if let Some(contents) = val
+        .pointer("/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents")
+        .and_then(|v| v.as_array())
+    {
+        for section in contents {
+            if let Some(items) = section
+                .pointer("/itemSectionRenderer/contents")
+                .and_then(|v| v.as_array())
+            {
+                for item in items {
+                    if let Some(video) = item.get("videoRenderer") {
+                        if let Some(parsed) = parse_video_renderer(video) {
+                            results.push(parsed);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(results)
+}
+
+async fn search_html(
+    client: &reqwest::Client,
+    query: &str,
+) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!(
+        "https://www.youtube.com/results?search_query={}&sp=EgIQAQ%253D%253D",
+        urlencoding_simple(query)
+    );
+    let res = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let html = res.text().await.map_err(|e| e.to_string())?;
+
+    let mut results = Vec::new();
+    if let Some(start) = html.find("var ytInitialData = ") {
+        let json_part = &html[start + 20..];
+        if let Some(end) = json_part.find(";</script>") {
+            if let Ok(val) = serde_json::from_str::<Value>(&json_part[..end]) {
+                if let Some(contents) = val
+                    .pointer("/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents")
+                    .and_then(|v| v.as_array())
+                {
+                    for section in contents {
+                        if let Some(items) = section
+                            .pointer("/itemSectionRenderer/contents")
+                            .and_then(|v| v.as_array())
+                        {
+                            for item in items {
+                                if let Some(video) = item.get("videoRenderer") {
+                                    if let Some(parsed) = parse_video_renderer(video) {
+                                        results.push(parsed);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(results)
+}
+
+async fn search_invidious(
+    client: &reqwest::Client,
+    query: &str,
+) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!(
+        "https://inv.tux.pizza/api/v1/search?q={}&type=video",
+        urlencoding_simple(query)
+    );
+    let res = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let items = res.json::<Vec<Value>>().await.map_err(|e| e.to_string())?;
+
+    let mut results = Vec::new();
+    for item in items.into_iter().take(15) {
+        let video_id = item.get("videoId").and_then(|v| v.as_str()).unwrap_or("");
+        if video_id.is_empty() {
+            continue;
+        }
+        let title = item
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown Title");
+        let artist = item
+            .get("author")
+            .and_then(|v| v.as_str())
+            .unwrap_or("YouTube Artist");
+        let is_live = item
+            .get("liveNow")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let duration = if is_live {
+            0
+        } else {
+            item.get("lengthSeconds")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(210)
+        };
+
+        results.push(SearchResultItem {
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: "YouTube Music".to_string(),
+            duration_secs: duration,
+            source: TrackSource::YouTube,
+            url_or_id: video_id.to_string(),
+            thumbnail: Some(format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")),
+        });
+    }
+
+    Ok(results)
+}
+
+fn parse_video_renderer(video: &Value) -> Option<SearchResultItem> {
+    let video_id = video.get("videoId").and_then(|v| v.as_str())?;
+    let title = video
+        .pointer("/title/runs/0/text")
+        .or_else(|| video.pointer("/title/simpleText"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("YouTube Track");
+    let artist = video
+        .pointer("/ownerText/runs/0/text")
+        .or_else(|| video.pointer("/shortBylineText/runs/0/text"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("YouTube Artist");
+
+    let is_live_video = video
+        .pointer("/badges")
+        .map(|b| b.to_string().to_lowercase().contains("live"))
+        .unwrap_or(false)
+        || video
+            .pointer("/thumbnailOverlays")
+            .map(|o| o.to_string().to_lowercase().contains("\"live\""))
+            .unwrap_or(false)
+        || (video.pointer("/lengthText").is_none()
+            && video.pointer("/viewCountText/runs").is_some());
+    let duration_secs = if is_live_video {
+        0
+    } else {
+        video
+            .pointer("/lengthText/simpleText")
+            .and_then(|v| v.as_str())
+            .map(parse_duration_string)
+            .unwrap_or(210)
+    };
+
+    let thumbnail = video
+        .pointer("/thumbnail/thumbnails")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.last())
+        .and_then(|t| t.get("url"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"));
+
+    Some(SearchResultItem {
+        title: title.to_string(),
+        artist: artist.to_string(),
+        album: "YouTube Audio".to_string(),
+        duration_secs,
+        source: TrackSource::YouTube,
+        url_or_id: video_id.to_string(),
+        thumbnail: Some(thumbnail),
+    })
+}
+
+fn parse_duration_string(s: &str) -> u64 {
+    let parts: Vec<&str> = s.split(':').collect();
+    match parts.len() {
+        2 => parts[0].parse::<u64>().unwrap_or(0) * 60 + parts[1].parse::<u64>().unwrap_or(0),
+        3 => {
+            parts[0].parse::<u64>().unwrap_or(0) * 3600
+                + parts[1].parse::<u64>().unwrap_or(0) * 60
+                + parts[2].parse::<u64>().unwrap_or(0)
+        }
+        _ => 210,
+    }
+}
+
+fn urlencoding_simple(s: &str) -> String {
+    let mut encoded = String::new();
+    for b in s.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(b as char);
+            }
+            b' ' => encoded.push('+'),
+            _ => encoded.push_str(&format!("%{b:02X}")),
+        }
+    }
+    encoded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_youtube_id_from_all_url_shapes() {
+        assert_eq!(
+            extract_youtube_url_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+        assert_eq!(
+            extract_youtube_url_id("https://youtu.be/dQw4w9WgXcQ?si=abc"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+        assert_eq!(
+            extract_youtube_url_id("https://music.youtube.com/watch?v=MV_12345678"),
+            Some("MV_12345678".to_string())
+        );
+        assert_eq!(extract_youtube_url_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
+    }
+
+    #[test]
+    fn parses_duration_strings() {
+        assert_eq!(parse_duration_string("3:45"), 225);
+        assert_eq!(parse_duration_string("1:02:03"), 3723);
+    }
+}

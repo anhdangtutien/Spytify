@@ -1,0 +1,674 @@
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/main.dart';
+import 'package:spytify_ferrum/screens/home_screen.dart';
+import 'package:spytify_ferrum/src/rust/models.dart';
+import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/auth_modal.dart';
+import 'package:spytify_ferrum/widgets/download_options_modal.dart';
+import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
+import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
+import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+
+void main() {
+  testWidgets(
+    'Spytify Ferrum shell covers Home, Search, Library/Albums, SpyJam, Settings, EQ, Queue & Recap',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = FerrumController(rustReady: false);
+      await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      // Sidebar is expanded by default and follows the reference groups.
+      expect(controller.sidebarExpanded, isTrue);
+      expect(find.text('Trang chủ & Smart DJ'), findsWidgets);
+      expect(find.text('Tìm kiếm'), findsOneWidget);
+      expect(find.text('Spy Jam'), findsOneWidget);
+      expect(find.text('THƯ VIỆN'), findsOneWidget);
+      expect(find.text('Album của bạn'), findsOneWidget);
+      expect(find.text('Nhạc trên máy'), findsOneWidget);
+      expect(find.text('Spytify Artist'), findsOneWidget);
+      expect(find.text('YouTube'), findsOneWidget);
+      expect(find.text('SoundCloud'), findsOneWidget);
+      expect(find.text('Audius'), findsOneWidget);
+      expect(find.text('Yêu thích'), findsOneWidget);
+      expect(find.text('Remote'), findsOneWidget);
+      expect(find.byTooltip('Menu Spytify'), findsOneWidget);
+
+      // Idle footer instead of a permanently expanded player bar.
+      expect(find.text('Chưa phát bài hát'), findsOneWidget);
+      expect(find.text('Mở thanh phát nhạc'), findsOneWidget);
+      // v1.5.8 visualizer style cycles (bars -> dots -> ribbon -> bars).
+      expect(controller.visualizerStyle, 'bars');
+      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
+      await tester.pumpAndSettle();
+      expect(controller.visualizerStyle, 'dots');
+      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
+      await tester.pumpAndSettle();
+      expect(controller.visualizerStyle, 'ribbon');
+      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
+      await tester.pumpAndSettle();
+      expect(controller.visualizerStyle, 'bars');
+
+      // Home: hero billboard, top artists shelf, top mix section.
+      expect(find.text('Khám phá âm nhạc cùng Smart DJ'), findsOneWidget);
+      expect(find.text('Your Top Artists'), findsOneWidget);
+      expect(find.text('Sơn Tùng M-TP'), findsWidgets);
+      expect(find.text('Phát Album Mix'), findsWidgets);
+      expect(find.text('Xem Mix'), findsOneWidget);
+
+      final artistShelf = find.byType(SpyShelf).first;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(artistShelf));
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(artistShelf));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.chevron_right_rounded), findsWidgets);
+      final shelfScrollable = find
+          .descendant(
+            of: artistShelf,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final before = tester
+          .state<ScrollableState>(shelfScrollable)
+          .position
+          .pixels;
+      await tester.tap(find.byIcon(Icons.chevron_right_rounded).first);
+      await tester.pumpAndSettle();
+      final after = tester
+          .state<ScrollableState>(shelfScrollable)
+          .position
+          .pixels;
+      expect(after, greaterThan(before));
+
+      final homeScroll = find
+          .descendant(
+            of: find.byType(HomeScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Top Trending'),
+        300.0,
+        scrollable: homeScroll,
+      );
+      expect(find.text('Your top mix'), findsOneWidget);
+      expect(find.text('Top Trending'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Dành riêng cho'),
+        300.0,
+        scrollable: homeScroll,
+      );
+      expect(find.text('Daily Mix'), findsWidgets);
+
+      // Remote modal from the top bar.
+      await tester.tap(find.text('Remote'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chế độ Remote'), findsOneWidget);
+      expect(find.text('SPY-7492'), findsOneWidget);
+      await tester.tap(find.text('Mở bảng điều khiển Remote'));
+      await tester.pumpAndSettle();
+      expect(controller.remoteRunning, isTrue);
+      expect(find.textContaining('Đang chạy LAN'), findsOneWidget);
+      await tester.tap(find.text('Ngắt kết nối'));
+      await tester.pumpAndSettle();
+      expect(controller.remoteRunning, isFalse);
+
+      // Sidebar collapse / expand.
+      await tester.tap(find.byTooltip('Thu gọn menu'));
+      await tester.pumpAndSettle();
+      expect(controller.sidebarExpanded, isFalse);
+      await tester.tap(find.byTooltip('Mở rộng menu'));
+      await tester.pumpAndSettle();
+      expect(controller.sidebarExpanded, isTrue);
+
+      // Open the player bar from the idle footer, change crossfade, mini mode.
+      await tester.tap(find.text('Mở thanh phát nhạc'));
+      await tester.pumpAndSettle();
+      expect(find.text('12s'), findsOneWidget);
+      await tester.tap(
+        find.byTooltip('Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Equalizer 10 dải & Hẹn giờ tắt'), findsOneWidget);
+      await tester.tap(find.text('3s'));
+      await tester.pumpAndSettle();
+      expect(controller.crossfadeSecs, 3);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Thu gọn Mini Player'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Mở rộng PlayerBar'), findsOneWidget);
+      await tester.tap(find.byTooltip('Mở rộng PlayerBar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Thu nhỏ thanh phát nhạc'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chưa phát bài hát'), findsOneWidget);
+
+      // Navigate to Spytify Artist catalog.
+      await tester.tap(find.text('Spytify Artist'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mộng Mơ'), findsWidgets);
+
+      await tester.tap(find.text('Mây Lang Thang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Album của Mây Lang Thang (1)'), findsOneWidget);
+      expect(find.text('Bỏ lọc'), findsOneWidget);
+      await tester.ensureVisible(find.text('Tất cả album'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tất cả album'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bỏ lọc'), findsNothing);
+
+      await tester.ensureVisible(find.text('Đăng ký ngay'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đăng ký ngay'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hồ sơ Artist'), findsOneWidget);
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hồ sơ Artist'), findsNothing);
+
+      await tester.ensureVisible(find.text('Mộng Mơ').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mộng Mơ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Quay lại tất cả Album'), findsOneWidget);
+      expect(find.text('LOSSLESS'), findsWidgets);
+      await tester.tap(find.text('Quay lại tất cả Album'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('YouTube'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nghe nhạc YouTube'), findsOneWidget);
+      expect(find.text('Die With A Smile'), findsOneWidget);
+      await tester.tap(find.text('Yêu thích'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bài hát yêu thích'), findsOneWidget);
+
+      // Search from the top bar search pill.
+      await tester.tap(find.text('Tìm kiếm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Duyệt theo thể loại'), findsOneWidget);
+      expect(find.text('Tất cả'), findsOneWidget);
+      expect(find.text('YouTube Stream'), findsOneWidget);
+      expect(find.text('Bộ nhớ máy'), findsOneWidget);
+      await tester.tap(find.text('Bộ nhớ máy'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Chưa có bài hát trên máy'), findsOneWidget);
+      await tester.tap(find.text('Tất cả'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Nightcall');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Nightcall (Official Audio)'), findsOneWidget);
+      expect(find.text('AUDIUS'), findsOneWidget);
+
+      // Tap track to play so Queue gets populated and the PlayerBar appears.
+      await tester.tap(find.text('Nightcall (Official Audio)'));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.hasTrack, isTrue);
+
+      await tester.tap(find.byTooltip('Hàng chờ phát'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hàng đợi & Smart DJ'), findsOneWidget);
+      expect(find.text('SMART DJ GỢI Ý BÀI TIẾP THEO'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Lời bài hát & Karaoke'));
+      await tester.pumpAndSettle();
+      expect(find.text('KARAOKE'), findsOneWidget);
+      expect(find.text('TÁCH GIỌNG CA SĨ'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Chế độ Rạp hát (Theater)'));
+      await tester.pumpAndSettle();
+      expect(find.text('SPYTIFY THEATER'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byTooltip('Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Equalizer 10 dải & Hẹn giờ tắt'), findsOneWidget);
+      await tester.tap(find.text('Vocal Cut (Karaoke)'));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.vocalCut, isTrue);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      // Albums page (Album của bạn) with reference empty state and create flow.
+      await tester.tap(find.text('Album của bạn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Album Của Bạn'), findsOneWidget);
+      expect(find.text('Chưa có album nào'), findsOneWidget);
+      await tester.tap(find.text('Tạo Album mới'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(TextField),
+            )
+            .first,
+        'Midnight Drive',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tạo Album'));
+      await tester.pumpAndSettle();
+      expect(find.text('Midnight Drive'), findsWidgets);
+
+      // Spy Jam chat layout with server rail, channels, members and friends view.
+      await tester.tap(find.text('Spy Jam'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lofi Chill Hub'), findsWidgets);
+      expect(find.text('chill-chat'), findsWidgets);
+      expect(find.text('THÀNH VIÊN — 5'), findsOneWidget);
+      expect(find.text('chill-chat'), findsWidgets);
+
+      await controller.selectServer('srv_community');
+      await tester.pumpAndSettle();
+      expect(find.text('chào-mừng'), findsWidgets);
+      expect(
+        find.textContaining('Chào mừng bạn đến với Cộng đồng Spytify!'),
+        findsWidgets,
+      );
+      expect(find.text('Spytify Administration'), findsWidgets);
+      await controller.selectServer('srv_lofi');
+      await tester.pumpAndSettle();
+      expect(find.text('chill-chat'), findsWidgets);
+
+      await tester.tap(find.byTooltip('Cài đặt máy chủ & Quản lý thành viên'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tổng quan máy chủ'), findsOneWidget);
+      expect(find.textContaining('Cài đặt máy chủ:'), findsOneWidget);
+      await tester.tap(find.text('Thành viên & Bot').first);
+      await tester.pumpAndSettle();
+      expect(find.text('ON-DEMAND DJ'), findsWidgets);
+      await tester.tap(find.text('Tag & Sở thích').first);
+      await tester.pumpAndSettle();
+      expect(find.text('🎵 Yêu Âm Nhạc'), findsOneWidget);
+      await tester.tap(find.text('Mời bạn bè').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Sao chép link'), findsOneWidget);
+      await tester.tap(find.text('Vùng nguy hiểm').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Xóa máy chủ vĩnh viễn'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spyjam-create-server')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tạo Server Spy Jam'), findsOneWidget);
+      expect(find.text('Bước 1/3'), findsOneWidget);
+      expect(find.text('Cyber Lounge'), findsOneWidget);
+      await tester.tap(find.text('Tiếp tục'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bước 2/3'), findsOneWidget);
+      expect(find.text('Logo / Biểu tượng Máy Chủ'), findsOneWidget);
+      await tester.tap(find.text('Tiếp tục'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bước 3/3'), findsOneWidget);
+      expect(find.text('Xem trước máy chủ'), findsOneWidget);
+      await tester.tap(find.text('Tạo máy chủ'));
+      await tester.pumpAndSettle();
+      expect(
+        controller.spyServers.any((s) => s.name == 'Cyber Lounge'),
+        isTrue,
+      );
+
+      await tester.tap(find.text('Phòng Học Tập & Chill'));
+      await tester.pumpAndSettle();
+      expect(controller.inVoiceCall, isTrue);
+      expect(find.textContaining('Đang ở phòng thoại:'), findsOneWidget);
+      expect(find.text('LiveKit Ready'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.groups_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('ĐANG HOẠT ĐỘNG'), findsOneWidget);
+      expect(find.text('Chưa có ai đang hoạt động'), findsOneWidget);
+
+      // Settings via the top-bar menu.
+      await tester.tap(find.byTooltip('Menu Spytify'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cài đặt').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Hồ sơ & giao diện'), findsWidgets);
+
+      final settingsScroll = find
+          .descendant(
+            of: find.byKey(const ValueKey('settings-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+
+      await tester.tap(find.text('Trạng thái tài khoản').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Chưa đăng nhập Spytify Cloud'),
+        findsOneWidget,
+      );
+      expect(find.text('Cơ sở dữ liệu nội bộ SQLite'), findsOneWidget);
+
+      await tester.tap(find.text('Phát nhạc & Âm thanh').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Âm lượng phát nhạc chính (Master)'), findsOneWidget);
+      expect(find.text('Chuyển bài chéo (Crossfade)'), findsOneWidget);
+      await tester.ensureVisible(find.text('5s'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('5s'));
+      await tester.pumpAndSettle();
+      expect(controller.crossfadeSecs, 5);
+
+      await tester.tap(find.text('Đồng bộ đám mây & sao lưu').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Đồng bộ đám mây & Sao lưu'), findsOneWidget);
+      expect(
+        find.text('Sao lưu & Khôi phục dữ liệu (Local Vault)'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Hỗ trợ & Liên hệ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('spytifycorp@gmail.com'), findsOneWidget);
+      expect(find.textContaining('spytify.stream'), findsWidgets);
+
+      await tester.tap(find.text('Hệ thống & cập nhật').first);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Kiểm tra DPAPI'),
+        300.0,
+        scrollable: settingsScroll,
+      );
+      expect(find.text('Kiểm tra DPAPI'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Sửa ứng dụng (Repair App)'),
+        -300.0,
+        scrollable: settingsScroll,
+      );
+      await tester.ensureVisible(find.text('Sửa ứng dụng (Repair App)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sửa ứng dụng (Repair App)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('v1.5.8'), findsWidgets);
+
+      await tester.tap(find.text('Lịch sử & thống kê').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Tổng lượt nghe'), findsOneWidget);
+      expect(find.text('Bài hát phát gần đây (30 bài)'), findsOneWidget);
+      await tester.ensureVisible(find.text('Spytify Recap'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Spytify Recap'));
+      await tester.pumpAndSettle();
+      expect(find.text('Spytify Recap & Thống kê'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Thông tin tài khoản').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Đăng nhập / Đăng ký'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đăng nhập / Đăng ký'));
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome to Spy Jam'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Kích hoạt 2FA'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kích hoạt 2FA'));
+      await tester.pumpAndSettle();
+      expect(controller.totpSecret, isNotNull);
+
+      await tester.tap(find.text('Ngôn ngữ').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('English (US)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English (US)'));
+      await tester.pumpAndSettle();
+      expect(controller.locale, 'en');
+      expect(find.text('Language'), findsOneWidget);
+
+      await tester.tap(find.text('Hồ sơ & giao diện').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Đổi ảnh bìa (3:1)'), findsOneWidget);
+      await tester.ensureVisible(find.text('Kính tối (Tối)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kính tối (Tối)'));
+      await tester.pumpAndSettle();
+      expect(controller.themeMode, SpyThemeMode.liquidGlassDark);
+      expect(controller.palette.isGlass, isTrue);
+
+      await tester.ensureVisible(find.text('Kính băng (Sáng)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kính băng (Sáng)'));
+      await tester.pumpAndSettle();
+      expect(controller.themeMode, SpyThemeMode.liquidGlassLight);
+      expect(controller.palette.isGlass, isTrue);
+      expect(controller.palette.isLight, isTrue);
+
+      await tester.tap(find.text('Ngôn ngữ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Ngôn ngữ hiển thị'), findsOneWidget);
+      await tester.tap(find.text('Hồ sơ & giao diện').first);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Tuyết Trắng'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tuyết Trắng'));
+      await tester.pump();
+      expect(controller.themeMode, SpyThemeMode.christmasLight);
+      expect(controller.palette.isChristmas, isTrue);
+      expect(find.text('Sắc thái Noel:'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Đêm Noel'));
+      await tester.pump();
+      await tester.tap(find.text('Đêm Noel'));
+      await tester.pump();
+      expect(controller.themeMode, SpyThemeMode.christmas);
+      expect(find.text('Sắc thái Noel:'), findsOneWidget);
+
+      controller.setThemeMode(SpyThemeMode.light);
+      controller.setSection(NavSection.search);
+      await tester.pumpAndSettle();
+      expect(controller.palette.isLight, isTrue);
+      expect(find.text('YouTube Stream'), findsOneWidget);
+
+      controller.setThemeMode(SpyThemeMode.dark);
+      await tester.pump();
+      controller.toggleFloatingMiniPlayer().ignore();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Thoát Mini Player nổi'), findsOneWidget);
+      controller.toggleFloatingMiniPlayer().ignore();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Thoát Mini Player nổi'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Extra modals: Download Options, Onboarding 12 steps, Bot Customizer, Invite Chat/Voice, Forgot Password',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = FerrumController(rustReady: false);
+      late BuildContext rootCtx;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildSpytifyThemeData(controller.palette),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) {
+                rootCtx = ctx;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      final track = TrackItem(
+        id: 't1',
+        title: 'Midnight Echo',
+        artist: 'Spytify Artist',
+        album: 'Ferrum',
+        durationSecs: BigInt.from(210),
+        pathOrUrl: 't1',
+        source: TrackSource.catalog,
+      );
+
+      // 1. Download Options modal
+      showDownloadOptionsModal(rootCtx, controller, track);
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn định dạng tải xuống'), findsOneWidget);
+      await tester.tap(find.text('MP3 320 kbps (Chất lượng cao)'));
+      await tester.pump();
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn định dạng tải xuống'), findsNothing);
+
+      // 2. 12-Step Onboarding modal
+      showOnboardingModal(rootCtx, controller);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Bước 1/12'), findsOneWidget);
+      await tester.tap(find.text('Tiếp theo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Bước 2/12'), findsOneWidget);
+      await tester.tap(find.text('Bỏ qua'));
+      await tester.pumpAndSettle();
+
+      // 3. Bot Customizer dialog
+      showBotCustomizerDialog(rootCtx, controller, controller.palette);
+      await tester.pumpAndSettle();
+      expect(find.text('Tạo / Tùy biến Bot'), findsOneWidget);
+      await tester.tap(find.text('Lưu cấu hình Bot'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tạo / Tùy biến Bot'), findsNothing);
+
+      // 4. SpyJam Invite Chat & Voice dialogs
+      showSpyJamInviteDialog(
+        rootCtx,
+        controller,
+        controller.palette,
+        isVoice: false,
+        channelName: 'chung',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Mời vào phòng chat'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      showSpyJamInviteDialog(
+        rootCtx,
+        controller,
+        controller.palette,
+        isVoice: true,
+        channelName: 'Phòng Chill',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Mời vào phòng thoại'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 5. Forgot Password flow inside Auth modal
+      showAuthModal(rootCtx, controller);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Quên mật khẩu?'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục mật khẩu'), findsOneWidget);
+      await tester.tap(find.text('Gửi liên kết khôi phục'));
+      await tester.pump();
+      expect(
+        find.text('Vui lòng nhập email hoặc username cần khôi phục.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Quay lại đăng nhập'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục mật khẩu'), findsNothing);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 6. Voice & Video Settings modal
+      showVoiceVideoSettingsDialog(rootCtx, controller, controller.palette);
+      await tester.pumpAndSettle();
+      expect(find.text('Cài đặt Thoại & Video'), findsOneWidget);
+      expect(
+        find.text('Kiểm tra Micro thực tế (Live VU Meter)'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Xong'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cài đặt Thoại & Video'), findsNothing);
+
+      // 7. Member Profile popover
+      showMemberProfileDialog(
+        rootCtx,
+        controller,
+        controller.palette,
+        name: 'N Ddawng!',
+        handle: 'nguyenhuynhdang000',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Thành viên'), findsOneWidget);
+      expect(find.text('Nhắn tin'), findsOneWidget);
+      await tester.tap(find.text('Nhắn tin'));
+      await tester.pumpAndSettle();
+      expect(find.text('Thành viên'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Mobile responsive shell (390x844) switches tabs and renders cleanly in Dark & Light mode',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = FerrumController(rustReady: false);
+      await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Trang chủ'), findsOneWidget);
+      expect(find.text('Tìm kiếm'), findsOneWidget);
+      expect(find.text('Thư viện'), findsOneWidget);
+      expect(find.text('Spy Jam'), findsOneWidget);
+      expect(find.text('Hồ sơ'), findsOneWidget);
+
+      await tester.tap(find.text('Tìm kiếm'));
+      await tester.pumpAndSettle();
+      expect(controller.section, NavSection.search);
+
+      await tester.tap(find.text('Thư viện'));
+      await tester.pumpAndSettle();
+      expect(controller.section, NavSection.library);
+
+      await tester.tap(find.text('Hồ sơ'));
+      await tester.pumpAndSettle();
+      expect(controller.section, NavSection.settings);
+
+      controller.setThemeMode(SpyThemeMode.light);
+      await tester.pumpAndSettle();
+      expect(controller.palette.isLight, isTrue);
+    },
+  );
+}

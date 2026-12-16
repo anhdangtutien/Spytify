@@ -1,0 +1,98 @@
+use crate::security::snutify_appdata_dir;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AppSettingsDto {
+    pub theme_mode: String,
+    pub accent_id: String,
+    pub performance_mode: String,
+    pub locale: String,
+    pub volume: f32,
+    pub crossfade_secs: u32,
+    pub snow_enabled: bool,
+    pub snow_melt_enabled: bool,
+    pub discord_rpc_enabled: bool,
+    pub discord_client_id: String,
+    pub visualizer_style: String,
+}
+
+impl Default for AppSettingsDto {
+    fn default() -> Self {
+        Self {
+            theme_mode: "liquidGlassDark".to_string(),
+            accent_id: "rose".to_string(),
+            performance_mode: "medium".to_string(),
+            locale: "vi".to_string(),
+            volume: 0.8,
+            crossfade_secs: 12,
+            snow_enabled: true,
+            snow_melt_enabled: true,
+            discord_rpc_enabled: false,
+            discord_client_id: "1324567890123456789".to_string(),
+            visualizer_style: "bars".to_string(),
+        }
+    }
+}
+
+pub fn load_settings_from_path(path: &Path) -> AppSettingsDto {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return AppSettingsDto::default();
+    };
+    serde_json::from_str::<AppSettingsDto>(&raw).unwrap_or_default()
+}
+
+pub fn save_settings_to_path(path: &Path, settings: &AppSettingsDto) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Không tạo được thư mục settings: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json.as_bytes()).map_err(|e| format!("Lỗi ghi settings tạm: {e}"))?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Lỗi lưu settings: {e}")
+    })
+}
+
+pub fn load_settings() -> AppSettingsDto {
+    load_settings_from_path(&snutify_appdata_dir().join("ferrum_settings.json"))
+}
+
+pub fn save_settings(settings: &AppSettingsDto) -> Result<(), String> {
+    save_settings_to_path(
+        &snutify_appdata_dir().join("ferrum_settings.json"),
+        settings,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_roundtrip_and_default_fallback() {
+        let missing = std::env::temp_dir().join("nonexistent_ferrum_settings_xyz.json");
+        let defaults = load_settings_from_path(&missing);
+        assert_eq!(defaults.theme_mode, "liquidGlassDark");
+        assert_eq!(defaults.crossfade_secs, 12);
+        assert_eq!(defaults.visualizer_style, "bars");
+
+        let dir = std::env::temp_dir().join(format!("ferrum_cfg_test_{}", std::process::id()));
+        let path = dir.join("ferrum_settings.json");
+        let custom = AppSettingsDto {
+            theme_mode: "christmasLight".to_string(),
+            accent_id: "sky".to_string(),
+            locale: "en".to_string(),
+            crossfade_secs: 6,
+            visualizer_style: "dots".to_string(),
+            ..AppSettingsDto::default()
+        };
+        save_settings_to_path(&path, &custom).unwrap();
+        let loaded = load_settings_from_path(&path);
+        assert_eq!(loaded, custom);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

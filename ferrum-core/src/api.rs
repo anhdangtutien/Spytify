@@ -1,0 +1,428 @@
+use crate::audio_engine::{self, PlaybackSnapshot};
+use crate::catalog::{self, CatalogOverviewDto};
+use crate::cloud_auth::{self, AuthSessionDto};
+use crate::discord_rpc;
+use crate::library_db::{self, AlbumSummary, LibraryDb};
+use crate::livekit_auth;
+use crate::lyrics::{self, LyricsDataDto};
+use crate::models::{SearchResultItem, TrackItem};
+use crate::offline_dl;
+use crate::performance::{self, PerformanceMode};
+use crate::playback_extras::{self, EqPresetDto, RecapSummaryDto};
+use crate::playlist_import::{self, ExternalPlaylistResult};
+use crate::remote_server::{self, RemoteServerInfoDto};
+use crate::security;
+use crate::settings_store::{self, AppSettingsDto};
+use crate::sources;
+use crate::spyjam::{self, SpyJamChannelDto, SpyJamMessageDto, SpyJamServerDto};
+use crate::totp;
+use crate::updater::{self, ReleaseInfoDto};
+
+#[derive(Debug, Clone)]
+pub struct CoreInfo {
+    pub version: String,
+    pub platform: String,
+    pub dpapi_available: bool,
+    pub reference_version: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PerformanceProfileDto {
+    pub mode: String,
+    pub visualizer_fps: u32,
+    pub timeline_fps: u32,
+    pub christmas_fps: u32,
+    pub low_power_effects: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClientAttestation {
+    pub timestamp: String,
+    pub signature: String,
+}
+
+pub fn core_info() -> CoreInfo {
+    CoreInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        platform: std::env::consts::OS.to_string(),
+        dpapi_available: security::dpapi_available(),
+        reference_version: "1.5.8".to_string(),
+    }
+}
+
+pub fn get_performance_profile(mode: String) -> PerformanceProfileDto {
+    let resolved = performance::profile_for(PerformanceMode::normalize_or_medium(&mode));
+    PerformanceProfileDto {
+        mode: resolved.mode.as_str().to_string(),
+        visualizer_fps: resolved.visualizer_fps,
+        timeline_fps: resolved.timeline_fps,
+        christmas_fps: resolved.christmas_fps,
+        low_power_effects: resolved.low_power_effects,
+    }
+}
+
+pub fn secure_store_set(key: String, value: String) -> Result<(), String> {
+    security::secure_store_set(&key, &value)
+}
+
+pub fn secure_store_get(key: String) -> Result<Option<String>, String> {
+    security::secure_store_get(&key)
+}
+
+pub fn secure_store_remove(key: String) -> Result<(), String> {
+    security::secure_store_remove(&key)
+}
+
+pub fn sign_client_attestation(method: String, path: String) -> Option<ClientAttestation> {
+    let (timestamp, signature) =
+        security::sign_client_attestation_with_secret(&method, &path, None, None)?;
+    Some(ClientAttestation {
+        timestamp,
+        signature,
+    })
+}
+
+pub fn validate_spytify_token(token: String, expected_user_id: Option<String>) -> bool {
+    security::is_spytify_api_token_valid(&token, 60, expected_user_id.as_deref())
+}
+
+pub fn is_safe_external_url(url: String, allow_http: bool) -> bool {
+    security::is_safe_external_url(&url, allow_http)
+}
+
+pub async fn search_tracks(
+    query: String,
+    source_filter: String,
+) -> Result<Vec<SearchResultItem>, String> {
+    sources::search_all_sources(&query, &source_filter).await
+}
+
+pub fn audio_play_local(path: String, title: String, artist: String) -> Result<(), String> {
+    audio_engine::global_audio().play_local(path, title, artist)
+}
+
+pub fn audio_play_track(track: TrackItem) -> Result<(), String> {
+    let _ = LibraryDb::open_default().and_then(|db| db.record_history(&track));
+    audio_engine::global_audio().play_track(track)
+}
+
+pub fn audio_set_queue_and_play(
+    tracks: Vec<TrackItem>,
+    start_index: u32,
+) -> Result<PlaybackSnapshot, String> {
+    if let Some(track) = tracks.get(start_index as usize) {
+        let _ = LibraryDb::open_default().and_then(|db| db.record_history(track));
+    }
+    audio_engine::global_audio().set_queue_and_play(tracks, start_index as usize)
+}
+
+pub fn audio_next_track() -> Result<PlaybackSnapshot, String> {
+    audio_engine::global_audio().next_track()
+}
+
+pub fn audio_prev_track() -> Result<PlaybackSnapshot, String> {
+    audio_engine::global_audio().prev_track()
+}
+
+pub fn audio_seek(position_secs: u64) -> PlaybackSnapshot {
+    audio_engine::global_audio().seek(position_secs)
+}
+
+pub fn audio_toggle_pause() -> PlaybackSnapshot {
+    audio_engine::global_audio().toggle_pause()
+}
+
+pub fn audio_stop() -> PlaybackSnapshot {
+    audio_engine::global_audio().stop()
+}
+
+pub fn audio_set_volume(volume: f32) -> PlaybackSnapshot {
+    audio_engine::global_audio().set_volume(volume)
+}
+
+pub fn audio_set_crossfade(secs: u32) {
+    audio_engine::global_audio().set_crossfade_secs(secs)
+}
+
+pub fn audio_set_quick_eq(
+    enabled: bool,
+    bass_db: f32,
+    mid_db: f32,
+    treble_db: f32,
+) -> PlaybackSnapshot {
+    audio_engine::global_audio().set_quick_eq(enabled, bass_db, mid_db, treble_db)
+}
+
+pub fn audio_set_eq_band(index: u32, gain_db: f32) -> PlaybackSnapshot {
+    audio_engine::global_audio().set_eq_band(index as usize, gain_db)
+}
+
+pub fn audio_set_eq_10_bands(
+    enabled: bool,
+    gains: Vec<f32>,
+    vocal_cut: bool,
+) -> PlaybackSnapshot {
+    audio_engine::global_audio().set_eq_10_bands(enabled, &gains, vocal_cut)
+}
+
+pub fn audio_get_queue() -> Vec<TrackItem> {
+    audio_engine::global_audio().get_queue()
+}
+
+pub fn audio_remove_from_queue(index: u32) -> PlaybackSnapshot {
+    audio_engine::global_audio().remove_from_queue(index as usize)
+}
+
+pub fn audio_cycle_repeat_mode() -> PlaybackSnapshot {
+    audio_engine::global_audio().cycle_repeat_mode()
+}
+
+pub fn audio_toggle_shuffle() -> PlaybackSnapshot {
+    audio_engine::global_audio().toggle_shuffle()
+}
+
+pub fn get_eq_presets() -> Vec<EqPresetDto> {
+    playback_extras::eq_presets()
+}
+
+pub fn get_spytify_recap(albums_count: u32) -> Result<RecapSummaryDto, String> {
+    playback_extras::compute_recap_from_db(albums_count as usize)
+}
+
+pub fn parse_sleep_minutes(hours: u32, minutes: u32) -> Option<u64> {
+    playback_extras::parse_custom_sleep_minutes(hours, minutes)
+}
+
+pub fn audio_reset_eq() -> PlaybackSnapshot {
+    audio_engine::global_audio().reset_eq()
+}
+
+pub fn audio_snapshot() -> PlaybackSnapshot {
+    audio_engine::global_audio().snapshot()
+}
+
+pub fn library_scan_folder(dir_path: String) -> Result<Vec<TrackItem>, String> {
+    library_db::scan_local_folder(&dir_path)
+}
+
+pub fn library_toggle_favorite(track: TrackItem) -> Result<bool, String> {
+    LibraryDb::open_default()?.toggle_favorite(&track)
+}
+
+pub fn library_get_favorites() -> Result<Vec<TrackItem>, String> {
+    LibraryDb::open_default()?.get_favorites()
+}
+
+pub fn library_record_history(track: TrackItem) -> Result<(), String> {
+    LibraryDb::open_default()?.record_history(&track)
+}
+
+pub fn library_get_history(limit: u32) -> Result<Vec<TrackItem>, String> {
+    LibraryDb::open_default()?.get_history(limit as usize)
+}
+
+pub fn discord_update_presence(
+    client_id: String,
+    details: String,
+    state: String,
+    large_text: String,
+    is_playing: bool,
+    remaining_secs: Option<u64>,
+) -> Result<(), String> {
+    discord_rpc::update_presence_blocking(
+        &client_id,
+        &details,
+        &state,
+        &large_text,
+        is_playing,
+        remaining_secs,
+    )
+}
+
+pub fn discord_clear_presence() {
+    discord_rpc::clear_presence_blocking();
+}
+
+pub fn library_album_create(name: String) -> Result<AlbumSummary, String> {
+    LibraryDb::open_default()?.album_create(&name)
+}
+
+pub fn library_album_delete(album_id: String) -> Result<(), String> {
+  LibraryDb::open_default()?.album_delete(&album_id)
+}
+
+pub fn library_album_set_cover(
+  album_id: String,
+  cover_art: Option<String>,
+) -> Result<AlbumSummary, String> {
+  LibraryDb::open_default()?.album_set_cover(&album_id, cover_art)
+}
+
+pub fn library_album_list() -> Result<Vec<AlbumSummary>, String> {
+    LibraryDb::open_default()?.album_list()
+}
+
+pub fn library_album_add_track(album_id: String, track: TrackItem) -> Result<(), String> {
+    LibraryDb::open_default()?.album_add_track(&album_id, &track)
+}
+
+pub fn library_album_remove_track(album_id: String, track_id: String) -> Result<(), String> {
+    LibraryDb::open_default()?.album_remove_track(&album_id, &track_id)
+}
+
+pub fn library_album_get_tracks(album_id: String) -> Result<Vec<TrackItem>, String> {
+    LibraryDb::open_default()?.album_get_tracks(&album_id)
+}
+
+pub async fn import_external_playlist(url: String) -> Result<ExternalPlaylistResult, String> {
+    playlist_import::import_external_playlist(&url).await
+}
+
+pub async fn download_track_offline(
+    track: TrackItem,
+    target_dir: Option<String>,
+) -> Result<TrackItem, String> {
+    offline_dl::download_track_offline(&track, target_dir.as_deref()).await
+}
+
+pub async fn updater_check_for_update() -> Result<ReleaseInfoDto, String> {
+    updater::check_for_update(env!("CARGO_PKG_VERSION"), false).await
+}
+
+pub async fn updater_repair_app() -> Result<ReleaseInfoDto, String> {
+    updater::check_for_update(env!("CARGO_PKG_VERSION"), true).await
+}
+
+pub fn auth_restore_session() -> AuthSessionDto {
+    cloud_auth::restore_session()
+}
+
+pub async fn auth_sign_in(email: String, password: String) -> Result<AuthSessionDto, String> {
+    cloud_auth::sign_in_password(&email, &password).await
+}
+
+pub async fn auth_sign_up(
+    email: String,
+    password: String,
+    display_name: String,
+) -> Result<AuthSessionDto, String> {
+    cloud_auth::sign_up_password(&email, &password, &display_name).await
+}
+
+pub fn auth_sign_out() -> Result<AuthSessionDto, String> {
+    cloud_auth::sign_out()
+}
+
+pub async fn auth_sync_favorites() -> Result<u32, String> {
+    cloud_auth::sync_favorites_to_cloud().await
+}
+
+pub fn totp_generate_secret(account_label: String) -> (String, String) {
+    let secret = totp::generate_totp_secret();
+    let uri = totp::build_otpauth_uri(&account_label, &secret);
+    (secret, uri)
+}
+
+pub fn totp_verify_code(secret: String, code: String) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    totp::verify_totp_code(&secret, &code, now)
+}
+
+pub fn livekit_create_token(
+    api_key: String,
+    api_secret: String,
+    room: String,
+    identity: String,
+    display_name: String,
+    ttl_secs: u64,
+) -> Result<String, String> {
+    livekit_auth::create_livekit_token(&api_key, &api_secret, &room, &identity, &display_name, ttl_secs)
+}
+
+pub fn spyjam_encode_envelope(
+    body: String,
+    reply_to_id: Option<String>,
+    reply_preview: Option<String>,
+    reactions: Vec<String>,
+    shared_album_title: Option<String>,
+    shared_album_count: u32,
+) -> String {
+    spyjam::encode_message_envelope_v2(
+        &body,
+        reply_to_id.as_deref(),
+        reply_preview.as_deref(),
+        &reactions,
+        shared_album_title.as_deref(),
+        shared_album_count,
+    )
+}
+
+pub fn spyjam_decode_envelope(raw: String) -> SpyJamMessageDto {
+    spyjam::decode_message_envelope_v2(&raw)
+}
+
+pub async fn spyjam_fetch_servers() -> Result<Vec<SpyJamServerDto>, String> {
+    spyjam::fetch_spyjam_servers().await
+}
+
+pub async fn spyjam_fetch_channels(server_id: String) -> Result<Vec<SpyJamChannelDto>, String> {
+    spyjam::fetch_spyjam_channels(&server_id).await
+}
+
+pub async fn spyjam_fetch_messages(channel_id: String) -> Result<Vec<SpyJamMessageDto>, String> {
+    spyjam::fetch_spyjam_messages(&channel_id).await
+}
+
+pub async fn spyjam_send_message(
+    channel_id: String,
+    body: String,
+    reply_to_id: Option<String>,
+    reply_preview: Option<String>,
+    shared_album_title: Option<String>,
+    shared_album_count: u32,
+) -> Result<SpyJamMessageDto, String> {
+    spyjam::send_spyjam_message(
+        &channel_id,
+        &body,
+        reply_to_id.as_deref(),
+        reply_preview.as_deref(),
+        shared_album_title.as_deref(),
+        shared_album_count,
+    )
+    .await
+}
+
+pub async fn fetch_track_lyrics(
+    title: String,
+    artist: String,
+    duration_secs: Option<u64>,
+) -> Result<LyricsDataDto, String> {
+    lyrics::fetch_lyrics(&title, &artist, duration_secs).await
+}
+
+pub fn load_app_settings() -> AppSettingsDto {
+    settings_store::load_settings()
+}
+
+pub fn save_app_settings(settings: AppSettingsDto) -> Result<(), String> {
+    settings_store::save_settings(&settings)
+}
+
+pub async fn fetch_catalog_overview() -> CatalogOverviewDto {
+    catalog::fetch_catalog_overview().await
+}
+
+pub fn remote_start(code: String) -> Result<RemoteServerInfoDto, String> {
+    remote_server::start_remote_server(code)
+}
+
+pub fn remote_stop() -> Result<(), String> {
+    remote_server::stop_remote_server()
+}
+
+pub fn remote_status() -> RemoteServerInfoDto {
+    remote_server::remote_server_status()
+}

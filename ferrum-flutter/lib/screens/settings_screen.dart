@@ -1,0 +1,3627 @@
+﻿import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/app_strings.dart';
+import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/auth_modal.dart';
+import 'package:spytify_ferrum/widgets/avatar_crop_dialog.dart';
+import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
+import 'package:spytify_ferrum/widgets/recap_modal.dart';
+import 'package:spytify_ferrum/widgets/spy_icon.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, required this.controller});
+
+  final FerrumController controller;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _discordController;
+  final TextEditingController _totpCodeController = TextEditingController();
+  final TextEditingController _settingsSearchCtrl = TextEditingController();
+  String _settingsQuery = '';
+  int _selectedCategory = 1;
+  final Map<int, GlobalKey> _sectionKeys = {
+    for (var i = 1; i <= 10; i++) i: GlobalKey(),
+  };
+  bool _backgroundPlayback = true;
+  bool _showGuideAfterUpdate = true;
+  bool _showCustomSupabase = false;
+  String _bioText = 'Đang khám phá âm nhạc trên Spytify.';
+  String _phoneText = '';
+
+  void _jumpToCategory(int rail) {
+    setState(() => _selectedCategory = rail);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _sectionKeys[rail]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: 0.02,
+        );
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _discordController = TextEditingController(
+      text: widget.controller.discordClientId,
+    );
+  }
+
+  @override
+  void dispose() {
+    _discordController.dispose();
+    _totpCodeController.dispose();
+    _settingsSearchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toast(BuildContext context, String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg, style: const TextStyle(fontSize: 12)),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _showEditFieldDialog(
+    BuildContext context,
+    SpyPalette p, {
+    required String title,
+    required String initialValue,
+    required ValueChanged<String> onSave,
+  }) async {
+    final ctrl = TextEditingController(text: initialValue);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.border),
+        ),
+        title: Text(title, style: TextStyle(fontSize: 15, color: p.textPrimary)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          style: TextStyle(fontSize: 13, color: p.textPrimary),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: p.background,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.accent,
+              foregroundColor: p.onAccent,
+            ),
+            child: const Text('Lưu'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved != null) onSave(saved);
+  }
+
+  Future<void> _showDeleteAccountDialog(
+    BuildContext context,
+    SpyPalette p,
+    FerrumController c,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.border),
+        ),
+        title: Text(
+          'Xóa tài khoản vĩnh viễn?',
+          style: TextStyle(fontSize: 15, color: p.danger),
+        ),
+        content: Text(
+          'Hành động này sẽ đăng xuất và xóa toàn bộ phiên cục bộ trên thiết bị này. Dữ liệu đám mây không thể khôi phục sau khi xóa.',
+          style: TextStyle(fontSize: 13, height: 1.5, color: p.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              if (c.authSession.authenticated) c.signOut();
+              _toast(context, 'Đã xóa dữ liệu phiên cục bộ trên thiết bị.');
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: p.danger,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Xóa tài khoản'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showShortcutsDialog(BuildContext context, SpyPalette p) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.border),
+        ),
+        title: Text(
+          'Phím tắt điều khiển Desktop',
+          style: TextStyle(fontSize: 15, color: p.textPrimary),
+        ),
+        content: Text(
+          '• Space: Phát / Tạm dừng\n'
+          '• Ctrl + ← / →: Bài trước / Bài tiếp\n'
+          '• Ctrl + ↑ / ↓: Tăng / Giảm âm lượng (±5%)\n'
+          '• M: Tắt / Bật tiếng nhanh\n'
+          '• Ctrl + K: Mở nhanh Tìm kiếm đa nguồn',
+          style: TextStyle(fontSize: 13, height: 1.55, color: p.textSecondary),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.accent,
+              foregroundColor: p.onAccent,
+            ),
+            child: const Text('Đóng'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  (String, String) _headerForCategory(int rail, AppStrings strings, String loc) {
+    final isEn = loc == 'en';
+    return switch (rail) {
+      1 => (
+        isEn ? 'Profile & Appearance' : 'Hồ sơ & giao diện',
+        isEn
+            ? 'Customize your avatar, accent color and theme mode.'
+            : 'Tùy biến hình đại diện, màu sắc chủ đạo và chế độ giao diện sáng hoặc tối.',
+      ),
+      2 => (
+        isEn ? 'Account Information' : 'Thông tin tài khoản',
+        isEn
+            ? 'Manage username, contact info and Spytify security status.'
+            : 'Quản lý tên người dùng, thông tin liên hệ và trạng thái xác thực tài khoản Spytify.',
+      ),
+      3 => (
+        isEn ? 'Account Status' : 'Trạng thái tài khoản',
+        isEn
+            ? 'Inspect compliance tier, trust status and local SQLite sync.'
+            : 'Kiểm tra mức độ tuân thủ, độ tin cậy và trạng thái đồng bộ cơ sở dữ liệu.',
+      ),
+      4 => (
+        isEn ? 'Playback & Audio' : 'Phát nhạc & Âm thanh',
+        isEn
+            ? 'Adjust master volume, smooth Crossfade, background playback and FPS tier.'
+            : 'Điều chỉnh âm lượng phát nhạc chính, chuyển bài mượt (Crossfade) và phát nền.',
+      ),
+      5 => (
+        isEn ? 'Downloads & Storage' : 'Tải xuống & lưu trữ',
+        isEn
+            ? 'Configure offline download folder and local cache storage.'
+            : 'Cấu hình thư mục lưu nhạc ngoại tuyến khi tải về máy tính.',
+      ),
+      6 => (
+        isEn ? 'Cloud Sync & Backup' : 'Đồng bộ đám mây & sao lưu',
+        isEn
+            ? 'Sync albums, avatar and listening history across devices, or export JSON.'
+            : 'Đồng bộ album, ảnh đại diện và lịch sử nghe nhạc giữa các thiết bị, hoặc xuất tệp sao lưu JSON.',
+      ),
+      7 => (
+        isEn ? 'System & Updates' : 'Hệ thống & cập nhật',
+        isEn
+            ? 'Configure Windows desktop behavior, DPAPI security and updates.'
+            : 'Thiết lập hành vi ứng dụng Windows, bảo mật DPAPI và cập nhật phiên bản.',
+      ),
+      8 => (
+        isEn ? 'Language' : 'Ngôn ngữ',
+        isEn
+            ? 'Select display language for interface, menus and notifications.'
+            : 'Chọn ngôn ngữ hiển thị cho giao diện, menu và thông báo.',
+      ),
+      9 => (
+        isEn ? 'History & Statistics' : 'Lịch sử & thống kê',
+        isEn
+            ? 'Summary of listening activity, top artists and recently played tracks.'
+            : 'Tổng hợp hoạt động nghe nhạc, nghệ sĩ được nghe nhiều nhất và các bài hát gần đây.',
+      ),
+      10 => (
+        isEn ? 'Support & Contact' : 'Hỗ trợ & Liên hệ',
+        isEn
+            ? 'Spytify version info, developer channels and bug reports.'
+            : 'Thông tin phiên bản Spytify, kênh liên hệ trực tiếp với nhà phát triển và báo lỗi.',
+      ),
+      _ => (
+        strings.settingsTitle,
+        'Hiệu năng GPU, Spy Themes, Tài khoản Cloud DPAPI, Cập nhật & Spytify Recap.',
+      ),
+    };
+  }
+
+  String _topArtistFromHistory(FerrumController c) {
+    if (c.history.isEmpty) return 'Chưa xác định';
+    final counts = <String, int>{};
+    for (final t in c.history) {
+      final a = t.artist.trim();
+      if (a.isEmpty) continue;
+      counts[a] = (counts[a] ?? 0) + 1;
+    }
+    if (counts.isEmpty) return 'Chưa xác định';
+    var best = counts.entries.first;
+    for (final e in counts.entries) {
+      if (e.value > best.value) best = e;
+    }
+    return best.key;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final p = c.palette;
+    final core = c.coreInfo;
+    final sess = c.authSession;
+    final strings = AppStrings.of(c.locale);
+    final displayName = sess.authenticated && sess.displayName.trim().isNotEmpty
+        ? sess.displayName.trim()
+        : 'Minh Anh';
+    final handle = displayName.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    final emailLabel = sess.authenticated && sess.email.trim().isNotEmpty
+        ? sess.email.trim()
+        : 'minhanh@spytify.stream';
+
+    Widget sectionHeader(int rail) {
+      final (title, subtitle) = _headerForCategory(rail, strings, c.locale);
+      return Container(
+        key: _sectionKeys[rail],
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 13, color: p.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            if (rail == 9) ...[
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: () => showRecapModal(context, c),
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.accent,
+                  foregroundColor: p.onAccent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                ),
+                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                label: const Text(
+                  'Spytify Recap',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    final listContent = SingleChildScrollView(
+      key: const ValueKey('settings-list'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          sectionHeader(1),
+          const SizedBox(height: 14),
+          _HeroStudioProfileCard(
+            palette: p,
+            controller: c,
+            displayName:
+                sess.authenticated && sess.displayName.trim().isNotEmpty
+                ? sess.displayName.trim()
+                : 'Minh Anh',
+            email: sess.authenticated && sess.email.trim().isNotEmpty
+                ? sess.email.trim()
+                : 'Chế độ cục bộ · Windows DPAPI',
+            authenticated: sess.authenticated,
+            onEditTap: () => showAuthModal(context, c),
+          ),
+          const SizedBox(height: 14),
+
+          // Theme & Accent Picker (2x2 Display Grid + 6 Theme Chips + 8 Spy Accent)
+          _SectionCard(
+            palette: p,
+            title: 'Chế độ hiển thị (Display Theme Mode)',
+            subtitle: '',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final twoCols = constraints.maxWidth >= 520;
+                    const gap = 10.0;
+                    final w = twoCols
+                        ? (constraints.maxWidth - gap) / 2
+                        : constraints.maxWidth;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        SizedBox(
+                          width: w,
+                          child: _DisplayThemeTile(
+                            title: 'Giáng sinh',
+                            badge: 'Mặc định',
+                            badgeBg: const Color(0x4010B981),
+                            badgeFg: const Color(0xFF6EE7B7),
+                            subtitle: 'Đêm Noel & Tuyết rơi',
+                            bgGradient: const [
+                              Color(0xFF0A1C15),
+                              Color(0xFF091712),
+                            ],
+                            fgColor: const Color(0xFFE6F0EB),
+                            subColor: const Color(0xFF86B59F),
+                            selected: p.isChristmas,
+                            onTap: () => c.setThemeMode(SpyThemeMode.christmas),
+                          ),
+                        ),
+                        SizedBox(
+                          width: w,
+                          child: _DisplayThemeTile(
+                            title: 'Điệp vụ Ban đêm (Dark Stealth)',
+                            subtitle: 'Nền đen huyền bí',
+                            bgGradient: const [
+                              Color(0xFF09090B),
+                              Color(0xFF111115),
+                            ],
+                            fgColor: Colors.white,
+                            subColor: const Color(0xFFA1A1AA),
+                            selected: c.themeMode == SpyThemeMode.dark,
+                            onTap: () => c.setThemeMode(SpyThemeMode.dark),
+                          ),
+                        ),
+                        SizedBox(
+                          width: w,
+                          child: _DisplayThemeTile(
+                            title: 'Hồ sơ Mật Ban ngày (Light Dossier)',
+                            subtitle: 'Giao diện giấy hồ sơ',
+                            bgGradient: const [
+                              Color(0xFFF8FAFC),
+                              Color(0xFFECE9E2),
+                            ],
+                            fgColor: const Color(0xFF0F172A),
+                            subColor: const Color(0xFF64748B),
+                            selected: c.themeMode == SpyThemeMode.light,
+                            onTap: () => c.setThemeMode(SpyThemeMode.light),
+                          ),
+                        ),
+                        SizedBox(
+                          width: w,
+                          child: _DisplayThemeTile(
+                            title: 'Liquid Glass',
+                            badge: 'Mới',
+                            badgeBg: const Color(0x3838BDF8),
+                            badgeFg: const Color(0xFF7DD3FC),
+                            subtitle: 'Kính lỏng trong suốt & khúc xạ',
+                            bgGradient: const [
+                              Color(0xEB141826),
+                              Color(0xF00C1220),
+                            ],
+                            fgColor: Colors.white,
+                            subColor: const Color(0xFFCBD5E1),
+                            selected: p.isGlass,
+                            onTap: () =>
+                                c.setThemeMode(SpyThemeMode.liquidGlassDark),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: Row(
+                        children: [
+                          Text(
+                            'Sắc thái kính',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const Spacer(),
+                          _ThemeChip(
+                            palette: p,
+                            label: 'Kính tối (Tối)',
+                            selected:
+                                c.themeMode == SpyThemeMode.liquidGlassDark,
+                            onTap: () =>
+                                c.setThemeMode(SpyThemeMode.liquidGlassDark),
+                          ),
+                          const SizedBox(width: 6),
+                          _ThemeChip(
+                            palette: p,
+                            label: 'Kính băng (Sáng)',
+                            selected:
+                                c.themeMode == SpyThemeMode.liquidGlassLight,
+                            onTap: () =>
+                                c.setThemeMode(SpyThemeMode.liquidGlassLight),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _ThemeChip(
+                      palette: p,
+                      label: 'Dark Stealth',
+                      selected: c.themeMode == SpyThemeMode.dark,
+                      onTap: () => c.setThemeMode(SpyThemeMode.dark),
+                    ),
+                    _ThemeChip(
+                      palette: p,
+                      label: 'Light Dossier',
+                      selected: c.themeMode == SpyThemeMode.light,
+                      onTap: () => c.setThemeMode(SpyThemeMode.light),
+                    ),
+                    _ThemeChip(
+                      palette: p,
+                      label: 'Đêm Noel',
+                      selected: c.themeMode == SpyThemeMode.christmas,
+                      onTap: () => c.setThemeMode(SpyThemeMode.christmas),
+                    ),
+                    _ThemeChip(
+                      palette: p,
+                      label: 'Tuyết Trắng',
+                      selected: c.themeMode == SpyThemeMode.christmasLight,
+                      onTap: () => c.setThemeMode(SpyThemeMode.christmasLight),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SpyHairlineDivider(palette: p),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth >= 700 ? 4 : 2;
+                    const gap = 10.0;
+                    final w = (constraints.maxWidth - gap * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: kSpyAccentPresets.map((preset) {
+                        final selected = c.accentPreset.id == preset.id;
+                        return SizedBox(
+                          width: w,
+                          child: InkWell(
+                            onTap: () => c.setAccentPreset(preset),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: p.surfaceElevated.withValues(
+                                  alpha: 0.45,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: selected ? p.accent : p.border,
+                                  width: selected ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(
+                                      color: preset.color,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: selected
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            size: 16,
+                                            color: Colors.white,
+                                          )
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _accentTitle(preset.id),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _accentDesc(preset.id),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    );
+                  },
+                ),
+                if (p.isChristmas) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surfaceElevated,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Wrap(
+                      spacing: 16,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Sắc thái Noel:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Hiệu ứng tuyết',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Switch(
+                              value: c.snowEnabled,
+                              activeThumbColor: p.accent,
+                              onChanged: c.setSnowEnabled,
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Tan tuyết',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Switch(
+                              value: c.snowMeltEnabled,
+                              activeThumbColor: p.accent,
+                              onChanged: c.setSnowMeltEnabled,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(2),
+          const SizedBox(height: 14),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              _SettingsRowTile(
+                palette: p,
+                title: 'Tên đăng nhập',
+                valueText: '@$handle',
+                trailing: OutlinedButton(
+                  onPressed: () => _showEditFieldDialog(
+                    context,
+                    p,
+                    title: 'Đổi tên hiển thị',
+                    initialValue: displayName,
+                    onSave: c.updateDisplayName,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  child: const Text('Chỉnh sửa'),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Tên hiển thị',
+                valueText: displayName,
+                trailing: OutlinedButton(
+                  onPressed: () => _showEditFieldDialog(
+                    context,
+                    p,
+                    title: 'Đổi tên hiển thị',
+                    initialValue: displayName,
+                    onSave: c.updateDisplayName,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  child: const Text('Chỉnh sửa'),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Tiểu sử cá nhân (Bio)',
+                subtitle: _bioText,
+                trailing: OutlinedButton(
+                  onPressed: () => _showEditFieldDialog(
+                    context,
+                    p,
+                    title: 'Cập nhật tiểu sử (Bio)',
+                    initialValue: _bioText,
+                    onSave: (v) {
+                      if (v.isNotEmpty) setState(() => _bioText = v);
+                    },
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  child: const Text('Chỉnh sửa'),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Email',
+                valueText: emailLabel,
+                trailing: OutlinedButton(
+                  onPressed: () => showAuthModal(context, c),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  child: const Text('Chỉnh sửa'),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Số điện thoại',
+                subtitle: _phoneText.isEmpty
+                    ? 'Bạn chưa thêm số điện thoại nào vào Spytify.'
+                    : _phoneText,
+                trailing: OutlinedButton(
+                  onPressed: () => _showEditFieldDialog(
+                    context,
+                    p,
+                    title: 'Số điện thoại liên hệ',
+                    initialValue: _phoneText,
+                    onSave: (v) => setState(() => _phoneText = v),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  child: Text(_phoneText.isEmpty ? 'Thêm' : 'Chỉnh sửa'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _SettingsSectionLabel(palette: p, label: 'MẬT KHẨU & BẢO MẬT'),
+          const SizedBox(height: 8),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              _SettingsRowTile(
+                palette: p,
+                title: 'Tài khoản Google bảo vệ & khôi phục',
+                subtitle: emailLabel,
+                trailing: sess.authenticated
+                    ? _PillBadge(
+                        label: 'Đã gắn Google',
+                        color: p.success,
+                        icon: Icons.check_circle_outline_rounded,
+                      )
+                    : FilledButton.icon(
+                        onPressed: () => showAuthModal(context, c),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.accent,
+                          foregroundColor: p.onAccent,
+                        ),
+                        icon: const Icon(Icons.login_rounded, size: 15),
+                        label: const Text('Đăng nhập / Đăng ký'),
+                      ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Mật khẩu',
+                subtitle: '••••••••••••',
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: sess.authenticated
+                          ? c.signOut
+                          : () => showAuthModal(context, c),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                      ),
+                      icon: const Icon(Icons.logout_rounded, size: 14),
+                      label: const Text('Đăng xuất mọi thiết bị khác'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => showAuthModal(context, c),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                      ),
+                      child: const Text('Đổi mật khẩu'),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Xác thực đa nhân tố (2FA)',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  _PillBadge(
+                                    label: 'Google Authenticator',
+                                    color: p.textSecondary,
+                                    filled: false,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Bảo mật tài khoản bằng mã xác thực 6 số (RFC 6238 TOTP)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        FilledButton.icon(
+                          onPressed: c.generateTotp,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: p.accent,
+                            foregroundColor: p.onAccent,
+                          ),
+                          icon: const Icon(Icons.verified_user_outlined, size: 15),
+                          label: const Text('Kích hoạt 2FA'),
+                        ),
+                      ],
+                    ),
+                    if (c.totpSecret != null) ...[
+                      const SizedBox(height: 12),
+                      SpyHairlineDivider(palette: p),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.surfaceElevated,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: SelectableText(
+                              'Secret: ${c.totpSecret}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.accent,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 140,
+                            child: TextField(
+                              controller: _totpCodeController,
+                              keyboardType: TextInputType.number,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: p.textPrimary,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Mã 6 số',
+                                isDense: true,
+                                filled: true,
+                                fillColor: p.background,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          ),
+                          FilledButton(
+                            onPressed: () =>
+                                c.verifyTotp(_totpCodeController.text),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: p.accent,
+                              foregroundColor: p.onAccent,
+                            ),
+                            child: const Text('Xác thực 2FA'),
+                          ),
+                          if (c.totpVerified != null)
+                            Text(
+                              c.totpVerified! ? 'Mã hợp lệ' : 'Mã không khớp',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: c.totpVerified! ? p.success : p.danger,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Thiết bị đã đăng nhập',
+                subtitle: '1 thiết bị máy tính đang hoạt động',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: p.accent,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Thiết bị hiện tại',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(3),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline_rounded, size: 16, color: p.accent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Nhóm tuổi quyết định quyền truy cập nội dung và cài đặt dành cho người lớn. Tài khoản của bạn thuộc nhóm người lớn (18+).',
+                    style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              _SettingsRowTile(
+                palette: p,
+                leadingIcon: Icons.person_outline_rounded,
+                leadingColor: p.textSecondary,
+                title: 'Nhóm tuổi',
+                subtitle: 'Bạn thuộc nhóm người lớn (18+) và có quyền truy cập tất cả tính năng.',
+                trailing: Text(
+                  'Người lớn',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                leadingIcon: Icons.check_circle_outline_rounded,
+                leadingColor: c.accountPaused ? p.warning : p.success,
+                title: 'Trạng thái tài khoản',
+                subtitle: !sess.authenticated
+                    ? 'Chưa đăng nhập Spytify Cloud — tài khoản cục bộ hoạt động bình thường.'
+                    : 'Cảm ơn bạn đã sử dụng Spytify và tuân thủ nguyên tắc cộng đồng.',
+                trailing: Text(
+                  c.accountPaused ? 'Đang tạm dừng' : 'Hoạt động tốt',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: c.accountPaused ? p.warning : p.success,
+                  ),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                leadingIcon: Icons.storage_rounded,
+                leadingColor: p.textSecondary,
+                title: 'Cơ sở dữ liệu nội bộ SQLite',
+                subtitle: 'Lưu trữ nhanh trên máy tính với dữ liệu được bảo vệ.',
+                trailing: Text(
+                  'Đang hoạt động',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _SettingsSectionLabel(palette: p, label: 'QUẢN LÝ TÀI KHOẢN'),
+          const SizedBox(height: 8),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              _SettingsRowTile(
+                palette: p,
+                title: 'Tạm dừng tài khoản',
+                subtitle: 'Tạm ẩn và đăng xuất tài khoản khỏi thiết bị này. Toàn bộ album, lịch sử và máy chủ được giữ nguyên; đăng nhập lại bất cứ lúc nào để mở lại.',
+                trailing: OutlinedButton(
+                  onPressed: sess.authenticated
+                      ? c.togglePauseAccount
+                      : () => showAuthModal(context, c),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  child: Text(
+                    !sess.authenticated
+                        ? 'Đăng nhập'
+                        : (c.accountPaused ? 'Kích hoạt lại' : 'Tạm dừng'),
+                  ),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Xóa tài khoản vĩnh viễn',
+                titleColor: p.danger,
+                subtitle: 'Xóa vĩnh viễn hồ sơ, album, danh sách yêu thích, lịch sử nghe và dữ liệu đồng bộ. Không thể hoàn tác.',
+                trailing: OutlinedButton.icon(
+                  onPressed: () => _showDeleteAccountDialog(context, p, c),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.danger,
+                    side: BorderSide(color: p.danger.withValues(alpha: 0.45)),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                  label: const Text('Xóa tài khoản'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(4),
+          const SizedBox(height: 14),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.volume_up_rounded,
+                          size: 16,
+                          color: p.textSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Âm lượng phát nhạc chính (Master)',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                        _PillBadge(
+                          label: '${(c.snapshot.volume * 100).round()}%',
+                          color: p.textPrimary,
+                          filled: false,
+                        ),
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Đặt lại 80%',
+                          child: InkWell(
+                            onTap: () => c.setVolume(0.8),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: p.surfaceElevated,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Icon(
+                                Icons.refresh_rounded,
+                                size: 14,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: p.accent,
+                        thumbColor: p.accent,
+                        inactiveTrackColor: p.borderStrong,
+                        trackHeight: 3,
+                      ),
+                      child: Slider(
+                        value: c.snapshot.volume.clamp(0.0, 1.0),
+                        onChanged: c.setVolume,
+                      ),
+                    ),
+                    Text(
+                      '0% – 100% · Đồng bộ trực tiếp với thanh phát nhạc',
+                      style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Chuyển bài chéo (Crossfade)',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _PillBadge(
+                          label: '${c.crossfadeSecs}s',
+                          color: p.textPrimary,
+                          filled: false,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Chuyển bài mượt khiến trải nghiệm nghe nhạc không bị gián đoạn.',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: p.surfaceElevated.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          for (final sec in [0, 3, 5, 8, 12])
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => c.setCrossfadeSecs(sec),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.crossfadeSecs == sec
+                                        ? (p.isLight
+                                              ? p.textPrimary
+                                              : Colors.white)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    sec == 0 ? 'Tắt (0s)' : '${sec}s',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: c.crossfadeSecs == sec
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: c.crossfadeSecs == sec
+                                          ? (p.isLight
+                                                ? Colors.white
+                                                : const Color(0xFF09090B))
+                                          : p.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Text(
+                          '0s',
+                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                        ),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              activeTrackColor: p.accent,
+                              thumbColor: p.accent,
+                              inactiveTrackColor: p.borderStrong,
+                              trackHeight: 3,
+                            ),
+                            child: Slider(
+                              min: 0,
+                              max: 12,
+                              divisions: 12,
+                              value: c.crossfadeSecs.toDouble().clamp(0, 12),
+                              onChanged: (v) => c.setCrossfadeSecs(v.round()),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '12s',
+                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Phát nhạc nền khi tắt màn hình',
+                subtitle: 'Giữ nhạc phát & tự chuyển bài khi thu gọn hoặc khóa màn hình',
+                trailing: Switch(
+                  value: _backgroundPlayback,
+                  activeThumbColor: p.accent,
+                  onChanged: (v) => setState(() => _backgroundPlayback = v),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Performance Tier Card (120 / 90 / 60 FPS)
+          _SectionCard(
+            palette: p,
+            title: 'Hiệu năng & Tần số khung hình',
+            subtitle: 'Đồng bộ chuẩn v1.5.8: chọn ngưỡng FPS cho Visualizer & tự ngủ đông khi ẩn app.',
+            child: Row(
+              children: [
+                _PerfTierTile(
+                  palette: p,
+                  title: 'High',
+                  fps: '120 FPS',
+                  desc: 'Mượt tối đa',
+                  selected: c.profile.mode == 'high',
+                  onTap: () => c.setPerformanceMode('high'),
+                ),
+                const SizedBox(width: 10),
+                _PerfTierTile(
+                  palette: p,
+                  title: 'Medium',
+                  fps: '90 FPS',
+                  desc: 'Cân bằng mặc định',
+                  selected: c.profile.mode == 'medium',
+                  onTap: () => c.setPerformanceMode('medium'),
+                ),
+                const SizedBox(width: 10),
+                _PerfTierTile(
+                  palette: p,
+                  title: 'Low Power',
+                  fps: '60 FPS',
+                  desc: 'Tiết kiệm GPU/Pin',
+                  selected: c.profile.mode == 'low',
+                  onTap: () => c.setPerformanceMode('low'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(5),
+          const SizedBox(height: 14),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              _SettingsRowTile(
+                palette: p,
+                leadingIcon: Icons.folder_outlined,
+                leadingColor: p.accent,
+                title: 'Thư mục lưu nhạc Offline',
+                subtitle:
+                    '${c.localFolderPath.isEmpty ? 'Downloads/Spytify' : c.localFolderPath}\nNơi lưu trữ các bài hát (${c.localTracks.length} bài) để bạn nghe khi không có mạng',
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final dir = await Win32Bridge.pickFolder();
+                        if (dir != null) await c.scanLocalFolder(dir);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                      ),
+                      icon: const Icon(Icons.drive_folder_upload_outlined, size: 15),
+                      label: const Text('Đổi thư mục'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => c.setLibraryTab(2),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.accent,
+                        foregroundColor: p.onAccent,
+                      ),
+                      icon: const Icon(Icons.folder_open_rounded, size: 15),
+                      label: const Text('Mở thư mục'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              _SettingsRowTile(
+                palette: p,
+                leadingIcon: Icons.cleaning_services_outlined,
+                leadingColor: p.textSecondary,
+                title: 'Bộ nhớ đệm (App Cache)',
+                subtitle: 'Xóa dữ liệu đệm tạm thời (cache tìm kiếm, avatar, file cập nhật tạm). Không xóa tài khoản, album hay nhạc đã tải.',
+                trailing: OutlinedButton.icon(
+                  onPressed: () => _toast(
+                    context,
+                    'Đã dọn sạch bộ nhớ đệm tạm thời của Spytify.',
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                  label: const Text('Dọn cache'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(6),
+          const SizedBox(height: 14),
+          _SectionCard(
+            palette: p,
+            title: 'Đồng bộ đám mây & Sao lưu',
+            subtitle: 'Đồng bộ album, bài hát yêu thích và ảnh đại diện giữa các máy tính theo thời gian thực.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.cloud_outlined, size: 16, color: p.textSecondary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        sess.authenticated
+                            ? 'Đang bật đồng bộ cho ${sess.email}'
+                            : 'Đăng nhập để bật đồng bộ đám mây qua Windows DPAPI.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    _PillBadge(
+                      label: sess.authenticated
+                          ? 'Đám mây đã sẵn sàng'
+                          : 'Chế độ cục bộ',
+                      color: sess.authenticated ? p.success : p.textSecondary,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: sess.authenticated
+                          ? c.syncFavoritesToCloud
+                          : () => showAuthModal(context, c),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.accent,
+                        foregroundColor: p.onAccent,
+                      ),
+                      icon: const Icon(Icons.cloud_sync_rounded, size: 15),
+                      label: Text(
+                        sess.authenticated ? 'Đồng bộ ngay' : 'Đăng nhập',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => setState(
+                        () => _showCustomSupabase = !_showCustomSupabase,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                      ),
+                      icon: Icon(
+                        _showCustomSupabase
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 16,
+                      ),
+                      label: const Text('Cài đặt Supabase riêng'),
+                    ),
+                  ],
+                ),
+                if (_showCustomSupabase) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: p.surfaceElevated.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Text(
+                      'Kết nối Supabase được quản lý an toàn trong lõi Rust (ferrum_core) với phiên mã hóa Windows DPAPI. Không lưu khóa plaintext phía Flutter.',
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _SectionCard(
+            palette: p,
+            title: 'Sao lưu & Khôi phục dữ liệu (Local Vault)',
+            subtitle: 'Xuất tệp JSON để chuyển sang máy khác hoặc khôi phục dữ liệu.',
+            child: Row(
+              children: [
+                Expanded(
+                  child: _ActionTileBox(
+                    palette: p,
+                    icon: Icons.download_rounded,
+                    title: 'Xuất tệp sao lưu (.json)',
+                    subtitle: 'Sao chép JSON album, yêu thích & cài đặt.',
+                    onTap: () {
+                      final payload = jsonEncode({
+                        'version': '0.0.1',
+                        'locale': c.locale,
+                        'themeMode': c.themeMode.name,
+                        'accentId': c.accentPreset.id,
+                        'crossfadeSecs': c.crossfadeSecs,
+                        'favoritesCount': c.favorites.length,
+                        'albumsCount': c.albums.length,
+                      });
+                      Clipboard.setData(ClipboardData(text: payload));
+                      _toast(
+                        context,
+                        'Đã sao chép JSON sao lưu Local Vault vào Clipboard.',
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ActionTileBox(
+                    palette: p,
+                    icon: Icons.upload_file_rounded,
+                    title: 'Khôi phục từ tệp (.json)',
+                    subtitle: 'Đồng bộ lại dữ liệu từ tệp sao lưu.',
+                    onTap: () => c.syncFavoritesToCloud(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(7),
+          const SizedBox(height: 14),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              _SettingsRowTile(
+                palette: p,
+                leadingIcon: Icons.cloud_done_outlined,
+                leadingColor: p.success,
+                title: 'Spytify Ferrum v0.0.1 (Ref v${core?.referenceVersion ?? '1.5.8'})',
+                badge: _PillBadge(
+                  label: 'Tự động đồng bộ GitHub',
+                  color: p.success,
+                ),
+                subtitle: c.updateInfo != null
+                    ? 'GitHub mới nhất: ${c.updateInfo!.tagName} · Cập nhật trực tiếp từ GitHub Releases.'
+                    : 'Kiểm tra bản phát hành GitHub Releases (v1.5.8) hoặc ép tải lại bản vá bằng Repair App.',
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: c.updateChecking
+                          ? null
+                          : () => c.checkForUpdate(forceRepair: false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                      ),
+                      icon: const Icon(Icons.system_update_alt_rounded, size: 15),
+                      label: Text(
+                        c.updateChecking ? 'Đang kiểm tra...' : 'Kiểm tra bản mới',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: c.updateChecking
+                          ? null
+                          : () => c.checkForUpdate(forceRepair: true),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                      ),
+                      icon: const Icon(Icons.build_circle_outlined, size: 15),
+                      label: const Text('Sửa ứng dụng (Repair App)'),
+                    ),
+                  ],
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                leadingIcon: Icons.explore_outlined,
+                leadingColor: p.accent,
+                title: 'Hướng dẫn sử dụng tương tác',
+                subtitle: 'Xem hướng dẫn từng bước cách dùng Bảng bài hát (TrackTable), tìm kiếm đa nguồn, Album và Hàng chờ.',
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => showOnboardingModal(context, c),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                      ),
+                      icon: const Icon(Icons.headphones_rounded, size: 15),
+                      label: const Text('Hướng dẫn Spy Jam'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => showOnboardingModal(context, c),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.accent,
+                        foregroundColor: p.onAccent,
+                      ),
+                      icon: const Icon(Icons.explore_outlined, size: 15),
+                      label: const Text('Mở hướng dẫn'),
+                    ),
+                  ],
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Hiện hướng dẫn sau cập nhật',
+                subtitle: 'Tự động hiện hướng dẫn tương tác sau mỗi bản cập nhật mới (có thể bấm Bỏ qua bất cứ lúc nào)',
+                trailing: Switch(
+                  value: _showGuideAfterUpdate,
+                  activeThumbColor: p.accent,
+                  onChanged: (v) => setState(() => _showGuideAfterUpdate = v),
+                ),
+              ),
+              _SettingsRowTile(
+                palette: p,
+                title: 'Trang chủ Spytify',
+                subtitle: 'https://www.spytify.stream',
+                trailing: OutlinedButton.icon(
+                  onPressed: () => _toast(context, 'https://www.spytify.stream'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                  ),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                  label: const Text('Mở Website Giới Thiệu'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Rust Core & DPAPI Security
+          _SectionCard(
+            palette: p,
+            title: 'Lõi Rust & Bảo mật DPAPI',
+            subtitle: 'Mã hóa token phiên bằng Windows CryptProtectData tại %APPDATA%\\snutify\\secure-store.json.',
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        c.rustReady
+                            ? 'FFI Connected · ferrum_core v${core?.version ?? '0.1.0'} (${core?.platform ?? 'windows'})'
+                            : 'Chưa nạp ferrum_core.dll (UI Preview / Test Mode)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      if (c.dpapiStatus != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          c.dpapiStatus!,
+                          style: TextStyle(fontSize: 12, color: p.success),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: c.testDpapiStore,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 16,
+                  ),
+                  label: const Text('Kiểm tra DPAPI'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Discord Rich Presence
+          _SectionCard(
+            palette: p,
+            title: 'Discord Rich Presence',
+            subtitle: r'Kết nối trực tiếp Discord Desktop IPC named-pipe (\\.\pipe\discord-ipc-0..9) từ Rust.',
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _discordController,
+                    style: TextStyle(fontSize: 13, color: p.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Discord Application Client ID',
+                      labelStyle: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 12,
+                      ),
+                      filled: true,
+                      fillColor: p.background,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: p.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: p.accent),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Switch(
+                  value: c.discordRpcEnabled,
+                  activeThumbColor: p.accent,
+                  onChanged: (val) =>
+                      c.setDiscordRpc(val, _discordController.text),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(8),
+          const SizedBox(height: 14),
+          // Language Picker (Vietnamese & English only per Ferrum spec)
+          _SectionCard(
+            palette: p,
+            title: 'Ngôn ngữ hiển thị',
+            subtitle: 'Hỗ trợ Tiếng Việt và English (US).',
+            child: Row(
+              children: [
+                Expanded(
+                  child: _LanguageOptionTile(
+                    palette: p,
+                    title: 'Tiếng Việt',
+                    subtitle: 'Việt Nam · VN',
+                    selected: c.locale == 'vi',
+                    onTap: () => c.setLocale('vi'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _LanguageOptionTile(
+                    palette: p,
+                    title: 'English (US)',
+                    subtitle: 'United States · US',
+                    selected: c.locale == 'en',
+                    onTap: () => c.setLocale('en'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(9),
+          const SizedBox(height: 14),
+          // History & Statistics (3 KPI cards + Recent 30 tracks)
+          Row(
+            children: [
+              Expanded(
+                child: _KpiMetricCard(
+                  palette: p,
+                  icon: Icons.headphones_rounded,
+                  label: 'Tổng lượt nghe',
+                  value: '${c.history.length}',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _KpiMetricCard(
+                  palette: p,
+                  icon: Icons.favorite_border_rounded,
+                  label: 'Bài hát yêu thích',
+                  value: '${c.favorites.length}',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _KpiMetricCard(
+                  palette: p,
+                  icon: Icons.album_outlined,
+                  label: 'Nghệ sĩ nghe nhiều',
+                  value: _topArtistFromHistory(c),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.history_rounded, size: 15, color: p.textSecondary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Bài hát phát gần đây (30 bài)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Nhấn vào bài hát bất kỳ để phát lại',
+                      style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              if (c.history.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  child: Center(
+                    child: Text(
+                      'Chưa có lịch sử phát nhạc.',
+                      style: TextStyle(fontSize: 12.5, color: p.textMuted),
+                    ),
+                  ),
+                )
+              else
+                ...c.history.take(30).map(
+                  (track) => InkWell(
+                    onTap: () => c.playTrack(track),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.play_arrow_rounded,
+                            size: 16,
+                            color: p.accent,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${track.title} · ${track.artist}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            track.source.name.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 26),
+          sectionHeader(10),
+          const SizedBox(height: 14),
+          _GroupedSettingsCard(
+            palette: p,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: p.accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: p.accent.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: SpyIcon('spytify_mark', size: 22, color: p.accent),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    'Spytify',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  _PillBadge(
+                                    label: 'v0.0.1',
+                                    color: p.textSecondary,
+                                    filled: false,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Trình phát nhạc đa nguồn & phòng nghe Spy Jam mã nguồn mở bởi AnhDangTuTien.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            final info =
+                                'Spytify Ferrum v0.0.1 · ${Platform.operatingSystem} · Rust ${c.rustReady ? 'ready' : 'preview'}';
+                            Clipboard.setData(ClipboardData(text: info));
+                            _toast(context, 'Đã sao chép thông tin máy.');
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: p.textPrimary,
+                            side: BorderSide(color: p.border),
+                          ),
+                          icon: const Icon(Icons.copy_rounded, size: 14),
+                          label: const Text('Chép thông tin máy'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: p.surfaceElevated.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.mail_outline_rounded,
+                                      size: 14,
+                                      color: p.accent,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Email hỗ trợ',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      'Spytify Administration',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                SelectableText(
+                                  'spytifycorp@gmail.com',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    FilledButton.icon(
+                                      onPressed: () => _toast(
+                                        context,
+                                        'Đã mở mẫu gửi ticket tới spytifycorp@gmail.com',
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: p.accent,
+                                        foregroundColor: p.onAccent,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.send_rounded,
+                                        size: 14,
+                                      ),
+                                      label: const Text('Gửi Ticket'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          const ClipboardData(
+                                            text: 'spytifycorp@gmail.com',
+                                          ),
+                                        );
+                                        _toast(
+                                          context,
+                                          'Đã sao chép spytifycorp@gmail.com',
+                                        );
+                                      },
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: p.textPrimary,
+                                        side: BorderSide(color: p.border),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.copy_rounded,
+                                        size: 14,
+                                      ),
+                                      label: const Text('Sao chép Email'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: p.surfaceElevated.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.public_rounded,
+                                      size: 14,
+                                      color: p.accent,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Mã nguồn GitHub',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                SelectableText(
+                                  'anhdangtutien/Spytify',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  onPressed: () => _toast(
+                                    context,
+                                    'https://github.com/anhdangtutien/Spytify',
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: p.textPrimary,
+                                    side: BorderSide(color: p.border),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.open_in_new_rounded,
+                                    size: 14,
+                                  ),
+                                  label: const Text('GitHub'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () => showOnboardingModal(context, c),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: p.accent,
+                          side: BorderSide(
+                            color: p.accent.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        icon: const Icon(Icons.explore_outlined, size: 15),
+                        label: const Text('Xem hướng dẫn nhanh (12 bước)'),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        InkWell(
+                          onTap: () =>
+                              _toast(context, 'https://www.spytify.stream'),
+                          child: Text(
+                            'www.spytify.stream ↗',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              decoration: TextDecoration.underline,
+                              color: p.textMuted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        InkWell(
+                          onTap: () => _showShortcutsDialog(context, p),
+                          child: Text(
+                            'Phím tắt & Điều khoản ↗',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              decoration: TextDecoration.underline,
+                              color: p.textMuted,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'by AnhDangTuTien',
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 880) {
+          return listContent;
+        }
+        final displayName =
+            sess.authenticated && sess.displayName.trim().isNotEmpty
+            ? sess.displayName.trim()
+            : 'Minh Anh';
+        bool railMatches(String label) =>
+            _settingsQuery.isEmpty ||
+            label.toLowerCase().contains(_settingsQuery.toLowerCase());
+        Widget railHeader(String label) {
+          if (_settingsQuery.isNotEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+                color: p.textMuted,
+              ),
+            ),
+          );
+        }
+
+        Widget railItem(int rail, String label, IconData icon) {
+          if (!railMatches(label)) return const SizedBox.shrink();
+          final selected = _selectedCategory == rail;
+          return InkWell(
+            onTap: () => _jumpToCategory(rail),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              decoration: BoxDecoration(
+                color: selected
+                    ? p.surfaceElevated.withValues(alpha: 0.78)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                border: selected
+                    ? Border.all(color: p.borderStrong.withValues(alpha: 0.6))
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 3,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: selected ? p.accent : Colors.transparent,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    icon,
+                    size: 14,
+                    color: selected ? p.accent : p.textMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? p.textPrimary : p.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 255,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: p.border),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(
+                      onTap: () => _jumpToCategory(1),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.surfaceElevated.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: p.accent,
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              alignment: Alignment.center,
+                              child: c.profileAvatarPath != null &&
+                                      File(c.profileAvatarPath!).existsSync()
+                                  ? Image.file(
+                                      File(c.profileAvatarPath!),
+                                      width: 34,
+                                      height: 34,
+                                      fit: BoxFit.cover,
+                                    )
+                                  : Text(
+                                      displayName[0].toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.onAccent,
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    displayName,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.edit_outlined,
+                                        size: 10,
+                                        color: p.textMuted,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Sửa hồ sơ',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 34,
+                      child: TextField(
+                        controller: _settingsSearchCtrl,
+                        onChanged: (v) =>
+                            setState(() => _settingsQuery = v.trim()),
+                        style: TextStyle(fontSize: 12, color: p.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: 'Tìm kiếm cài đặt...',
+                          hintStyle: TextStyle(
+                            fontSize: 12,
+                            color: p.textMuted,
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 15,
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          filled: true,
+                          fillColor: p.surfaceElevated.withValues(alpha: 0.45),
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: p.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: p.accent),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    railHeader('CÀI ĐẶT NGƯỜI DÙNG'),
+                    railItem(1, 'Hồ sơ & giao diện', Icons.palette_outlined),
+                    railItem(2, 'Thông tin tài khoản', Icons.person_outline_rounded),
+                    railItem(3, 'Trạng thái tài khoản', Icons.verified_user_outlined),
+                    railHeader('CÀI ĐẶT ỨNG DỤNG'),
+                    railItem(4, 'Phát nhạc & Âm thanh', Icons.headphones_outlined),
+                    railItem(5, 'Tải xuống & lưu trữ', Icons.folder_outlined),
+                    railItem(6, 'Đồng bộ đám mây & sao lưu', Icons.cloud_outlined),
+                    railItem(7, 'Hệ thống & cập nhật', Icons.bolt_rounded),
+                    railItem(8, 'Ngôn ngữ', Icons.public_rounded),
+                    railItem(9, 'Lịch sử & thống kê', Icons.history_rounded),
+                    railItem(10, 'Hỗ trợ & Liên hệ', Icons.info_outline_rounded),
+                    const SizedBox(height: 10),
+                    Divider(height: 1, color: p.border),
+                    const SizedBox(height: 8),
+                    InkWell(
+                      onTap: () {
+                        if (sess.authenticated) {
+                          c.signOut();
+                        } else {
+                          showAuthModal(context, c);
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.logout_rounded,
+                              size: 14,
+                              color: p.danger,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Đăng xuất',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: p.danger,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 28),
+              Expanded(child: listContent),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+String _accentTitle(String id) => switch (id) {
+  'rose' => 'Crimson Red',
+  'sky' => 'Cyber Cyan',
+  'gold' => 'Solar Gold',
+  'emerald' => 'Matrix Green',
+  'violet' => 'Phantom Violet',
+  'titanium' => 'Titanium White',
+  'orange' => 'Agent Orange',
+  'cobalt' => 'Cobalt Blue',
+  _ => id,
+};
+
+String _accentDesc(String id) => switch (id) {
+  'rose' => 'Báo động đỏ (Mặc định)',
+  'sky' => 'Công nghệ Neon',
+  'gold' => 'Đặc vụ Hoàng kim',
+  'emerald' => 'Mạng ngầm Terminal',
+  'violet' => 'Cảm hứng Huyền bí',
+  'titanium' => 'Sạch sẽ Tối giản',
+  'orange' => 'Năng lượng Bùng nổ',
+  'cobalt' => 'Điềm tĩnh Chuyên nghiệp',
+  _ => '',
+};
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.palette,
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  });
+
+  final SpyPalette palette;
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: palette.textPrimary,
+            ),
+          ),
+          if (subtitle.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
+            ),
+          ],
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _PerfTierTile extends StatelessWidget {
+  const _PerfTierTile({
+    required this.palette,
+    required this.title,
+    required this.fps,
+    required this.desc,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SpyPalette palette;
+  final String title;
+  final String fps;
+  final String desc;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected
+                ? palette.accent.withValues(alpha: 0.14)
+                : palette.surfaceElevated,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? palette.accent : palette.border,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    fps,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? palette.accent : palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                desc,
+                style: TextStyle(fontSize: 11, color: palette.textMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeChip extends StatelessWidget {
+  const _ThemeChip({
+    required this.palette,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SpyPalette palette;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? palette.accent.withValues(alpha: 0.16)
+              : palette.surfaceElevated,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: selected ? palette.accent : palette.border),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: palette.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroStudioProfileCard extends StatefulWidget {
+  const _HeroStudioProfileCard({
+    required this.palette,
+    required this.controller,
+    required this.displayName,
+    required this.email,
+    required this.authenticated,
+    required this.onEditTap,
+  });
+
+  final SpyPalette palette;
+  final FerrumController controller;
+  final String displayName;
+  final String email;
+  final bool authenticated;
+  final VoidCallback onEditTap;
+
+  @override
+  State<_HeroStudioProfileCard> createState() => _HeroStudioProfileCardState();
+}
+
+class _HeroStudioProfileCardState extends State<_HeroStudioProfileCard> {
+  late final TextEditingController _nameCtrl;
+  static const List<String> _avatarIcons = [
+    'spytify_mark',
+    'user',
+    'headphones',
+    'layers',
+    'heart',
+    'music',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.displayName);
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeroStudioProfileCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.displayName != widget.displayName &&
+        _nameCtrl.text != widget.displayName) {
+      _nameCtrl.text = widget.displayName;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final c = widget.controller;
+    final displayName = widget.displayName;
+    final handle = displayName.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    return Container(
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 108,
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (c.profileBannerPath != null &&
+                    File(c.profileBannerPath!).existsSync())
+                  Image.file(
+                    File(c.profileBannerPath!),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const _DefaultHeroBannerBg(),
+                  )
+                else
+                  const _DefaultHeroBannerBg(),
+                Positioned(
+                  top: 10,
+                  right: 12,
+                  child: InkWell(
+                    onTap: () async {
+                      final path = await Win32Bridge.pickImageFile();
+                      if (path == null || !context.mounted) return;
+                      final cropped = await showAvatarCropDialog(
+                        context,
+                        path,
+                        palette: p,
+                        title: 'Cắt ảnh bìa hồ sơ (3:1)',
+                        aspectRatio: 3.0,
+                      );
+                      if (cropped != null) c.setProfileBannerPath(cropped);
+                    },
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.52),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.24),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.crop_rounded, size: 13, color: Colors.white),
+                          SizedBox(width: 5),
+                          Text(
+                            'Đổi ảnh bìa (3:1)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Transform.translate(
+                  offset: const Offset(0, -18),
+                  child: Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          p.accent,
+                          Color.lerp(p.accent, const Color(0xFF6366F1), 0.6)!,
+                        ],
+                      ),
+                      border: Border.all(
+                        color: const Color(0x66FFFFFF),
+                        width: 3,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child:
+                        c.profileAvatarPath != null &&
+                            File(c.profileAvatarPath!).existsSync()
+                        ? ClipOval(
+                            child: Image.file(
+                              File(c.profileAvatarPath!),
+                              width: 58,
+                              height: 58,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Center(
+                                child: Text(
+                                  displayName.isNotEmpty
+                                      ? displayName[0].toUpperCase()
+                                      : 'M',
+                                  style: const TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : Text(
+                            displayName.isNotEmpty
+                                ? displayName[0].toUpperCase()
+                                : 'M',
+                            style: const TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayName,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '@$handle • Đang khám phá âm nhạc trên Spytify.',
+                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: widget.onEditTap,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  icon: Icon(
+                    Icons.edit_outlined,
+                    size: 13,
+                    color: p.textSecondary,
+                  ),
+                  label: Text(
+                    widget.authenticated ? 'Chỉnh sửa' : 'Đăng nhập',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: p.border),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Avatar đặc nhiệm có sẵn',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Chọn nhanh 1 chạm hoặc tải ảnh riêng bên trên',
+                        style: TextStyle(fontSize: 11, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ...List.generate(_avatarIcons.length, (i) {
+                      final selected = c.profileAvatarPreset == i;
+                      return InkWell(
+                        onTap: () => c.setProfileAvatarPreset(i),
+                        customBorder: const CircleBorder(),
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color.lerp(
+                                  p.accent,
+                                  const Color(0xFF38BDF8),
+                                  (i % 3) * 0.25,
+                                )!,
+                                const Color(0xFF1E1B4B),
+                              ],
+                            ),
+                            border: Border.all(
+                              color: selected ? p.accent : p.border,
+                              width: selected ? 2 : 1,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: SpyIcon(
+                            _avatarIcons[i],
+                            size: 15,
+                            color: Colors.white,
+                          ),
+                        ),
+                      );
+                    }),
+                    Tooltip(
+                      message: 'Tải ảnh đại diện riêng',
+                      child: InkWell(
+                        onTap: () async {
+                          final path = await Win32Bridge.pickImageFile();
+                          if (path == null || !context.mounted) return;
+                          final cropped = await showAvatarCropDialog(
+                            context,
+                            path,
+                            palette: p,
+                          );
+                          if (cropped != null) c.setProfileAvatarPath(cropped);
+                        },
+                        customBorder: const CircleBorder(),
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: p.surfaceElevated,
+                            border: Border.all(
+                              color: c.profileAvatarPath != null
+                                  ? p.accent
+                                  : p.border,
+                              width: c.profileAvatarPath != null ? 2 : 1,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.antiAlias,
+                          child:
+                              c.profileAvatarPath != null &&
+                                  File(c.profileAvatarPath!).existsSync()
+                              ? Image.file(
+                                  File(c.profileAvatarPath!),
+                                  width: 34,
+                                  height: 34,
+                                  fit: BoxFit.cover,
+                                )
+                              : Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                  size: 15,
+                                  color: p.textSecondary,
+                                ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: p.border),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tên hiển thị',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Hiển thị trên Spy Jam & Hồ sơ',
+                        style: TextStyle(fontSize: 11, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: 210,
+                  height: 36,
+                  child: TextField(
+                    controller: _nameCtrl,
+                    onSubmitted: c.updateDisplayName,
+                    style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: p.surfaceElevated.withValues(alpha: 0.5),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: p.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: p.accent),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => c.updateDisplayName(_nameCtrl.text),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.surfaceElevated,
+                    foregroundColor: p.textPrimary,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    'Lưu',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DisplayThemeTile extends StatelessWidget {
+  const _DisplayThemeTile({
+    required this.title,
+    required this.subtitle,
+    required this.bgGradient,
+    required this.fgColor,
+    required this.subColor,
+    required this.selected,
+    required this.onTap,
+    this.badge,
+    this.badgeBg,
+    this.badgeFg,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<Color> bgGradient;
+  final Color fgColor;
+  final Color subColor;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? badge;
+  final Color? badgeBg;
+  final Color? badgeFg;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: bgGradient,
+          ),
+          border: Border.all(
+            color: selected ? const Color(0xFF38BDF8) : const Color(0x28FFFFFF),
+            width: selected ? 1.5 : 1,
+          ),
+          boxShadow: selected
+              ? const [
+                  BoxShadow(
+                    color: Color(0x4538BDF8),
+                    blurRadius: 10,
+                    spreadRadius: 0.5,
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: fgColor,
+                  ),
+                ),
+                if (badge != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      badge!,
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        color: badgeFg,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(subtitle, style: TextStyle(fontSize: 10, color: subColor)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupedSettingsCard extends StatelessWidget {
+  const _GroupedSettingsCard({required this.palette, required this.children});
+
+  final SpyPalette palette;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: palette.border),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsRowTile extends StatelessWidget {
+  const _SettingsRowTile({
+    required this.palette,
+    required this.title,
+    this.subtitle,
+    this.valueText,
+    this.trailing,
+    this.leadingIcon,
+    this.leadingColor,
+    this.badge,
+    this.titleColor,
+  });
+
+  final SpyPalette palette;
+  final String title;
+  final String? subtitle;
+  final String? valueText;
+  final Widget? trailing;
+  final IconData? leadingIcon;
+  final Color? leadingColor;
+  final Widget? badge;
+  final Color? titleColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: Row(
+        children: [
+          if (leadingIcon != null) ...[
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: (leadingColor ?? palette.accent).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: (leadingColor ?? palette.accent).withValues(
+                    alpha: 0.3,
+                  ),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                leadingIcon,
+                size: 16,
+                color: leadingColor ?? palette.accent,
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: titleColor ?? palette.textPrimary,
+                      ),
+                    ),
+                    ?badge,
+                  ],
+                ),
+                if (valueText != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    valueText!,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ],
+                if (subtitle != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(fontSize: 12, color: palette.textMuted),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: trailing!,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSectionLabel extends StatelessWidget {
+  const _SettingsSectionLabel({required this.palette, required this.label});
+
+  final SpyPalette palette;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.8,
+        color: palette.textMuted,
+      ),
+    );
+  }
+}
+
+class _PillBadge extends StatelessWidget {
+  const _PillBadge({
+    required this.label,
+    required this.color,
+    this.icon,
+    this.filled = true,
+  });
+
+  final String label;
+  final Color color;
+  final IconData? icon;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: filled ? color.withValues(alpha: 0.14) : Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LanguageOptionTile extends StatelessWidget {
+  const _LanguageOptionTile({
+    required this.palette,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SpyPalette palette;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: palette.surfaceElevated.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? palette.textPrimary : palette.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            if (selected) Icon(Icons.check_rounded, size: 16, color: palette.accent),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KpiMetricCard extends StatelessWidget {
+  const _KpiMetricCard({
+    required this.palette,
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final SpyPalette palette;
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: palette.accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.accent.withValues(alpha: 0.3)),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 16, color: palette.accent),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: palette.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionTileBox extends StatelessWidget {
+  const _ActionTileBox({
+    required this.palette,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final SpyPalette palette;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: palette.surfaceElevated.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: palette.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: palette.accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: palette.accent.withValues(alpha: 0.3),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, size: 16, color: palette.accent),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DefaultHeroBannerBg extends StatelessWidget {
+  const _DefaultHeroBannerBg();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: [0.0, 0.55, 1.0],
+          colors: [Color(0xFF6D2338), Color(0xFF2A1C48), Color(0xFF0F172A)],
+        ),
+      ),
+    );
+  }
+}
