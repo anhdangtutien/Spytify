@@ -387,4 +387,37 @@ describe('updater logic', () => {
       `https://github.com/anhdangtutien/Spytify/releases/download/v${CURRENT_VERSION}/Spytify_${CURRENT_VERSION}_x64-setup.exe`
     );
   });
+
+  it('ignores same-version hotfixes without a verified newer GitHub rebuild or within the same build window', () => {
+    const now = Date.now();
+    const buildDate = new Date(now - 3 * 60 * 60 * 1000).toISOString();
+    const installedAt = String(now - 2 * 60 * 60 * 1000);
+    setupBrowserGlobals('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', {
+      [`spytify_installed_at_${CURRENT_VERSION}`]: installedAt,
+    });
+
+    const cfg = {
+      version: CURRENT_VERSION,
+      minSupportedVersion: '1.4.0',
+      patchId: `patch_${now}`,
+      isHotfix: true,
+      forceUpdate: false,
+      updatedAt: new Date(now).toISOString(),
+    };
+
+    // 1. Remote Config alone (ghInfo = null, e.g. real-time Dashboard save) must NOT loop
+    expect(evaluateUpdatePolicy(cfg, null, { force: false, currentVersion: CURRENT_VERSION, buildDate })).toBeNull();
+
+    // 2. GitHub Release still serving the same binary build window (<= buildDate + 20m) must NOT loop and marks patchId applied
+    const sameBuildGhInfo = {
+      version: `v${CURRENT_VERSION}`,
+      name: `Spytify v${CURRENT_VERSION}`,
+      publishedAt: new Date(Date.parse(buildDate) + 5 * 60 * 1000).toISOString(),
+      notes: 'Same build',
+      downloadUrl: `https://github.com/anhdangtutien/Spytify/releases/download/v${CURRENT_VERSION}/Spytify_${CURRENT_VERSION}_x64-setup.exe`,
+      releaseUrl: 'https://github.com/anhdangtutien/Spytify/releases',
+    };
+    expect(evaluateUpdatePolicy(cfg, sameBuildGhInfo, { force: false, currentVersion: CURRENT_VERSION, buildDate })).toBeNull();
+    expect(localStorage.getItem('spytify_applied_patch_id')).toBe(cfg.patchId);
+  });
 });

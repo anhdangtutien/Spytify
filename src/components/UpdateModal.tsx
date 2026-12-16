@@ -103,6 +103,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       if (updateInfo.publishedAt) {
         localStorage.setItem('spytify_applied_patch_time', updateInfo.publishedAt);
       }
+      if (updateInfo.isHotfix && updateInfo.version) {
+        const cleanVer = updateInfo.version.replace(/^v/i, '').trim();
+        if (cleanVer) {
+          localStorage.setItem(`spytify_installed_at_${cleanVer}`, String(Date.now()));
+        }
+      }
       await invoke('download_and_install_update', {
         downloadUrl: updateInfo.downloadUrl,
       });

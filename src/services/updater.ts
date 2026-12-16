@@ -31,7 +31,7 @@ export const CURRENT_BUILD_DATE =
   typeof __SPYTIFY_BUILD_DATE__ !== 'undefined' && typeof __SPYTIFY_BUILD_DATE__ === 'string' && __SPYTIFY_BUILD_DATE__
     ? __SPYTIFY_BUILD_DATE__
     : '2026-12-11T01:30:00Z';
-export const CURRENT_VERSION = '1.5.8';
+export const CURRENT_VERSION = '1.5.9';
 
 function isMacOSPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -361,11 +361,26 @@ export function evaluateUpdatePolicy(
       isHotfix = false;
     }
 
-    // Also skip same-version hotfix if GitHub Release still serves an installer from the same build window
-    if (isHotfix && ghInfo?.version && compareSemver(ghInfo.version, curVer) === 0 && ghInfo.publishedAt) {
-      const ghAssetTs = Date.parse(ghInfo.publishedAt) || 0;
-      if (ghAssetTs > 0 && buildTs > 0 && ghAssetTs <= buildTs + 20 * 60 * 1000) {
+    // A same-version binary hotfix MUST be backed by a verified GitHub Release asset
+    // that is genuinely newer than both this binary's build window and local install time.
+    if (isHotfix) {
+      const hasMatchingGhAsset = Boolean(
+        ghInfo?.version &&
+        compareSemver(ghInfo.version, curVer) === 0 &&
+        ghInfo.publishedAt
+      );
+      if (!hasMatchingGhAsset) {
         isHotfix = false;
+      } else {
+        const ghAssetTs = Date.parse(ghInfo!.publishedAt) || 0;
+        const sameBuildWindow = ghAssetTs > 0 && buildTs > 0 && ghAssetTs <= buildTs + 20 * 60 * 1000;
+        const alreadyInstalledAfterAsset = ghAssetTs > 0 && installedAtTs > 0 && ghAssetTs <= installedAtTs + 60_000;
+        if (!ghAssetTs || sameBuildWindow || alreadyInstalledAfterAsset) {
+          try {
+            localStorage.setItem('spytify_applied_patch_id', cfg.patchId);
+          } catch {}
+          isHotfix = false;
+        }
       }
     }
   } else {

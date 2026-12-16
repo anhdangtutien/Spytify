@@ -958,6 +958,13 @@ export default function App() {
       const config = e.detail;
       if (!config || !config.version) return;
 
+      // Same-version hotfixes must be verified against GitHub Release asset timestamps
+      // so stale/unrebuilt Dashboard hotfix flags never trigger an infinite update loop.
+      if (config.isHotfix && compareSemver(config.version, CURRENT_VERSION) === 0) {
+        void performStartupUpdateCheck();
+        return;
+      }
+
       const policy = evaluateUpdatePolicy(config, null, { force: false });
       if (!policy) {
         setIsMandatoryUpdate(false);

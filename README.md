@@ -1,17 +1,27 @@
-# 🕵️‍♂️ Spytify — Spy Music (v1.5.8 Update · Liquid Glass, 6-Theme Polish & HiDPI Spectrum)
+# 🕵️‍♂️ Spytify — Spy Music (v1.5.9 Update · Hotfix Anti-Loop & Liquid Glass Edition)
 
 <div align="center">
 
-![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.5.8_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
+![Spytify Badge](https://img.shields.io/badge/SPYTIFY-v1.5.9_UPDATE-FF2A55?style=for-the-badge&logo=shield&logoColor=white)
 ![Tauri v2](https://img.shields.io/badge/TAURI-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
 ![React 19](https://img.shields.io/badge/REACT_19-OBSIDIAN_&_CHRISTMAS-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-AUDIO_&_MP4_VIDEO-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Upstash Redis](https://img.shields.io/badge/UPSTASH_REDIS-DISTRIBUTED_LIMIT-00E9A3?style=for-the-badge&logo=redis&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS%20%7C%20LINUX%20%7C%20PWA-00E5FF?style=for-the-badge)
 
-**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.8 Update.**
+**Ultra-lightweight Hi-Fi Music & Offline MP4 Player + Real-time Spy Jam Community Hub — v1.5.9 Update.**
 
-[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [v1.5.8 highlights](#v1-5-8) • [Changelog v1.5.8](docs/CHANGELOG-v1.5.8.md)
+[Landing Page (spytify.stream)](https://www.spytify.stream) • [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [v1.5.9 highlights](#v1-5-9) • [Changelog v1.5.9](docs/CHANGELOG-v1.5.9.md)
+
+<a id="v1-5-9"></a>
+## 🛡️ v1.5.9 — Fix triệt để lỗi vòng lặp bắt cập nhật Hotfix
+
+- **Chống lặp cập nhật vô tận:** `evaluateUpdatePolicy` (`src/services/updater.ts`) chỉ kích hoạt Hotfix cùng phiên bản khi GitHub Release thực sự có bộ cài build mới hơn thời điểm build/cài của máy hiện tại, và tự lưu `spytify_applied_patch_id` nếu GitHub vẫn nằm trong cùng build window.
+- **Realtime Remote Config an toàn hơn:** `handleRemoteConfigUpdated` (`src/App.tsx`) chuyển Hotfix cùng phiên bản qua `performStartupUpdateCheck()` để đối chiếu trực tiếp GitHub Release thay vì bật popup từ Remote Config đơn lẻ; `UpdateModal` làm mới mốc `spytify_installed_at_<version>` khi cài Hotfix.
+- **Bao gồm toàn bộ nâng cấp của v1.5.8:** Liquid Glass Popovers, dock server Spy Jam bo tròn nổi, đồng bộ layout album Spytify Artist + xóa khoảng dư footer, màn hình Loading chuẩn 6 theme và AudioVisualizer HiDPI 3 kiểu sóng.
+- **Chi tiết đầy đủ:** xem [docs/CHANGELOG-v1.5.9.md](docs/CHANGELOG-v1.5.9.md) · **Bản dự phòng:** v1.5.8 vẫn được giữ trên GitHub.
+
+🇬🇧 **English:** v1.5.9 prevents infinite same-version hotfix update loops by verifying a genuinely newer GitHub Release asset timestamp before prompting, routing realtime same-version hotfix signals through GitHub verification, and persisting local patch/install timestamps during hotfix downloads.
 
 <a id="v1-5-8"></a>
 ## ✨ v1.5.8 — Liquid Glass Popovers, Spytify Artist Sync, 6-Theme Loading & HiDPI Spectrum
@@ -117,15 +127,15 @@
 - **Test**: **301/301** frontend + **13/13** Rust unit test.
 
 
-> **v1.5.8 là bản ổn định (stable)** — bản phát hành mới nhất trên GitHub; v1.5.7 được giữ làm bản dự phòng.
+> **v1.5.9 là bản ổn định (stable)** — bản phát hành mới nhất trên GitHub; v1.5.8 được giữ làm bản dự phòng.
 
-## ⬇️ Tải xuống / Downloads (Stable · v1.5.8)
+## ⬇️ Tải xuống / Downloads (Stable · v1.5.9)
 
-| Nền tảng | Bản ổn định (Stable · v1.5.8) |
+| Nền tảng | Bản ổn định (Stable · v1.5.9) |
 | :--- | :--- |
-| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.8/Spytify_1.5.8_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.8/Spytify_1.5.8_x64_en-US.msi) |
-| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.8/Spytify_1.5.8_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.8/Spytify_universal.app.tar.gz) |
-| **Linux** | [Portable tar.gz (khuyên dùng, không cần FUSE)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.8/Spytify_1.5.8_linux-x64-portable.tar.gz) · [AppImage](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.8/Spytify_1.5.8_amd64.AppImage) · [.deb](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.8/Spytify_1.5.8_amd64.deb) · [Release page](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.8) |
+| **Windows** | [.exe (NSIS)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.9/Spytify_1.5.9_x64-setup.exe) · [.msi](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.9/Spytify_1.5.9_x64_en-US.msi) |
+| **macOS** | [.dmg Universal](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.9/Spytify_1.5.9_universal.dmg) · [.app.tar.gz](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.9/Spytify_universal.app.tar.gz) |
+| **Linux** | [Portable tar.gz (khuyên dùng, không cần FUSE)](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.9/Spytify_1.5.9_linux-x64-portable.tar.gz) · [AppImage](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.9/Spytify_1.5.9_amd64.AppImage) · [.deb](https://github.com/anhdangtutien/Spytify/releases/download/v1.5.9/Spytify_1.5.9_amd64.deb) · [Release page](https://github.com/anhdangtutien/Spytify/releases/tag/v1.5.9) |
 
 ## 🚀 v1.4.9 — Spytify Artist & R2 Downloads
 
@@ -248,9 +258,9 @@
 
 | Hệ điều hành | Định dạng | Phiên bản mới nhất |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.5.8)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.5.8)](https://github.com/anhdangtutien/Spytify/releases/latest) |
-| **Linux** | Portable `tar.gz` (no FUSE) / AppImage / `.deb` | [🐧 GitHub Releases (v1.5.8)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 (64-bit)** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.5.9)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.5.9)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Linux** | Portable `tar.gz` (no FUSE) / AppImage / `.deb` | [🐧 GitHub Releases (v1.5.9)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
 ## 🛠️ Build từ mã nguồn (Development)

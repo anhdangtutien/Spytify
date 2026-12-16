@@ -33,16 +33,16 @@ describe('Linux 1.5.7 packaging fixes', () => {
     expect(checksumWorkflowSource).toContain("'SHA256SUMS-linux.txt': /\\.(AppImage|deb|tar\\.gz)$/i,");
   });
 
-  it('keeps v1.5.7 as the fallback release while protecting v1.5.8 from pruning', () => {
-    expect(hideWorkflowSource).toContain("const PROTECTED_TAGS = new Set(['v1.5.7', 'v1.5.8']);");
-    expect(workflowSource).toContain("const PROTECTED_TAGS = new Set(['v1.5.7', 'v1.5.8']);");
+  it('keeps v1.5.8 as the fallback release while protecting v1.5.9 from pruning', () => {
+    expect(hideWorkflowSource).toContain("const PROTECTED_TAGS = new Set(['v1.5.8', 'v1.5.9']);");
+    expect(workflowSource).toContain("const PROTECTED_TAGS = new Set(['v1.5.8', 'v1.5.9']);");
     expect(workflowSource).toContain('Fix triệt để Linux');
   });
 
-  it('bumps every runtime version source to 1.5.8', () => {
-    expect(packageJson).toContain('"version": "1.5.8"');
-    expect(tauriConf).toContain('"version": "1.5.8"');
-    expect(cargoToml).toMatch(/^version = "1\.5\.8"$/m);
-    expect(updaterSource).toContain("export const CURRENT_VERSION = '1.5.8';");
+  it('bumps every runtime version source to 1.5.9', () => {
+    expect(packageJson).toContain('"version": "1.5.9"');
+    expect(tauriConf).toContain('"version": "1.5.9"');
+    expect(cargoToml).toMatch(/^version = "1\.5\.9"$/m);
+    expect(updaterSource).toContain("export const CURRENT_VERSION = '1.5.9';");
   });
 });
